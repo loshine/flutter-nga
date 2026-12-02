@@ -37,7 +37,7 @@ class ChildForumSubscriptionNotifier extends Notifier<bool> {
     Data().forumRepository
         .addChildForumSubscription(key.tid, parentId)
         .then((_) {
-          AppToast.success("订阅成功");
+          AppToast.success("已在父版显示主题");
           state = true;
         })
         .catchError((e) {
@@ -49,7 +49,7 @@ class ChildForumSubscriptionNotifier extends Notifier<bool> {
     Data().forumRepository
         .deleteChildForumSubscription(key.tid, parentId)
         .then((_) {
-          AppToast.success("取消订阅成功");
+          AppToast.success("已在父版隐藏主题");
           state = false;
         })
         .catchError((e) {

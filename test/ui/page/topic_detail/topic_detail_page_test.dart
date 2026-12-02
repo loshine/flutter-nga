@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
@@ -13,11 +14,13 @@ class _PendingTopicSinglePageNotifier extends TopicSinglePageNotifier {
 
   final Completer<TopicSinglePageState> completer;
   final Completer<void> started;
+  int refreshCount = 0;
 
   @override
-  Future<TopicSinglePageState> refresh() {
+  Future<TopicSinglePageState> refresh() async {
+    refreshCount++;
     if (!started.isCompleted) started.complete();
-    return completer.future;
+    return state = await completer.future;
   }
 }
 
@@ -127,6 +130,60 @@ void main() {
     expect(find.text('接口标题'), findsOneWidget);
     expect(find.text('1/4'), findsOneWidget);
   });
+
+  testWidgets(
+    'reopening cached replies restores pagination without a request',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+      const requestKey = (tid: 2, page: 1, authorid: 3);
+      const detail = TopicDetailPage(2, 10, authorid: 3);
+      final detailProvider = topicDetailProvider((tid: 2));
+
+      Future<void> show(Widget page) => tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(home: page),
+        ),
+      );
+
+      await show(detail);
+      await harness.waitForRefreshStart(tester, requestKey);
+      harness.requests[requestKey]!.complete(
+        TopicSinglePageState(
+          maxPage: 1038,
+          maxFloor: 20760,
+          topic: const Topic(tid: 2, subject: '长帖标题'),
+          replyList: [
+            Reply.fromJson({'tid': 2, 'pid': 0, 'lou': 0, 'postdate': '12:00'}),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('1/1038'), findsOneWidget);
+
+      await show(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(container.read(detailProvider).maxPage, 1);
+
+      await show(detail);
+      await tester.pumpAndSettle();
+
+      expect(find.text('1/1038'), findsOneWidget);
+      expect(find.text('长帖标题'), findsOneWidget);
+      expect(container.read(detailProvider).maxFloor, 20760);
+      final cachedNotifier = container.read(
+        topicSinglePageProvider(requestKey).notifier,
+      ) as _PendingTopicSinglePageNotifier;
+      expect(cachedNotifier.refreshCount, 1);
+    },
+  );
 
   testWidgets('a completed request does not update a disposed detail page', (
     tester,

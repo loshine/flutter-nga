@@ -65,15 +65,18 @@ class ChildForumItemWidget extends ConsumerWidget {
                 ? Text(desc, maxLines: 1, overflow: TextOverflow.ellipsis)
                 : null,
             trailing: tid != null && notifier != null
-                ? AppSwitch(
-                    value: subscribed,
-                    onChanged: (v) {
-                      if (v) {
-                        notifier.addSubscription(childForum.parentId);
-                      } else {
-                        notifier.deleteSubscription(childForum.parentId);
-                      }
-                    },
+                ? Tooltip(
+                    message: '在父版显示主题',
+                    child: AppSwitch(
+                      value: subscribed,
+                      onChanged: (v) {
+                        if (v) {
+                          notifier.addSubscription(childForum.parentId);
+                        } else {
+                          notifier.deleteSubscription(childForum.parentId);
+                        }
+                      },
+                    ),
                   )
                 : null,
           ),
