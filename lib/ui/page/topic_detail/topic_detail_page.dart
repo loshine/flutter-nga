@@ -8,6 +8,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_single_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
@@ -71,6 +72,26 @@ class TopicDetailPage extends HookConsumerWidget {
         notifier.markKnownFavourited();
       }
     }, [providerKey, initiallyFavourited]);
+
+    usePostFrameEffect(() {
+      final detail = ref.read(topicDetailProvider(providerKey));
+      if (detail.topic != null) return;
+
+      // 详情状态会随页面释放，正文缓存则可能在重进时跳过首次刷新。
+      final cached = ref.read(
+        topicSinglePageProvider((
+          tid: providerKey.tid,
+          page: detail.currentPage,
+          authorid: authorid,
+        )),
+      );
+      if (cached.replyList.isEmpty) return;
+      notifier.updateMetadata(
+        maxPage: cached.maxPage,
+        maxFloor: cached.maxFloor,
+        topic: cached.topic,
+      );
+    }, [providerKey, authorid]);
 
     final length = state.maxPage < 1 ? 1 : state.maxPage;
     final initialIndex = (state.currentPage - 1).clamp(0, length - 1);
