@@ -228,29 +228,28 @@ class ForumInfo {
 
   factory ForumInfo.fromJson(Map map) {
     List<ChildForum> subForums = [];
-    if (map['sub_forums'] != null && map['sub_forums'] is Map) {
+    if (map['sub_forums'] is Map) {
+      final selectedForum = map['__SELECTED_FORUM'];
+      final selectedIds = selectedForum is String
+          ? selectedForum.split(',').map(_asTopicInt).whereType<int>().toSet()
+          : const <int>{};
       asJsonMap(map['sub_forums'], 'ForumInfo.sub_forums').forEach((k, v) {
         final forum = asJsonMap(v, 'ForumInfo.sub_forums.$k');
-        dynamic selectedForum = map['__SELECTED_FORUM'];
-        List<int> selectedIds = [];
-        if (selectedForum is String) {
-          if (selectedForum.isNotEmpty) {
-            selectedIds.addAll(
-              selectedForum.split(",").map((s) => int.parse(s)),
-            );
-          }
-        }
-        String? desc = forum['2'];
-        int id = forum['0'];
+        final String? desc = forum['2'];
+        final int id = forum['0'];
+        final flags = _asTopicInt(forum['4']);
         subForums.add(
           ChildForum(
             id,
             forum['1'],
-            forum['3'],
+            _asTopicInt(forum['3']),
             parentId: map['fid'],
             desc: desc != null && desc.isNotEmpty ? desc : null,
             type: k.startsWith("t") ? 1 : 0,
-            selected: selectedIds.contains(id),
+            // 网页版用 0x4 标记此子版主题是否显示在父版。
+            selected: flags == null
+                ? selectedIds.contains(id)
+                : (flags & 0x4) != 0,
           ),
         );
       });
