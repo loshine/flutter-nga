@@ -20,6 +20,33 @@ class NgaDioConfigurator {
   /// JSON 解包，原样返回字节（用于下载图片等二进制资源）。
   static const String rawResponseKey = 'nga_raw_response';
 
+  /// 在 [RequestOptions.extra] 中置为 true 时，响应拦截器只做 GBK 解码，
+  /// 跳过 JSON 清洗与解析，直接返回原始文本（用于网页 HTML 兜底解析）。
+  static const String textResponseKey = 'nga_text_response';
+
+  /// 响应期望为 JSON 但解析失败（截断/脏数据/非 JSON 页面）时在
+  /// [RequestOptions.extra] 中置为 true，供调用方触发降级重试。
+  static const String parseFailureKey = 'nga_parse_failure';
+
+  /// 响应疑似为被截断的 JSON 时在 [RequestOptions.extra] 中置为 true。
+  static const String truncatedResponseKey = 'nga_truncated_response';
+
+  /// 服务端明确返回了业务错误（`__MESSAGE` 或 `error`）时在
+  /// [RequestOptions.extra] 中置为 true，调用方不应将其当作解析失败重试。
+  static const String serverErrorKey = 'nga_server_error';
+
+  /// 判断一个错误是否由 JSON 响应解析失败/截断引起。
+  static bool isParseFailure(Object error) {
+    return error is DioException &&
+        error.requestOptions.extra[parseFailureKey] == true;
+  }
+
+  /// 判断一个错误是否是服务端明确返回的业务错误。
+  static bool isExplicitServerError(Object error) {
+    return error is DioException &&
+        error.requestOptions.extra[serverErrorKey] == true;
+  }
+
   final Future<CacheUser?> Function() _loadDefaultUser;
   final bool enableLogging;
   final GbkCodec _gbk = const GbkCodec(allowMalformed: true);
@@ -50,13 +77,49 @@ class NgaDioConfigurator {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    if (options.headers["Cookie"] == null && shouldAttachLoginCookie(options)) {
-      final user = await _loadDefaultUser();
-      if (user != null) {
-        options.headers["Cookie"] = "$TAG_UID=${user.uid};$TAG_CID=${user.cid}";
+    if (shouldAttachLoginCookie(options)) {
+      if (_findHeader(options.headers, 'Cookie') == null) {
+        final user = await _loadDefaultUser();
+        if (user != null) {
+          options.headers["Cookie"] =
+              "$TAG_UID=${user.uid};$TAG_CID=${user.cid}";
+        }
+      }
+      if (_findHeader(options.headers, 'Referer') == null) {
+        final referer = _resolveReferer(options);
+        if (referer.isNotEmpty) {
+          options.headers["Referer"] = referer;
+        }
+      }
+      if (_findHeader(options.headers, 'X-User-Agent') == null) {
+        final ua = _findHeader(options.headers, 'User-Agent')?.toString();
+        if (ua != null && ua.isNotEmpty) {
+          options.headers["X-User-Agent"] = ua;
+        }
       }
     }
     handler.next(options);
+  }
+
+  static Object? _findHeader(Map<String, dynamic> headers, String name) {
+    final target = name.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == target) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  static String _resolveReferer(RequestOptions options) {
+    if (options.baseUrl.isNotEmpty) {
+      return options.baseUrl;
+    }
+    final uri = options.uri;
+    if (uri.hasScheme && uri.host.isNotEmpty) {
+      return '${uri.origin}/';
+    }
+    return '';
   }
 
   /// 只有请求 NGA 自有域名或当前 baseUrl（含用户自定义地址）时才携带登录
@@ -78,14 +141,26 @@ class NgaDioConfigurator {
       handler.next(response);
       return;
     }
+    if (_isTextResponse(response.requestOptions)) {
+      final data = response.data;
+      if (data is List<int>) {
+        response.data = _gbk.decode(data);
+      } else if (data != null && data is! String) {
+        response.data = data.toString();
+      }
+      handler.next(response);
+      return;
+    }
     response.headers.set('Content-Type', "application/json; charset=GBK");
     final responseBody = _formatResponseBody(response);
     final map = _tryDecodeMap(responseBody);
     if (map == null) {
       if (_expectsJsonResponse(response.requestOptions, responseBody)) {
         final hasLoginCookie =
-            response.requestOptions.headers["Cookie"] != null;
+            _findHeader(response.requestOptions.headers, 'Cookie') != null;
         final isTruncated = _looksLikeTruncatedJson(responseBody);
+        response.requestOptions.extra[parseFailureKey] = true;
+        response.requestOptions.extra[truncatedResponseKey] = isTruncated;
         final message = isTruncated && !hasLoginCookie
             ? "未登录时服务端返回数据不完整，请登录后重试"
             : "服务端返回数据解析失败，请稍后重试";
@@ -130,6 +205,7 @@ class NgaDioConfigurator {
       return;
     }
     if (_isRawResponse(e.requestOptions) ||
+        _isTextResponse(e.requestOptions) ||
         e.response == null ||
         e.response!.data == null) {
       handler.next(e);
@@ -149,6 +225,9 @@ class NgaDioConfigurator {
 
   bool _isRawResponse(RequestOptions options) =>
       options.extra[rawResponseKey] == true;
+
+  bool _isTextResponse(RequestOptions options) =>
+      options.extra[textResponseKey] == true;
 
   /// 判断请求/响应是否期望为 JSON 结构（避免把损坏的 JSON 字符串交给
   /// 期望 `Map<String, dynamic>` 的业务层而触发类型转换异常）。
@@ -179,19 +258,21 @@ class NgaDioConfigurator {
   String _formatResponseBody(Response response) {
     final bytes = response.data as List<int>;
     var responseBody = _gbk.decode(bytes);
-    responseBody = code_utils.stripLow(responseBody);
     responseBody = responseBody
-        .replaceAll("\t", "\\t")
-        .replaceAll("\\x", "\\\\x")
         .replaceAll(
           "<html><head><meta http-equiv='Content-Type' content='text/html; charset=GBK'></head><body><script>",
           "",
         )
         .replaceAll("</script></body></html>", "")
         .replaceAll("window.script_muti_get_var_store=", "");
-    if (response.requestOptions.path.contains("__lib=noti") &&
-        response.requestOptions.path.contains("__act=get_all")) {
-      responseBody = code_utils.fixUnquotedJsonKeys(responseBody);
+    if (_expectsJsonResponse(response.requestOptions, responseBody)) {
+      responseBody = code_utils.sanitizeJsonControlChars(responseBody);
+      if (response.requestOptions.path.contains("__lib=noti") &&
+          response.requestOptions.path.contains("__act=get_all")) {
+        responseBody = code_utils.fixUnquotedJsonKeys(responseBody);
+      }
+    } else {
+      responseBody = code_utils.stripLow(responseBody);
     }
     return responseBody;
   }
@@ -204,8 +285,10 @@ class NgaDioConfigurator {
     if (map["data"] is Map<String, dynamic> &&
         map["data"].containsKey("__MESSAGE")) {
       final errorMessage = map["data"]["__MESSAGE"]["1"];
+      response.requestOptions.extra[serverErrorKey] = true;
       return DioException(
         requestOptions: response.requestOptions,
+        response: response,
         error: errorMessage,
         type: DioExceptionType.unknown,
       );
@@ -213,8 +296,10 @@ class NgaDioConfigurator {
     if (map["error"] is Map) {
       final err = map["error"] as Map<String, dynamic>;
       if (err["0"] is String) {
+        response.requestOptions.extra[serverErrorKey] = true;
         return DioException(
           requestOptions: response.requestOptions,
+          response: response,
           error: err["0"],
           type: DioExceptionType.unknown,
         );
@@ -222,8 +307,10 @@ class NgaDioConfigurator {
     }
     if (map["error"] is String) {
       final errorMessage = map["error"];
+      response.requestOptions.extra[serverErrorKey] = true;
       return DioException(
         requestOptions: response.requestOptions,
+        response: response,
         error: errorMessage,
         type: DioExceptionType.unknown,
       );

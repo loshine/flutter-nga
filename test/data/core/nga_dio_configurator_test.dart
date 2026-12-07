@@ -106,10 +106,11 @@ void main() {
     });
   });
 
-  test('interceptor injects cookie only for NGA requests', () async {
+  test('interceptor injects cookie, referer, and x-user-agent only for NGA requests', () async {
     final dio = Dio();
     final adapter = _RecordingAdapter();
     dio.httpClientAdapter = adapter;
+    dio.options.headers['User-Agent'] = 'Nga_Official/90306';
     NgaDioConfigurator(() async => CacheUser('42', 'cid', 'nick', true))
         .configure(dio);
     dio.options.baseUrl = 'https://bbs.nga.cn/';
@@ -118,7 +119,11 @@ void main() {
     await dio.get('https://i.example.com/a.json');
 
     expect(adapter.requests[0].headers['Cookie'], contains('42'));
+    expect(adapter.requests[0].headers['Referer'], 'https://bbs.nga.cn/');
+    expect(adapter.requests[0].headers['X-User-Agent'], 'Nga_Official/90306');
     expect(adapter.requests[1].headers.containsKey('Cookie'), isFalse);
+    expect(adapter.requests[1].headers.containsKey('Referer'), isFalse);
+    expect(adapter.requests[1].headers.containsKey('X-User-Agent'), isFalse);
   });
 
   group('PrettyDioLogger', () {
@@ -215,6 +220,95 @@ void main() {
 
         final response = await dio.post<String>('post.php');
         expect(response.data, contains('发帖成功'));
+      },
+    );
+
+    test('preserves valid escaped backslash-x and escapes raw control chars in JSON strings', () async {
+      final dio = Dio();
+      // 合法 `\\x`（字面量 \x）与字符串内未转义的 Tab / 换行 + 历史非法 `\x`
+      const payload =
+          '{"data":{"path":"C:\\\\xampp\\\\bin","raw":"line1\tline2\nend","legacy":"\\x1b"}}';
+      dio.httpClientAdapter = _RecordingAdapter(
+        (_) => ResponseBody.fromBytes(gbk.encode(payload), 200),
+      );
+      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
+      dio.options.baseUrl = 'https://bbs.nga.cn/';
+
+      final response = await dio.get<Map<String, dynamic>>(
+        'read.php?__output=8&tid=1&page=1',
+      );
+      expect(response.data?['path'], r'C:\xampp\bin');
+      expect(response.data?['raw'], 'line1\tline2\nend');
+      expect(response.data?['legacy'], r'\x1b');
+    });
+
+    test(
+      'marks parse failure and explicit server error flags distinctly',
+      () async {
+        final dio = Dio();
+        var step = 0;
+        dio.httpClientAdapter = _RecordingAdapter((_) {
+          step++;
+          if (step == 1) {
+            return ResponseBody.fromString('{"data":{"broken', 200);
+          }
+          return ResponseBody.fromBytes(
+            gbk.encode('{"error":{"0":"找不到主题"}}'),
+            200,
+          );
+        });
+        NgaDioConfigurator(
+          () async => CacheUser('42', 'cid', 'nick', true),
+          enableLogging: false,
+        ).configure(dio);
+        dio.options.baseUrl = 'https://bbs.nga.cn/';
+
+        await expectLater(
+          () => dio.get<Map<String, dynamic>>('read.php?__output=8&tid=1'),
+          throwsA(
+            predicate<Object>(
+              (e) =>
+                  NgaDioConfigurator.isParseFailure(e) &&
+                  !NgaDioConfigurator.isExplicitServerError(e),
+            ),
+          ),
+        );
+
+        await expectLater(
+          () => dio.get<Map<String, dynamic>>('read.php?__output=8&tid=1'),
+          throwsA(
+            predicate<Object>(
+              (e) =>
+                  !NgaDioConfigurator.isParseFailure(e) &&
+                  NgaDioConfigurator.isExplicitServerError(e),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'returns decoded GBK string directly when textResponseKey is enabled',
+      () async {
+        final dio = Dio();
+        dio.httpClientAdapter = _RecordingAdapter(
+          (_) => ResponseBody.fromBytes(
+            gbk.encode('<html><body>{"not":"parsed"} 网页正文</body></html>'),
+            200,
+          ),
+        );
+        NgaDioConfigurator(
+          () async => null,
+          enableLogging: false,
+        ).configure(dio);
+        dio.options.baseUrl = 'https://bbs.nga.cn/';
+
+        final response = await dio.get<dynamic>(
+          'read.php?tid=1&page=1',
+          options: Options(extra: {NgaDioConfigurator.textResponseKey: true}),
+        );
+        expect(response.data, isA<String>());
+        expect(response.data, contains('网页正文'));
       },
     );
   });
