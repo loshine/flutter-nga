@@ -53,6 +53,16 @@ class User {
       if (rawAvatar is String) {
         avatar = rawAvatar;
         avatarList.add(rawAvatar);
+      } else if (rawAvatar is List) {
+        for (final item in rawAvatar) {
+          if (item is String) {
+            avatarList.add(item);
+          } else if (item is Map) {
+            final url = item[0]?.toString() ?? item["0"]?.toString();
+            if (url != null) avatarList.add(url);
+          }
+        }
+        avatar = avatarList.isNotEmpty ? avatarList[0] : null;
       } else if (rawAvatar is Map) {
         final size = _asUserInt(rawAvatar["l"]);
         if (size != null) {

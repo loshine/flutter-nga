@@ -9,7 +9,11 @@ import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 
 class DataRepositories {
-  DataRepositories({required Database database, required Dio dio}) {
+  DataRepositories({
+    required Database database,
+    required Dio dio,
+    bool Function()? isCustomUserAgent,
+  }) {
     userRepository = UserDataRepository(database, dio);
     emoticonRepository = EmoticonDataRepository();
     forumRepository = ForumDataRepository(
@@ -19,7 +23,11 @@ class DataRepositories {
     );
     messageRepository = MessageDataRepository(dio);
     resourceRepository = ResourceDataRepository(dio);
-    topicRepository = TopicDataRepository(database, dio);
+    topicRepository = TopicDataRepository(
+      database,
+      dio,
+      isCustomUserAgent: isCustomUserAgent,
+    );
   }
 
   late final EmoticonRepository emoticonRepository;

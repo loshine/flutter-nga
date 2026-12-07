@@ -7,6 +7,7 @@ import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
+import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 
 abstract class TopicRepository {
@@ -106,10 +107,18 @@ class TopicDataRepository implements TopicRepository {
   );
   static final _htmlCommentOrTagPattern = RegExp(r'<!--[\s\S]*?-->|<[^>]+>');
 
-  TopicDataRepository(this.database, this._dio);
+  TopicDataRepository(
+    this.database,
+    this._dio, {
+    bool Function()? isCustomUserAgent,
+    TopicDetailFetcher? detailFetcher,
+  }) : _detailFetcher =
+           detailFetcher ??
+           TopicDetailFetcher(_dio, isCustomUserAgent: isCustomUserAgent);
 
   final Database database;
   final Dio _dio;
+  final TopicDetailFetcher _detailFetcher;
 
   StoreRef<int, dynamic> get _store {
     _lateInitStore ??= intMapStoreFactory.store('topic_histories');
@@ -214,26 +223,16 @@ class TopicDataRepository implements TopicRepository {
     int page,
     int? authorid,
   ) async {
-    try {
-      Response<Map<String, dynamic>> response = await _dio.get(
-        "read.php?__output=8&tid=$tid&page=$page${authorid == null ? "" : "&authorid=$authorid"}",
-      );
-      return TopicDetailData.fromJson(response.data!);
-    } catch (err) {
-      rethrow;
-    }
+    return _detailFetcher.fetchTopicDetail(
+      tid: tid,
+      page: page,
+      authorid: authorid,
+    );
   }
 
   @override
   Future<TopicDetailData> getTopicReplies(int? pid) async {
-    try {
-      Response<Map<String, dynamic>> response = await _dio.get(
-        "read.php?__output=8&pid=$pid",
-      );
-      return TopicDetailData.fromJson(response.data!);
-    } catch (err) {
-      rethrow;
-    }
+    return _detailFetcher.fetchTopicReplies(pid: pid);
   }
 
   @override
