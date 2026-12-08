@@ -8,26 +8,7 @@ import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 
-class _RecordingAdapter implements HttpClientAdapter {
-  _RecordingAdapter([this.responder]);
-
-  final List<RequestOptions> requests = [];
-  final ResponseBody Function(RequestOptions options)? responder;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    requests.add(options);
-    return responder?.call(options) ??
-        ResponseBody.fromString('{"data":{}}', 200);
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
+import '../../test_utils/recording_http_client_adapter.dart';
 
 void main() {
   group('isNgaHost', () {
@@ -108,7 +89,7 @@ void main() {
 
   test('interceptor injects cookie, referer, and x-user-agent only for NGA requests', () async {
     final dio = Dio();
-    final adapter = _RecordingAdapter();
+    final adapter = RecordingHttpClientAdapter();
     dio.httpClientAdapter = adapter;
     dio.options.headers['User-Agent'] = 'Nga_Official/90306';
     NgaDioConfigurator(() async => CacheUser('42', 'cid', 'nick', true))
@@ -152,7 +133,7 @@ void main() {
   group('malformed / truncated JSON handling', () {
     test('rejects truncated JSON for guest with login hint instead of leaking String', () async {
       final dio = Dio();
-      dio.httpClientAdapter = _RecordingAdapter(
+      dio.httpClientAdapter = RecordingHttpClientAdapter(
         (_) => ResponseBody.fromString(
           '{"data":{"__R":{"0":{"lou":0,"postdate":"2026',
           200,
@@ -179,7 +160,7 @@ void main() {
       'rejects malformed JSON for logged-in user with parse error',
       () async {
         final dio = Dio();
-        dio.httpClientAdapter = _RecordingAdapter(
+        dio.httpClientAdapter = RecordingHttpClientAdapter(
           (_) => ResponseBody.fromString('{"data":{"broken', 200),
         );
         NgaDioConfigurator(
@@ -206,7 +187,7 @@ void main() {
       'keeps HTML string response for non-JSON endpoints like post.php',
       () async {
         final dio = Dio();
-        dio.httpClientAdapter = _RecordingAdapter(
+        dio.httpClientAdapter = RecordingHttpClientAdapter(
           (_) => ResponseBody.fromBytes(
             gbk.encode('<html><body>发帖成功</body></html>'),
             200,
@@ -228,7 +209,7 @@ void main() {
       // 合法 `\\x`（字面量 \x）与字符串内未转义的 Tab / 换行 + 历史非法 `\x`
       const payload =
           '{"data":{"path":"C:\\\\xampp\\\\bin","raw":"line1\tline2\nend","legacy":"\\x1b"}}';
-      dio.httpClientAdapter = _RecordingAdapter(
+      dio.httpClientAdapter = RecordingHttpClientAdapter(
         (_) => ResponseBody.fromBytes(gbk.encode(payload), 200),
       );
       NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
@@ -247,7 +228,7 @@ void main() {
       () async {
         final dio = Dio();
         var step = 0;
-        dio.httpClientAdapter = _RecordingAdapter((_) {
+        dio.httpClientAdapter = RecordingHttpClientAdapter((_) {
           step++;
           if (step == 1) {
             return ResponseBody.fromString('{"data":{"broken', 200);
@@ -291,7 +272,7 @@ void main() {
       'returns decoded GBK string directly when textResponseKey is enabled',
       () async {
         final dio = Dio();
-        dio.httpClientAdapter = _RecordingAdapter(
+        dio.httpClientAdapter = RecordingHttpClientAdapter(
           (_) => ResponseBody.fromBytes(
             gbk.encode('<html><body>{"not":"parsed"} 网页正文</body></html>'),
             200,

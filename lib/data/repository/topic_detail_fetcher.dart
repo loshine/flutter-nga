@@ -50,9 +50,6 @@ class TopicDetailFetcher {
   TopicFetchStrategy? cachedStrategyFor(String cacheKey) =>
       _preferredStrategyCache[cacheKey];
 
-  @visibleForTesting
-  void clearStrategyCache() => _preferredStrategyCache.clear();
-
   /// 获取帖子详情页数据，支持多 JSON 格式降级与网页 HTML 兜底。
   Future<TopicDetailData> fetchTopicDetail({
     required int tid,
@@ -100,15 +97,13 @@ class TopicDetailFetcher {
         return data;
       } on TopicWebErrorException catch (err) {
         // 网页明确返回了业务错误（如找不到主题/无权限），直接透传，不覆盖为解析失败。
-        final requestOptions = RequestOptions(
-          path: 'read.php?$baseQuery',
-          baseUrl: _dio.options.baseUrl,
-          extra: {NgaDioConfigurator.serverErrorKey: true},
-        );
-        throw DioException(
-          requestOptions: requestOptions,
+        throw NgaDioException(
+          requestOptions: RequestOptions(
+            path: 'read.php?$baseQuery',
+            baseUrl: _dio.options.baseUrl,
+          ),
           error: err.message,
-          type: DioExceptionType.unknown,
+          kind: NgaDioErrorKind.serverError,
         );
       } catch (err, stackTrace) {
         if (!_shouldFallback(err)) {
@@ -228,16 +223,12 @@ class TopicDetailFetcher {
       case TopicFetchStrategy.verboseJson:
       case TopicFetchStrategy.legacyJs:
         if (!isCustomUa) {
-          final wpUa = UserAgentPresets.windowsPhone.userAgent;
-          headers['User-Agent'] = wpUa;
-          headers['X-User-Agent'] = wpUa;
+          headers['User-Agent'] = UserAgentPresets.windowsPhone.userAgent;
         }
       case TopicFetchStrategy.webHtml:
         extra[NgaDioConfigurator.textResponseKey] = true;
         if (!isCustomUa) {
-          final desktopUa = UserAgentPresets.desktop.userAgent;
-          headers['User-Agent'] = desktopUa;
-          headers['X-User-Agent'] = desktopUa;
+          headers['User-Agent'] = UserAgentPresets.desktop.userAgent;
         }
     }
 

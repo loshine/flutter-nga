@@ -47,60 +47,52 @@ class User {
 
   factory User.fromJson(Map<String, dynamic> map) {
     dynamic rawAvatar = map["avatar"];
-    String? avatar;
     List<String?> avatarList = [];
-    if (rawAvatar != null) {
-      if (rawAvatar is String) {
-        avatar = rawAvatar;
-        avatarList.add(rawAvatar);
-      } else if (rawAvatar is List) {
-        for (final item in rawAvatar) {
-          if (item is String) {
-            avatarList.add(item);
-          } else if (item is Map) {
-            final url = item[0]?.toString() ?? item["0"]?.toString();
-            if (url != null) avatarList.add(url);
-          }
+    if (rawAvatar is String) {
+      avatarList.add(rawAvatar);
+    } else if (rawAvatar is List) {
+      for (final item in rawAvatar) {
+        final url = _extractAvatarItem(item);
+        if (url != null) avatarList.add(url);
+      }
+    } else if (rawAvatar is Map) {
+      final size = asJsonInt(rawAvatar["l"]);
+      if (size != null) {
+        for (int i = 0; i < size; i++) {
+          avatarList.add(_extractAvatarItem(rawAvatar["$i"]));
         }
-        avatar = avatarList.isNotEmpty ? avatarList[0] : null;
-      } else if (rawAvatar is Map) {
-        final size = _asUserInt(rawAvatar["l"]);
-        if (size != null) {
-          for (int i = 0; i < size; i++) {
-            final item = rawAvatar["$i"];
-            if (item is String) {
-              avatarList.add(item);
-            } else if (item is Map) {
-              avatarList.add(item[0]?.toString() ?? item["0"]?.toString());
-            }
-          }
-        }
-        avatar = avatarList.isNotEmpty ? avatarList[0] : null;
       }
     }
+    final avatar = avatarList.isNotEmpty ? avatarList[0] : null;
     return User(
-      uid: _asUserInt(map["uid"]),
+      uid: asJsonInt(map["uid"]),
       username: map["username"]?.toString(),
       // 可能是int
-      credit: _asUserInt(map["credit"]),
+      credit: asJsonInt(map["credit"]),
       medal: map["medal"]?.toString(),
       reputation: map["reputation"]?.toString(),
-      groupId: _asUserInt(map["groupid"]),
-      memberId: _asUserInt(map["memberid"]),
+      groupId: asJsonInt(map["groupid"]),
+      memberId: asJsonInt(map["memberid"]),
       avatar: avatar,
       avatarList: avatarList,
-      yz: _asUserInt(map["yz"]),
+      yz: asJsonInt(map["yz"]),
       site: map["site"]?.toString(),
       honor: map["honor"]?.toString(),
-      regDate: _asUserInt(map["regdate"]),
+      regDate: asJsonInt(map["regdate"]),
       muteTime: map["mute_time"]?.toString(),
-      postNum: _asUserInt(map["postnum"]),
-      rvrc: _asUserInt(map["rvrc"]),
-      money: _asUserInt(map["money"]),
-      thisVisit: _asUserInt(map["thisvisit"]),
+      postNum: asJsonInt(map["postnum"]),
+      rvrc: asJsonInt(map["rvrc"]),
+      money: asJsonInt(map["money"]),
+      thisVisit: asJsonInt(map["thisvisit"]),
       signature: map["signature"]?.toString(),
-      bitData: _asUserInt(map["bit_data"]),
+      bitData: asJsonInt(map["bit_data"]),
     );
+  }
+
+  static String? _extractAvatarItem(dynamic item) {
+    if (item is String) return item;
+    if (item is Map) return item[0]?.toString() ?? item["0"]?.toString();
+    return null;
   }
 
   String getShowReputation() {
@@ -207,17 +199,10 @@ class ForumReputation {
 
   factory ForumReputation.fromJson(Map map) {
     return ForumReputation(
-      id: _asUserInt(map['id']),
+      id: asJsonInt(map['id']),
       name: map['0']?.toString(),
-      value: _asUserInt(map['1']),
+      value: asJsonInt(map['1']),
       description: map['2']?.toString(),
     );
   }
-}
-
-int? _asUserInt(dynamic value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value);
-  return null;
 }

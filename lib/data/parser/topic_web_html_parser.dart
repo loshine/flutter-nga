@@ -5,7 +5,6 @@ import 'package:html/parser.dart' as html_parser;
 
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
-import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/json_cast.dart';
 
@@ -26,16 +25,19 @@ class TopicWebErrorException implements Exception {
 /// 用作 JSON 接口（`__output=8` / `__output=11` / `lite=js`）均因风控或截断
 /// 解析失败时的最终兜底通道。
 class TopicWebHtmlParser {
-  static final _msgCodePattern = RegExp(
-    r'<!--msgcodestart-->([\s\S]*?)<!--msgcodeend-->',
+  /// NGA 网页版错误/提示页共用标记正则。
+  static final msgCodePattern = RegExp(
+    r'<!--msgcodestart-->\s*(-?\d+)\s*<!--msgcodeend-->',
     caseSensitive: false,
   );
-  static final _msgInfoPattern = RegExp(
+  static final msgInfoPattern = RegExp(
     r'<!--msginfostart-->([\s\S]*?)<!--msginfoend-->',
     caseSensitive: false,
   );
-  static final _htmlTagPattern = RegExp(r'<!--[\s\S]*?-->|<[^>]+>');
+  static final htmlCommentOrTagPattern = RegExp(r'<!--[\s\S]*?-->|<[^>]+>');
+
   static final _brTagPattern = RegExp(r'<br\s*/?>', caseSensitive: false);
+  static final _whitespacePattern = RegExp(r'\s+');
   static final _currentFidPattern = RegExp(r'__CURRENT_FID\s*=\s*(-?\d+)');
   static final _currentTidPattern = RegExp(r'__CURRENT_TID\s*=\s*(\d+)');
   static final _currentPagePattern = RegExp(r'__CURRENT_PAGE\s*=\s*(\d+)');
@@ -63,7 +65,7 @@ class TopicWebHtmlParser {
       throw webError;
     }
 
-    final document = html_parser.parse(html);
+    // 先校验内联楼层元数据，避免在防爬页或截断 HTML 上浪费全量 DOM 构建。
     final procEntries = _parsePostProcs(html);
     if (procEntries.isEmpty) {
       throw const FormatException('网页版帖子缺少楼层元数据');
@@ -71,9 +73,8 @@ class TopicWebHtmlParser {
 
     final pageMeta = _parsePageMeta(html);
     final defaults = _parsePostDefaults(html);
-    final alerts = _parseAlertInfos(html);
-    final attachmentsByKey = _parseAttachments(html);
     final usersPayload = _parseUsersPayload(html);
+    final document = html_parser.parse(html);
 
     final fid = defaults?.fid ?? pageMeta.fid;
     final tid = defaults?.tid ?? pageMeta.tid;
@@ -83,27 +84,36 @@ class TopicWebHtmlParser {
         actualPage != null &&
         actualPage < requestedPage;
 
-    final hotReplyPids = _extractHotReplyPids(document, procEntries);
-    final commentIdsByFloor = _extractCommentIdsByFloor(document);
-    final allCommentIds = <String>{
-      for (final ids in commentIdsByFloor.values) ...ids,
-    };
-
-    final procByKey = <String, _PostProcMeta>{
-      for (final entry in procEntries) entry.key: entry,
-    };
+    // 单遍遍历 DOM 构建 ID 索引，避免在楼层/贴条循环中重复 O(N) 全树查找。
+    final domIndex = _buildDomIndex(document);
+    final hotReplyPids = _extractHotReplyPids(
+      domIndex.elementsById['hightlight_for_0'],
+      procEntries,
+    );
 
     final replyMap = <String, Reply>{};
     if (!pageOverflow) {
+      final alerts = _parseAlertInfos(html);
+      final attachmentsByKey = _parseAttachments(html);
+      final commentIdsByFloor = _extractCommentIdsByFloor(
+        domIndex.commentContainersByFloor,
+      );
+      final allCommentIds = <String>{
+        for (final ids in commentIdsByFloor.values) ...ids,
+      };
+      final procByKey = <String, _PostProcMeta>{
+        for (final entry in procEntries) entry.key: entry,
+      };
+
       var index = 0;
       for (final proc in procEntries) {
         final floor = int.tryParse(proc.key);
         if (floor == null || allCommentIds.contains(proc.key)) {
           continue;
         }
-        final contentEl = document.getElementById('postcontent${proc.key}');
-        final subjectEl = document.getElementById('postsubject${proc.key}');
-        final dateEl = document.getElementById('postdate${proc.key}');
+        final contentEl = domIndex.elementsById['postcontent${proc.key}'];
+        final subjectEl = domIndex.elementsById['postsubject${proc.key}'];
+        final dateEl = domIndex.elementsById['postdate${proc.key}'];
         if (contentEl == null && subjectEl == null && dateEl == null) {
           continue;
         }
@@ -111,7 +121,7 @@ class TopicWebHtmlParser {
         final comments = <Reply>[];
         for (final commentKey in commentIdsByFloor[proc.key] ?? const []) {
           final commentReply = _buildCommentReply(
-            document: document,
+            elementsById: domIndex.elementsById,
             commentKey: commentKey,
             proc: procByKey[commentKey],
             fid: fid,
@@ -122,7 +132,7 @@ class TopicWebHtmlParser {
           }
         }
 
-        final reply = Reply(
+        replyMap['$index'] = Reply(
           content: _normalizePostHtml(contentEl?.innerHtml ?? ''),
           alterInfo: alerts[proc.key],
           tid: tid,
@@ -141,7 +151,6 @@ class TopicWebHtmlParser {
           commentList: comments,
           attachmentList: attachmentsByKey['postattach${proc.key}'] ?? const [],
         );
-        replyMap['$index'] = reply;
         index++;
       }
     }
@@ -194,15 +203,46 @@ class TopicWebHtmlParser {
     );
   }
 
+  static _DomIndex _buildDomIndex(dom.Document document) {
+    final elementsById = <String, dom.Element>{};
+    final commentContainersByFloor = <String, dom.Element>{};
+
+    void visit(dom.Node node) {
+      for (final child in node.nodes) {
+        if (child is dom.Element) {
+          final id = child.id;
+          if (id.isNotEmpty) {
+            elementsById.putIfAbsent(id, () => child);
+            if (id.startsWith('comment_for_')) {
+              final floorKey = id.substring('comment_for_'.length);
+              if (floorKey.isNotEmpty) {
+                commentContainersByFloor.putIfAbsent(floorKey, () => child);
+              }
+            }
+          }
+          if (child.nodes.isNotEmpty) {
+            visit(child);
+          }
+        }
+      }
+    }
+
+    visit(document);
+    return _DomIndex(
+      elementsById: elementsById,
+      commentContainersByFloor: commentContainersByFloor,
+    );
+  }
+
   static TopicWebErrorException? _detectWebError(String html) {
-    final codeMatch = _msgCodePattern.firstMatch(html);
+    final codeMatch = msgCodePattern.firstMatch(html);
     if (codeMatch == null) return null;
     final code = codeMatch.group(1)?.trim() ?? '';
     if (code.isEmpty) return null;
 
-    for (final match in _msgInfoPattern.allMatches(html)) {
+    for (final match in msgInfoPattern.allMatches(html)) {
       final raw = match.group(1) ?? '';
-      final cleaned = _cleanText(raw.replaceAll(_htmlTagPattern, ' '));
+      final cleaned = _cleanText(raw.replaceAll(htmlCommentOrTagPattern, ' '));
       if (cleaned.isNotEmpty) {
         return TopicWebErrorException(code: code, message: cleaned);
       }
@@ -224,9 +264,9 @@ class TopicWebHtmlParser {
       if (block != null) {
         final decoded = _tryDecodeJsObject(block);
         if (decoded is Map) {
-          totalPages = _asInt(decoded['1']) ?? totalPages;
-          page = _asInt(decoded['2']) ?? page;
-          rowsPerPage = _asInt(decoded['3']) ?? rowsPerPage;
+          totalPages = asJsonInt(decoded['1']) ?? totalPages;
+          page = asJsonInt(decoded['2']) ?? page;
+          rowsPerPage = asJsonInt(decoded['3']) ?? rowsPerPage;
         }
       }
     }
@@ -243,12 +283,8 @@ class TopicWebHtmlParser {
   static _PostDefaults? _parsePostDefaults(String html) {
     final match = _setDefaultPattern.firstMatch(html);
     if (match == null) return null;
-    final openParen = html.indexOf('(', match.start);
-    final block = _extractBalancedBlock(html, openParen, '(', ')');
-    if (block == null || block.length < 2) return null;
-
-    final args = _splitJsArgs(block.substring(1, block.length - 1));
-    if (args.length < 7) return null;
+    final args = _extractCallArgs(html, match.start);
+    if (args == null || args.length < 7) return null;
 
     return _PostDefaults(
       fid: _parseJsInt(args[0]),
@@ -260,87 +296,40 @@ class TopicWebHtmlParser {
     );
   }
 
-  static _UsersPayload _parseUsersPayload(String html) {
+  static TopicUsersPayload _parseUsersPayload(String html) {
     final match = _userInfoPattern.firstMatch(html);
-    if (match == null) return const _UsersPayload();
+    if (match == null) return const TopicUsersPayload();
 
+    // 直接跳过 `(` 后的空白定位 `{`，避免对整段用户 JSON 做二次扫描与复制。
     final openParen = html.indexOf('(', match.start);
-    final block = _extractBalancedBlock(html, openParen, '(', ')');
-    if (block == null) return const _UsersPayload();
-
-    final openBrace = block.indexOf('{');
-    if (openBrace < 0) return const _UsersPayload();
-    final objectBlock = _extractBalancedBlock(block, openBrace, '{', '}');
-    if (objectBlock == null) return const _UsersPayload();
-
-    final decoded = _tryDecodeJsObject(objectBlock);
-    if (decoded is! Map) return const _UsersPayload();
-
-    final rawMap = Map<String, dynamic>.from(decoded);
-    final users = <String, User>{};
-    final groups = <String, Group>{};
-    final medals = <String, Medal>{};
-    final reputations = <String, Reputation>{};
-
-    for (final entry in rawMap.entries) {
-      final uidKey = int.tryParse(entry.key);
-      if (uidKey == null) {
-        if (entry.key == '__GROUPS') {
-          final map = asJsonIndexedMapOrNull(entry.value, 'web.__U.__GROUPS');
-          map?.forEach((k, v) {
-            if (v is Map || v is List) {
-              groups[k] = Group.fromJson(
-                asJsonIndexedMap(v, 'web.__U.__GROUPS.$k'),
-              );
-            }
-          });
-        } else if (entry.key == '__MEDALS') {
-          final map = asJsonIndexedMapOrNull(entry.value, 'web.__U.__MEDALS');
-          map?.forEach((k, v) {
-            if (v is Map || v is List) {
-              medals[k] = Medal.fromJson(
-                asJsonIndexedMap(v, 'web.__U.__MEDALS.$k'),
-              );
-            }
-          });
-        } else if (entry.key == '__REPUTATIONS') {
-          final map = asJsonIndexedMapOrNull(
-            entry.value,
-            'web.__U.__REPUTATIONS',
-          );
-          map?.forEach((k, v) {
-            if (v is Map || v is List) {
-              reputations[k] = Reputation.fromJson(
-                asJsonIndexedMap(v, 'web.__U.__REPUTATIONS.$k'),
-              );
-            }
-          });
-        }
-      } else if (entry.value is Map) {
-        final user = User.fromJson(Map<String, dynamic>.from(entry.value));
-        if (user.uid != uidKey) {
-          user.uid = uidKey;
-        }
-        users[entry.key] = user;
-      }
+    if (openParen < 0) return const TopicUsersPayload();
+    var cursor = openParen + 1;
+    while (cursor < html.length && html.codeUnitAt(cursor) <= 0x20) {
+      cursor++;
+    }
+    if (cursor >= html.length || html.codeUnitAt(cursor) != 0x7B) {
+      return const TopicUsersPayload();
     }
 
-    return _UsersPayload(
-      users: users,
-      groups: groups,
-      medals: medals,
-      reputations: reputations,
+    final objectBlock = _extractBalancedBlock(html, cursor, '{', '}');
+    if (objectBlock == null) return const TopicUsersPayload();
+
+    final decoded = _tryDecodeJsObject(objectBlock);
+    if (decoded is! Map) return const TopicUsersPayload();
+
+    final rawMap = decoded is Map<String, dynamic>
+        ? decoded
+        : Map<String, dynamic>.from(decoded);
+    return TopicUsersPayload.fromJson(
+      rawMap,
+      pathPrefix: 'web.__U',
+      lenient: true,
     );
   }
 
   static List<_PostProcMeta> _parsePostProcs(String html) {
     final result = <_PostProcMeta>[];
-    for (final match in _postProcPattern.allMatches(html)) {
-      final openParen = html.indexOf('(', match.start);
-      final block = _extractBalancedBlock(html, openParen, '(', ')');
-      if (block == null || block.length < 2) continue;
-
-      final args = _splitJsArgs(block.substring(1, block.length - 1));
+    for (final args in _allCallArgs(html, _postProcPattern)) {
       if (args.length < 16) continue;
 
       final key = _decodeJsStringOrRaw(args[0]);
@@ -377,11 +366,7 @@ class TopicWebHtmlParser {
 
   static Map<String, String> _parseAlertInfos(String html) {
     final result = <String, String>{};
-    for (final match in _alertInfoPattern.allMatches(html)) {
-      final openParen = html.indexOf('(', match.start);
-      final block = _extractBalancedBlock(html, openParen, '(', ')');
-      if (block == null || block.length < 2) continue;
-      final args = _splitJsArgs(block.substring(1, block.length - 1));
+    for (final args in _allCallArgs(html, _alertInfoPattern)) {
       if (args.length < 2) continue;
       final info = _decodeJsStringOrRaw(args[0]).trim();
       final target = _decodeJsStringOrRaw(args[1]).trim();
@@ -396,11 +381,7 @@ class TopicWebHtmlParser {
 
   static Map<String, List<Attachment>> _parseAttachments(String html) {
     final result = <String, List<Attachment>>{};
-    for (final match in _attachLoadPattern.allMatches(html)) {
-      final openParen = html.indexOf('(', match.start);
-      final block = _extractBalancedBlock(html, openParen, '(', ')');
-      if (block == null || block.length < 2) continue;
-      final args = _splitJsArgs(block.substring(1, block.length - 1));
+    for (final args in _allCallArgs(html, _attachLoadPattern)) {
       if (args.length < 3) continue;
 
       final containerId = _decodeJsStringOrRaw(args[0]).trim();
@@ -412,37 +393,10 @@ class TopicWebHtmlParser {
       final attachments = <Attachment>[];
       for (final item in rawItems) {
         if (item is! Map) continue;
-        final map = Map<String, dynamic>.from(item);
-        final attachUrl =
-            map['attachurl']?.toString() ?? map['url']?.toString();
-        final name = map['name']?.toString();
-        String? path = map['path']?.toString();
-        if ((path == null || path.isEmpty) && attachUrl != null) {
-          final slashIndex = attachUrl.lastIndexOf('/');
-          if (slashIndex > 0) {
-            path = attachUrl.substring(0, slashIndex);
-          }
-        }
-        String? ext = map['ext']?.toString();
-        if ((ext == null || ext.isEmpty) && name != null) {
-          final dotIndex = name.lastIndexOf('.');
-          if (dotIndex > 0 && dotIndex + 1 < name.length) {
-            ext = name.substring(dotIndex + 1);
-          }
-        }
-        attachments.add(
-          Attachment(
-            attachUrl: attachUrl,
-            size: _asInt(map['size']),
-            type: map['type']?.toString(),
-            urlUtf8OrgName: map['url_utf8_org_name']?.toString(),
-            dscp: map['dscp']?.toString(),
-            path: path,
-            name: name,
-            ext: ext,
-            thumb: map['thumb'],
-          ),
-        );
+        final map = item is Map<String, dynamic>
+            ? item
+            : Map<String, dynamic>.from(item);
+        attachments.add(Attachment.fromJson(map));
       }
       if (attachments.isNotEmpty) {
         result[containerId] = attachments;
@@ -452,13 +406,12 @@ class TopicWebHtmlParser {
   }
 
   static List<int> _extractHotReplyPids(
-    dom.Document document,
+    dom.Element? highlight,
     List<_PostProcMeta> procs,
   ) {
     final pids = <int>[];
     final seen = <int>{};
 
-    final highlight = document.getElementById('hightlight_for_0');
     if (highlight != null) {
       for (final el in highlight.querySelectorAll('[id^="postcomment__"]')) {
         final suffix = el.id.substring('postcomment__'.length);
@@ -484,17 +437,14 @@ class TopicWebHtmlParser {
   }
 
   static Map<String, List<String>> _extractCommentIdsByFloor(
-    dom.Document document,
+    Map<String, dom.Element> containersByFloor,
   ) {
     final result = <String, List<String>>{};
-    for (final container in document.querySelectorAll('[id^="comment_for_"]')) {
-      final floorKey = container.id.substring('comment_for_'.length);
-      if (floorKey.isEmpty) continue;
+    for (final entry in containersByFloor.entries) {
       final commentKeys = <String>[];
-      for (final el in container.querySelectorAll('[id^="postcomment"]')) {
+      for (final el in entry.value.querySelectorAll('[id^="postcomment"]')) {
         final id = el.id;
-        if (!id.startsWith('postcomment') ||
-            id.startsWith('postcommentcontainer') ||
+        if (id.startsWith('postcommentcontainer') ||
             id.startsWith('postcommentsubject') ||
             id.startsWith('postcommentcontentandsubject')) {
           continue;
@@ -505,23 +455,23 @@ class TopicWebHtmlParser {
         }
       }
       if (commentKeys.isNotEmpty) {
-        result[floorKey] = commentKeys;
+        result[entry.key] = commentKeys;
       }
     }
     return result;
   }
 
   static Reply? _buildCommentReply({
-    required dom.Document document,
+    required Map<String, dom.Element> elementsById,
     required String commentKey,
     required _PostProcMeta? proc,
     required int? fid,
     required int? tid,
   }) {
-    final contentEl = document.getElementById('postcomment$commentKey');
+    final contentEl = elementsById['postcomment$commentKey'];
     if (contentEl == null) return null;
-    final subjectEl = document.getElementById('postcommentsubject$commentKey');
-    final infoEl = document.getElementById('commentInfo$commentKey');
+    final subjectEl = elementsById['postcommentsubject$commentKey'];
+    final infoEl = elementsById['commentInfo$commentKey'];
     final dateEl = infoEl?.querySelector('span[title="reply time"]');
 
     return Reply(
@@ -583,19 +533,16 @@ class TopicWebHtmlParser {
   }
 
   static String _cleanText(String raw) {
-    return code_utils.unescapeHtml(raw).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (raw.isEmpty) return '';
+    return code_utils
+        .unescapeHtml(raw)
+        .replaceAll(_whitespacePattern, ' ')
+        .trim();
   }
 
   static int? _firstInt(RegExp pattern, String source) {
     final match = pattern.firstMatch(source);
     return match == null ? null : int.tryParse(match.group(1) ?? '');
-  }
-
-  static int? _asInt(dynamic value) {
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    if (value is String) return int.tryParse(value.trim());
-    return null;
   }
 
   static int? _parseJsInt(String token) {
@@ -604,6 +551,26 @@ class TopicWebHtmlParser {
       return null;
     }
     return int.tryParse(decoded);
+  }
+
+  static Iterable<List<String>> _allCallArgs(
+    String source,
+    RegExp pattern,
+  ) sync* {
+    for (final match in pattern.allMatches(source)) {
+      final args = _extractCallArgs(source, match.start);
+      if (args != null) {
+        yield args;
+      }
+    }
+  }
+
+  static List<String>? _extractCallArgs(String source, int matchStart) {
+    final openParen = source.indexOf('(', matchStart);
+    if (openParen < 0) return null;
+    final block = _extractBalancedBlock(source, openParen, '(', ')');
+    if (block == null || block.length < 2) return null;
+    return _splitJsArgs(block.substring(1, block.length - 1));
   }
 
   /// 从 [startIndex] 处的开括号开始，扫描与之匹配的闭括号，自动跳过字符串字面量。
@@ -715,11 +682,13 @@ class TopicWebHtmlParser {
   }
 
   static String _unescapeJsString(String raw) {
+    if (!raw.contains(r'\')) return raw;
+
     final buffer = StringBuffer();
     for (var i = 0; i < raw.length; i++) {
-      final ch = raw[i];
-      if (ch != r'\' || i + 1 >= raw.length) {
-        buffer.write(ch);
+      final code = raw.codeUnitAt(i);
+      if (code != 0x5C || i + 1 >= raw.length) {
+        buffer.writeCharCode(code);
         continue;
       }
       final next = raw[++i];
@@ -745,9 +714,9 @@ class TopicWebHtmlParser {
         case 'u':
           if (i + 4 < raw.length) {
             final hex = raw.substring(i + 1, i + 5);
-            final code = int.tryParse(hex, radix: 16);
-            if (code != null) {
-              buffer.writeCharCode(code);
+            final parsed = int.tryParse(hex, radix: 16);
+            if (parsed != null) {
+              buffer.writeCharCode(parsed);
               i += 4;
               break;
             }
@@ -756,9 +725,9 @@ class TopicWebHtmlParser {
         case 'x':
           if (i + 2 < raw.length) {
             final hex = raw.substring(i + 1, i + 3);
-            final code = int.tryParse(hex, radix: 16);
-            if (code != null) {
-              buffer.writeCharCode(code);
+            final parsed = int.tryParse(hex, radix: 16);
+            if (parsed != null) {
+              buffer.writeCharCode(parsed);
               i += 2;
               break;
             }
@@ -878,6 +847,16 @@ class TopicWebHtmlParser {
   }
 }
 
+class _DomIndex {
+  const _DomIndex({
+    required this.elementsById,
+    required this.commentContainersByFloor,
+  });
+
+  final Map<String, dom.Element> elementsById;
+  final Map<String, dom.Element> commentContainersByFloor;
+}
+
 class _PageMeta {
   const _PageMeta({
     this.fid,
@@ -934,18 +913,4 @@ class _PostProcMeta {
   final int score;
   final int? score2;
   final int? contentLength;
-}
-
-class _UsersPayload {
-  const _UsersPayload({
-    this.users = const {},
-    this.groups = const {},
-    this.medals = const {},
-    this.reputations = const {},
-  });
-
-  final Map<String, User> users;
-  final Map<String, Group> groups;
-  final Map<String, Medal> medals;
-  final Map<String, Reputation> reputations;
 }

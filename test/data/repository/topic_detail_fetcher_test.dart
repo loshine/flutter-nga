@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
 import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,25 +7,7 @@ import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/entity/user_agent_config.dart';
 import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 
-class _ScriptedAdapter implements HttpClientAdapter {
-  _ScriptedAdapter(this._handler);
-
-  final ResponseBody Function(RequestOptions options) _handler;
-  final List<RequestOptions> requests = [];
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    requests.add(options);
-    return _handler(options);
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
+import '../../test_utils/recording_http_client_adapter.dart';
 
 String _validOutput8Json({String subject = '测试标题', int pid = 1001}) =>
     '{"data":{"__U":{"1":{"uid":1,"username":"tester"}},"__R":{"0":{"pid":$pid,"lou":0,"authorid":1,"content":"hello","score":1,"postdate":"2026-01-01 00:00","postdatetimestamp":1700000000}},"__T":{"tid":42,"fid":7,"authorid":1,"author":"tester","subject":"$subject","replies":1},"__ROWS":2,"__R__ROWS":1,"__R__ROWS_PAGE":20}}';
@@ -62,7 +42,7 @@ commonui.postArg.proc( 0, $('postcontainer0'),$('postsubject0'),$('postcontent0'
 ''';
 
 Dio _createDio(
-  _ScriptedAdapter adapter, {
+  RecordingHttpClientAdapter adapter, {
   CacheUser? user,
   String ua = 'Nga_Official/90306',
 }) {
@@ -78,7 +58,7 @@ void main() {
   group('TopicDetailFetcher', () {
     test('retries with Windows Phone UA and resets connection on truncated __output=8, then caches strategy', () async {
       var resets = 0;
-      final adapter = _ScriptedAdapter((options) {
+      final adapter = RecordingHttpClientAdapter((options) {
         if (options.headers['User-Agent'] ==
             UserAgentPresets.windowsPhone.userAgent) {
           return ResponseBody.fromBytes(gbk.encode(_validOutput8Json()), 200);
@@ -104,6 +84,10 @@ void main() {
         UserAgentPresets.windowsPhone.userAgent,
       );
       expect(
+        adapter.requests[1].headers['X-User-Agent'],
+        UserAgentPresets.windowsPhone.userAgent,
+      );
+      expect(
         fetcher.cachedStrategyFor('tid:42'),
         TopicFetchStrategy.compactJsonWindowsPhoneUa,
       );
@@ -120,7 +104,7 @@ void main() {
 
     test('falls back to __output=11 (List __R / attachs / comment) when __output=8 fails', () async {
       var resets = 0;
-      final adapter = _ScriptedAdapter((options) {
+      final adapter = RecordingHttpClientAdapter((options) {
         if (options.uri.toString().contains('__output=11')) {
           return ResponseBody.fromBytes(gbk.encode(_validOutput11Json()), 200);
         }
@@ -147,7 +131,7 @@ void main() {
     test(
       'falls back to lite=js when __output=8 and __output=11 both fail',
       () async {
-        final adapter = _ScriptedAdapter((options) {
+        final adapter = RecordingHttpClientAdapter((options) {
           if (options.uri.toString().contains('lite=js')) {
             return ResponseBody.fromBytes(
               gbk.encode(_validLegacyJsJson()),
@@ -175,7 +159,7 @@ void main() {
     test(
       'falls back to web HTML parsing when all JSON endpoints fail',
       () async {
-        final adapter = _ScriptedAdapter((options) {
+        final adapter = RecordingHttpClientAdapter((options) {
           final uri = options.uri.toString();
           if (uri.contains('__output=') || uri.contains('lite=js')) {
             return ResponseBody.fromString('{"data":{"truncated', 200);
@@ -201,7 +185,7 @@ void main() {
     );
 
     test('does not retry on explicit NGA server error JSON', () async {
-      final adapter = _ScriptedAdapter(
+      final adapter = RecordingHttpClientAdapter(
         (_) =>
             ResponseBody.fromBytes(gbk.encode('{"error":{"0":"找不到主题"}}'), 200),
       );
@@ -221,7 +205,7 @@ void main() {
     test(
       'surfaces explicit web HTML error instead of generic parse error',
       () async {
-        final adapter = _ScriptedAdapter((options) {
+        final adapter = RecordingHttpClientAdapter((options) {
           final uri = options.uri.toString();
           if (uri.contains('__output=') || uri.contains('lite=js')) {
             return ResponseBody.fromString('{"data":{"truncated', 200);
@@ -248,7 +232,7 @@ void main() {
 
     test('preserves custom user-agent when custom mode is enabled', () async {
       const customUa = 'MyCustomUA/1.0';
-      final adapter = _ScriptedAdapter((options) {
+      final adapter = RecordingHttpClientAdapter((options) {
         if (options.uri.toString().contains('__output=11')) {
           return ResponseBody.fromBytes(gbk.encode(_validOutput11Json()), 200);
         }
@@ -274,7 +258,7 @@ void main() {
     });
 
     test('preserves guest login hint error when all fallbacks fail', () async {
-      final adapter = _ScriptedAdapter(
+      final adapter = RecordingHttpClientAdapter(
         (_) => ResponseBody.fromString('{"data":{"truncated', 200),
       );
       final dio = _createDio(adapter, user: null);
@@ -293,7 +277,7 @@ void main() {
     });
 
     test('supports full fallback chain for fetchTopicReplies(pid)', () async {
-      final adapter = _ScriptedAdapter((options) {
+      final adapter = RecordingHttpClientAdapter((options) {
         final uri = options.uri.toString();
         if (uri.contains('__output=') || uri.contains('lite=js')) {
           return ResponseBody.fromString('', 403);

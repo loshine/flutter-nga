@@ -11,6 +11,28 @@ import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 
+/// NGA 请求层区分响应解析失败与服务端明确业务错误的类型枚举。
+enum NgaDioErrorKind {
+  /// 响应期望为 JSON 但解析失败（截断/脏数据/非 JSON 页面），可触发降级重试。
+  parseFailure,
+
+  /// 服务端明确返回了业务错误（`__MESSAGE` / `error` / 网页错误页），不应重试。
+  serverError,
+}
+
+/// 携带 [NgaDioErrorKind] 分类信息的 [DioException]，供调用方精准决定是否重试。
+class NgaDioException extends DioException {
+  NgaDioException({
+    required super.requestOptions,
+    required this.kind,
+    super.response,
+    super.error,
+    super.type = DioExceptionType.unknown,
+  });
+
+  final NgaDioErrorKind kind;
+}
+
 class NgaDioConfigurator {
   /// [enableLogging] 默认仅在 debug 构建开启：PrettyDioLogger 会把请求头
   /// （含 uid/cid 登录 Cookie）打印到 logcat / 系统日志，release 下必须关闭。
@@ -24,27 +46,16 @@ class NgaDioConfigurator {
   /// 跳过 JSON 清洗与解析，直接返回原始文本（用于网页 HTML 兜底解析）。
   static const String textResponseKey = 'nga_text_response';
 
-  /// 响应期望为 JSON 但解析失败（截断/脏数据/非 JSON 页面）时在
-  /// [RequestOptions.extra] 中置为 true，供调用方触发降级重试。
-  static const String parseFailureKey = 'nga_parse_failure';
-
-  /// 响应疑似为被截断的 JSON 时在 [RequestOptions.extra] 中置为 true。
-  static const String truncatedResponseKey = 'nga_truncated_response';
-
-  /// 服务端明确返回了业务错误（`__MESSAGE` 或 `error`）时在
-  /// [RequestOptions.extra] 中置为 true，调用方不应将其当作解析失败重试。
-  static const String serverErrorKey = 'nga_server_error';
-
   /// 判断一个错误是否由 JSON 响应解析失败/截断引起。
   static bool isParseFailure(Object error) {
-    return error is DioException &&
-        error.requestOptions.extra[parseFailureKey] == true;
+    return error is NgaDioException &&
+        error.kind == NgaDioErrorKind.parseFailure;
   }
 
   /// 判断一个错误是否是服务端明确返回的业务错误。
   static bool isExplicitServerError(Object error) {
-    return error is DioException &&
-        error.requestOptions.extra[serverErrorKey] == true;
+    return error is NgaDioException &&
+        error.kind == NgaDioErrorKind.serverError;
   }
 
   final Future<CacheUser?> Function() _loadDefaultUser;
@@ -77,38 +88,29 @@ class NgaDioConfigurator {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
+    // Dio 的 RequestOptions.headers 内部使用 caseInsensitiveKeyMap，可直接 O(1) 访问。
     if (shouldAttachLoginCookie(options)) {
-      if (_findHeader(options.headers, 'Cookie') == null) {
+      if (options.headers['Cookie'] == null) {
         final user = await _loadDefaultUser();
         if (user != null) {
-          options.headers["Cookie"] =
-              "$TAG_UID=${user.uid};$TAG_CID=${user.cid}";
+          options.headers['Cookie'] =
+              '$TAG_UID=${user.uid};$TAG_CID=${user.cid}';
         }
       }
-      if (_findHeader(options.headers, 'Referer') == null) {
+      if (options.headers['Referer'] == null) {
         final referer = _resolveReferer(options);
         if (referer.isNotEmpty) {
-          options.headers["Referer"] = referer;
+          options.headers['Referer'] = referer;
         }
       }
-      if (_findHeader(options.headers, 'X-User-Agent') == null) {
-        final ua = _findHeader(options.headers, 'User-Agent')?.toString();
+      if (options.headers['X-User-Agent'] == null) {
+        final ua = options.headers['User-Agent']?.toString();
         if (ua != null && ua.isNotEmpty) {
-          options.headers["X-User-Agent"] = ua;
+          options.headers['X-User-Agent'] = ua;
         }
       }
     }
     handler.next(options);
-  }
-
-  static Object? _findHeader(Map<String, dynamic> headers, String name) {
-    final target = name.toLowerCase();
-    for (final entry in headers.entries) {
-      if (entry.key.toLowerCase() == target) {
-        return entry.value;
-      }
-    }
-    return null;
   }
 
   static String _resolveReferer(RequestOptions options) {
@@ -157,19 +159,17 @@ class NgaDioConfigurator {
     if (map == null) {
       if (_expectsJsonResponse(response.requestOptions, responseBody)) {
         final hasLoginCookie =
-            _findHeader(response.requestOptions.headers, 'Cookie') != null;
+            response.requestOptions.headers['Cookie'] != null;
         final isTruncated = _looksLikeTruncatedJson(responseBody);
-        response.requestOptions.extra[parseFailureKey] = true;
-        response.requestOptions.extra[truncatedResponseKey] = isTruncated;
         final message = isTruncated && !hasLoginCookie
             ? "未登录时服务端返回数据不完整，请登录后重试"
             : "服务端返回数据解析失败，请稍后重试";
         handler.reject(
-          DioException(
+          NgaDioException(
             requestOptions: response.requestOptions,
             response: response,
             error: message,
-            type: DioExceptionType.unknown,
+            kind: NgaDioErrorKind.parseFailure,
           ),
         );
         return;
@@ -232,10 +232,19 @@ class NgaDioConfigurator {
   /// 判断请求/响应是否期望为 JSON 结构（避免把损坏的 JSON 字符串交给
   /// 期望 `Map<String, dynamic>` 的业务层而触发类型转换异常）。
   bool _expectsJsonResponse(RequestOptions options, String responseBody) {
-    final uri = options.uri.toString();
-    if (uri.contains('__output=') || uri.contains('lite=js')) return true;
-    final trimmed = responseBody.trimLeft();
-    return trimmed.startsWith('{');
+    final path = options.path;
+    if (path.contains('__output=') ||
+        path.contains('lite=js') ||
+        options.queryParameters.containsKey('__output') ||
+        options.queryParameters['lite'] == 'js') {
+      return true;
+    }
+    for (var i = 0; i < responseBody.length; i++) {
+      final code = responseBody.codeUnitAt(i);
+      if (code <= 0x20) continue;
+      return code == 0x7B; // '{'
+    }
+    return false;
   }
 
   bool _looksLikeTruncatedJson(String responseBody) {
@@ -282,37 +291,28 @@ class NgaDioConfigurator {
     Map<String, dynamic> map,
   ) {
     if (response == null) return null;
-    if (map["data"] is Map<String, dynamic> &&
-        map["data"].containsKey("__MESSAGE")) {
-      final errorMessage = map["data"]["__MESSAGE"]["1"];
-      response.requestOptions.extra[serverErrorKey] = true;
-      return DioException(
+    if (map['data'] is Map<String, dynamic> &&
+        (map['data'] as Map<String, dynamic>).containsKey('__MESSAGE')) {
+      return NgaDioException(
         requestOptions: response.requestOptions,
         response: response,
-        error: errorMessage,
-        type: DioExceptionType.unknown,
+        error: map['data']['__MESSAGE']['1'],
+        kind: NgaDioErrorKind.serverError,
       );
     }
-    if (map["error"] is Map) {
-      final err = map["error"] as Map<String, dynamic>;
-      if (err["0"] is String) {
-        response.requestOptions.extra[serverErrorKey] = true;
-        return DioException(
-          requestOptions: response.requestOptions,
-          response: response,
-          error: err["0"],
-          type: DioExceptionType.unknown,
-        );
-      }
+    final rawError = map['error'];
+    Object? errorMessage;
+    if (rawError is Map && rawError['0'] is String) {
+      errorMessage = rawError['0'];
+    } else if (rawError is String) {
+      errorMessage = rawError;
     }
-    if (map["error"] is String) {
-      final errorMessage = map["error"];
-      response.requestOptions.extra[serverErrorKey] = true;
-      return DioException(
+    if (errorMessage != null) {
+      return NgaDioException(
         requestOptions: response.requestOptions,
         response: response,
         error: errorMessage,
-        type: DioExceptionType.unknown,
+        kind: NgaDioErrorKind.serverError,
       );
     }
     return null;

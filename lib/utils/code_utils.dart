@@ -121,24 +121,33 @@ String encodeParam(String content) {
 ///
 /// 仅在字符串字面量内部转义控制字符，避免破坏外层 JSON 结构；对已经合法
 /// 转义的 `\\x` 保持不变，防止全局替换将其破坏为 `\\\x`。
+/// 干净 JSON 走零分配快路径。
 String sanitizeJsonControlChars(String input) {
-  final buffer = StringBuffer();
+  StringBuffer? buffer;
+  var lastCopyIndex = 0;
   var inString = false;
   var escaped = false;
-  var changed = false;
+
+  void replaceCurrent(int index, String replacement) {
+    final out = buffer ??= StringBuffer();
+    if (index > lastCopyIndex) {
+      out.write(input.substring(lastCopyIndex, index));
+    }
+    out.write(replacement);
+    lastCopyIndex = index + 1;
+  }
 
   for (var i = 0; i < input.length; i++) {
     final code = input.codeUnitAt(i);
     if (!inString) {
       if (code == 0x22) {
         inString = true;
-        buffer.writeCharCode(code);
-      } else if (code < 0x20 && code != 0x09 && code != 0x0A && code != 0x0D) {
-        changed = true;
-      } else if (code == 0x7F) {
-        changed = true;
-      } else {
-        buffer.writeCharCode(code);
+      } else if ((code < 0x20 &&
+              code != 0x09 &&
+              code != 0x0A &&
+              code != 0x0D) ||
+          code == 0x7F) {
+        replaceCurrent(i, '');
       }
       continue;
     }
@@ -146,48 +155,39 @@ String sanitizeJsonControlChars(String input) {
     if (escaped) {
       escaped = false;
       if (code == 0x78) {
-        // NGA 历史响应偶发非法 `\x`，补一个反斜杠转为合法 `\\x`。
-        changed = true;
-        buffer.write(r'\x');
-      } else {
-        buffer.writeCharCode(code);
+        // NGA 历史响应偶发非法 `\x`，在 `x` 前补一个反斜杠转为合法 `\\x`。
+        replaceCurrent(i, r'\x');
       }
       continue;
     }
 
     if (code == 0x5C) {
       escaped = true;
-      buffer.writeCharCode(code);
     } else if (code == 0x22) {
       inString = false;
-      buffer.writeCharCode(code);
     } else if (code == 0x08) {
-      changed = true;
-      buffer.write(r'\b');
+      replaceCurrent(i, r'\b');
     } else if (code == 0x09) {
-      changed = true;
-      buffer.write(r'\t');
+      replaceCurrent(i, r'\t');
     } else if (code == 0x0A) {
-      changed = true;
-      buffer.write(r'\n');
+      replaceCurrent(i, r'\n');
     } else if (code == 0x0C) {
-      changed = true;
-      buffer.write(r'\f');
+      replaceCurrent(i, r'\f');
     } else if (code == 0x0D) {
-      changed = true;
-      buffer.write(r'\r');
+      replaceCurrent(i, r'\r');
     } else if (code < 0x20) {
-      changed = true;
-      buffer.write(r'\u');
-      buffer.write(code.toRadixString(16).padLeft(4, '0'));
+      replaceCurrent(i, '\\u${code.toRadixString(16).padLeft(4, '0')}');
     } else if (code == 0x7F) {
-      changed = true;
-    } else {
-      buffer.writeCharCode(code);
+      replaceCurrent(i, '');
     }
   }
 
-  return changed ? buffer.toString() : input;
+  final out = buffer;
+  if (out == null) return input;
+  if (lastCopyIndex < input.length) {
+    out.write(input.substring(lastCopyIndex));
+  }
+  return out.toString();
 }
 
 /// 修复非标准 JSON（将无引号的键名转换为带引号的键名）

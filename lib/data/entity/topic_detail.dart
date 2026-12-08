@@ -5,6 +5,94 @@ import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/utils/json_cast.dart';
 
+/// 解析 NGA `__U` 区块（用户、用户组、勋章、威望）的结果，供 JSON 接口与网页兜底共用。
+class TopicUsersPayload {
+  const TopicUsersPayload({
+    this.users = const {},
+    this.groups = const {},
+    this.medals = const {},
+    this.reputations = const {},
+  });
+
+  final Map<String, User> users;
+  final Map<String, Group> groups;
+  final Map<String, Medal> medals;
+  final Map<String, Reputation> reputations;
+
+  factory TopicUsersPayload.fromJson(
+    Map<String, dynamic> userMap, {
+    String pathPrefix = 'TopicDetailData.__U',
+    bool lenient = false,
+  }) {
+    final users = <String, User>{};
+    var groups = <String, Group>{};
+    var medals = <String, Medal>{};
+    var reputations = <String, Reputation>{};
+
+    for (final entry in userMap.entries) {
+      final uidKey = int.tryParse(entry.key);
+      if (uidKey == null) {
+        if (entry.key == '__GROUPS') {
+          groups = _parseIndexedSection(
+            entry.value,
+            '$pathPrefix.__GROUPS',
+            Group.fromJson,
+            lenient: lenient,
+          );
+        } else if (entry.key == '__MEDALS') {
+          medals = _parseIndexedSection(
+            entry.value,
+            '$pathPrefix.__MEDALS',
+            Medal.fromJson,
+            lenient: lenient,
+          );
+        } else if (entry.key == '__REPUTATIONS') {
+          reputations = _parseIndexedSection(
+            entry.value,
+            '$pathPrefix.__REPUTATIONS',
+            Reputation.fromJson,
+            lenient: lenient,
+          );
+        }
+      } else {
+        if (lenient && entry.value is! Map) continue;
+        final user = User.fromJson(
+          asJsonMap(entry.value, '$pathPrefix.${entry.key}'),
+        );
+        if (uidKey != user.uid) {
+          user.uid = uidKey;
+        }
+        users[entry.key] = user;
+      }
+    }
+
+    return TopicUsersPayload(
+      users: users,
+      groups: groups,
+      medals: medals,
+      reputations: reputations,
+    );
+  }
+
+  static Map<String, T> _parseIndexedSection<T>(
+    dynamic raw,
+    String path,
+    T Function(Map<String, dynamic>) fromJson, {
+    required bool lenient,
+  }) {
+    final section = asJsonIndexedMapOrNull(raw, path);
+    if (section == null) return {};
+    final result = <String, T>{};
+    for (final entry in section.entries) {
+      if (lenient && entry.value is! Map && entry.value is! List) continue;
+      result[entry.key] = fromJson(
+        asJsonIndexedMap(entry.value, '$path.${entry.key}'),
+      );
+    }
+    return result;
+  }
+}
+
 class TopicDetailData {
   final Map<String, Reply> replyList;
   final Map<String, User> userList;
@@ -39,71 +127,8 @@ class TopicDetailData {
     final userMap = asJsonIndexedMap(map["__U"], 'TopicDetailData.__U');
     final replyMap = asJsonIndexedMap(map["__R"], 'TopicDetailData.__R');
     final topicInfoMap = asJsonMap(map["__T"], 'TopicDetailData.__T');
-    Map<String, User> tempUserMap = {};
-    Map<String, Group> tempGroupMap = {};
-    Map<String, Medal> tempMedalMap = {};
-    Map<String, Reputation> tempReputationMap = {};
-    for (MapEntry<String, dynamic> entry in userMap.entries) {
-      int? key = int.tryParse(entry.key);
-      if (key == null) {
-        // __GROUPS 用户等级
-        if ("__GROUPS" == entry.key) {
-          final groups =
-              asJsonIndexedMapOrNull(
-                entry.value,
-                'TopicDetailData.__U.__GROUPS',
-              ) ??
-              {};
-          for (final m in groups.entries) {
-            tempGroupMap[m.key] = Group.fromJson(
-              asJsonIndexedMap(
-                m.value,
-                'TopicDetailData.__U.__GROUPS.${m.key}',
-              ),
-            );
-          }
-        } else if ("__MEDALS" == entry.key) {
-          // __MEDALS 奖牌
-          final medals =
-              asJsonIndexedMapOrNull(
-                entry.value,
-                'TopicDetailData.__U.__MEDALS',
-              ) ??
-              {};
-          for (final m in medals.entries) {
-            tempMedalMap[m.key] = Medal.fromJson(
-              asJsonIndexedMap(
-                m.value,
-                'TopicDetailData.__U.__MEDALS.${m.key}',
-              ),
-            );
-          }
-        } else if ("__REPUTATIONS" == entry.key) {
-          // __REPUTATIONS 威望
-          final reputations =
-              asJsonIndexedMapOrNull(
-                entry.value,
-                'TopicDetailData.__U.__REPUTATIONS',
-              ) ??
-              {};
-          for (final m in reputations.entries) {
-            tempReputationMap[m.key] = Reputation.fromJson(
-              asJsonIndexedMap(
-                m.value,
-                'TopicDetailData.__U.__REPUTATIONS.${m.key}',
-              ),
-            );
-          }
-        }
-      } else {
-        tempUserMap[entry.key] = User.fromJson(
-          asJsonMap(entry.value, 'TopicDetailData.__U.${entry.key}'),
-        );
-        if (key != tempUserMap[entry.key]!.uid) {
-          tempUserMap[entry.key]!.uid = key;
-        }
-      }
-    }
+    final usersPayload = TopicUsersPayload.fromJson(userMap);
+
     Map<String, Reply> tempReplyMap = {};
     for (MapEntry<String, dynamic> entry in replyMap.entries) {
       tempReplyMap[entry.key] = Reply.fromJson(
@@ -130,15 +155,15 @@ class TopicDetailData {
     }
     return TopicDetailData(
       global: map["__GLOBAL"],
-      userList: tempUserMap,
+      userList: usersPayload.users,
       replyList: tempReplyMap,
-      groupList: tempGroupMap,
-      medalList: tempMedalMap,
-      reputationList: tempReputationMap,
-      currentRows: _asInt(map["__R__ROWS"]) ?? tempReplyMap.length,
-      replyPageRows: _asInt(map["__R__ROWS_PAGE"]) ?? 20,
-      rows: _asInt(map["__ROWS"]) ?? tempReplyMap.length,
-      topic: Topic.fromJson(asJsonMap(map["__T"], 'TopicDetailData.__T')),
+      groupList: usersPayload.groups,
+      medalList: usersPayload.medals,
+      reputationList: usersPayload.reputations,
+      currentRows: asJsonInt(map["__R__ROWS"]) ?? tempReplyMap.length,
+      replyPageRows: asJsonInt(map["__R__ROWS_PAGE"]) ?? 20,
+      rows: asJsonInt(map["__ROWS"]) ?? tempReplyMap.length,
+      topic: Topic.fromJson(topicInfoMap),
       hotReplies: hotReplies,
     );
   }
@@ -186,46 +211,58 @@ class Reply {
   });
 
   factory Reply.fromJson(Map<String, dynamic> map) {
-    dynamic commentData = map["comment"];
-    List<Reply> commentList = [];
-    if (commentData is Map || commentData is List) {
-      final comments = asJsonIndexedMap(commentData, 'Reply.comment');
-      comments.forEach(
-        (k, v) =>
-            commentList.add(Reply.fromJson(asJsonMap(v, 'Reply.comment.$k'))),
-      );
-    }
-    dynamic attachmentData = map["attachs"];
-    List<Attachment> attachmentList = [];
-    if (attachmentData is Map || attachmentData is List) {
-      final attachments = asJsonIndexedMap(attachmentData, 'Reply.attachs');
-      attachments.forEach(
-        (k, v) => attachmentList.add(
-          Attachment.fromJson(asJsonMap(v, 'Reply.attachs.$k')),
-        ),
-      );
-    }
+    final commentList = _parseItemList(
+      map["comment"],
+      'Reply.comment',
+      Reply.fromJson,
+    );
+    final attachmentList = _parseItemList(
+      map["attachs"],
+      'Reply.attachs',
+      Attachment.fromJson,
+    );
     return Reply(
       content: map["content"] == null ? "" : map["content"].toString(),
       // 服务端弱类型兼容：可能返回 int / String / null
       alterInfo: map["alterinfo"]?.toString(),
-      tid: _asInt(map["tid"]),
-      score: _asInt(map["score"]) ?? 0,
-      score2: _asInt(map["score_2"]),
+      tid: asJsonInt(map["tid"]),
+      score: asJsonInt(map["score"]) ?? 0,
+      score2: asJsonInt(map["score_2"]),
       postDate: map["postdate"]?.toString(),
-      authorId: _asInt(map["authorid"]),
+      authorId: asJsonInt(map["authorid"]),
       subject: map["subject"] == null ? "" : map["subject"].toString(),
-      type: _asInt(map["type"]),
-      fid: _asInt(map["fid"]),
-      pid: _asInt(map["pid"]),
-      recommend: _asInt(map["recommend"]),
-      lou: _asInt(map["lou"]),
+      type: asJsonInt(map["type"]),
+      fid: asJsonInt(map["fid"]),
+      pid: asJsonInt(map["pid"]),
+      recommend: asJsonInt(map["recommend"]),
+      lou: asJsonInt(map["lou"]),
       // 实际上无用属性，还可能是字符串，干脆不要了
       //      contentLength: int.tryParse(map["content_length"]) ?? 0,
-      postDateTimestamp: _asInt(map["postdatetimestamp"]),
+      postDateTimestamp: asJsonInt(map["postdatetimestamp"]),
       commentList: commentList,
       attachmentList: attachmentList,
     );
+  }
+
+  static List<T> _parseItemList<T>(
+    dynamic raw,
+    String path,
+    T Function(Map<String, dynamic>) fromJson,
+  ) {
+    if (raw is List) {
+      return [
+        for (var i = 0; i < raw.length; i++)
+          fromJson(asJsonMap(raw[i], '$path.$i')),
+      ];
+    }
+    if (raw is Map) {
+      final map = asJsonMap(raw, path);
+      return [
+        for (final entry in map.entries)
+          fromJson(asJsonMap(entry.value, '$path.${entry.key}')),
+      ];
+    }
+    return [];
   }
 
   String get quoteContent {
@@ -258,7 +295,7 @@ class Group {
   const Group(this.id, this.name);
 
   factory Group.fromJson(Map<String, dynamic> map) {
-    return Group(_asInt(map["2"]), map["0"]?.toString());
+    return Group(asJsonInt(map["2"]), map["0"]?.toString());
   }
 }
 
@@ -272,7 +309,7 @@ class Medal {
 
   factory Medal.fromJson(Map<String, dynamic> map) {
     return Medal(
-      _asInt(map["3"]),
+      asJsonInt(map["3"]),
       map["1"]?.toString(),
       map["2"]?.toString(),
       map["0"]?.toString(),
@@ -302,15 +339,31 @@ class Attachment {
   });
 
   factory Attachment.fromJson(Map<String, dynamic> map) {
+    final attachUrl = map['attachurl']?.toString() ?? map['url']?.toString();
+    final name = map['name']?.toString();
+    var path = map['path']?.toString();
+    if ((path == null || path.isEmpty) && attachUrl != null) {
+      final slashIndex = attachUrl.lastIndexOf('/');
+      if (slashIndex > 0) {
+        path = attachUrl.substring(0, slashIndex);
+      }
+    }
+    var ext = map['ext']?.toString();
+    if ((ext == null || ext.isEmpty) && name != null) {
+      final dotIndex = name.lastIndexOf('.');
+      if (dotIndex > 0 && dotIndex + 1 < name.length) {
+        ext = name.substring(dotIndex + 1);
+      }
+    }
     return Attachment(
-      attachUrl: map['attachurl']?.toString(),
-      size: _asInt(map['size']),
+      attachUrl: attachUrl,
+      size: asJsonInt(map['size']),
       type: map['type']?.toString(),
       urlUtf8OrgName: map['url_utf8_org_name']?.toString(),
       dscp: map['dscp']?.toString(),
-      path: map['path']?.toString(),
-      name: map['name']?.toString(),
-      ext: map['ext']?.toString(),
+      path: path,
+      name: name,
+      ext: ext,
       thumb: map['thumb'],
     );
   }
@@ -326,11 +379,4 @@ class Attachment {
   final dynamic thumb;
 
   String get realUrl => "$ngaAttachmentBase/$attachUrl";
-}
-
-int? _asInt(dynamic value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value);
-  return null;
 }

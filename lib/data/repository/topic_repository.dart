@@ -7,6 +7,7 @@ import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
+import 'package:flutter_nga/data/parser/topic_web_html_parser.dart';
 import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 
@@ -86,14 +87,8 @@ abstract class TopicRepository {
 }
 
 class TopicDataRepository implements TopicRepository {
-  static final _msgInfoPattern = RegExp(
-    r'<!--msginfostart-->([\s\S]*?)<!--msginfoend-->',
-    caseSensitive: false,
-  );
-  static final _msgCodePattern = RegExp(
-    r'<!--msgcodestart-->\s*(\d+)\s*<!--msgcodeend-->',
-    caseSensitive: false,
-  );
+  static final _msgInfoPattern = TopicWebHtmlParser.msgInfoPattern;
+  static final _msgCodePattern = TopicWebHtmlParser.msgCodePattern;
   static final _spanMessagePattern = RegExp(
     r'<span[^>]*>&gt;</span>\s*([\s\S]*?)<br\s*/?>',
     caseSensitive: false,
@@ -105,16 +100,14 @@ class TopicDataRepository implements TopicRepository {
   static final _titleSuccessPattern = RegExp(
     r'(?<![未不没无非])(发[贴帖]完毕|发表成功|修改完毕|回复成功|操作成功)',
   );
-  static final _htmlCommentOrTagPattern = RegExp(r'<!--[\s\S]*?-->|<[^>]+>');
+  static final _htmlCommentOrTagPattern =
+      TopicWebHtmlParser.htmlCommentOrTagPattern;
 
   TopicDataRepository(
     this.database,
     this._dio, {
-    bool Function()? isCustomUserAgent,
     TopicDetailFetcher? detailFetcher,
-  }) : _detailFetcher =
-           detailFetcher ??
-           TopicDetailFetcher(_dio, isCustomUserAgent: isCustomUserAgent);
+  }) : _detailFetcher = detailFetcher ?? TopicDetailFetcher(_dio);
 
   final Database database;
   final Dio _dio;

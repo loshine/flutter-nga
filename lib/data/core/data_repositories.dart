@@ -5,6 +5,7 @@ import 'package:flutter_nga/data/repository/expression_repository.dart';
 import 'package:flutter_nga/data/repository/forum_repository.dart';
 import 'package:flutter_nga/data/repository/message_repository.dart';
 import 'package:flutter_nga/data/repository/resource_repository.dart';
+import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 
@@ -26,7 +27,10 @@ class DataRepositories {
     topicRepository = TopicDataRepository(
       database,
       dio,
-      isCustomUserAgent: isCustomUserAgent,
+      detailFetcher: TopicDetailFetcher(
+        dio,
+        isCustomUserAgent: isCustomUserAgent,
+      ),
     );
   }
 
