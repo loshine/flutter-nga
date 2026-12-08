@@ -10,6 +10,7 @@ import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/parser/topic_web_html_parser.dart';
 import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/json_cast.dart';
 
 abstract class TopicRepository {
   Future<TopicListData> getTopicList({
@@ -181,7 +182,7 @@ class TopicDataRepository implements TopicRepository {
       Response<Map<String, dynamic>> response = await _dio.post(
         "nuke.php?__lib=topic_favor&__output=8&__act=topic_favor&action=add&tid=$tid",
       );
-      return response.data!['0'];
+      return response.data?['0']?.toString();
     } catch (err) {
       rethrow;
     }
@@ -204,7 +205,7 @@ class TopicDataRepository implements TopicRepository {
         data: postData,
         options: options,
       );
-      return response.data!['0'];
+      return response.data?['0']?.toString();
     } catch (err) {
       rethrow;
     }
@@ -234,10 +235,24 @@ class TopicDataRepository implements TopicRepository {
       Response<Map<String, dynamic>> response = await _dio.get(
         "nuke.php?fid=$fid&__output=8&__lib=topic_key&__act=get",
       );
-      List<TopicTag> list = [];
-      Map<String, dynamic> tagMap = response.data!["0"];
+      final raw = response.data?["0"];
+      if (raw is! Map && raw is! List) return const [];
+      final tagMap = asJsonIndexedMap(raw, 'TopicDataRepository.topicTags');
+      final list = <TopicTag>[];
       tagMap.forEach((k, v) {
-        list.add((id: int.tryParse(k)!, content: v["0"]));
+        final id = int.tryParse(k);
+        if (id == null) return;
+        String? content;
+        if (v is Map) {
+          content = (v["0"] ?? v[0])?.toString();
+        } else if (v is List && v.isNotEmpty) {
+          content = v[0]?.toString();
+        } else if (v is String) {
+          content = v;
+        }
+        if (content != null && content.isNotEmpty) {
+          list.add((id: id, content: content));
+        }
       });
       return list;
     } catch (err) {
@@ -251,7 +266,7 @@ class TopicDataRepository implements TopicRepository {
       Response<Map<String, dynamic>> response = await _dio.get(
         "post.php?__output=8&fid=$fid${tid != null ? "&tid=$tid" : ""}&action=$action",
       );
-      return response.data!["auth"];
+      return response.data?["auth"]?.toString();
     } catch (err) {
       rethrow;
     }

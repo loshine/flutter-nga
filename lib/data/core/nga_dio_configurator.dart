@@ -291,22 +291,25 @@ class NgaDioConfigurator {
     Map<String, dynamic> map,
   ) {
     if (response == null) return null;
-    if (map['data'] is Map<String, dynamic> &&
-        (map['data'] as Map<String, dynamic>).containsKey('__MESSAGE')) {
+    final data = map['data'];
+    if (data is Map && data.containsKey('__MESSAGE')) {
+      final rawMessage = data['__MESSAGE'];
+      Object? errorMessage;
+      if (rawMessage is Map) {
+        errorMessage = rawMessage['1'] ?? rawMessage[1];
+      } else if (rawMessage is List && rawMessage.length > 1) {
+        errorMessage = rawMessage[1];
+      } else if (rawMessage is String) {
+        errorMessage = rawMessage;
+      }
       return NgaDioException(
         requestOptions: response.requestOptions,
         response: response,
-        error: map['data']['__MESSAGE']['1'],
+        error: errorMessage,
         kind: NgaDioErrorKind.serverError,
       );
     }
-    final rawError = map['error'];
-    Object? errorMessage;
-    if (rawError is Map && rawError['0'] is String) {
-      errorMessage = rawError['0'];
-    } else if (rawError is String) {
-      errorMessage = rawError;
-    }
+    final errorMessage = _extractErrorFieldMessage(map['error']);
     if (errorMessage != null) {
       return NgaDioException(
         requestOptions: response.requestOptions,
@@ -314,6 +317,29 @@ class NgaDioConfigurator {
         error: errorMessage,
         kind: NgaDioErrorKind.serverError,
       );
+    }
+    return null;
+  }
+
+  static String? _extractErrorFieldMessage(dynamic rawError) {
+    if (rawError is String) return rawError;
+    if (rawError is Map) {
+      final primary = rawError['0'] ?? rawError[0];
+      if (primary is String) return primary;
+      if (primary is num) return primary.toString();
+      for (final entry in rawError.entries) {
+        if (entry.key?.toString() == 'code') continue;
+        final value = entry.value;
+        if (value is String && value.isNotEmpty) return value;
+        if (value is num) return value.toString();
+      }
+      return null;
+    }
+    if (rawError is List) {
+      for (final item in rawError) {
+        if (item is String && item.isNotEmpty) return item;
+        if (item is num) return item.toString();
+      }
     }
     return null;
   }

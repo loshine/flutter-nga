@@ -9,7 +9,8 @@ class BlockInfoData {
   BlockInfoData(this.blockUserList, this.blockWordList);
 
   factory BlockInfoData.fromJson(Map map) {
-    String data = map["0"];
+    final raw = map["0"];
+    final data = raw is String ? raw : "";
     final userList = <String>[];
     final wordList = <String>[];
     // 1 代表有屏蔽信息

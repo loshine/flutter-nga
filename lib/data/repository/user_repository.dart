@@ -3,6 +3,7 @@ import 'package:sembast/sembast.dart';
 import 'package:flutter_nga/data/entity/block.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/json_cast.dart';
 
 const TAG_CID = "ngaPassportCid";
 const TAG_UID = "ngaPassportUid";
@@ -113,7 +114,10 @@ class UserDataRepository implements UserRepository {
         "nuke.php?__lib=ucp&__act=get&__output=8&username=$encodedUsername",
       );
       // {"0": { userinfo }};
-      Map<String, dynamic> userInfoMap = response.data!["0"];
+      final userInfoMap = asJsonMap(
+        response.data?["0"],
+        'UserDataRepository.getUserInfoByName',
+      );
       return UserInfo.fromJson(userInfoMap);
     } catch (err) {
       rethrow;
@@ -127,7 +131,10 @@ class UserDataRepository implements UserRepository {
         "nuke.php?__lib=ucp&__act=get&__output=8&uid=$uid",
       );
       // {"0": { userinfo }};
-      Map<String, dynamic> userInfoMap = response.data!["0"];
+      final userInfoMap = asJsonMap(
+        response.data?["0"],
+        'UserDataRepository.getUserInfoByUid',
+      );
       return UserInfo.fromJson(userInfoMap);
     } catch (err) {
       rethrow;
@@ -220,7 +227,7 @@ class UserDataRepository implements UserRepository {
         data: postData,
         options: options,
       );
-      return response.data!["0"];
+      return response.data?["0"]?.toString() ?? "";
     } catch (err) {
       rethrow;
     }

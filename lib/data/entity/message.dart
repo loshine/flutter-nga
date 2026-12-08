@@ -117,7 +117,7 @@ class MessageListData {
   /// 参与对话的用户。
   final List<MessageParticipant> participants;
 
-  bool get hasNext => nextPage != null;
+  bool get hasNext => (nextPage ?? 0) > 0;
 
   bool get isIsolated => (subjectBit ?? 0) & SUBJECT_BIT_ISOLATED != 0;
 
@@ -135,29 +135,46 @@ class MessageListData {
   // final String allUsers;
 
   factory MessageListData.fromJson(Map map) {
-    dynamic nextPage = map['nextPage'];
-    Map userMap = map['userInfo'] ?? {};
-    List<User> userList = userMap.entries
-        .where((e) => int.tryParse(e.key) != null)
-        .map((e) => User.fromJson(e.value))
-        .toList();
+    final rawNextPage = map['nextPage'];
+    final nextPage = rawNextPage is bool
+        ? (rawNextPage ? 1 : 0)
+        : asJsonInt(rawNextPage);
+    final userMap =
+        asJsonIndexedMapOrNull(map['userInfo'], 'MessageListData.userInfo') ??
+        {};
+    final userList = <User>[];
+    for (final entry in userMap.entries) {
+      if (int.tryParse(entry.key) == null || entry.value is! Map) continue;
+      userList.add(
+        User.fromJson(
+          asJsonMap(entry.value, 'MessageListData.userInfo.${entry.key}'),
+        ),
+      );
+    }
     // 消息数据在 allmsgs 字段中
-    Map allMsgsMap = map['allmsgs'] ?? {};
-    List<Message> messageList = allMsgsMap.entries
-        .where((e) => int.tryParse(e.key) != null)
-        .map((e) => Message.fromJson(e.value, userList))
-        .toList();
+    final allMsgsMap =
+        asJsonIndexedMapOrNull(map['allmsgs'], 'MessageListData.allmsgs') ?? {};
+    final messageList = <Message>[];
+    for (final entry in allMsgsMap.entries) {
+      if (int.tryParse(entry.key) == null || entry.value is! Map) continue;
+      messageList.add(
+        Message.fromJson(
+          asJsonMap(entry.value, 'MessageListData.allmsgs.${entry.key}'),
+          userList,
+        ),
+      );
+    }
     // 与网页版一致：顶层没有 allUsers 时取第一条消息的 data[2]
     var participants = parseMessageParticipants(map['allUsers']);
     if (participants.isEmpty) {
-      final first = allMsgsMap['0'] ?? allMsgsMap[0];
+      final first = allMsgsMap['0'];
       if (first is Map) {
         participants = parseMessageParticipants(_dataAt(first['data'], 2));
       }
     }
     return MessageListData(
       asJsonInt(map['length']),
-      asJsonInt(nextPage),
+      nextPage,
       asJsonInt(map['currentPage']),
       asJsonInt(map['subjectBit']),
       asJsonInt(map['starterUid']),
