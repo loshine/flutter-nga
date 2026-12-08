@@ -39,10 +39,15 @@ Map<String, dynamic> asJsonIndexedMap(dynamic value, String path) {
 /// 值为 null 时返回 null；支持 `Map` 和 `List`（包括空数组 `[]`）。
 Map<String, dynamic>? asJsonIndexedMapOrNull(dynamic value, String path) {
   if (value == null) return null;
-  if (value is List) {
-    return {for (var i = 0; i < value.length; i++) '$i': value[i]};
-  }
-  return asJsonMap(value, path);
+  return asJsonIndexedMap(value, path);
+}
+
+/// 弱类型整数转换，兼容 `int`、`num` 与字符串形式的数字。
+int? asJsonInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
 }
 
 /// 记录一次 JSON 类型不符（字段路径 + 值预览），供解析代码在容错返回前留痕。

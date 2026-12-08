@@ -2,19 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter_nga/data/entity/user.dart';
-
-int? _parseInt(dynamic value) {
-  if (value is int) {
-    return value;
-  }
-  if (value is String) {
-    return int.tryParse(value);
-  }
-  if (value is num) {
-    return value.toInt();
-  }
-  return null;
-}
+import 'package:flutter_nga/utils/json_cast.dart';
 
 /// 对话参与者。
 typedef MessageParticipant = ({int uid, String username});
@@ -37,7 +25,7 @@ List<MessageParticipant> parseMessageParticipants(dynamic value) {
 String? _long2ip(dynamic value) {
   if (value == null) return null;
   if (value is String && value.contains('.')) return value;
-  final ip = _parseInt(value);
+  final ip = asJsonInt(value);
   if (ip == null || ip == 0) return null;
   final unsigned = ip & 0xFFFFFFFF;
   return [
@@ -85,7 +73,7 @@ class Message {
   String? get ip => _long2ip(_dataAt(data, 1));
 
   factory Message.fromJson(Map map, List<User> userList) {
-    final from = _parseInt(map['from']);
+    final from = asJsonInt(map['from']);
     var content = map['content']?.toString() ?? '';
     if (from == null || from == 0) {
       // 网页版同款修正：系统消息里的主题链接写成了 [url]/read.php?tid=1][b]
@@ -95,16 +83,16 @@ class Message {
       );
     }
     return Message(
-      _parseInt(map['id']),
+      asJsonInt(map['id']),
       map['subject']?.toString(),
       content,
       from,
-      _parseInt(map['time']),
+      asJsonInt(map['time']),
       // userInfo 里可能缺少发信人（系统消息、已注销用户等），此时用占位用户，
       // 避免 firstWhere 抛 StateError 导致整页消息解析失败。
       userList.firstWhereOrNull((e) => e.uid == from) ?? placeholderUser(from),
       map['data'],
-      bit: _parseInt(map['bit']) ?? 0,
+      bit: asJsonInt(map['bit']) ?? 0,
     );
   }
 
@@ -168,11 +156,11 @@ class MessageListData {
       }
     }
     return MessageListData(
-      _parseInt(map['length']),
-      _parseInt(nextPage),
-      _parseInt(map['currentPage']),
-      _parseInt(map['subjectBit']),
-      _parseInt(map['starterUid']),
+      asJsonInt(map['length']),
+      asJsonInt(nextPage),
+      asJsonInt(map['currentPage']),
+      asJsonInt(map['subjectBit']),
+      asJsonInt(map['starterUid']),
       messageList,
       userList,
       participants: participants,

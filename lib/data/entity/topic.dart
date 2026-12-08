@@ -96,8 +96,8 @@ class Topic {
 
   factory Topic.fromJson(Map<String, dynamic> map) {
     return Topic(
-      tid: _asTopicInt(map["tid"]),
-      fid: _asTopicInt(map["fid"]),
+      tid: asJsonInt(map["tid"]),
+      fid: asJsonInt(map["fid"]),
       tpcurl: map["tpcurl"]?.toString(),
       quoteFrom: map["quote_from"],
       quoteTo: map["quote_to"]?.toString(),
@@ -106,16 +106,16 @@ class Topic {
       // 写 PHP 的都没有一点数据类型的意识么？
       authorId: map["authorid"],
       subject: map["subject"]?.toString() ?? "",
-      icon: _asTopicInt(map["icon"]),
-      postDate: _asTopicInt(map["postdate"]),
+      icon: asJsonInt(map["icon"]),
+      postDate: asJsonInt(map["postdate"]),
       lastPoster: map["lastposter"],
-      lastPost: _asTopicInt(map["lastpost"]),
-      lastModify: _asTopicInt(map["lastmodify"]),
-      recommend: _asTopicInt(map["recommend"]),
-      type: _asTopicInt(map["type"]),
-      replies: _asTopicInt(map["replies"]),
+      lastPost: asJsonInt(map["lastpost"]),
+      lastModify: asJsonInt(map["lastmodify"]),
+      recommend: asJsonInt(map["recommend"]),
+      type: asJsonInt(map["type"]),
+      replies: asJsonInt(map["replies"]),
       topicMisc: map["topic_misc"]?.toString(),
-      page: _asTopicInt(map["page"]),
+      page: asJsonInt(map["page"]),
       parent: TopicParent.parse(map["parent"]),
     );
   }
@@ -231,18 +231,18 @@ class ForumInfo {
     if (map['sub_forums'] is Map) {
       final selectedForum = map['__SELECTED_FORUM'];
       final selectedIds = selectedForum is String
-          ? selectedForum.split(',').map(_asTopicInt).whereType<int>().toSet()
+          ? selectedForum.split(',').map(asJsonInt).whereType<int>().toSet()
           : const <int>{};
       asJsonMap(map['sub_forums'], 'ForumInfo.sub_forums').forEach((k, v) {
         final forum = asJsonMap(v, 'ForumInfo.sub_forums.$k');
         final String? desc = forum['2'];
         final int id = forum['0'];
-        final flags = _asTopicInt(forum['4']);
+        final flags = asJsonInt(forum['4']);
         subForums.add(
           ChildForum(
             id,
             forum['1'],
-            _asTopicInt(forum['3']),
+            asJsonInt(forum['3']),
             parentId: map['fid'],
             desc: desc != null && desc.isNotEmpty ? desc : null,
             type: k.startsWith("t") ? 1 : 0,
@@ -298,11 +298,4 @@ class TopicReply {
       map['content'],
     );
   }
-}
-
-int? _asTopicInt(dynamic value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value);
-  return null;
 }
