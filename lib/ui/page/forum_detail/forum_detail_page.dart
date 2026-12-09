@@ -175,7 +175,7 @@ class ForumDetailPage extends HookConsumerWidget {
                     isEmpty: topics.isEmpty,
                     emptyMessage: '暂无帖子',
                     emptyIcon: Icons.article_outlined,
-                    onRetry: refreshController.callRefresh,
+                    onRetry: refreshController.callRefreshImmediately,
                     child: ReadableListPadding(
                       builder: (context, padding) => ListView.builder(
                         padding: padding,
@@ -222,7 +222,7 @@ class ForumDetailPage extends HookConsumerWidget {
               "${Routes.TOPIC_PUBLISH}?fid=$fid",
             );
             if (published == true && context.mounted) {
-              refreshController.callRefresh();
+              refreshController.callRefreshImmediately();
             }
           },
         ),

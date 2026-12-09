@@ -80,7 +80,9 @@ class ConversationDetailPage extends HookConsumerWidget {
         context,
         "${Routes.SEND_MESSAGE}?mid=$mid",
       );
-      if (sent == true && context.mounted) refreshController.callRefresh();
+      if (sent == true && context.mounted) {
+        refreshController.callRefreshImmediately();
+      }
     }
 
     void invite() {

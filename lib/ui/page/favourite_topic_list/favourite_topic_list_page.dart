@@ -150,7 +150,7 @@ class FavouriteTopicListPage extends HookConsumerWidget {
             isEmpty: state.list.isEmpty,
             emptyMessage: '暂无收藏',
             emptyIcon: Icons.favorite_border,
-            onRetry: refreshController.callRefresh,
+            onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
               builder: (context, padding) => ListView.builder(
                 padding: padding,

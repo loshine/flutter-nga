@@ -89,7 +89,7 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
         isEmpty: topics.isEmpty,
         emptyMessage: '暂无精华帖',
         emptyIcon: Icons.star_outline,
-        onRetry: refreshController.callRefresh,
+        onRetry: refreshController.callRefreshImmediately,
         child: ReadableListPadding(
           builder: (context, padding) => ListView.builder(
             padding: padding,
