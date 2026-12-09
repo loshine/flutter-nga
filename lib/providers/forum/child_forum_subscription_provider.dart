@@ -1,6 +1,7 @@
-import 'package:flutter_nga/data/data.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
 
 /// Family key for child-forum subscription state.
 ///
@@ -34,11 +35,12 @@ class ChildForumSubscriptionNotifier extends Notifier<bool> {
   }
 
   void addSubscription(int? parentId) {
-    Data().forumRepository
+    ref
+        .read(forumRepositoryProvider)
         .addChildForumSubscription(key.tid, parentId)
         .then((_) {
           AppToast.success("已在父版显示主题");
-          state = true;
+          if (ref.mounted) state = true;
         })
         .catchError((e) {
           AppToast.error(e);
@@ -46,11 +48,12 @@ class ChildForumSubscriptionNotifier extends Notifier<bool> {
   }
 
   void deleteSubscription(int? parentId) {
-    Data().forumRepository
+    ref
+        .read(forumRepositoryProvider)
         .deleteChildForumSubscription(key.tid, parentId)
         .then((_) {
           AppToast.success("已在父版隐藏主题");
-          state = false;
+          if (ref.mounted) state = false;
         })
         .catchError((e) {
           AppToast.error(e);
@@ -58,9 +61,7 @@ class ChildForumSubscriptionNotifier extends Notifier<bool> {
   }
 }
 
-final childForumSubscriptionProvider =
-    NotifierProvider.family<
-      ChildForumSubscriptionNotifier,
-      bool,
-      ChildForumSubscriptionKey
-    >(ChildForumSubscriptionNotifier.new);
+final childForumSubscriptionProvider = NotifierProvider.autoDispose
+    .family<ChildForumSubscriptionNotifier, bool, ChildForumSubscriptionKey>(
+      ChildForumSubscriptionNotifier.new,
+    );
