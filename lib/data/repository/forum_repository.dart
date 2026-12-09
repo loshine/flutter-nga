@@ -5,6 +5,7 @@ import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/json_cast.dart';
 
 /// 版块相关数据知识库
 abstract class ForumRepository {
@@ -446,7 +447,7 @@ class ForumDataRepository implements ForumRepository {
     final record = _pendingAddStore.record(_pendingAddKey(uid, forum.identity));
     final existing = await record.get(client);
     final previousVersion = existing is Map
-        ? _parseStoredInt(existing['version']) ?? 0
+        ? asJsonInt(existing['version']) ?? 0
         : 0;
     await record.put(client, {
       ...forum.toJson(),
@@ -476,8 +477,7 @@ class ForumDataRepository implements ForumRepository {
     await database.transaction((transaction) async {
       final record = _pendingAddStore.record(pending.key);
       final current = await record.get(transaction);
-      if (current is! Map ||
-          _parseStoredInt(current['version']) != pending.version) {
+      if (current is! Map || asJsonInt(current['version']) != pending.version) {
         return;
       }
       await record.delete(transaction);
@@ -485,7 +485,7 @@ class ForumDataRepository implements ForumRepository {
   }
 
   int? _pendingAddVersion(Object? value) {
-    return value is Map ? _parseStoredInt(value['version']) : null;
+    return value is Map ? asJsonInt(value['version']) : null;
   }
 
   String _pendingAddKey(String uid, ForumIdentity identity) {
@@ -564,7 +564,7 @@ class _PendingFavouriteAdd {
     if (value is! Map) {
       throw const FormatException('Invalid pending favourite forum data.');
     }
-    final version = _parseStoredInt(value['version']);
+    final version = asJsonInt(value['version']);
     if (version == null) {
       throw const FormatException('Invalid pending favourite forum version.');
     }
@@ -574,10 +574,4 @@ class _PendingFavouriteAdd {
       version: version,
     );
   }
-}
-
-int? _parseStoredInt(Object? value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  return int.tryParse(value?.toString() ?? '');
 }

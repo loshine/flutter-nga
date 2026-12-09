@@ -1,3 +1,5 @@
+import 'package:flutter_nga/utils/json_cast.dart';
+
 class ToggleLikeReaction {
   const ToggleLikeReaction(this.message, this.countChange);
 
@@ -6,7 +8,10 @@ class ToggleLikeReaction {
   }
 
   factory ToggleLikeReaction.fromJson(Map map) {
-    return ToggleLikeReaction(map['0'], map['1']);
+    return ToggleLikeReaction(
+      map['0']?.toString() ?? '',
+      asJsonInt(map['1']) ?? 0,
+    );
   }
 
   final String message;

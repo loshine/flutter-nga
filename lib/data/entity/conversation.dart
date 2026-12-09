@@ -55,29 +55,16 @@ class Conversation {
   });
 
   factory Conversation.fromJson(Map map) {
-    int? parseInt(dynamic value) {
-      if (value is int) {
-        return value;
-      }
-      if (value is String) {
-        return int.tryParse(value);
-      }
-      if (value is num) {
-        return value.toInt();
-      }
-      return null;
-    }
-
     return Conversation(
-      parseInt(map['mid']),
-      parseInt(map['last_modify']),
-      parseInt(map['bit']),
+      asJsonInt(map['mid']),
+      asJsonInt(map['last_modify']),
+      asJsonInt(map['bit']),
       map['subject']?.toString(),
-      parseInt(map['from']),
-      parseInt(map['time']),
-      parseInt(map['last_from']),
-      parseInt(map['posts']),
-      parseInt(map['sbit']),
+      asJsonInt(map['from']),
+      asJsonInt(map['time']),
+      asJsonInt(map['last_from']),
+      asJsonInt(map['posts']),
+      asJsonInt(map['sbit']),
       map['from_username']?.toString(),
       map['last_from_username']?.toString(),
       participants: parseMessageParticipants(map['all_user']),
@@ -91,7 +78,7 @@ class ConversationListData {
   final int? rowsPerPage;
   final List<Conversation> conversationList;
 
-  bool get hasNext => nextPage == 1;
+  bool get hasNext => (nextPage ?? 0) > 0;
 
   ConversationListData(
     this.nextPage,
@@ -101,35 +88,28 @@ class ConversationListData {
   );
 
   factory ConversationListData.fromJson(Map map) {
-    int? parseInt(dynamic value) {
-      if (value is int) {
-        return value;
+    final rawNextPage = map['nextPage'];
+    final nextPage = rawNextPage is bool
+        ? (rawNextPage ? 1 : 0)
+        : asJsonInt(rawNextPage);
+    final conversationList = <Conversation>[];
+    for (final entry in map.entries) {
+      final key = '${entry.key}';
+      if (key == 'nextPage' || key == 'currentPage' || key == 'rowsPerPage') {
+        continue;
       }
-      if (value is String) {
-        return int.tryParse(value);
-      }
-      if (value is num) {
-        return value.toInt();
-      }
-      return null;
-    }
-
-    Map<String, Conversation> tempMap = {};
-    for (MapEntry<String, dynamic> entry
-        in map.entries as Iterable<MapEntry<String, dynamic>>) {
-      if (entry.key != 'nextPage' &&
-          entry.key != 'currentPage' &&
-          entry.key != 'rowsPerPage') {
-        tempMap[entry.key] = Conversation.fromJson(
-          asJsonMap(entry.value, 'ConversationListData.${entry.key}'),
-        );
-      }
+      if (entry.value is! Map) continue;
+      conversationList.add(
+        Conversation.fromJson(
+          asJsonMap(entry.value, 'ConversationListData.$key'),
+        ),
+      );
     }
     return ConversationListData(
-      parseInt(map['nextPage']),
-      parseInt(map['currentPage']),
-      parseInt(map['rowsPerPage']),
-      tempMap.values.toList(),
+      nextPage,
+      asJsonInt(map['currentPage']),
+      asJsonInt(map['rowsPerPage']),
+      conversationList,
     );
   }
 }

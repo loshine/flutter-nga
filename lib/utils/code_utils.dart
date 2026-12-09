@@ -117,6 +117,79 @@ String encodeParam(String content) {
   return Uri.encodeQueryComponent(content);
 }
 
+/// 修复 JSON 字符串字面量中的未转义控制字符与历史非法 `\x` 转义。
+///
+/// 仅在字符串字面量内部转义控制字符，避免破坏外层 JSON 结构；对已经合法
+/// 转义的 `\\x` 保持不变，防止全局替换将其破坏为 `\\\x`。
+/// 干净 JSON 走零分配快路径。
+String sanitizeJsonControlChars(String input) {
+  StringBuffer? buffer;
+  var lastCopyIndex = 0;
+  var inString = false;
+  var escaped = false;
+
+  void replaceCurrent(int index, String replacement) {
+    final out = buffer ??= StringBuffer();
+    if (index > lastCopyIndex) {
+      out.write(input.substring(lastCopyIndex, index));
+    }
+    out.write(replacement);
+    lastCopyIndex = index + 1;
+  }
+
+  for (var i = 0; i < input.length; i++) {
+    final code = input.codeUnitAt(i);
+    if (!inString) {
+      if (code == 0x22) {
+        inString = true;
+      } else if ((code < 0x20 &&
+              code != 0x09 &&
+              code != 0x0A &&
+              code != 0x0D) ||
+          code == 0x7F) {
+        replaceCurrent(i, '');
+      }
+      continue;
+    }
+
+    if (escaped) {
+      escaped = false;
+      if (code == 0x78) {
+        // NGA 历史响应偶发非法 `\x`，在 `x` 前补一个反斜杠转为合法 `\\x`。
+        replaceCurrent(i, r'\x');
+      }
+      continue;
+    }
+
+    if (code == 0x5C) {
+      escaped = true;
+    } else if (code == 0x22) {
+      inString = false;
+    } else if (code == 0x08) {
+      replaceCurrent(i, r'\b');
+    } else if (code == 0x09) {
+      replaceCurrent(i, r'\t');
+    } else if (code == 0x0A) {
+      replaceCurrent(i, r'\n');
+    } else if (code == 0x0C) {
+      replaceCurrent(i, r'\f');
+    } else if (code == 0x0D) {
+      replaceCurrent(i, r'\r');
+    } else if (code < 0x20) {
+      replaceCurrent(i, '\\u${code.toRadixString(16).padLeft(4, '0')}');
+    } else if (code == 0x7F) {
+      replaceCurrent(i, '');
+    }
+  }
+
+  final out = buffer;
+  if (out == null) return input;
+  if (lastCopyIndex < input.length) {
+    out.write(input.substring(lastCopyIndex));
+  }
+  return out.toString();
+}
+
 /// 修复非标准 JSON（将无引号的键名转换为带引号的键名）
 /// 例如: {foo: "bar"} -> {"foo": "bar"}
 String fixUnquotedJsonKeys(String input) {

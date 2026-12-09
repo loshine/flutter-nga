@@ -2,19 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter_nga/data/entity/user.dart';
-
-int? _parseInt(dynamic value) {
-  if (value is int) {
-    return value;
-  }
-  if (value is String) {
-    return int.tryParse(value);
-  }
-  if (value is num) {
-    return value.toInt();
-  }
-  return null;
-}
+import 'package:flutter_nga/utils/json_cast.dart';
 
 /// 对话参与者。
 typedef MessageParticipant = ({int uid, String username});
@@ -37,7 +25,7 @@ List<MessageParticipant> parseMessageParticipants(dynamic value) {
 String? _long2ip(dynamic value) {
   if (value == null) return null;
   if (value is String && value.contains('.')) return value;
-  final ip = _parseInt(value);
+  final ip = asJsonInt(value);
   if (ip == null || ip == 0) return null;
   final unsigned = ip & 0xFFFFFFFF;
   return [
@@ -85,7 +73,7 @@ class Message {
   String? get ip => _long2ip(_dataAt(data, 1));
 
   factory Message.fromJson(Map map, List<User> userList) {
-    final from = _parseInt(map['from']);
+    final from = asJsonInt(map['from']);
     var content = map['content']?.toString() ?? '';
     if (from == null || from == 0) {
       // 网页版同款修正：系统消息里的主题链接写成了 [url]/read.php?tid=1][b]
@@ -95,16 +83,16 @@ class Message {
       );
     }
     return Message(
-      _parseInt(map['id']),
+      asJsonInt(map['id']),
       map['subject']?.toString(),
       content,
       from,
-      _parseInt(map['time']),
+      asJsonInt(map['time']),
       // userInfo 里可能缺少发信人（系统消息、已注销用户等），此时用占位用户，
       // 避免 firstWhere 抛 StateError 导致整页消息解析失败。
       userList.firstWhereOrNull((e) => e.uid == from) ?? placeholderUser(from),
       map['data'],
-      bit: _parseInt(map['bit']) ?? 0,
+      bit: asJsonInt(map['bit']) ?? 0,
     );
   }
 
@@ -129,7 +117,7 @@ class MessageListData {
   /// 参与对话的用户。
   final List<MessageParticipant> participants;
 
-  bool get hasNext => nextPage != null;
+  bool get hasNext => (nextPage ?? 0) > 0;
 
   bool get isIsolated => (subjectBit ?? 0) & SUBJECT_BIT_ISOLATED != 0;
 
@@ -147,32 +135,49 @@ class MessageListData {
   // final String allUsers;
 
   factory MessageListData.fromJson(Map map) {
-    dynamic nextPage = map['nextPage'];
-    Map userMap = map['userInfo'] ?? {};
-    List<User> userList = userMap.entries
-        .where((e) => int.tryParse(e.key) != null)
-        .map((e) => User.fromJson(e.value))
-        .toList();
+    final rawNextPage = map['nextPage'];
+    final nextPage = rawNextPage is bool
+        ? (rawNextPage ? 1 : 0)
+        : asJsonInt(rawNextPage);
+    final userMap =
+        asJsonIndexedMapOrNull(map['userInfo'], 'MessageListData.userInfo') ??
+        {};
+    final userList = <User>[];
+    for (final entry in userMap.entries) {
+      if (int.tryParse(entry.key) == null || entry.value is! Map) continue;
+      userList.add(
+        User.fromJson(
+          asJsonMap(entry.value, 'MessageListData.userInfo.${entry.key}'),
+        ),
+      );
+    }
     // 消息数据在 allmsgs 字段中
-    Map allMsgsMap = map['allmsgs'] ?? {};
-    List<Message> messageList = allMsgsMap.entries
-        .where((e) => int.tryParse(e.key) != null)
-        .map((e) => Message.fromJson(e.value, userList))
-        .toList();
+    final allMsgsMap =
+        asJsonIndexedMapOrNull(map['allmsgs'], 'MessageListData.allmsgs') ?? {};
+    final messageList = <Message>[];
+    for (final entry in allMsgsMap.entries) {
+      if (int.tryParse(entry.key) == null || entry.value is! Map) continue;
+      messageList.add(
+        Message.fromJson(
+          asJsonMap(entry.value, 'MessageListData.allmsgs.${entry.key}'),
+          userList,
+        ),
+      );
+    }
     // 与网页版一致：顶层没有 allUsers 时取第一条消息的 data[2]
     var participants = parseMessageParticipants(map['allUsers']);
     if (participants.isEmpty) {
-      final first = allMsgsMap['0'] ?? allMsgsMap[0];
+      final first = allMsgsMap['0'];
       if (first is Map) {
         participants = parseMessageParticipants(_dataAt(first['data'], 2));
       }
     }
     return MessageListData(
-      _parseInt(map['length']),
-      _parseInt(nextPage),
-      _parseInt(map['currentPage']),
-      _parseInt(map['subjectBit']),
-      _parseInt(map['starterUid']),
+      asJsonInt(map['length']),
+      nextPage,
+      asJsonInt(map['currentPage']),
+      asJsonInt(map['subjectBit']),
+      asJsonInt(map['starterUid']),
       messageList,
       userList,
       participants: participants,

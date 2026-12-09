@@ -26,28 +26,35 @@ class TopicListData {
   final int rRows;
 
   factory TopicListData.fromJson(Map<String, dynamic> map, int? page) {
-    final topicMap = asJsonMap(map["__T"], 'TopicListData.__T');
+    final topicMap =
+        asJsonIndexedMapOrNull(map["__T"], 'TopicListData.__T') ?? {};
     Map<String, Topic> tempMap = {};
     for (MapEntry<String, dynamic> entry in topicMap.entries) {
-      final topicJson = asJsonMap(
-        entry.value,
-        'TopicListData.__T.${entry.key}',
+      if (entry.value is! Map) continue;
+      final topicJson = Map<String, dynamic>.from(
+        asJsonMap(entry.value, 'TopicListData.__T.${entry.key}'),
       );
       topicJson["page"] = page;
       tempMap[entry.key] = Topic.fromJson(topicJson);
     }
+    final forumMap =
+        asJsonIndexedMapOrNull(map["__F"], 'TopicListData.__F') ?? {};
     return TopicListData(
       global: map["__GLOBAL"],
-      forum: ForumInfo.fromJson(asJsonMap(map["__F"], 'TopicListData.__F')),
-      rows: map["__ROWS"] != "" ? map["__ROWS"] : null,
+      forum: ForumInfo.fromJson(forumMap),
+      rows: asJsonInt(map["__ROWS"]),
       topicList: tempMap,
-      currentRows: map["__T__ROWS"],
-      topicRows: map["__T__ROWS_PAGE"],
-      rRows: map["__R__ROWS_PAGE"],
+      currentRows: asJsonInt(map["__T__ROWS"]) ?? tempMap.length,
+      topicRows: asJsonInt(map["__T__ROWS_PAGE"]) ?? 35,
+      rRows: asJsonInt(map["__R__ROWS_PAGE"]) ?? 20,
     );
   }
 
-  int get maxPage => rows! ~/ rRows + (rows! % rRows != 0 ? 1 : 0);
+  int get maxPage {
+    final total = rows;
+    if (total == null || rRows <= 0) return 1;
+    return total ~/ rRows + (total % rRows != 0 ? 1 : 0);
+  }
 }
 
 class Topic {
@@ -96,8 +103,8 @@ class Topic {
 
   factory Topic.fromJson(Map<String, dynamic> map) {
     return Topic(
-      tid: _asTopicInt(map["tid"]),
-      fid: _asTopicInt(map["fid"]),
+      tid: asJsonInt(map["tid"]),
+      fid: asJsonInt(map["fid"]),
       tpcurl: map["tpcurl"]?.toString(),
       quoteFrom: map["quote_from"],
       quoteTo: map["quote_to"]?.toString(),
@@ -106,16 +113,16 @@ class Topic {
       // 写 PHP 的都没有一点数据类型的意识么？
       authorId: map["authorid"],
       subject: map["subject"]?.toString() ?? "",
-      icon: _asTopicInt(map["icon"]),
-      postDate: _asTopicInt(map["postdate"]),
+      icon: asJsonInt(map["icon"]),
+      postDate: asJsonInt(map["postdate"]),
       lastPoster: map["lastposter"],
-      lastPost: _asTopicInt(map["lastpost"]),
-      lastModify: _asTopicInt(map["lastmodify"]),
-      recommend: _asTopicInt(map["recommend"]),
-      type: _asTopicInt(map["type"]),
-      replies: _asTopicInt(map["replies"]),
+      lastPost: asJsonInt(map["lastpost"]),
+      lastModify: asJsonInt(map["lastmodify"]),
+      recommend: asJsonInt(map["recommend"]),
+      type: asJsonInt(map["type"]),
+      replies: asJsonInt(map["replies"]),
       topicMisc: map["topic_misc"]?.toString(),
-      page: _asTopicInt(map["page"]),
+      page: asJsonInt(map["page"]),
       parent: TopicParent.parse(map["parent"]),
     );
   }
@@ -204,7 +211,7 @@ class TopicParent {
   final String? name;
 
   factory TopicParent.fromJson(Map<String, dynamic> map) {
-    return TopicParent(map["2"]);
+    return TopicParent(map["2"]?.toString());
   }
 
   /// NGA 的 parent 可能是 `{"2": "名称"}`，也可能是空字符串或名称本身。
@@ -228,22 +235,29 @@ class ForumInfo {
 
   factory ForumInfo.fromJson(Map map) {
     List<ChildForum> subForums = [];
-    if (map['sub_forums'] is Map) {
+    final rawSubForums = asJsonIndexedMapOrNull(
+      map['sub_forums'],
+      'ForumInfo.sub_forums',
+    );
+    final parentFid = asJsonInt(map['fid']);
+    if (rawSubForums != null) {
       final selectedForum = map['__SELECTED_FORUM'];
       final selectedIds = selectedForum is String
-          ? selectedForum.split(',').map(_asTopicInt).whereType<int>().toSet()
+          ? selectedForum.split(',').map(asJsonInt).whereType<int>().toSet()
           : const <int>{};
-      asJsonMap(map['sub_forums'], 'ForumInfo.sub_forums').forEach((k, v) {
-        final forum = asJsonMap(v, 'ForumInfo.sub_forums.$k');
-        final String? desc = forum['2'];
-        final int id = forum['0'];
-        final flags = _asTopicInt(forum['4']);
+      rawSubForums.forEach((k, v) {
+        if (v is! Map && v is! List) return;
+        final forum = asJsonIndexedMap(v, 'ForumInfo.sub_forums.$k');
+        final id = asJsonInt(forum['0']);
+        if (id == null) return;
+        final desc = forum['2']?.toString();
+        final flags = asJsonInt(forum['4']);
         subForums.add(
           ChildForum(
             id,
-            forum['1'],
-            _asTopicInt(forum['3']),
-            parentId: map['fid'],
+            forum['1']?.toString() ?? '',
+            asJsonInt(forum['3']),
+            parentId: parentFid,
             desc: desc != null && desc.isNotEmpty ? desc : null,
             type: k.startsWith("t") ? 1 : 0,
             // 网页版用 0x4 标记此子版主题是否显示在父版。
@@ -254,15 +268,9 @@ class ForumInfo {
         );
       });
     }
-    dynamic toppedTopic = map['topped_topic'];
-    if (toppedTopic != null && toppedTopic is! int && toppedTopic != "") {
-      toppedTopic = int.tryParse(toppedTopic);
-    } else {
-      toppedTopic = null;
-    }
     return ForumInfo(
-      topForumId: toppedTopic,
-      fid: map['fid'],
+      topForumId: asJsonInt(map['topped_topic']),
+      fid: parentFid,
       subForums: subForums,
     );
   }
@@ -289,20 +297,13 @@ class TopicReply {
 
   factory TopicReply.fromJson(Map<String, dynamic> map) {
     return TopicReply(
-      map['tid'],
-      map['pid'],
+      asJsonInt(map['tid']) ?? 0,
+      asJsonInt(map['pid']) ?? 0,
       map['authorid'],
-      map['type'],
+      asJsonInt(map['type']) ?? 0,
       map['postdate'],
-      map['subject'],
-      map['content'],
+      map['subject']?.toString() ?? '',
+      map['content']?.toString() ?? '',
     );
   }
-}
-
-int? _asTopicInt(dynamic value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value);
-  return null;
 }

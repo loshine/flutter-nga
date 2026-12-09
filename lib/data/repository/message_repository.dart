@@ -3,6 +3,7 @@ import 'package:flutter_nga/data/entity/conversation.dart';
 import 'package:flutter_nga/data/entity/message.dart';
 import 'package:flutter_nga/data/entity/notification.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/json_cast.dart';
 
 abstract class MessageRepository {
   Future<ConversationListData> getConversationList(int page);
@@ -56,7 +57,13 @@ class MessageDataRepository extends MessageRepository {
       Response<Map<String, dynamic>> response = await _dio.get(
         "nuke.php?__lib=message&__output=8&act=list&__act=message&page=$page",
       );
-      return ConversationListData.fromJson(response.data!['0']);
+      final raw = response.data?['0'];
+      if (raw is Map || raw is List) {
+        return ConversationListData.fromJson(
+          asJsonIndexedMap(raw, 'MessageDataRepository.conversations'),
+        );
+      }
+      return ConversationListData(0, page, 0, const []);
     } catch (err) {
       rethrow;
     }
@@ -68,7 +75,11 @@ class MessageDataRepository extends MessageRepository {
       Response<Map<String, dynamic>> response = await _dio.get(
         "nuke.php?__lib=message&__output=8&act=read&__act=message&mid=$mid&page=$page",
       );
-      return MessageListData.fromJson(response.data!['0']);
+      final raw = response.data?['0'];
+      if (raw is Map) {
+        return MessageListData.fromJson(raw);
+      }
+      return MessageListData(0, 0, page, 0, null, const [], const []);
     } catch (err) {
       rethrow;
     }
@@ -162,7 +173,13 @@ class MessageDataRepository extends MessageRepository {
       Response<Map<String, dynamic>> response = await _dio.get(
         "nuke.php?__output=8&__lib=noti&__act=if",
       );
-      return NotificationInfo.fromJson(response.data!['0']);
+      final raw = response.data?['0'];
+      if (raw is Map || raw is List) {
+        return NotificationInfo.fromJson(
+          asJsonIndexedMap(raw, 'MessageDataRepository.notificationInfo'),
+        );
+      }
+      return NotificationInfo();
     } catch (err) {
       rethrow;
     }
@@ -177,8 +194,10 @@ class MessageDataRepository extends MessageRepository {
         "nuke.php?__output=8&__lib=noti&__act=get_all&time_limit=1",
       );
       final data = response.data?['0'];
-      if (data is Map<String, dynamic>) {
-        return NotificationInfoListData.fromJson(data);
+      if (data is Map || data is List) {
+        return NotificationInfoListData.fromJson(
+          asJsonIndexedMap(data, 'MessageDataRepository.notificationList'),
+        );
       }
       return const NotificationInfoListData();
     } catch (err) {

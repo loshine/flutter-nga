@@ -81,7 +81,13 @@ class Data {
       _configService.currentUserAgent,
     );
 
-    _repositories = DataRepositories(database: database, dio: dio);
+    _repositories = DataRepositories(
+      database: database,
+      dio: dio,
+      isCustomUserAgent: () =>
+          _configService.currentUserAgentConfig.key ==
+          UserAgentPresets.custom.key,
+    );
     final dioConfigurator = NgaDioConfigurator(
       () => userRepository.getDefaultUser(),
     );

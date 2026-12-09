@@ -1,9 +1,4 @@
-int? _parseInt(dynamic value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value);
-  return null;
-}
+import 'package:flutter_nga/utils/json_cast.dart';
 
 String? _parseString(dynamic value) {
   if (value == null) return null;
@@ -28,11 +23,11 @@ class NotificationInfo {
 
   factory NotificationInfo.fromJson(Map<String, dynamic> map) {
     return NotificationInfo(
-      hasUnreadMessage: (_parseInt(map['0']) ?? 0) > 0,
-      lastTime: _parseInt(map['1']),
-      unreadReplyCount: _parseInt(map['2']),
-      unreadMessageCount: _parseInt(map['3']),
-      unreadSystemNotificationCount: _parseInt(map['4']),
+      hasUnreadMessage: (asJsonInt(map['0']) ?? 0) > 0,
+      lastTime: asJsonInt(map['1']),
+      unreadReplyCount: asJsonInt(map['2']),
+      unreadMessageCount: asJsonInt(map['3']),
+      unreadSystemNotificationCount: asJsonInt(map['4']),
     );
   }
 }
@@ -210,17 +205,17 @@ class NgaNotification {
 
   factory NgaNotification.fromJson(Map map) {
     return NgaNotification(
-      type: _parseInt(map['0']) ?? 0,
-      fromUid: _parseInt(map['1']),
+      type: asJsonInt(map['0']) ?? 0,
+      fromUid: asJsonInt(map['1']),
       fromUsername: _parseString(map['2']),
-      toUid: _parseInt(map['3']),
+      toUid: asJsonInt(map['3']),
       toUsername: _parseString(map['4']),
       text: _parseString(map['5']),
-      aboutId: _parseInt(map['6']) ?? 0,
-      aboutId2: _parseInt(map['7']) ?? 0,
-      aboutId3: _parseInt(map['8']) ?? 0,
-      time: _parseInt(map['9']) ?? 0,
-      aboutId4: _parseInt(map['10']) ?? 0,
+      aboutId: asJsonInt(map['6']) ?? 0,
+      aboutId2: asJsonInt(map['7']) ?? 0,
+      aboutId3: asJsonInt(map['8']) ?? 0,
+      time: asJsonInt(map['9']) ?? 0,
+      aboutId4: asJsonInt(map['10']) ?? 0,
       text2: _parseString(map['11']),
       text3: _parseString(map['13']),
     );
@@ -418,7 +413,7 @@ class NotificationInfoListData {
     notifications.sort((a, b) => b.time.compareTo(a.time));
     return NotificationInfoListData(
       notifications: notifications,
-      unread: _parseInt(map['unread']),
+      unread: asJsonInt(map['unread']),
     );
   }
 }
