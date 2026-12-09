@@ -60,9 +60,7 @@ class UserRepliesNotifier extends Notifier<UserRepliesState> {
     final next = UserRepliesState(
       size: data.rRows,
       page: page,
-      enablePullUp: append
-          ? items.length == data.rRows * page
-          : data.topicList.length == data.rRows,
+      enablePullUp: items.length == data.rRows * page,
       list: items,
     );
     if (ref.mounted) state = next;

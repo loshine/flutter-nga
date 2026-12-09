@@ -52,8 +52,9 @@ class ForumTagDialog extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final loadedTags = ref.watch(forumTagListProvider(fid));
-    final tags = tagList.isNotEmpty ? tagList : loadedTags;
+    final tags = tagList.isNotEmpty
+        ? tagList
+        : ref.watch(forumTagListProvider(fid));
 
     usePostFrameEffect(() {
       if (tagList.isNotEmpty) return;

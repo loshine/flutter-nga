@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
@@ -8,19 +9,24 @@ import 'package:flutter_nga/ui/widget/readable_width.dart';
 
 import 'child_forum_item_widget.dart';
 
-class ChildForumListPage extends StatefulWidget {
+typedef ChildForumSubscriptionChanged = void Function(
+  ChildForum childForum,
+  bool subscribed,
+);
+
+class ChildForumListPage extends StatelessWidget {
   final ForumInfo? forumInfo;
+  final ChildForumSubscriptionChanged? onToggleSubscription;
 
-  const ChildForumListPage(this.forumInfo, {super.key});
+  const ChildForumListPage(
+    this.forumInfo, {
+    super.key,
+    this.onToggleSubscription,
+  });
 
-  @override
-  State<ChildForumListPage> createState() => _ChildForumListPage();
-}
-
-class _ChildForumListPage extends State<ChildForumListPage> {
   @override
   Widget build(BuildContext context) {
-    final subForums = widget.forumInfo?.subForums;
+    final subForums = forumInfo?.subForums;
     return MediaQuery.removePadding(
       context: context,
       removeTop: true,
@@ -45,16 +51,20 @@ class _ChildForumListPage extends State<ChildForumListPage> {
                           mainAxisSpacing: 4,
                         ),
                     itemCount: subForums.length,
-                    itemBuilder: (_, index) =>
-                        ChildForumItemWidget(subForums[index]),
+                    itemBuilder: (_, index) => ChildForumItemWidget(
+                      subForums[index],
+                      onToggleSubscription: onToggleSubscription,
+                    ),
                   );
                 }
                 return ReadableListPadding(
                   builder: (context, padding) => ListView.builder(
                     padding: padding,
                     itemCount: subForums.length,
-                    itemBuilder: (_, index) =>
-                        ChildForumItemWidget(subForums[index]),
+                    itemBuilder: (_, index) => ChildForumItemWidget(
+                      subForums[index],
+                      onToggleSubscription: onToggleSubscription,
+                    ),
                   ),
                 );
               },

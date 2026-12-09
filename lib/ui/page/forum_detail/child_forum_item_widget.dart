@@ -1,29 +1,24 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/child_forum.dart';
-import 'package:flutter_nga/providers/forum/child_forum_subscription_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/utils/route.dart';
 
-class ChildForumItemWidget extends ConsumerWidget {
+class ChildForumItemWidget extends StatelessWidget {
   final ChildForum childForum;
+  final void Function(ChildForum childForum, bool subscribed)?
+  onToggleSubscription;
 
-  const ChildForumItemWidget(this.childForum, {super.key});
+  const ChildForumItemWidget(
+    this.childForum, {
+    super.key,
+    this.onToggleSubscription,
+  });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final tid = childForum.tid;
-    final subscriptionKey = tid == null
-        ? null
-        : ChildForumSubscriptionKey(tid, initialSelected: childForum.selected);
-    final subscribed = subscriptionKey == null
-        ? false
-        : ref.watch(childForumSubscriptionProvider(subscriptionKey));
-    final notifier = subscriptionKey == null
-        ? null
-        : ref.read(childForumSubscriptionProvider(subscriptionKey).notifier);
     final isApple = context.isAppleStyle;
     final desc = childForum.desc?.trim();
 
@@ -64,18 +59,12 @@ class ChildForumItemWidget extends ConsumerWidget {
             subtitle: desc != null && desc.isNotEmpty
                 ? Text(desc, maxLines: 1, overflow: TextOverflow.ellipsis)
                 : null,
-            trailing: tid != null && notifier != null
+            trailing: tid != null && onToggleSubscription != null
                 ? Tooltip(
                     message: '在父版显示主题',
                     child: AppSwitch(
-                      value: subscribed,
-                      onChanged: (v) {
-                        if (v) {
-                          notifier.addSubscription(childForum.parentId);
-                        } else {
-                          notifier.deleteSubscription(childForum.parentId);
-                        }
-                      },
+                      value: childForum.selected,
+                      onChanged: (v) => onToggleSubscription!(childForum, v),
                     ),
                   )
                 : null,

@@ -43,10 +43,6 @@ class SendMessageNotifier extends Notifier<SendMessageState> {
     state = state.copyWith(isolate: value);
   }
 
-  void clear() {
-    state = const SendMessageState();
-  }
-
   /// 发送失败时抛出异常，由页面提示。
   Future<void> send(String subject, String content) {
     return ref

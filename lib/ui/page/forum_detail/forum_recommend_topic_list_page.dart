@@ -33,15 +33,15 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final loadStatus = useListLoadStatus();
     final scrollController = useScrollToTopController(scrollToTop);
-    final forumKey = (fid: fid, type: type ?? 0);
-    final state = ref.watch(forumRecommendProvider(forumKey));
-    final notifier = ref.read(forumRecommendProvider(forumKey).notifier);
+    final forumKey = (fid: fid, type: type ?? 0, recommend: true);
+    final state = ref.watch(forumDetailProvider(forumKey));
+    final notifier = ref.read(forumDetailProvider(forumKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
     final topics = blockFilter.visibleTopics(state.list);
 
     Future<void> onRefresh() async {
       try {
-        await notifier.refresh(true);
+        await notifier.refresh();
         if (!context.mounted) return;
         loadStatus.succeed();
         refreshController.finishRefresh();
@@ -49,17 +49,14 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
       } catch (err) {
         if (!context.mounted) return;
         refreshController.finishRefresh(IndicatorResult.fail);
-        final hasData = ref
-            .read(forumRecommendProvider(forumKey))
-            .list
-            .isNotEmpty;
+        final hasData = ref.read(forumDetailProvider(forumKey)).list.isNotEmpty;
         if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       }
     }
 
     Future<void> onLoading() async {
       try {
-        final next = await notifier.loadMore(true);
+        final next = await notifier.loadMore();
         if (!context.mounted) return;
         if (next.page + 1 < next.maxPage) {
           refreshController.finishLoad();

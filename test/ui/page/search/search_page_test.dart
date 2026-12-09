@@ -11,6 +11,26 @@ import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+Future<void> _pumpSearchHost(WidgetTester tester, {int? fid}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(
+        theme: ThemeBuilder.buildLightTheme(Colors.brown),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => SearchPage(fid: fid)),
+              ),
+              child: const Text('打开搜索'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
   testWidgets('搜索页使用 M3 SearchBar（自动聚焦、无双搜索图标、留足左右边距）与 SegmentedButton', (
     tester,
@@ -48,25 +68,7 @@ void main() {
   });
 
   testWidgets('带返回按钮进入搜索页时，搜索框与返回按钮之间有间隔', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const SearchPage(fid: -7),
-                  ),
-                ),
-                child: const Text('打开搜索'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    await _pumpSearchHost(tester, fid: -7);
 
     await tester.tap(find.text('打开搜索'));
     await tester.pumpAndSettle();
@@ -155,23 +157,7 @@ void main() {
   });
 
   testWidgets('关闭并重新打开搜索页时，空输入框不残留清除按钮', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const SearchPage()),
-                ),
-                child: const Text('打开搜索'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    await _pumpSearchHost(tester);
 
     await tester.tap(find.text('打开搜索'));
     await tester.pumpAndSettle();

@@ -15,4 +15,16 @@ class ChildForum extends Forum {
     super.type = 0,
     this.selected = false,
   });
+
+  ChildForum copyWith({bool? selected}) {
+    return ChildForum(
+      fid,
+      name,
+      tid,
+      parentId: parentId,
+      desc: desc,
+      type: type,
+      selected: selected ?? this.selected,
+    );
+  }
 }

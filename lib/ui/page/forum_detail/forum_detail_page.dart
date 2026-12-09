@@ -2,6 +2,7 @@ import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/forum/forum_detail_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
@@ -66,7 +67,7 @@ class ForumDetailPage extends HookConsumerWidget {
     useListenable(tabController);
     final mainPage = tabController.index == 0;
 
-    final forumKey = (fid: fid, type: type ?? 0);
+    final forumKey = (fid: fid, type: type ?? 0, recommend: false);
     final state = ref.watch(forumDetailProvider(forumKey));
     final notifier = ref.read(forumDetailProvider(forumKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
@@ -74,7 +75,7 @@ class ForumDetailPage extends HookConsumerWidget {
 
     Future<void> onRefresh() async {
       try {
-        await notifier.refresh(false);
+        await notifier.refresh();
         if (!context.mounted) return;
         loadStatus.succeed();
         refreshController.finishRefresh();
@@ -89,7 +90,7 @@ class ForumDetailPage extends HookConsumerWidget {
 
     Future<void> onLoading() async {
       try {
-        final next = await notifier.loadMore(false);
+        final next = await notifier.loadMore();
         if (!context.mounted) return;
         if (next.page + 1 < next.maxPage) {
           refreshController.finishLoad();
@@ -207,7 +208,24 @@ class ForumDetailPage extends HookConsumerWidget {
                 onTopicSelected: isTwoPane ? selectTopic : null,
               ),
             ),
-            KeepAliveTabView(child: ChildForumListPage(state.info)),
+            KeepAliveTabView(
+              child: ChildForumListPage(
+                state.info,
+                onToggleSubscription:
+                    (ChildForum childForum, bool subscribed) async {
+                      try {
+                        await notifier.setChildForumSubscribed(
+                          childForum,
+                          subscribed,
+                        );
+                        if (!context.mounted) return;
+                        AppToast.success(subscribed ? '已在父版显示主题' : '已在父版隐藏主题');
+                      } catch (err) {
+                        if (context.mounted) AppToast.error(err);
+                      }
+                    },
+              ),
+            ),
           ],
         ),
         primaryAction: AppPrimaryAction(

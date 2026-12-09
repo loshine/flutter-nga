@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 
@@ -45,34 +46,51 @@ class ForumDetailState {
   factory ForumDetailState.initial() => const ForumDetailState();
 }
 
-/// 版块主题列表的分桶键：按 `fid` 与 `type`（0=普通版块，1=合集 stid）隔离，
-/// 避免同编号的普通版块与合集共用一份主题缓存。
-typedef ForumDetailKey = ({int fid, int type});
+/// 版块主题列表的分桶键：按 `fid`、`type`（0=普通版块，1=合集 stid）与
+/// `recommend`（最新/精华）隔离，避免不同视图共用一份主题缓存。
+typedef ForumDetailKey = ({int fid, int type, bool recommend});
 
 class ForumDetailNotifier extends Notifier<ForumDetailState> {
   ForumDetailNotifier(this.key);
 
   final ForumDetailKey key;
 
-  int get fid => key.fid;
-  int get type => key.type;
-
   @override
   ForumDetailState build() => ForumDetailState.initial();
 
-  Future<ForumDetailState> refresh(bool recommend) =>
-      _fetchPage(1, recommend: recommend, append: false);
+  Future<ForumDetailState> refresh() => _fetchPage(1, append: false);
 
-  Future<ForumDetailState> loadMore(bool recommend) {
+  Future<ForumDetailState> loadMore() {
     if (state.isLoading) return Future.value(state);
-    return _fetchPage(state.page + 1, recommend: recommend, append: true);
+    return _fetchPage(state.page + 1, append: true);
   }
 
-  Future<ForumDetailState> _fetchPage(
-    int page, {
-    required bool recommend,
-    required bool append,
-  }) async {
+  /// 切换子版块在父版中的显示状态，成功后以 `state.info.subForums` 作为唯一数据源更新。
+  Future<void> setChildForumSubscribed(
+    ChildForum childForum,
+    bool subscribed,
+  ) async {
+    final tid = childForum.tid;
+    if (tid == null) return;
+    final repository = ref.read(forumRepositoryProvider);
+    if (subscribed) {
+      await repository.addChildForumSubscription(tid, childForum.parentId);
+    } else {
+      await repository.deleteChildForumSubscription(tid, childForum.parentId);
+    }
+    if (!ref.mounted) return;
+    final info = state.info;
+    final subForums = info?.subForums;
+    if (info != null && subForums != null) {
+      final updated = [
+        for (final item in subForums)
+          if (item.tid == tid) item.copyWith(selected: subscribed) else item,
+      ];
+      state = state.copyWith(info: info.copyWith(subForums: updated));
+    }
+  }
+
+  Future<ForumDetailState> _fetchPage(int page, {required bool append}) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
       final data = await ref
@@ -80,7 +98,7 @@ class ForumDetailNotifier extends Notifier<ForumDetailState> {
           .getTopicList(
             fid: key.fid,
             page: page,
-            recommend: recommend,
+            recommend: key.recommend,
             type: key.type,
           );
       final items = append
@@ -109,12 +127,6 @@ class ForumDetailNotifier extends Notifier<ForumDetailState> {
 }
 
 final forumDetailProvider = NotifierProvider.autoDispose
-    .family<ForumDetailNotifier, ForumDetailState, ForumDetailKey>(
-      ForumDetailNotifier.new,
-    );
-
-/// Provider for forum recommended topics (separate from main forum list)
-final forumRecommendProvider = NotifierProvider.autoDispose
     .family<ForumDetailNotifier, ForumDetailState, ForumDetailKey>(
       ForumDetailNotifier.new,
     );

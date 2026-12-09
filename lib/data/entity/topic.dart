@@ -233,6 +233,14 @@ class ForumInfo {
   final int? fid;
   final List<ChildForum>? subForums;
 
+  ForumInfo copyWith({List<ChildForum>? subForums}) {
+    return ForumInfo(
+      topForumId: topForumId,
+      fid: fid,
+      subForums: subForums ?? this.subForums,
+    );
+  }
+
   factory ForumInfo.fromJson(Map map) {
     List<ChildForum> subForums = [];
     final rawSubForums = asJsonIndexedMapOrNull(

@@ -33,23 +33,15 @@ class _FakeForumDetailNotifier extends ForumDetailNotifier {
   final List<Topic> _topics;
 
   @override
-  ForumDetailState build() =>
-      ForumDetailState(page: 1, maxPage: 1, enablePullUp: false, list: _topics);
+  ForumDetailState build() => ForumDetailState(
+    page: 1,
+    maxPage: 1,
+    enablePullUp: false,
+    list: key.recommend ? const [] : _topics,
+  );
 
   @override
-  Future<ForumDetailState> refresh(bool isRecommend) async {
-    return state;
-  }
-}
-
-class _FakeForumRecommendNotifier extends ForumDetailNotifier {
-  _FakeForumRecommendNotifier(super.key);
-
-  @override
-  ForumDetailState build() => const ForumDetailState(enablePullUp: false);
-
-  @override
-  Future<ForumDetailState> refresh(bool isRecommend) async => state;
+  Future<ForumDetailState> refresh() async => state;
 }
 
 class _FakeTopicSinglePageNotifier extends TopicSinglePageNotifier {
@@ -217,10 +209,7 @@ void main() {
         ProviderScope(
           overrides: [
             forumDetailProvider.overrideWith2(
-              (fid) => _FakeForumDetailNotifier(fid, const [sampleTopic]),
-            ),
-            forumRecommendProvider.overrideWith2(
-              _FakeForumRecommendNotifier.new,
+              (key) => _FakeForumDetailNotifier(key, const [sampleTopic]),
             ),
             favouriteForumListProvider.overrideWith(
               _FakeFavouriteForumListNotifier.new,

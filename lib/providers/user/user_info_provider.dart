@@ -76,28 +76,16 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
   @override
   UserInfoState build() => UserInfoState.initial();
 
-  Future<UserInfoState> load() {
-    if (query.uid != null && query.uid!.isNotEmpty) {
-      return loadByUid(query.uid);
-    }
-    return loadByName(query.username);
-  }
-
-  Future<UserInfoState> loadByName(String? username) => _loadInfo(
-    () => ref.read(userRepositoryProvider).getUserInfoByName(username),
-  );
-
-  Future<UserInfoState> loadByUid(String? uid) =>
-      _loadInfo(() => ref.read(userRepositoryProvider).getUserInfoByUid(uid));
-
-  Future<UserInfoState> _loadInfo(
-    Future<user.UserInfo> Function() fetcher,
-  ) async {
+  Future<UserInfoState> load() async {
     state = UserInfoState.initial().copyWith(isLoading: true);
     try {
-      final userInfo = await fetcher();
+      final repository = ref.read(userRepositoryProvider);
+      final userInfo = query.uid != null && query.uid!.isNotEmpty
+          ? await repository.getUserInfoByUid(query.uid)
+          : await repository.getUserInfoByName(query.username);
+      if (!ref.mounted) return UserInfoState.initial();
       final next = _buildStateByInfo(userInfo);
-      if (ref.mounted) state = next;
+      state = next;
       return next;
     } catch (err) {
       if (ref.mounted) state = state.copyWith(isLoading: false);
