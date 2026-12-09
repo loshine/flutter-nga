@@ -4,7 +4,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter_nga/providers/search/input_deletion_status_provider.dart';
 import 'package:flutter_nga/providers/search/search_options_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
@@ -28,22 +27,11 @@ class SearchPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final searchQuery = useTextEditingController();
     final focusNode = useFocusNode();
-    final inputVisible = ref.watch(inputDeletionStatusProvider);
+    final inputVisible = useValueListenable(searchQuery).text.isNotEmpty;
     final searchOptions = ref.watch(searchOptionsProvider(fid));
     final searchOptionsNotifier = ref.read(searchOptionsProvider(fid).notifier);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-
-    useEffect(() {
-      void textListener() {
-        ref
-            .read(inputDeletionStatusProvider.notifier)
-            .setVisible(searchQuery.text.isNotEmpty);
-      }
-
-      searchQuery.addListener(textListener);
-      return () => searchQuery.removeListener(textListener);
-    }, []);
 
     final hintText = switch (searchOptions.firstRadio) {
       FIRST_RADIO_FORUM => '搜索版块名称…',

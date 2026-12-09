@@ -82,12 +82,12 @@ class _FakeFavouriteForumListNotifier extends FavouriteForumListNotifier {
 }
 
 class _RecordingForumDetailNotifier extends ForumDetailNotifier {
-  _RecordingForumDetailNotifier(super.fid, this.refreshedFids);
+  _RecordingForumDetailNotifier(super.key, this.refreshedFids);
 
   final List<int> refreshedFids;
 
   @override
-  Future<ForumDetailState> refresh(bool recommend, int? type) async {
+  Future<ForumDetailState> refresh(bool recommend) async {
     refreshedFids.add(fid);
     state = ForumDetailState(
       page: 1,
@@ -404,12 +404,20 @@ void main() {
             forumCategoryListProvider.overrideWith(
               _FakeForumCategoryListNotifier.new,
             ),
-            forumDetailProvider(forumA.fid).overrideWith(
-              () => _RecordingForumDetailNotifier(forumA.fid, refreshedFids),
-            ),
-            forumDetailProvider(forumB.fid).overrideWith(
-              () => _RecordingForumDetailNotifier(forumB.fid, refreshedFids),
-            ),
+            forumDetailProvider((fid: forumA.fid, type: forumA.type))
+                .overrideWith(
+                  () => _RecordingForumDetailNotifier((
+                    fid: forumA.fid,
+                    type: forumA.type,
+                  ), refreshedFids),
+                ),
+            forumDetailProvider((fid: forumB.fid, type: forumB.type))
+                .overrideWith(
+                  () => _RecordingForumDetailNotifier((
+                    fid: forumB.fid,
+                    type: forumB.type,
+                  ), refreshedFids),
+                ),
             readTopicIdsProvider.overrideWith(_FakeReadTopicIdsNotifier.new),
           ],
           child: AppDesignStyleScope(
@@ -674,12 +682,20 @@ void main() {
             forumCategoryListProvider.overrideWith(
               _FakeForumCategoryListNotifier.new,
             ),
-            forumDetailProvider(forumA.fid).overrideWith(
-              () => _RecordingForumDetailNotifier(forumA.fid, refreshedFids),
-            ),
-            forumDetailProvider(forumB.fid).overrideWith(
-              () => _RecordingForumDetailNotifier(forumB.fid, refreshedFids),
-            ),
+            forumDetailProvider((fid: forumA.fid, type: forumA.type))
+                .overrideWith(
+                  () => _RecordingForumDetailNotifier((
+                    fid: forumA.fid,
+                    type: forumA.type,
+                  ), refreshedFids),
+                ),
+            forumDetailProvider((fid: forumB.fid, type: forumB.type))
+                .overrideWith(
+                  () => _RecordingForumDetailNotifier((
+                    fid: forumB.fid,
+                    type: forumB.type,
+                  ), refreshedFids),
+                ),
             readTopicIdsProvider.overrideWith(_FakeReadTopicIdsNotifier.new),
           ],
           child: AppDesignStyleScope(

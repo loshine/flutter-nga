@@ -52,23 +52,21 @@ class ForumTagDialog extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final loadedTags = ref.watch(forumTagListProvider(fid));
+    final tags = tagList.isNotEmpty ? tagList : loadedTags;
+
     usePostFrameEffect(() {
-      final notifier = ref.read(forumTagListProvider.notifier);
-      notifier.setList(tagList);
-
-      if (tagList.isEmpty) {
-        notifier
-            .load(fid)
-            .then((value) {
-              onLoadComplete?.call(value);
-            })
-            .catchError((err) {
-              AppToast.error(err);
-            });
-      }
-    }, [fid]);
-
-    final tags = ref.watch(forumTagListProvider);
+      if (tagList.isNotEmpty) return;
+      ref
+          .read(forumTagListProvider(fid).notifier)
+          .load()
+          .then((value) {
+            if (context.mounted) onLoadComplete?.call(value);
+          })
+          .catchError((err) {
+            if (context.mounted) AppToast.error(err);
+          });
+    }, [fid, tagList.isEmpty]);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;

@@ -28,7 +28,7 @@ import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 class _FakeForumDetailNotifier extends ForumDetailNotifier {
-  _FakeForumDetailNotifier(super.arg, this._topics);
+  _FakeForumDetailNotifier(super.key, this._topics);
 
   final List<Topic> _topics;
 
@@ -37,19 +37,19 @@ class _FakeForumDetailNotifier extends ForumDetailNotifier {
       ForumDetailState(page: 1, maxPage: 1, enablePullUp: false, list: _topics);
 
   @override
-  Future<ForumDetailState> refresh(bool isRecommend, int? type) async {
+  Future<ForumDetailState> refresh(bool isRecommend) async {
     return state;
   }
 }
 
 class _FakeForumRecommendNotifier extends ForumDetailNotifier {
-  _FakeForumRecommendNotifier(super.arg);
+  _FakeForumRecommendNotifier(super.key);
 
   @override
   ForumDetailState build() => const ForumDetailState(enablePullUp: false);
 
   @override
-  Future<ForumDetailState> refresh(bool isRecommend, int? type) async => state;
+  Future<ForumDetailState> refresh(bool isRecommend) async => state;
 }
 
 class _FakeTopicSinglePageNotifier extends TopicSinglePageNotifier {

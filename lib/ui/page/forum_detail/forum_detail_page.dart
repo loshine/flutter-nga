@@ -66,14 +66,15 @@ class ForumDetailPage extends HookConsumerWidget {
     useListenable(tabController);
     final mainPage = tabController.index == 0;
 
-    final state = ref.watch(forumDetailProvider(fid));
-    final notifier = ref.read(forumDetailProvider(fid).notifier);
+    final forumKey = (fid: fid, type: type ?? 0);
+    final state = ref.watch(forumDetailProvider(forumKey));
+    final notifier = ref.read(forumDetailProvider(forumKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
     final topics = blockFilter.visibleTopics(state.list);
 
     Future<void> onRefresh() async {
       try {
-        await notifier.refresh(false, type);
+        await notifier.refresh(false);
         if (!context.mounted) return;
         loadStatus.succeed();
         refreshController.finishRefresh();
@@ -81,14 +82,14 @@ class ForumDetailPage extends HookConsumerWidget {
       } catch (err) {
         if (!context.mounted) return;
         refreshController.finishRefresh(IndicatorResult.fail);
-        final hasData = ref.read(forumDetailProvider(fid)).list.isNotEmpty;
+        final hasData = ref.read(forumDetailProvider(forumKey)).list.isNotEmpty;
         if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       }
     }
 
     Future<void> onLoading() async {
       try {
-        final next = await notifier.loadMore(false, type);
+        final next = await notifier.loadMore(false);
         if (!context.mounted) return;
         if (next.page + 1 < next.maxPage) {
           refreshController.finishLoad();

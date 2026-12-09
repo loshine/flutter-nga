@@ -26,7 +26,7 @@ void main() {
     );
     await tester.pump();
 
-    container.read(sendMessageProvider.notifier).add('收信人甲 收信人乙 收信人丙 收信人丁');
+    container.read(sendMessageProvider(0).notifier).add('收信人甲 收信人乙 收信人丙 收信人丁');
     await tester.pump();
 
     expect(tester.takeException(), isNull);

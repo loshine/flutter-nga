@@ -13,7 +13,6 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 
 /// 校验发送内容，规则与网页版 js_message.js 一致；通过时返回 null。
 String? validateMessage({
@@ -51,8 +50,8 @@ class SendMessagePage extends HookConsumerWidget {
     useListenable(subjectController);
     useListenable(contentController);
     final sending = useState(false);
-    final state = ref.watch(sendMessageProvider);
-    final notifier = ref.read(sendMessageProvider.notifier);
+    final state = ref.watch(sendMessageProvider(mid));
+    final notifier = ref.read(sendMessageProvider(mid).notifier);
     final colorScheme = Theme.of(context).colorScheme;
     final isApple = context.isAppleStyle;
     final isMacOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
@@ -61,10 +60,6 @@ class SendMessagePage extends HookConsumerWidget {
         subjectController.text.trim().isNotEmpty ||
         contentController.text.trim().isNotEmpty ||
         (isNew && state.contacts.isNotEmpty);
-
-    usePostFrameEffect(() {
-      notifier.clear();
-    }, [mid]);
 
     Future<void> send() async {
       if (sending.value) return;
@@ -82,7 +77,6 @@ class SendMessagePage extends HookConsumerWidget {
       sending.value = true;
       try {
         await notifier.send(
-          mid,
           subjectController.text.trim(),
           contentController.text.trim(),
         );
