@@ -153,4 +153,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SearchPage), findsNothing);
   });
+
+  testWidgets('关闭并重新打开搜索页时，空输入框不残留清除按钮', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: ThemeBuilder.buildLightTheme(Colors.brown),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const SearchPage()),
+                ),
+                child: const Text('打开搜索'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsNothing);
+
+    await tester.enterText(find.byType(SearchBar), '魔兽世界');
+    await tester.pump();
+    expect(find.byIcon(Icons.close), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('打开搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.close), findsNothing);
+  });
 }

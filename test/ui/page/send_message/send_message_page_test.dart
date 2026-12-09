@@ -87,4 +87,42 @@ void main() {
     expect(find.byType(CupertinoAlertDialog), findsOneWidget);
     expect(find.text('放弃编辑？'), findsOneWidget);
   });
+
+  testWidgets('离开并重新打开写私信页时，收信人与隔离开关自动重置无首帧残留', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: SendMessagePage(mid: 0)),
+      ),
+    );
+    await tester.pump();
+
+    container.read(sendMessageProvider(0).notifier).add('旧收信人');
+    container.read(sendMessageProvider(0).notifier).setIsolate(true);
+    await tester.pump();
+    expect(find.text('旧收信人'), findsOneWidget);
+
+    // 卸载页面触发 autoDispose
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: SizedBox.shrink()),
+      ),
+    );
+    await tester.pump();
+
+    // 重新进入首帧即为空态
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: SendMessagePage(mid: 0)),
+      ),
+    );
+    expect(find.text('旧收信人'), findsNothing);
+    expect(container.read(sendMessageProvider(0)).contacts, isEmpty);
+    expect(container.read(sendMessageProvider(0)).isolate, isFalse);
+  });
 }
