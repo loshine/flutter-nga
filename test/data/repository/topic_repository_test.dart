@@ -4,6 +4,8 @@ import 'package:sembast/sembast_memory.dart';
 
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 
+import '../../test_utils/recording_http_client_adapter.dart';
+
 void main() {
   group('TopicDataRepository.parsePostResultHtml', () {
     test('解析新版成功页的 msginfostart / msginfoend 文案', () {
@@ -143,6 +145,41 @@ void main() {
       await expectLater(
         repo.createTopic(-7, '标题', '正文内容测试', false, '', ''),
         throwsA(isA<DioException>().having((e) => e.error, 'error', '发表过于频繁')),
+      );
+    });
+  });
+
+  group('TopicDataRepository.searchTopic', () {
+    test('通过 queryParameters 编码特殊字符并省略空参数', () async {
+      final database = await databaseFactoryMemory.openDatabase(
+        'topic-search-test-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromString(
+          '{"__ROWS":0,"__T__ROWS":0,"__R__ROWS_PAGE":20,"__T":{}}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        ),
+      );
+      final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+        ..httpClientAdapter = adapter;
+      final repo = TopicDataRepository(database, dio);
+
+      await repo.searchTopic('C++ & #1', -7, true, 2);
+      await repo.searchTopic('abc', null, false, null);
+
+      expect(adapter.requests, hasLength(2));
+      expect(
+        adapter.requests[0].uri.toString(),
+        'https://bbs.nga.cn/thread.php?fid=-7&key=C%2B%2B+%26+%231&page=2&content=1&__output=8',
+      );
+      expect(
+        adapter.requests[1].uri.toString(),
+        'https://bbs.nga.cn/thread.php?key=abc&__output=8',
       );
     });
   });

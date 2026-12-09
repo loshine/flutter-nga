@@ -17,6 +17,20 @@ void usePostFrameEffect(VoidCallback effect, [List<Object?> keys = const []]) {
   }, keys);
 }
 
+extension EasyRefreshControllerX on EasyRefreshController {
+  /// Immediately enters the refreshing state without the default 200ms pull
+  /// animation, matching `EasyRefresh.refreshOnStart`.
+  ///
+  /// Clamping headers such as [MaterialHeader] run a 200ms pull animation when
+  /// `duration != null`; viewport resizes during that window (for example, the
+  /// soft keyboard dismissing when navigating back from search or login) invoke
+  /// `ScrollPosition.goBallistic` and can silently abort the refresh before it
+  /// reaches `triggerOffset`.
+  Future<void> callRefreshImmediately({bool force = false}) async {
+    await callRefresh(duration: null, force: force);
+  }
+}
+
 /// Triggers header refresh after the first frame so the indicator is visible.
 ///
 /// Prefer this over calling `onRefresh` directly on first load; a bare
@@ -26,7 +40,7 @@ void useInitialRefresh(
   List<Object?> keys = const [],
 ]) {
   usePostFrameEffect(() {
-    controller.callRefresh();
+    controller.callRefreshImmediately();
   }, keys);
 }
 

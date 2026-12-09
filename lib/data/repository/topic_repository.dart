@@ -466,7 +466,14 @@ class TopicDataRepository implements TopicRepository {
   ) async {
     try {
       Response<Map<String, dynamic>> response = await _dio.get(
-        "thread.php?${fid == null ? "" : "fid=$fid&"}key=$keyword&page=$page${content ? "&content=1" : ""}&__output=8",
+        'thread.php',
+        queryParameters: {
+          'fid': ?fid,
+          'key': keyword,
+          'page': ?page,
+          if (content) 'content': 1,
+          '__output': 8,
+        },
       );
       return TopicListData.fromJson(response.data!, page);
     } catch (err) {

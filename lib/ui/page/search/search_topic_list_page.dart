@@ -15,7 +15,7 @@ import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 
-class SearchTopicListPage extends HookConsumerWidget {
+class SearchTopicListPage extends StatelessWidget {
   const SearchTopicListPage(
     this.keyword, {
     super.key,
@@ -28,25 +28,43 @@ class SearchTopicListPage extends HookConsumerWidget {
   final bool content;
 
   @override
+  Widget build(BuildContext context) {
+    final providerKey = (keyword: keyword, fid: fid, content: content);
+    return _SearchTopicListBody(
+      key: ValueKey(providerKey),
+      providerKey: providerKey,
+    );
+  }
+}
+
+class _SearchTopicListBody extends HookConsumerWidget {
+  const _SearchTopicListBody({super.key, required this.providerKey});
+
+  final SearchTopicListKey providerKey;
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final loadStatus = useListLoadStatus();
     final selectedTopic = useState<SelectedTopic?>(null);
-    final state = ref.watch(searchTopicListProvider);
-    final notifier = ref.read(searchTopicListProvider.notifier);
+    final state = ref.watch(searchTopicListProvider(providerKey));
+    final notifier = ref.read(searchTopicListProvider(providerKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
     final topics = blockFilter.visibleTopics(state.list);
 
     Future<void> onRefresh() async {
       try {
-        await notifier.refresh(keyword, fid, content);
+        await notifier.refresh();
         if (!context.mounted) return;
         loadStatus.succeed();
         refreshController.finishRefresh();
         refreshController.resetFooter();
       } catch (e) {
         if (!context.mounted) return;
-        final hasData = ref.read(searchTopicListProvider).list.isNotEmpty;
+        final hasData = ref
+            .read(searchTopicListProvider(providerKey))
+            .list
+            .isNotEmpty;
         if (!loadStatus.fail(e, hasData: hasData)) AppToast.error(e);
         refreshController.finishRefresh(IndicatorResult.fail);
       }
@@ -54,7 +72,7 @@ class SearchTopicListPage extends HookConsumerWidget {
 
     Future<void> onLoadMore() async {
       try {
-        final next = await notifier.loadMore(keyword, fid, content);
+        final next = await notifier.loadMore();
         if (!context.mounted) return;
         if (next.enablePullUp) {
           refreshController.finishLoad();
@@ -83,7 +101,7 @@ class SearchTopicListPage extends HookConsumerWidget {
       if (tid == null) return;
       selectedTopic.value = (
         tid: tid,
-        fid: topic.fid ?? fid,
+        fid: topic.fid ?? providerKey.fid,
         subject: topic.subject,
         authorid: null,
       );
@@ -91,7 +109,7 @@ class SearchTopicListPage extends HookConsumerWidget {
 
     return MasterDetailLayout(
       masterBuilder: (context, isTwoPane) => AppScaffold(
-        title: Text('搜索: $keyword'),
+        title: Text('搜索: ${providerKey.keyword}'),
         body: EasyRefresh(
           controller: refreshController,
           onRefresh: onRefresh,
@@ -101,7 +119,7 @@ class SearchTopicListPage extends HookConsumerWidget {
             isEmpty: topics.isEmpty,
             emptyMessage: '暂无搜索结果',
             emptyIcon: Icons.search_off_outlined,
-            onRetry: refreshController.callRefresh,
+            onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
               padding: EdgeInsets.fromLTRB(
                 mediaPadding.left,
@@ -131,7 +149,7 @@ class SearchTopicListPage extends HookConsumerWidget {
       ),
       detailBuilder: (context) => TopicDetailPane(
         selected: selectedTopic.value,
-        emptySubtitle: '关键词：$keyword',
+        emptySubtitle: '关键词：${providerKey.keyword}',
         onClose: () => selectedTopic.value = null,
       ),
     );
