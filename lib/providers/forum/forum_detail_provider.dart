@@ -1,6 +1,8 @@
-import 'package:flutter_nga/data/data.dart';
-import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:flutter_nga/data/entity/child_forum.dart';
+import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 
 class ForumDetailState {
   final int page;
@@ -44,70 +46,87 @@ class ForumDetailState {
   factory ForumDetailState.initial() => const ForumDetailState();
 }
 
+/// 版块主题列表的分桶键：按 `fid`、`type`（0=普通版块，1=合集 stid）与
+/// `recommend`（最新/精华）隔离，避免不同视图共用一份主题缓存。
+typedef ForumDetailKey = ({int fid, int type, bool recommend});
+
 class ForumDetailNotifier extends Notifier<ForumDetailState> {
-  ForumDetailNotifier(this.fid);
-  final int fid;
+  ForumDetailNotifier(this.key);
+
+  final ForumDetailKey key;
 
   @override
   ForumDetailState build() => ForumDetailState.initial();
 
-  Future<ForumDetailState> refresh(bool recommend, int? type) async {
-    state = state.copyWith(isLoading: true, error: null);
-    try {
-      TopicListData data = await Data().topicRepository.getTopicList(
-        fid: fid,
-        page: 1,
-        recommend: recommend,
-        type: type,
-      );
-      state = ForumDetailState(
-        page: 1,
-        maxPage: data.maxPage,
-        enablePullUp: 1 < data.maxPage,
-        list: data.topicList.values.toList(),
-        info: data.forum,
-        isLoading: false,
-      );
-      return state;
-    } catch (err) {
-      state = state.copyWith(isLoading: false, error: err.toString());
-      rethrow;
+  Future<ForumDetailState> refresh() => _fetchPage(1, append: false);
+
+  Future<ForumDetailState> loadMore() {
+    if (state.isLoading) return Future.value(state);
+    return _fetchPage(state.page + 1, append: true);
+  }
+
+  /// 切换子版块在父版中的显示状态，成功后以 `state.info.subForums` 作为唯一数据源更新。
+  Future<void> setChildForumSubscribed(
+    ChildForum childForum,
+    bool subscribed,
+  ) async {
+    final tid = childForum.tid;
+    if (tid == null) return;
+    final repository = ref.read(forumRepositoryProvider);
+    if (subscribed) {
+      await repository.addChildForumSubscription(tid, childForum.parentId);
+    } else {
+      await repository.deleteChildForumSubscription(tid, childForum.parentId);
+    }
+    if (!ref.mounted) return;
+    final info = state.info;
+    final subForums = info?.subForums;
+    if (info != null && subForums != null) {
+      final updated = [
+        for (final item in subForums)
+          if (item.tid == tid) item.copyWith(selected: subscribed) else item,
+      ];
+      state = state.copyWith(info: info.copyWith(subForums: updated));
     }
   }
 
-  Future<ForumDetailState> loadMore(bool recommend, int? type) async {
-    if (state.isLoading) return state;
-    state = state.copyWith(isLoading: true);
+  Future<ForumDetailState> _fetchPage(int page, {required bool append}) async {
+    state = state.copyWith(isLoading: true, error: null);
     try {
-      TopicListData data = await Data().topicRepository.getTopicList(
-        fid: fid,
-        page: state.page + 1,
-        recommend: recommend,
-        type: type,
-      );
-      state = ForumDetailState(
-        page: state.page + 1,
+      final data = await ref
+          .read(topicRepositoryProvider)
+          .getTopicList(
+            fid: key.fid,
+            page: page,
+            recommend: key.recommend,
+            type: key.type,
+          );
+      final items = append
+          ? [
+              ...(ref.mounted ? state.list : const <Topic>[]),
+              ...data.topicList.values,
+            ]
+          : data.topicList.values.toList();
+      final next = ForumDetailState(
+        page: page,
         maxPage: data.maxPage,
-        enablePullUp: state.page + 1 < data.maxPage,
-        list: [...state.list, ...data.topicList.values],
+        enablePullUp: page < data.maxPage,
+        list: items,
         info: data.forum,
         isLoading: false,
       );
-      return state;
+      if (ref.mounted) state = next;
+      return next;
     } catch (err) {
-      state = state.copyWith(isLoading: false, error: err.toString());
+      if (ref.mounted) {
+        state = state.copyWith(isLoading: false, error: err.toString());
+      }
       rethrow;
     }
   }
 }
 
-final forumDetailProvider =
-    NotifierProvider.family<ForumDetailNotifier, ForumDetailState, int>(
-      ForumDetailNotifier.new,
-    );
-
-/// Provider for forum recommended topics (separate from main forum list)
-final forumRecommendProvider =
-    NotifierProvider.family<ForumDetailNotifier, ForumDetailState, int>(
+final forumDetailProvider = NotifierProvider.autoDispose
+    .family<ForumDetailNotifier, ForumDetailState, ForumDetailKey>(
       ForumDetailNotifier.new,
     );

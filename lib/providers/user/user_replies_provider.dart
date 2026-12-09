@@ -1,6 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class UserRepliesState {
   final int size;
@@ -41,45 +42,33 @@ class UserRepliesNotifier extends Notifier<UserRepliesState> {
   @override
   UserRepliesState build() => UserRepliesState.initial();
 
-  Future<UserRepliesState> refresh() async {
-    try {
-      final repository = ref.read(topicRepositoryProvider);
-      TopicListData data = await repository.getUserReplies(authorid, 1);
-      state = UserRepliesState(
-        size: data.rRows,
-        page: 1,
-        enablePullUp: data.topicList.length == data.rRows,
-        list: data.topicList.values.toList(),
-      );
-      return state;
-    } catch (err) {
-      rethrow;
-    }
-  }
+  Future<UserRepliesState> refresh() => _fetchPage(1, append: false);
 
-  Future<UserRepliesState> loadMore() async {
-    try {
-      final repository = ref.read(topicRepositoryProvider);
-      TopicListData data = await repository.getUserReplies(
-        authorid,
-        state.page + 1,
-      );
-      final newList = List<Topic>.from(state.list)
-        ..addAll(data.topicList.values);
-      state = UserRepliesState(
-        size: data.rRows,
-        page: state.page + 1,
-        enablePullUp: newList.length == data.rRows * (state.page + 1),
-        list: newList,
-      );
-      return state;
-    } catch (err) {
-      rethrow;
-    }
+  Future<UserRepliesState> loadMore() =>
+      _fetchPage(state.page + 1, append: true);
+
+  Future<UserRepliesState> _fetchPage(int page, {required bool append}) async {
+    final data = await ref
+        .read(topicRepositoryProvider)
+        .getUserReplies(authorid, page);
+    final items = append
+        ? [
+            ...(ref.mounted ? state.list : const <Topic>[]),
+            ...data.topicList.values,
+          ]
+        : data.topicList.values.toList();
+    final next = UserRepliesState(
+      size: data.rRows,
+      page: page,
+      enablePullUp: items.length == data.rRows * page,
+      list: items,
+    );
+    if (ref.mounted) state = next;
+    return next;
   }
 }
 
-final userRepliesProvider =
-    NotifierProvider.family<UserRepliesNotifier, UserRepliesState, int>(
+final userRepliesProvider = NotifierProvider.autoDispose
+    .family<UserRepliesNotifier, UserRepliesState, int>(
       UserRepliesNotifier.new,
     );

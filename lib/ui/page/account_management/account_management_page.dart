@@ -104,7 +104,7 @@ class _AccountManagementState extends ConsumerState<AccountManagementPage>
 
   @override
   void didPopNext() {
-    _refreshController.callRefresh();
+    _refreshController.callRefreshImmediately();
   }
 
   void _confirmQuitAll(AccountListNotifier notifier) {
@@ -132,7 +132,9 @@ class _AccountManagementState extends ConsumerState<AccountManagementPage>
   }
 
   void _setDefault(AccountListNotifier notifier, CacheUser user) {
-    notifier.setDefault(user).then((_) => _refreshController.callRefresh());
+    notifier
+        .setDefault(user)
+        .then((_) => _refreshController.callRefreshImmediately());
   }
 
   /// 删除只移除本机保存的登录信息，不会让服务端会话失效，所以文案不说「退出登录」。
@@ -150,7 +152,7 @@ class _AccountManagementState extends ConsumerState<AccountManagementPage>
         destructive: true,
         onConfirm: () => notifier
             .delete(user)
-            .then((_) => _refreshController.callRefresh())
+            .then((_) => _refreshController.callRefreshImmediately())
             .catchError((err) => AppToast.error(err)),
       ),
     );

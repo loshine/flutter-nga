@@ -1,6 +1,7 @@
-import 'package:flutter_nga/data/data.dart';
-import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 
 class SearchTopicListState {
   final int page;
@@ -36,67 +37,56 @@ class SearchTopicListState {
   factory SearchTopicListState.initial() => const SearchTopicListState();
 }
 
+/// 搜索主题结果的分桶键，按关键词、版块与是否含正文隔离状态。
+typedef SearchTopicListKey = ({String keyword, int? fid, bool content});
+
 class SearchTopicListNotifier extends Notifier<SearchTopicListState> {
+  SearchTopicListNotifier(this.key);
+
+  final SearchTopicListKey key;
+
   @override
   SearchTopicListState build() => SearchTopicListState.initial();
 
-  Future<SearchTopicListState> refresh(
-    String keyword,
-    int? fid,
-    bool content,
-  ) async {
-    state = state.copyWith(isLoading: true);
-    try {
-      TopicListData data = await Data().topicRepository.searchTopic(
-        keyword,
-        fid,
-        content,
-        1,
-      );
-      state = SearchTopicListState(
-        page: 1,
-        maxPage: data.maxPage,
-        enablePullUp: 1 < data.maxPage,
-        list: data.topicList.values.toList(),
-        isLoading: false,
-      );
-      return state;
-    } catch (err) {
-      state = state.copyWith(isLoading: false);
-      rethrow;
-    }
+  Future<SearchTopicListState> refresh() => _fetchPage(1, append: false);
+
+  Future<SearchTopicListState> loadMore() {
+    if (state.isLoading) return Future.value(state);
+    return _fetchPage(state.page + 1, append: true);
   }
 
-  Future<SearchTopicListState> loadMore(
-    String keyword,
-    int? fid,
-    bool content,
-  ) async {
-    if (state.isLoading) return state;
+  Future<SearchTopicListState> _fetchPage(
+    int page, {
+    required bool append,
+  }) async {
     state = state.copyWith(isLoading: true);
     try {
-      TopicListData data = await Data().topicRepository.searchTopic(
-        keyword,
-        fid,
-        content,
-        state.page + 1,
-      );
-      state = SearchTopicListState(
-        page: state.page + 1,
+      final data = await ref
+          .read(topicRepositoryProvider)
+          .searchTopic(key.keyword, key.fid, key.content, page);
+      final items = append
+          ? [
+              ...(ref.mounted ? state.list : const <Topic>[]),
+              ...data.topicList.values,
+            ]
+          : data.topicList.values.toList();
+      final next = SearchTopicListState(
+        page: page,
         maxPage: data.maxPage,
-        enablePullUp: state.page + 1 < data.maxPage,
-        list: [...state.list, ...data.topicList.values],
+        enablePullUp: page < data.maxPage,
+        list: items,
         isLoading: false,
       );
-      return state;
+      if (ref.mounted) state = next;
+      return next;
     } catch (err) {
-      state = state.copyWith(isLoading: false);
+      if (ref.mounted) state = state.copyWith(isLoading: false);
       rethrow;
     }
   }
 }
 
-final searchTopicListProvider =
-    NotifierProvider<SearchTopicListNotifier, SearchTopicListState>(
+final searchTopicListProvider = NotifierProvider.autoDispose
+    .family<SearchTopicListNotifier, SearchTopicListState, SearchTopicListKey>(
       SearchTopicListNotifier.new,
     );

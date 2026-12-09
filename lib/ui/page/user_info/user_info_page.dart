@@ -38,8 +38,8 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
     final query = _query;
     usePostFrameEffect(() {
       ref.read(userInfoProvider(query).notifier).load().catchError((err) {
-        AppToast.error(err);
-        return ref.read(userInfoProvider(query));
+        if (mounted) AppToast.error(err);
+        return UserInfoState.initial();
       });
     }, [widget.uid, widget.username]);
 

@@ -1,0 +1,279 @@
+import 'dart:async';
+
+import 'package:easy_refresh/easy_refresh.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:hooks_riverpod/misc.dart' show Override;
+import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_nga/data/entity/forum.dart';
+import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/data/repository/forum_repository.dart';
+import 'package:flutter_nga/data/repository/topic_repository.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
+import 'package:flutter_nga/utils/route.dart';
+
+class _FakeTopicRepository implements TopicRepository {
+  final List<({String keyword, int? fid, bool content, int? page})> calls = [];
+  final Map<String, Completer<TopicListData>> pendingByKeyword = {};
+
+  @override
+  Future<Set<int>> getHistoryTopicIds() async => const {};
+
+  @override
+  Future<TopicListData> searchTopic(
+    String keyword,
+    int? fid,
+    bool content,
+    int? page,
+  ) {
+    calls.add((keyword: keyword, fid: fid, content: content, page: page));
+    final pending = pendingByKeyword.remove(keyword);
+    if (pending != null) {
+      return pending.future;
+    }
+    return Future.value(_resultFor(keyword));
+  }
+
+  static TopicListData _resultFor(String keyword) {
+    return TopicListData(
+      forum: const ForumInfo(),
+      rows: 1,
+      currentRows: 1,
+      topicRows: 1,
+      rRows: 1,
+      topicList: {
+        '0': Topic(
+          tid: keyword.hashCode.abs() + 1,
+          subject: '主题结果:$keyword',
+          author: '测试作者',
+          postDate: 1700000000,
+          lastPost: 1700000000,
+          replies: 3,
+        ),
+      },
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeForumRepository implements ForumRepository {
+  final List<String> calls = [];
+  final Map<String, Completer<List<Forum>>> pendingByKeyword = {};
+
+  @override
+  Future<List<Forum>> getForumByName(String keyword) {
+    calls.add(keyword);
+    final pending = pendingByKeyword.remove(keyword);
+    if (pending != null) {
+      return pending.future;
+    }
+    return Future.value([Forum(keyword.hashCode.abs() + 1, '版块结果:$keyword')]);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<GoRouter> _pumpSearchApp(
+  WidgetTester tester, {
+  required List<Override> overrides,
+  TargetPlatform platform = TargetPlatform.android,
+}) async {
+  final isApple = platform == TargetPlatform.iOS;
+  final previousHeaderBuilder = EasyRefresh.defaultHeaderBuilder;
+  final previousFooterBuilder = EasyRefresh.defaultFooterBuilder;
+  debugDefaultTargetPlatformOverride = platform;
+  tester.view.physicalSize = const Size(400, 800);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    EasyRefresh.defaultHeaderBuilder = previousHeaderBuilder;
+    EasyRefresh.defaultFooterBuilder = previousFooterBuilder;
+    debugDefaultTargetPlatformOverride = null;
+    tester.view.reset();
+  });
+
+  EasyRefresh.defaultHeaderBuilder = isApple
+      ? () => const CupertinoHeader()
+      : () => const MaterialHeader(triggerOffset: 50);
+  EasyRefresh.defaultFooterBuilder = isApple
+      ? () => const CupertinoFooter()
+      : () => const ClassicFooter();
+
+  final router = GoRouter(
+    initialLocation: '/host',
+    routes: [
+      GoRoute(
+        path: '/host',
+        builder: (context, _) => Scaffold(
+          body: TextButton(
+            onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
+            child: const Text('打开搜索'),
+          ),
+        ),
+      ),
+      ...buildRoutes(),
+    ],
+  );
+  addTearDown(router.dispose);
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: overrides,
+      child: AppDesignStyleScope(
+        style: isApple ? AppDesignStyle.apple : AppDesignStyle.material,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp.router(
+          routerConfig: router,
+          builder: (context, child) => ScrollConfiguration(
+            behavior: SimpleScrollBehavior(isAppleStyle: isApple),
+            child: child!,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  await tester.tap(find.text('打开搜索'));
+  await tester.pumpAndSettle();
+  return router;
+}
+
+Future<void> _submitSearch(
+  WidgetTester tester,
+  String keyword, {
+  Finder? submitButton,
+  int closeAtFrame = 1,
+  bool settle = true,
+}) async {
+  tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+  await tester.pump();
+  await tester.enterText(find.byType(EditableText).first, keyword);
+  await tester.pump();
+  await tester.tap(submitButton ?? find.byIcon(Icons.search));
+
+  const keyboardCloseFrames = 10;
+  final endFrame = closeAtFrame + keyboardCloseFrames;
+  for (var i = 0; i <= endFrame; i++) {
+    if (i >= closeAtFrame) {
+      final t = ((i - closeAtFrame) / keyboardCloseFrames).clamp(0.0, 1.0);
+      tester.view.viewInsets = FakeViewPadding(bottom: 300 * (1 - t));
+    }
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    // 挂起请求时刷新指示器会持续旋转，仅推进少量帧完成路由切换即可。
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  }
+}
+
+void main() {
+  testWidgets('Android MaterialHeader 下从搜索页跳转且软键盘收起时，首次与连续搜索均自动刷新且不串用旧结果', (
+    tester,
+  ) async {
+    final fakeTopicRepo = _FakeTopicRepository();
+    final router = await _pumpSearchApp(
+      tester,
+      overrides: [topicRepositoryProvider.overrideWithValue(fakeTopicRepo)],
+    );
+
+    // 第一次搜索 "123"：软键盘展开后点击搜索，跳转过程中键盘立即收起
+    await _submitSearch(tester, '123', closeAtFrame: 1);
+
+    expect(fakeTopicRepo.calls.map((c) => c.keyword), ['123']);
+    expect(find.text('搜索: 123'), findsOneWidget);
+    expect(find.text('主题结果:123'), findsOneWidget);
+
+    // 返回搜索页，搜索 "456"，让请求先挂起以验证不会露出上一次 "123" 的旧结果
+    router.pop();
+    await tester.pumpAndSettle();
+
+    final secondSearchCompleter = Completer<TopicListData>();
+    fakeTopicRepo.pendingByKeyword['456'] = secondSearchCompleter;
+
+    await _submitSearch(tester, '456', closeAtFrame: 2, settle: false);
+
+    expect(fakeTopicRepo.calls.map((c) => c.keyword), ['123', '456']);
+    expect(find.text('搜索: 456'), findsOneWidget);
+    expect(find.text('主题结果:123'), findsNothing);
+
+    secondSearchCompleter.complete(_FakeTopicRepository._resultFor('456'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('主题结果:456'), findsOneWidget);
+    expect(find.text('主题结果:123'), findsNothing);
+
+    // 返回后再次搜索 "123"，autoDispose 释放旧状态并重新发起搜索
+    router.pop();
+    await tester.pumpAndSettle();
+
+    await _submitSearch(tester, '123', closeAtFrame: 0);
+
+    expect(fakeTopicRepo.calls.map((c) => c.keyword), ['123', '456', '123']);
+    expect(find.text('主题结果:123'), findsOneWidget);
+  });
+
+  testWidgets('搜索版块在软键盘收起与连续切换关键词时自动刷新且不展示旧结果', (tester) async {
+    final fakeForumRepo = _FakeForumRepository();
+    final router = await _pumpSearchApp(
+      tester,
+      overrides: [forumRepositoryProvider.overrideWithValue(fakeForumRepo)],
+    );
+
+    // 切换到「版块」搜索
+    await tester.tap(find.text('版块'));
+    await tester.pumpAndSettle();
+
+    await _submitSearch(tester, '魔兽', closeAtFrame: 1);
+
+    expect(fakeForumRepo.calls, ['魔兽']);
+    expect(find.text('版块结果:魔兽'), findsOneWidget);
+
+    // 返回后搜索第二个关键词，挂起时不应看到旧版块结果
+    router.pop();
+    await tester.pumpAndSettle();
+
+    final pending = Completer<List<Forum>>();
+    fakeForumRepo.pendingByKeyword['晴风'] = pending;
+
+    await _submitSearch(tester, '晴风', closeAtFrame: 2, settle: false);
+
+    expect(fakeForumRepo.calls, ['魔兽', '晴风']);
+    expect(find.text('版块结果:魔兽'), findsNothing);
+
+    pending.complete([Forum(2, '版块结果:晴风')]);
+    await tester.pumpAndSettle();
+    expect(find.text('版块结果:晴风'), findsOneWidget);
+  });
+
+  testWidgets('iOS CupertinoHeader 下连续搜索正常刷新', (tester) async {
+    final fakeTopicRepo = _FakeTopicRepository();
+    await _pumpSearchApp(
+      tester,
+      platform: TargetPlatform.iOS,
+      overrides: [topicRepositoryProvider.overrideWithValue(fakeTopicRepo)],
+    );
+
+    await _submitSearch(
+      tester,
+      '123',
+      submitButton: find.text('搜索'),
+      closeAtFrame: 1,
+    );
+
+    expect(fakeTopicRepo.calls.map((c) => c.keyword), ['123']);
+    expect(find.text('主题结果:123'), findsOneWidget);
+  });
+}

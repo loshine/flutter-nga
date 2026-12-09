@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 
 class SendMessageState {
@@ -18,6 +19,10 @@ class SendMessageState {
 }
 
 class SendMessageNotifier extends Notifier<SendMessageState> {
+  SendMessageNotifier(this.mid);
+
+  final int? mid;
+
   @override
   SendMessageState build() => const SendMessageState();
 
@@ -38,12 +43,8 @@ class SendMessageNotifier extends Notifier<SendMessageState> {
     state = state.copyWith(isolate: value);
   }
 
-  void clear() {
-    state = const SendMessageState();
-  }
-
   /// 发送失败时抛出异常，由页面提示。
-  Future<void> send(int? mid, String subject, String content) {
+  Future<void> send(String subject, String content) {
     return ref
         .read(messageRepositoryProvider)
         .sendMessage(
@@ -63,7 +64,7 @@ List<String> splitMessageUsers(String input) => input
     .where((e) => e.isNotEmpty)
     .toList();
 
-final sendMessageProvider =
-    NotifierProvider<SendMessageNotifier, SendMessageState>(
+final sendMessageProvider = NotifierProvider.autoDispose
+    .family<SendMessageNotifier, SendMessageState, int?>(
       SendMessageNotifier.new,
     );

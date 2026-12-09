@@ -106,7 +106,7 @@ class NotificationListPage extends HookConsumerWidget {
             isEmpty: entries.isEmpty,
             emptyMessage: '暂无提醒',
             emptyIcon: Icons.notifications_none_outlined,
-            onRetry: refreshController.callRefresh,
+            onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
               builder: (context, padding) => ListView.builder(
                 padding: padding,

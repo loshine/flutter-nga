@@ -26,7 +26,7 @@ void main() {
     );
     await tester.pump();
 
-    container.read(sendMessageProvider.notifier).add('收信人甲 收信人乙 收信人丙 收信人丁');
+    container.read(sendMessageProvider(0).notifier).add('收信人甲 收信人乙 收信人丙 收信人丁');
     await tester.pump();
 
     expect(tester.takeException(), isNull);
@@ -86,5 +86,37 @@ void main() {
 
     expect(find.byType(CupertinoAlertDialog), findsOneWidget);
     expect(find.text('放弃编辑？'), findsOneWidget);
+  });
+
+  testWidgets('离开并重新打开写私信页时，收信人与隔离开关自动重置无首帧残留', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    Future<void> pumpHome(Widget home) => tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: home),
+      ),
+    );
+
+    await pumpHome(const SendMessagePage(mid: 0));
+    await tester.pump();
+
+    final notifier = container.read(sendMessageProvider(0).notifier);
+    notifier.add('旧收信人');
+    notifier.setIsolate(true);
+    await tester.pump();
+    expect(find.text('旧收信人'), findsOneWidget);
+
+    // 卸载页面触发 autoDispose
+    await pumpHome(const SizedBox.shrink());
+    await tester.pump();
+
+    // 重新进入首帧即为空态
+    await pumpHome(const SendMessagePage(mid: 0));
+    final freshState = container.read(sendMessageProvider(0));
+    expect(find.text('旧收信人'), findsNothing);
+    expect(freshState.contacts, isEmpty);
+    expect(freshState.isolate, isFalse);
   });
 }

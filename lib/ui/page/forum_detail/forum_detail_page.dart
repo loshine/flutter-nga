@@ -2,6 +2,7 @@ import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/forum/forum_detail_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
@@ -66,14 +67,15 @@ class ForumDetailPage extends HookConsumerWidget {
     useListenable(tabController);
     final mainPage = tabController.index == 0;
 
-    final state = ref.watch(forumDetailProvider(fid));
-    final notifier = ref.read(forumDetailProvider(fid).notifier);
+    final forumKey = (fid: fid, type: type ?? 0, recommend: false);
+    final state = ref.watch(forumDetailProvider(forumKey));
+    final notifier = ref.read(forumDetailProvider(forumKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
     final topics = blockFilter.visibleTopics(state.list);
 
     Future<void> onRefresh() async {
       try {
-        await notifier.refresh(false, type);
+        await notifier.refresh();
         if (!context.mounted) return;
         loadStatus.succeed();
         refreshController.finishRefresh();
@@ -81,14 +83,14 @@ class ForumDetailPage extends HookConsumerWidget {
       } catch (err) {
         if (!context.mounted) return;
         refreshController.finishRefresh(IndicatorResult.fail);
-        final hasData = ref.read(forumDetailProvider(fid)).list.isNotEmpty;
+        final hasData = ref.read(forumDetailProvider(forumKey)).list.isNotEmpty;
         if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       }
     }
 
     Future<void> onLoading() async {
       try {
-        final next = await notifier.loadMore(false, type);
+        final next = await notifier.loadMore();
         if (!context.mounted) return;
         if (next.page + 1 < next.maxPage) {
           refreshController.finishLoad();
@@ -174,7 +176,7 @@ class ForumDetailPage extends HookConsumerWidget {
                     isEmpty: topics.isEmpty,
                     emptyMessage: '暂无帖子',
                     emptyIcon: Icons.article_outlined,
-                    onRetry: refreshController.callRefresh,
+                    onRetry: refreshController.callRefreshImmediately,
                     child: ReadableListPadding(
                       builder: (context, padding) => ListView.builder(
                         padding: padding,
@@ -206,7 +208,24 @@ class ForumDetailPage extends HookConsumerWidget {
                 onTopicSelected: isTwoPane ? selectTopic : null,
               ),
             ),
-            KeepAliveTabView(child: ChildForumListPage(state.info)),
+            KeepAliveTabView(
+              child: ChildForumListPage(
+                state.info,
+                onToggleSubscription:
+                    (ChildForum childForum, bool subscribed) async {
+                      try {
+                        await notifier.setChildForumSubscribed(
+                          childForum,
+                          subscribed,
+                        );
+                        if (!context.mounted) return;
+                        AppToast.success(subscribed ? '已在父版显示主题' : '已在父版隐藏主题');
+                      } catch (err) {
+                        if (context.mounted) AppToast.error(err);
+                      }
+                    },
+              ),
+            ),
           ],
         ),
         primaryAction: AppPrimaryAction(
@@ -221,7 +240,7 @@ class ForumDetailPage extends HookConsumerWidget {
               "${Routes.TOPIC_PUBLISH}?fid=$fid",
             );
             if (published == true && context.mounted) {
-              refreshController.callRefresh();
+              refreshController.callRefreshImmediately();
             }
           },
         ),

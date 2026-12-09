@@ -1,9 +1,10 @@
 import 'dart:collection';
 
-import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 
 class TopicReplyState {
   final List<Reply> replyList;
@@ -44,28 +45,25 @@ class TopicReplyNotifier extends Notifier<TopicReplyState> {
   Future<TopicReplyState> load() async {
     state = const TopicReplyState(isLoading: true);
     try {
-      TopicDetailData data = await Data().topicRepository.getTopicReplies(pid);
-      List<Reply> replyList = data.replyList.values.toList();
-      List<User> userList = data.userList.values.toList();
-      Set<Group> groups = data.groupList.values.toSet();
-      Set<Medal> medals = data.medalList.values.toSet();
-      state = TopicReplyState(
-        replyList: replyList,
-        userList: userList,
-        groupSet: groups,
-        medalSet: medals,
+      final data = await ref.read(topicRepositoryProvider).getTopicReplies(pid);
+      final next = TopicReplyState(
+        replyList: data.replyList.values.toList(),
+        userList: data.userList.values.toList(),
+        groupSet: data.groupList.values.toSet(),
+        medalSet: data.medalList.values.toSet(),
         isLoading: false,
         hasLoaded: true,
       );
-      return state;
+      if (ref.mounted) state = next;
+      return next;
     } catch (err) {
-      state = TopicReplyState(isLoading: false, hasLoaded: true, error: err);
+      if (ref.mounted) {
+        state = TopicReplyState(isLoading: false, hasLoaded: true, error: err);
+      }
       rethrow;
     }
   }
 }
 
-final topicReplyProvider =
-    NotifierProvider.family<TopicReplyNotifier, TopicReplyState, int?>(
-      TopicReplyNotifier.new,
-    );
+final topicReplyProvider = NotifierProvider.autoDispose
+    .family<TopicReplyNotifier, TopicReplyState, int?>(TopicReplyNotifier.new);

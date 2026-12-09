@@ -50,7 +50,7 @@ class TopicSinglePage extends HookConsumerWidget {
           final detail = ref.read(topicDetailProvider(detailProviderKey));
           if (page == detail.currentPage &&
               detail.currentPage >= detail.maxPage) {
-            refreshController.callRefresh();
+            refreshController.callRefreshImmediately();
           }
         }
       },
@@ -93,7 +93,7 @@ class TopicSinglePage extends HookConsumerWidget {
         isEmpty: state.replyList.isEmpty,
         emptyMessage: '暂无回复',
         emptyIcon: Icons.article_outlined,
-        onRetry: refreshController.callRefresh,
+        onRetry: refreshController.callRefreshImmediately,
         child: ReadableListPadding(
           builder: (context, padding) => ListView.builder(
             padding: padding,

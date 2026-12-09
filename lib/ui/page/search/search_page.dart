@@ -4,7 +4,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter_nga/providers/search/input_deletion_status_provider.dart';
 import 'package:flutter_nga/providers/search/search_options_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
@@ -28,22 +27,10 @@ class SearchPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final searchQuery = useTextEditingController();
     final focusNode = useFocusNode();
-    final inputVisible = ref.watch(inputDeletionStatusProvider);
     final searchOptions = ref.watch(searchOptionsProvider(fid));
     final searchOptionsNotifier = ref.read(searchOptionsProvider(fid).notifier);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-
-    useEffect(() {
-      void textListener() {
-        ref
-            .read(inputDeletionStatusProvider.notifier)
-            .setVisible(searchQuery.text.isNotEmpty);
-      }
-
-      searchQuery.addListener(textListener);
-      return () => searchQuery.removeListener(textListener);
-    }, []);
 
     final hintText = switch (searchOptions.firstRadio) {
       FIRST_RADIO_FORUM => '搜索版块名称…',
@@ -63,7 +50,6 @@ class SearchPage extends HookConsumerWidget {
         context,
         searchQuery: searchQuery,
         focusNode: focusNode,
-        inputVisible: inputVisible,
         hintText: hintText,
         keyboardType: keyboardType,
         state: searchOptions,
@@ -123,15 +109,11 @@ class SearchPage extends HookConsumerWidget {
                     onSubmitted: (text) =>
                         _onSearch(context, text, searchOptions, fid),
                     trailing: [
-                      if (inputVisible)
-                        IconButton(
-                          tooltip: '清除',
-                          icon: const Icon(Icons.close),
-                          onPressed: () {
-                            searchQuery.clear();
-                            focusNode.requestFocus();
-                          },
-                        ),
+                      _SearchClearButton(
+                        controller: searchQuery,
+                        focusNode: focusNode,
+                        icon: const Icon(Icons.close),
+                      ),
                       IconButton(
                         tooltip: '搜索',
                         icon: const Icon(Icons.search),
@@ -167,7 +149,6 @@ class SearchPage extends HookConsumerWidget {
     BuildContext context, {
     required TextEditingController searchQuery,
     required FocusNode focusNode,
-    required bool inputVisible,
     required String hintText,
     required TextInputType keyboardType,
     required SearchOptionsState state,
@@ -231,21 +212,17 @@ class SearchPage extends HookConsumerWidget {
                   onSubmitted: (text) => _onSearch(context, text, state, fid),
                 ),
               ),
-              if (inputVisible)
-                IconButton(
-                  tooltip: '清除',
-                  icon: Icon(
-                    context.isAppleStyle
-                        ? CupertinoIcons.clear_circled_solid
-                        : Icons.cancel,
-                    size: 16,
-                    color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                  ),
-                  onPressed: () {
-                    searchQuery.clear();
-                    focusNode.requestFocus();
-                  },
+              _SearchClearButton(
+                controller: searchQuery,
+                focusNode: focusNode,
+                icon: Icon(
+                  context.isAppleStyle
+                      ? CupertinoIcons.clear_circled_solid
+                      : Icons.cancel,
+                  size: 16,
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                 ),
+              ),
               const SizedBox(width: 6),
               FilledButton(
                 style: FilledButton.styleFrom(
@@ -690,5 +667,35 @@ class SearchPage extends HookConsumerWidget {
         Routes.navigateTo(context, "${Routes.USER}?uid=$text");
       }
     }
+  }
+}
+
+/// 仅在搜索文本空/非空状态切换时重建的清除按钮，避免每次按键重建整页。
+class _SearchClearButton extends HookWidget {
+  const _SearchClearButton({
+    required this.controller,
+    required this.focusNode,
+    required this.icon,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final Widget icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = useListenableSelector(
+      controller,
+      () => controller.text.isNotEmpty,
+    );
+    if (!visible) return const SizedBox.shrink();
+    return IconButton(
+      tooltip: '清除',
+      icon: icon,
+      onPressed: () {
+        controller.clear();
+        focusNode.requestFocus();
+      },
+    );
   }
 }

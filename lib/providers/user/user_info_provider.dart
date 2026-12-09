@@ -1,9 +1,10 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'package:flutter_nga/data/core/nga_domains.dart';
-import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/user.dart' as user;
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/parser/content_parser.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class UserInfoState {
   final int? uid;
@@ -75,33 +76,19 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
   @override
   UserInfoState build() => UserInfoState.initial();
 
-  Future<UserInfoState> load() {
-    if (query.uid != null && query.uid!.isNotEmpty) {
-      return loadByUid(query.uid);
-    }
-    return loadByName(query.username);
-  }
-
-  Future<UserInfoState> loadByName(String? username) async {
+  Future<UserInfoState> load() async {
     state = UserInfoState.initial().copyWith(isLoading: true);
     try {
-      final userInfo = await Data().userRepository.getUserInfoByName(username);
-      state = _buildStateByInfo(userInfo);
-      return state;
+      final repository = ref.read(userRepositoryProvider);
+      final userInfo = query.uid != null && query.uid!.isNotEmpty
+          ? await repository.getUserInfoByUid(query.uid)
+          : await repository.getUserInfoByName(query.username);
+      if (!ref.mounted) return UserInfoState.initial();
+      final next = _buildStateByInfo(userInfo);
+      state = next;
+      return next;
     } catch (err) {
-      state = state.copyWith(isLoading: false);
-      rethrow;
-    }
-  }
-
-  Future<UserInfoState> loadByUid(String? uid) async {
-    state = UserInfoState.initial().copyWith(isLoading: true);
-    try {
-      final userInfo = await Data().userRepository.getUserInfoByUid(uid);
-      state = _buildStateByInfo(userInfo);
-      return state;
-    } catch (err) {
-      state = state.copyWith(isLoading: false);
+      if (ref.mounted) state = state.copyWith(isLoading: false);
       rethrow;
     }
   }
@@ -177,7 +164,5 @@ extension UserInfoStateCopyWith on UserInfoState {
   }
 }
 
-final userInfoProvider =
-    NotifierProvider.family<UserInfoNotifier, UserInfoState, UserInfoKey>(
-      UserInfoNotifier.new,
-    );
+final userInfoProvider = NotifierProvider.autoDispose
+    .family<UserInfoNotifier, UserInfoState, UserInfoKey>(UserInfoNotifier.new);

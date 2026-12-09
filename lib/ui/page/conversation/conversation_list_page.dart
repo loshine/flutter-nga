@@ -91,7 +91,7 @@ class ConversationListPage extends HookConsumerWidget {
             isEmpty: state.list.isEmpty,
             emptyMessage: '暂无短消息',
             emptyIcon: Icons.mail_outline,
-            onRetry: refreshController.callRefresh,
+            onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
               builder: (context, padding) => ListView.builder(
                 padding: padding,
@@ -105,7 +105,7 @@ class ConversationListPage extends HookConsumerWidget {
                     onTap: isTwoPane && conversation.mid != null
                         ? () => selectedMid.value = conversation.mid
                         : null,
-                    onLeft: refreshController.callRefresh,
+                    onLeft: refreshController.callRefreshImmediately,
                   );
                 },
               ),
@@ -120,7 +120,7 @@ class ConversationListPage extends HookConsumerWidget {
               "${Routes.SEND_MESSAGE}?mid=0",
             );
             if (sent == true && context.mounted) {
-              refreshController.callRefresh();
+              refreshController.callRefreshImmediately();
             }
           },
           icon: const Icon(Icons.edit_outlined),
@@ -142,7 +142,7 @@ class ConversationListPage extends HookConsumerWidget {
           embedded: true,
           onLeft: () {
             selectedMid.value = null;
-            refreshController.callRefresh();
+            refreshController.callRefreshImmediately();
           },
           onClose: () => selectedMid.value = null,
         );

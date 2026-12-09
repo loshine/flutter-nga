@@ -1,6 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class UserTopicsState {
   final int size;
@@ -50,50 +51,32 @@ class UserTopicsNotifier extends Notifier<UserTopicsState> {
   @override
   UserTopicsState build() => UserTopicsState.initial();
 
-  Future<UserTopicsState> refresh() async {
-    try {
-      final repository = ref.read(topicRepositoryProvider);
-      TopicListData data = await repository.getTopicList(
-        authorid: authorid,
-        page: 1,
-      );
-      state = UserTopicsState(
-        size: data.topicRows,
-        page: 1,
-        maxPage: data.maxPage,
-        enablePullUp: 1 < data.maxPage,
-        list: data.topicList.values.toList(),
-      );
-      return state;
-    } catch (err) {
-      rethrow;
-    }
-  }
+  Future<UserTopicsState> refresh() => _fetchPage(1, append: false);
 
-  Future<UserTopicsState> loadMore() async {
-    try {
-      final repository = ref.read(topicRepositoryProvider);
-      TopicListData data = await repository.getTopicList(
-        authorid: authorid,
-        page: state.page + 1,
-      );
-      final newList = List<Topic>.from(state.list)
-        ..addAll(data.topicList.values);
-      state = UserTopicsState(
-        size: data.topicRows,
-        page: state.page + 1,
-        maxPage: data.maxPage,
-        enablePullUp: state.page + 1 < data.maxPage,
-        list: newList,
-      );
-      return state;
-    } catch (err) {
-      rethrow;
-    }
+  Future<UserTopicsState> loadMore() =>
+      _fetchPage(state.page + 1, append: true);
+
+  Future<UserTopicsState> _fetchPage(int page, {required bool append}) async {
+    final data = await ref
+        .read(topicRepositoryProvider)
+        .getTopicList(authorid: authorid, page: page);
+    final items = append
+        ? [
+            ...(ref.mounted ? state.list : const <Topic>[]),
+            ...data.topicList.values,
+          ]
+        : data.topicList.values.toList();
+    final next = UserTopicsState(
+      size: data.topicRows,
+      page: page,
+      maxPage: data.maxPage,
+      enablePullUp: page < data.maxPage,
+      list: items,
+    );
+    if (ref.mounted) state = next;
+    return next;
   }
 }
 
-final userTopicsProvider =
-    NotifierProvider.family<UserTopicsNotifier, UserTopicsState, int>(
-      UserTopicsNotifier.new,
-    );
+final userTopicsProvider = NotifierProvider.autoDispose
+    .family<UserTopicsNotifier, UserTopicsState, int>(UserTopicsNotifier.new);

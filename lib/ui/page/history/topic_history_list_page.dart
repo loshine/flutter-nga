@@ -205,7 +205,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
                 return 0;
               })
               .whenComplete(() {
-                refreshController.callRefresh();
+                refreshController.callRefreshImmediately();
               });
         },
       ),

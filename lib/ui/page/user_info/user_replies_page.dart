@@ -84,7 +84,7 @@ class UserRepliesPage extends HookConsumerWidget {
             isEmpty: state.list.isEmpty,
             emptyMessage: '暂无回复',
             emptyIcon: Icons.chat_bubble_outline,
-            onRetry: refreshController.callRefresh,
+            onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
               builder: (context, padding) => ListView.builder(
                 padding: padding,

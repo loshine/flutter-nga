@@ -82,17 +82,23 @@ class _FakeFavouriteForumListNotifier extends FavouriteForumListNotifier {
 }
 
 class _RecordingForumDetailNotifier extends ForumDetailNotifier {
-  _RecordingForumDetailNotifier(super.fid, this.refreshedFids);
+  _RecordingForumDetailNotifier(super.key, this.refreshedFids);
 
   final List<int> refreshedFids;
 
   @override
-  Future<ForumDetailState> refresh(bool recommend, int? type) async {
-    refreshedFids.add(fid);
+  Future<ForumDetailState> refresh() async {
+    refreshedFids.add(key.fid);
     state = ForumDetailState(
       page: 1,
       maxPage: 1,
-      list: [Topic(tid: fid.abs() + 100, fid: fid, subject: '版块 $fid 主题')],
+      list: [
+        Topic(
+          tid: key.fid.abs() + 100,
+          fid: key.fid,
+          subject: '版块 ${key.fid} 主题',
+        ),
+      ],
     );
     return state;
   }
@@ -404,11 +410,8 @@ void main() {
             forumCategoryListProvider.overrideWith(
               _FakeForumCategoryListNotifier.new,
             ),
-            forumDetailProvider(forumA.fid).overrideWith(
-              () => _RecordingForumDetailNotifier(forumA.fid, refreshedFids),
-            ),
-            forumDetailProvider(forumB.fid).overrideWith(
-              () => _RecordingForumDetailNotifier(forumB.fid, refreshedFids),
+            forumDetailProvider.overrideWith2(
+              (key) => _RecordingForumDetailNotifier(key, refreshedFids),
             ),
             readTopicIdsProvider.overrideWith(_FakeReadTopicIdsNotifier.new),
           ],
@@ -674,11 +677,8 @@ void main() {
             forumCategoryListProvider.overrideWith(
               _FakeForumCategoryListNotifier.new,
             ),
-            forumDetailProvider(forumA.fid).overrideWith(
-              () => _RecordingForumDetailNotifier(forumA.fid, refreshedFids),
-            ),
-            forumDetailProvider(forumB.fid).overrideWith(
-              () => _RecordingForumDetailNotifier(forumB.fid, refreshedFids),
+            forumDetailProvider.overrideWith2(
+              (key) => _RecordingForumDetailNotifier(key, refreshedFids),
             ),
             readTopicIdsProvider.overrideWith(_FakeReadTopicIdsNotifier.new),
           ],

@@ -14,8 +14,19 @@ import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/route.dart';
 
-class SearchForumPage extends HookConsumerWidget {
+class SearchForumPage extends StatelessWidget {
   const SearchForumPage(this.keyword, {super.key});
+
+  final String keyword;
+
+  @override
+  Widget build(BuildContext context) {
+    return _SearchForumBody(key: ValueKey(keyword), keyword: keyword);
+  }
+}
+
+class _SearchForumBody extends HookConsumerWidget {
+  const _SearchForumBody({super.key, required this.keyword});
 
   final String keyword;
 
@@ -23,19 +34,19 @@ class SearchForumPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController();
     final loadStatus = useListLoadStatus();
-    final forums = ref.watch(searchForumProvider);
-    final notifier = ref.read(searchForumProvider.notifier);
+    final forums = ref.watch(searchForumProvider(keyword));
+    final notifier = ref.read(searchForumProvider(keyword).notifier);
 
     Future<void> onRefresh() async {
       try {
-        await notifier.search(keyword);
+        await notifier.search();
         if (!context.mounted) return;
         loadStatus.succeed();
         refreshController.finishRefresh();
       } catch (err) {
         if (!context.mounted) return;
         refreshController.finishRefresh(IndicatorResult.fail);
-        final hasData = ref.read(searchForumProvider).isNotEmpty;
+        final hasData = ref.read(searchForumProvider(keyword)).isNotEmpty;
         if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       }
     }
@@ -52,7 +63,7 @@ class SearchForumPage extends HookConsumerWidget {
           isEmpty: forums.isEmpty,
           emptyMessage: '暂无匹配的版块',
           emptyIcon: Icons.search_off_outlined,
-          onRetry: refreshController.callRefresh,
+          onRetry: refreshController.callRefreshImmediately,
           child: LayoutBuilder(
             builder: (context, constraints) {
               if (constraints.maxWidth >= kCompactBreakpoint) {

@@ -28,28 +28,20 @@ import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 class _FakeForumDetailNotifier extends ForumDetailNotifier {
-  _FakeForumDetailNotifier(super.arg, this._topics);
+  _FakeForumDetailNotifier(super.key, this._topics);
 
   final List<Topic> _topics;
 
   @override
-  ForumDetailState build() =>
-      ForumDetailState(page: 1, maxPage: 1, enablePullUp: false, list: _topics);
+  ForumDetailState build() => ForumDetailState(
+    page: 1,
+    maxPage: 1,
+    enablePullUp: false,
+    list: key.recommend ? const [] : _topics,
+  );
 
   @override
-  Future<ForumDetailState> refresh(bool isRecommend, int? type) async {
-    return state;
-  }
-}
-
-class _FakeForumRecommendNotifier extends ForumDetailNotifier {
-  _FakeForumRecommendNotifier(super.arg);
-
-  @override
-  ForumDetailState build() => const ForumDetailState(enablePullUp: false);
-
-  @override
-  Future<ForumDetailState> refresh(bool isRecommend, int? type) async => state;
+  Future<ForumDetailState> refresh() async => state;
 }
 
 class _FakeTopicSinglePageNotifier extends TopicSinglePageNotifier {
@@ -217,10 +209,7 @@ void main() {
         ProviderScope(
           overrides: [
             forumDetailProvider.overrideWith2(
-              (fid) => _FakeForumDetailNotifier(fid, const [sampleTopic]),
-            ),
-            forumRecommendProvider.overrideWith2(
-              _FakeForumRecommendNotifier.new,
+              (key) => _FakeForumDetailNotifier(key, const [sampleTopic]),
             ),
             favouriteForumListProvider.overrideWith(
               _FakeFavouriteForumListNotifier.new,

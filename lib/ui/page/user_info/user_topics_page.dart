@@ -82,7 +82,7 @@ class UserTopicsPage extends HookConsumerWidget {
             isEmpty: state.list.isEmpty,
             emptyMessage: '暂无主题',
             emptyIcon: Icons.article_outlined,
-            onRetry: refreshController.callRefresh,
+            onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
               builder: (context, padding) => ListView.builder(
                 padding: padding,
