@@ -305,7 +305,7 @@ class PublishPage extends HookWidget {
                     : null),
           title: Text(tid != null ? "回帖" : "发帖"),
           actions: [
-            if (!isApple)
+            if (asDialog && !isApple)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: FilledButton.icon(
@@ -388,67 +388,92 @@ class PublishPage extends HookWidget {
                                 },
                                 onOpenPanel: openPanelAction,
                               )
-                            : Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
-                                children: [
-                                  IconButton(
-                                    tooltip: isAnonymous.value
-                                        ? '关闭匿名'
-                                        : '开启匿名',
-                                    isSelected: isAnonymous.value,
-                                    icon: const Icon(
-                                      CommunityMaterialIcons.incognito_off,
+                            : Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: asDialog ? 0 : 8,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: asDialog
+                                      ? MainAxisAlignment.spaceEvenly
+                                      : MainAxisAlignment.start,
+                                  children: [
+                                    IconButton(
+                                      tooltip: isAnonymous.value
+                                          ? '关闭匿名'
+                                          : '开启匿名',
+                                      isSelected: isAnonymous.value,
+                                      icon: const Icon(
+                                        CommunityMaterialIcons.incognito_off,
+                                      ),
+                                      selectedIcon: const Icon(
+                                        CommunityMaterialIcons.incognito,
+                                      ),
+                                      onPressed: () {
+                                        AppToast.info(
+                                          isAnonymous.value ? "关闭匿名" : "开启匿名",
+                                        );
+                                        isAnonymous.value = !isAnonymous.value;
+                                      },
                                     ),
-                                    selectedIcon: const Icon(
-                                      CommunityMaterialIcons.incognito,
-                                    ),
-                                    onPressed: () {
-                                      AppToast.info(
-                                        isAnonymous.value ? "关闭匿名" : "开启匿名",
-                                      );
-                                      isAnonymous.value = !isAnonymous.value;
-                                    },
-                                  ),
-                                  IconButton(
-                                    tooltip: '表情',
-                                    isSelected:
-                                        openPanel.value ==
+                                    IconButton(
+                                      tooltip: '表情',
+                                      isSelected:
+                                          openPanel.value ==
+                                          _BottomPanel.emoticon,
+                                      icon: const Icon(
+                                        CommunityMaterialIcons.emoticon,
+                                      ),
+                                      onPressed: () => openPanelAction(
                                         _BottomPanel.emoticon,
-                                    icon: const Icon(
-                                      CommunityMaterialIcons.emoticon,
+                                        '表情',
+                                      ),
                                     ),
-                                    onPressed: () => openPanelAction(
-                                      _BottomPanel.emoticon,
-                                      '表情',
+                                    IconButton(
+                                      tooltip: '格式',
+                                      isSelected:
+                                          openPanel.value == _BottomPanel.font,
+                                      icon: const Icon(
+                                        CommunityMaterialIcons.format_text,
+                                      ),
+                                      onPressed: () => openPanelAction(
+                                        _BottomPanel.font,
+                                        '格式',
+                                      ),
                                     ),
-                                  ),
-                                  IconButton(
-                                    tooltip: '格式',
-                                    isSelected:
-                                        openPanel.value == _BottomPanel.font,
-                                    icon: const Icon(
-                                      CommunityMaterialIcons.format_text,
-                                    ),
-                                    onPressed: () => openPanelAction(
-                                      _BottomPanel.font,
-                                      '格式',
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: '附件',
-                                    isSelected:
-                                        openPanel.value ==
+                                    IconButton(
+                                      tooltip: '附件',
+                                      isSelected:
+                                          openPanel.value ==
+                                          _BottomPanel.attachment,
+                                      icon: const Icon(
+                                        CommunityMaterialIcons.attachment,
+                                      ),
+                                      onPressed: () => openPanelAction(
                                         _BottomPanel.attachment,
-                                    icon: const Icon(
-                                      CommunityMaterialIcons.attachment,
+                                        '附件',
+                                      ),
                                     ),
-                                    onPressed: () => openPanelAction(
-                                      _BottomPanel.attachment,
-                                      '附件',
-                                    ),
-                                  ),
-                                ],
+                                    if (!asDialog) ...[
+                                      const Spacer(),
+                                      FilledButton.icon(
+                                        onPressed: submitting.value
+                                            ? null
+                                            : publish,
+                                        icon: submitting.value
+                                            ? const SizedBox.square(
+                                                dimension: 16,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                    ),
+                                              )
+                                            : const Icon(Icons.send, size: 16),
+                                        label: const Text('发送'),
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
+                                  ],
+                                ),
                               ),
                       ),
                     ),

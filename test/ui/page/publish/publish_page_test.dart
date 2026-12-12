@@ -150,23 +150,32 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
   });
 
-  testWidgets('移动端 Material 发送按钮位于顶栏，不遮挡底部操作栏', (tester) async {
+  testWidgets('移动端 Material 发送按钮位于底部操作栏右侧，不遮挡工具按钮且窄屏无溢出', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await _openPublishPage(tester);
 
-    expect(find.byType(FloatingActionButton), findsNothing);
-    final sendRect = tester.getRect(find.text('发送'));
-    for (final tooltip in const ['开启匿名', '表情', '格式', '附件']) {
-      final toolRect = tester.getRect(find.byTooltip(tooltip));
-      expect(
-        sendRect.overlaps(toolRect),
-        isFalse,
-        reason: '发送按钮不应遮挡底部「$tooltip」按钮',
-      );
-      expect(sendRect.bottom, lessThan(toolRect.top));
+    for (final size in const [Size(390, 844), Size(320, 640)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FloatingActionButton), findsNothing);
+      final sendRect = tester.getRect(find.text('发送'));
+      final attachRect = tester.getRect(find.byTooltip('附件'));
+      expect(sendRect.left, greaterThanOrEqualTo(attachRect.right));
+      expect((sendRect.center.dy - attachRect.center.dy).abs(), lessThan(4));
+
+      for (final tooltip in const ['开启匿名', '表情', '格式', '附件']) {
+        final toolRect = tester.getRect(find.byTooltip(tooltip));
+        expect(
+          sendRect.overlaps(toolRect),
+          isFalse,
+          reason: '发送按钮不应遮挡底部「$tooltip」按钮',
+        );
+      }
+      expect(tester.takeException(), isNull);
     }
   });
 }
