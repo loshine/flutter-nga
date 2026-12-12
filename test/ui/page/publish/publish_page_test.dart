@@ -162,7 +162,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(FloatingActionButton), findsNothing);
-      final sendRect = tester.getRect(find.text('发送'));
+      final sendRect = tester.getRect(find.byTooltip('发送'));
       final attachRect = tester.getRect(find.byTooltip('附件'));
       expect(sendRect.left, greaterThanOrEqualTo(attachRect.right));
       expect((sendRect.center.dy - attachRect.center.dy).abs(), lessThan(4));

@@ -389,8 +389,11 @@ class PublishPage extends HookWidget {
                                 onOpenPanel: openPanelAction,
                               )
                             : Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: asDialog ? 0 : 8,
+                                padding: EdgeInsets.fromLTRB(
+                                  asDialog ? 0 : 8,
+                                  0,
+                                  asDialog ? 0 : 12,
+                                  0,
                                 ),
                                 child: Row(
                                   mainAxisAlignment: asDialog
@@ -455,22 +458,21 @@ class PublishPage extends HookWidget {
                                     ),
                                     if (!asDialog) ...[
                                       const Spacer(),
-                                      FilledButton.icon(
+                                      IconButton.filled(
+                                        tooltip: '发送',
                                         onPressed: submitting.value
                                             ? null
                                             : publish,
                                         icon: submitting.value
                                             ? const SizedBox.square(
-                                                dimension: 16,
+                                                dimension: 18,
                                                 child:
                                                     CircularProgressIndicator(
                                                       strokeWidth: 2,
                                                     ),
                                               )
-                                            : const Icon(Icons.send, size: 16),
-                                        label: const Text('发送'),
+                                            : const Icon(Icons.send, size: 20),
                                       ),
-                                      const SizedBox(width: 4),
                                     ],
                                   ],
                                 ),
