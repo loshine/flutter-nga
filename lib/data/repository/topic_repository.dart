@@ -189,7 +189,7 @@ class TopicDataRepository implements TopicRepository {
       throw FormatException('$action响应格式异常: ${raw.runtimeType}');
     }
     final text = raw.toString();
-    if (text.isEmpty) {
+    if (text.trim().isEmpty) {
       throw FormatException('$action响应为空');
     }
     return text;
@@ -286,8 +286,7 @@ class TopicDataRepository implements TopicRepository {
         "post.php?__output=8&fid=$fid${tid != null ? "&tid=$tid" : ""}&action=$action",
       );
       final raw = response.data?["auth"];
-      if (raw == null) return null;
-      if (raw is! String || raw.isEmpty) {
+      if (raw is! String || raw.trim().isEmpty) {
         throw FormatException('获取上传凭证格式异常: ${raw.runtimeType}');
       }
       return raw;

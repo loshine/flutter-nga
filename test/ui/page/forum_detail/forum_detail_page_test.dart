@@ -156,4 +156,41 @@ void main() {
     expect(find.text('测试主题'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Apple 风格下有子版切换到无子版平滑回退，且「精华」Tab 在 2->3->2 切换中保持选中', (
+    tester,
+  ) async {
+    final child = ChildForum(101, 'Apple子版', 202, parentId: -7955747);
+    final container = await pumpForumPage(
+      tester,
+      subForums: [child],
+      style: AppDesignStyle.apple,
+    );
+
+    expect(find.text('子版'), findsOneWidget);
+    await tester.tap(find.text('子版'));
+    await settleFrames(tester);
+    expect(find.text('Apple子版'), findsOneWidget);
+
+    final notifier = container.read(
+      forumDetailProvider((fid: -7955747, type: 0, recommend: false)).notifier,
+    ) as _ControllableForumDetailNotifier;
+
+    // 3 -> 2：当前在「子版」时安全回退到「最新」
+    notifier.setForumInfo(const ForumInfo(fid: -7955747, subForums: []));
+    await settleFrames(tester);
+    expect(find.text('子版'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // 切到「精华」后动态经历 2 -> 3 -> 2，仍保持在「精华」无异常
+    await tester.tap(find.text('精华'));
+    await settleFrames(tester);
+    notifier.setForumInfo(ForumInfo(fid: -7955747, subForums: [child]));
+    await settleFrames(tester);
+    expect(find.text('子版'), findsOneWidget);
+    notifier.setForumInfo(const ForumInfo(fid: -7955747, subForums: []));
+    await settleFrames(tester);
+    expect(find.text('子版'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

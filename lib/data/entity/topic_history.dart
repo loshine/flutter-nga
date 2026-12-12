@@ -50,15 +50,16 @@ class TopicHistory {
   }
 
   bool hasAttachment() {
-    return type! & TOPIC_MASK_TYPE_ATTACHMENT == TOPIC_MASK_TYPE_ATTACHMENT;
+    return (type ?? 0) & TOPIC_MASK_TYPE_ATTACHMENT ==
+        TOPIC_MASK_TYPE_ATTACHMENT;
   }
 
   bool isAssemble() {
-    return type! & TOPIC_MASK_TYPE_ASSEMBLE == TOPIC_MASK_TYPE_ASSEMBLE;
+    return (type ?? 0) & TOPIC_MASK_TYPE_ASSEMBLE == TOPIC_MASK_TYPE_ASSEMBLE;
   }
 
   bool locked() {
-    return type! & TOPIC_MASK_TYPE_LOCK == TOPIC_MASK_TYPE_LOCK;
+    return (type ?? 0) & TOPIC_MASK_TYPE_LOCK == TOPIC_MASK_TYPE_LOCK;
   }
 
   late final TopicMiscStyle miscStyle = TopicMiscStyle.parse(topicMisc);

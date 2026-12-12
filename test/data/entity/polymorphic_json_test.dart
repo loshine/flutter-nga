@@ -12,6 +12,7 @@ import 'package:flutter_nga/data/entity/toggle_like_reaction.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/data/repository/forum_repository.dart';
 import 'package:flutter_nga/data/repository/message_repository.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
@@ -310,7 +311,7 @@ void main() {
     test(
       'BlockInfoData & write endpoints reject malformed / false responses',
       () async {
-        // P1-3: 缺少 "0" 或返回非空异常对象必须抛错，阻止清空并覆盖服务端屏蔽名单
+        // P1-3 & M1: 缺少 "0"、非空异常对象或未知非空字符串必须抛错，阻止清空并覆盖服务端屏蔽名单
         expect(
           () => BlockInfoData.fromJson({
             'error': {'code': 403},
@@ -327,15 +328,23 @@ void main() {
           () => BlockInfoData.fromJson({'0': true}),
           throwsFormatException,
         );
+        expect(
+          () => BlockInfoData.fromJson({'0': 'unexpected text'}),
+          throwsFormatException,
+        );
 
-        // P1-4: ToggleLikeReaction 拒绝缺失或 false
+        // P1-4 & M4: ToggleLikeReaction 拒绝缺失、false 与纯空白文案
         expect(() => ToggleLikeReaction.fromJson({}), throwsFormatException);
         expect(
           () => ToggleLikeReaction.fromJson({'0': false}),
           throwsFormatException,
         );
+        expect(
+          () => ToggleLikeReaction.fromJson({'0': '   '}),
+          throwsFormatException,
+        );
 
-        // P1-4: 收藏、取消收藏、上传鉴权、屏蔽名单写入拒绝 false 或缺失字段
+        // P1-4 & M4: 收藏、取消收藏、上传鉴权、屏蔽名单、私信与子版块写操作拒绝 false / 缺失字段
         final db = await databaseFactoryMemory.openDatabase(
           'write_guard_test.db',
         );
@@ -348,6 +357,8 @@ void main() {
         );
         final topicRepo = TopicDataRepository(db, falseDio);
         final userRepo = UserDataRepository(db, falseDio);
+        final messageRepo = MessageDataRepository(falseDio);
+        final forumRepo = ForumDataRepository(db, falseDio, () async => null);
 
         await expectLater(
           () => topicRepo.addFavouriteTopic(1),
@@ -365,23 +376,86 @@ void main() {
           () => userRepo.setBlockInfo(BlockInfoData(const ['u1'], const [])),
           throwsFormatException,
         );
+        await expectLater(
+          () => messageRepo.removeMessageBlock(7),
+          throwsFormatException,
+        );
+        await expectLater(
+          () => forumRepo.addChildForumSubscription(1, 7),
+          throwsFormatException,
+        );
+        await expectLater(
+          () => forumRepo.deleteChildForumSubscription(1, 7),
+          throwsFormatException,
+        );
+
+        // auth 缺失或空白、写操作返回空白文案均抛 FormatException；getForumByName 兼容空数组
+        final blankDio = _createDio((options) {
+          if (options.path.contains('forum.php')) {
+            return ResponseBody.fromBytes(gbk.encode('{"data":[]}'), 200);
+          }
+          return ResponseBody.fromBytes(
+            gbk.encode('{"data":{"0":"   "}}'),
+            200,
+          );
+        });
+        final blankTopicRepo = TopicDataRepository(db, blankDio);
+        final blankUserRepo = UserDataRepository(db, blankDio);
+        final blankForumRepo = ForumDataRepository(
+          db,
+          blankDio,
+          () async => null,
+        );
+        await expectLater(
+          () => blankTopicRepo.getAuthCode(7, 1, 'reply'),
+          throwsFormatException,
+        );
+        await expectLater(
+          () => blankTopicRepo.addFavouriteTopic(1),
+          throwsFormatException,
+        );
+        await expectLater(
+          () =>
+              blankUserRepo.setBlockInfo(BlockInfoData(const ['u1'], const [])),
+          throwsFormatException,
+        );
+        expect(await blankForumRepo.getForumByName('不存在的版块'), isEmpty);
+
+        // M3: getBlockInfo / setBlockInfo 不手写原始含中文路径的 baseUrl Referer
+        final customAdapter = RecordingHttpClientAdapter(
+          (_) => ResponseBody.fromBytes(gbk.encode('{"data":{"0":""}}'), 200),
+        );
+        final customDio = Dio()
+          ..options.baseUrl = 'http://example.test/示例/'
+          ..httpClientAdapter = customAdapter;
+        NgaDioConfigurator(
+          () async => null,
+          enableLogging: false,
+        ).configure(customDio);
+        final customUserRepo = UserDataRepository(db, customDio);
+        await customUserRepo.getBlockInfo();
+        expect(
+          customAdapter.requests.single.headers['Referer'],
+          'http://example.test/',
+        );
       },
     );
 
-    test('ForumInfo tolerates scalar sub_forums; TopicListData validates structure and backfills fid', () {
+    test('ForumInfo tolerates scalar sub_forums; TopicListData allows empty rows and TopicHistory handles null type', () {
       // P1-1: sub_forums 为 0 / "0" 等标量时不抛错
       for (final raw in [0, '0', '', false, null]) {
         final forum = ForumInfo.fromJson({'fid': 7, 'sub_forums': raw});
         expect(forum.subForums, isEmpty);
       }
 
-      // P1-5: 缺少 __T / __F 的异常响应不能被当成合法空列表
+      // P1-5 & M5: 缺少全部特征键抛错，但允许非版块空列表（如 __ROWS: 0）
       expect(
         () => TopicListData.fromJson({'unexpected': 1}, 1),
         throwsFormatException,
       );
+      expect(TopicListData.fromJson({'__ROWS': 0}, 1).topicList, isEmpty);
 
-      // P1-7: 跳过缺少 tid 的条目，并为缺少 fid 的条目补全 __F.fid
+      // P1-7 & M2: 跳过缺少 tid 的条目、补全 __F.fid，且缺 type 生成的 TopicHistory 掩码不抛空指针
       final list = TopicListData.fromJson({
         '__F': {'fid': 784},
         '__T': [
@@ -393,12 +467,19 @@ void main() {
       final topic = list.topicList.values.single;
       expect(topic.tid, 42);
       expect(topic.fid, 784);
+      final history = topic.createHistory();
+      expect(history.type, isNull);
+      expect(history.locked(), isFalse);
+      expect(history.hasAttachment(), isFalse);
+      expect(history.isAssemble(), isFalse);
     });
 
-    test('TopicDetailData skips malformed comment/attach items, preserves List __U uids, and guards zero replyPageRows', () {
+    test('TopicDetailData skips malformed comment/attach items, preserves List __U uids without collision, and guards zero replyPageRows', () {
       final detail = TopicDetailData.fromJson({
         '__U': [
-          {'uid': 42, 'username': '真实用户'},
+          {'uid': 1, 'username': '真实用户1'},
+          {'username': '缺uid占位'},
+          {'uid': 42, 'username': '真实用户42'},
         ],
         '__T': {'tid': 100, 'subject': '测试'},
         '__R': [
@@ -420,9 +501,11 @@ void main() {
         '__R__ROWS_PAGE': '0',
       });
 
-      // P1-6: List __U 保留元素自身 UID 42 而非数组下标 0
+      // P1-6 & N3: List __U 保留元素自身 UID，跳过缺 uid 项不覆盖真实 UID "1"
+      expect(detail.userList['1']?.username, '真实用户1');
       expect(detail.userList['42']?.uid, 42);
-      expect(detail.userList['42']?.username, '真实用户');
+      expect(detail.userList['42']?.username, '真实用户42');
+      expect(detail.userList.length, 2);
       // P1-2: 跳过异常 comment / attachs 条目但保留正常条目与正文
       final reply = detail.replyList['0']!;
       expect(reply.content, '正常正文');

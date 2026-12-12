@@ -15,7 +15,13 @@ class BlockInfoData {
     final raw = map["0"];
     final String data;
     if (raw is String) {
-      data = raw;
+      if (raw.trim().isEmpty) {
+        data = "";
+      } else if (raw.startsWith("1\n")) {
+        data = raw;
+      } else {
+        throw const FormatException('屏蔽名单响应内容格式异常');
+      }
     } else if (raw == null || raw == false || raw == 0) {
       data = "";
     } else {
@@ -36,7 +42,7 @@ class BlockInfoData {
         final words = wordsAndUsers.substring(0, secondGapIndex);
         final users = wordsAndUsers.substring(secondGapIndex + 1);
         wordList.addAll(words.split(" ").where((e) => e != ""));
-        userList.addAll(users.split(" "));
+        userList.addAll(users.split(" ").where((e) => e != ""));
       }
     }
     return BlockInfoData(userList, wordList);

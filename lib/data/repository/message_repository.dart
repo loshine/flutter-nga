@@ -160,11 +160,18 @@ class MessageDataRepository extends MessageRepository {
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
     final data = response.data;
-    if (data is Map) {
-      final first = data['0'];
-      if (first is String && first.isNotEmpty) return first;
+    if (data is! Map || !data.containsKey('0')) {
+      throw const FormatException('私信操作响应缺少 "0" 字段');
     }
-    return null;
+    final first = data['0'];
+    if (first == null ||
+        first == false ||
+        first is Map ||
+        first is List ||
+        first.toString().trim().isEmpty) {
+      throw FormatException('私信操作响应格式异常: ${first.runtimeType}');
+    }
+    return first.toString();
   }
 
   @override

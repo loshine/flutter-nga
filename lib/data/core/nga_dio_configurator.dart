@@ -299,12 +299,15 @@ class NgaDioConfigurator {
       final rawMessage = hasNestedMessage
           ? data['__MESSAGE']
           : map['__MESSAGE'];
-      return NgaDioException(
-        requestOptions: response.requestOptions,
-        response: response,
-        error: _extractMessageField(rawMessage),
-        kind: NgaDioErrorKind.serverError,
-      );
+      final errorMessage = _extractMessageField(rawMessage);
+      if (errorMessage != null) {
+        return NgaDioException(
+          requestOptions: response.requestOptions,
+          response: response,
+          error: errorMessage,
+          kind: NgaDioErrorKind.serverError,
+        );
+      }
     }
     final errorMessage = _extractErrorFieldMessage(map['error']);
     if (errorMessage != null) {
@@ -318,48 +321,81 @@ class NgaDioConfigurator {
     return null;
   }
 
+  static bool _isZeroCode(Object? value) => value == 0 || value == '0';
+
+  static bool _isNumericText(String text) => num.tryParse(text.trim()) != null;
+
   static Object? _extractMessageField(dynamic rawMessage) {
+    if (rawMessage == null || rawMessage == false) return null;
     if (rawMessage is Map) {
-      return rawMessage['1'] ??
-          rawMessage[1] ??
-          rawMessage['0'] ??
-          rawMessage[0];
+      if (_isZeroCode(rawMessage['code'])) return null;
+      final value =
+          rawMessage['1'] ?? rawMessage[1] ?? rawMessage['0'] ?? rawMessage[0];
+      if (value is String && value.trim().isEmpty) return null;
+      return value;
     }
     if (rawMessage is List) {
+      if (rawMessage.isEmpty) return null;
+      if (_isZeroCode(rawMessage.first)) return null;
       if (rawMessage.length > 1 &&
           rawMessage[1] is String &&
-          (rawMessage[1] as String).isNotEmpty) {
+          (rawMessage[1] as String).trim().isNotEmpty) {
         return rawMessage[1];
       }
       for (final item in rawMessage) {
-        if (item is String && item.isNotEmpty) return item;
+        if (item is String && item.trim().isNotEmpty && !_isNumericText(item)) {
+          return item;
+        }
       }
-      if (rawMessage.length > 1) return rawMessage[1];
-      if (rawMessage.isNotEmpty) return rawMessage[0];
+      if (rawMessage.length > 1 && rawMessage[1] != null) return rawMessage[1];
+      return rawMessage[0];
     }
-    if (rawMessage is String) return rawMessage;
+    if (rawMessage is String) {
+      return rawMessage.trim().isNotEmpty ? rawMessage : null;
+    }
     return null;
   }
 
   static String? _extractErrorFieldMessage(dynamic rawError) {
-    if (rawError == null || rawError == false || rawError == 0) return null;
-    if (rawError is String) return rawError.isNotEmpty ? rawError : null;
+    if (rawError == null || rawError == false || _isZeroCode(rawError)) {
+      return null;
+    }
+    if (rawError is String) {
+      final trimmed = rawError.trim();
+      return trimmed.isEmpty || trimmed == '0' ? null : rawError;
+    }
     if (rawError is Map) {
       final rawCode = rawError['code'];
-      final isExplicitZeroCode = rawCode == 0 || rawCode == '0';
+      final isExplicitZeroCode = _isZeroCode(rawCode);
       final primary = rawError['0'] ?? rawError[0];
-      if (primary is String && primary.isNotEmpty) return primary;
+      if (primary is String) {
+        final trimmed = primary.trim();
+        if (trimmed.isNotEmpty && trimmed != '0') return primary;
+      }
       if (isExplicitZeroCode) return null;
 
-      // 优先提取有意义的错误文案（排除 code 字段），避免被数字错误码覆盖导致无法识别登录提示
+      // 优先提取非纯数字的可读错误文案（排除 code 字段），避免数字码覆盖导致无法识别登录提示
       for (final entry in rawError.entries) {
         if (entry.key?.toString() == 'code') continue;
         final value = entry.value;
-        if (value is String && value.isNotEmpty) return value;
+        if (value is String &&
+            value.trim().isNotEmpty &&
+            !_isNumericText(value)) {
+          return value;
+        }
+      }
+      for (final entry in rawError.entries) {
+        if (entry.key?.toString() == 'code') continue;
+        final value = entry.value;
+        if (value is String && value.trim().isNotEmpty && value.trim() != '0') {
+          return value;
+        }
       }
       if (primary is num && primary != 0) return primary.toString();
       if (rawCode is num && rawCode != 0) return rawCode.toString();
-      if (rawCode is String && rawCode.isNotEmpty && rawCode != '0') {
+      if (rawCode is String &&
+          rawCode.trim().isNotEmpty &&
+          rawCode.trim() != '0') {
         return rawCode;
       }
       for (final entry in rawError.entries) {
@@ -370,9 +406,14 @@ class NgaDioConfigurator {
     }
     if (rawError is List) {
       for (final item in rawError) {
-        if (item is String && item.isNotEmpty) return item;
+        if (item is String && item.trim().isNotEmpty && !_isNumericText(item)) {
+          return item;
+        }
       }
       for (final item in rawError) {
+        if (item is String && item.trim().isNotEmpty && item.trim() != '0') {
+          return item;
+        }
         if (item is num && item != 0) return item.toString();
       }
     }

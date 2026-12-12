@@ -61,8 +61,9 @@ class TopicUsersPayload {
           asJsonMap(entry.value, '$pathPrefix.${entry.key}'),
         );
         if (preserveElementUid) {
-          final key = user.uid != null ? '${user.uid}' : entry.key;
-          users[key] = user;
+          final uid = user.uid;
+          if (uid == null) continue;
+          users['$uid'] = user;
         } else {
           if (uidKey != user.uid) {
             user.uid = uidKey;

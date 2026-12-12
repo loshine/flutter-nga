@@ -350,7 +350,8 @@ class TopicListItemWidget extends ConsumerWidget {
   }
 
   void _handleTap(BuildContext context, Topic topic, WidgetRef ref) {
-    if (topic.tid != null && topic.fid != null) {
+    if (topic.tid == null) return;
+    if (topic.fid != null) {
       ref
           .read(topicHistoryProvider.notifier)
           .insertHistory(topic.createHistory());

@@ -157,9 +157,14 @@ class ForumDetailPage extends HookConsumerWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                   child: AppSegmentedControl<int>(
+                    key: ValueKey(tabs.length),
                     segments: segments,
                     selected: tabController.index,
-                    onChanged: (i) => tabController.animateTo(i),
+                    onChanged: (i) {
+                      if (i >= 0 && i < tabController.length) {
+                        tabController.animateTo(i);
+                      }
+                    },
                   ),
                 ),
               )

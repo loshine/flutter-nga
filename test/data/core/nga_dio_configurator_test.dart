@@ -343,17 +343,27 @@ void main() {
         throwsA(isA<NgaDioException>().having((e) => e.error, 'error', '403')),
       );
 
-      // P1-10: [403, "请登录"] 优先返回可读错误文案而非数字码
-      await expectLater(
-        () => runBody('{"error":[403,"请登录"]}'),
-        throwsA(isA<NgaDioException>().having((e) => e.error, 'error', '请登录')),
-      );
+      // P1-10 & N1: [403, "请登录"] 与 ["403", "请登录"] 均优先返回可读错误文案而非数字码
+      for (final body in ['{"error":[403,"请登录"]}', '{"error":["403","请登录"]}']) {
+        await expectLater(
+          () => runBody(body),
+          throwsA(
+            isA<NgaDioException>().having((e) => e.error, 'error', '请登录'),
+          ),
+        );
+      }
 
-      // P1-10: 成功/零值 error 不误判为失败
+      // P1-10 & N1 & N2: 成功/零值 error 及空顶层 __MESSAGE 不误判为失败
       for (final body in [
         '{"error":{"0":0},"data":{"ok":1}}',
         '{"error":[0],"data":{"ok":1}}',
+        '{"error":"0","data":{"ok":1}}',
+        '{"error":["0"],"data":{"ok":1}}',
+        '{"error":{"0":"0"},"data":{"ok":1}}',
         '{"error":{"code":0,"msg":"OK"},"data":{"ok":1}}',
+        '{"__MESSAGE":null,"data":{"ok":1}}',
+        '{"__MESSAGE":[],"data":{"ok":1}}',
+        '{"__MESSAGE":[0,"操作成功"],"data":{"ok":1}}',
       ]) {
         final res = await runBody(body);
         expect(res.data, {'ok': 1});

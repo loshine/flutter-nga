@@ -18,7 +18,11 @@ class ToggleLikeReaction {
         rawMessage is List) {
       throw FormatException('点赞响应格式异常: ${rawMessage.runtimeType}');
     }
-    return ToggleLikeReaction(rawMessage.toString(), asJsonInt(map['1']) ?? 0);
+    final message = rawMessage.toString();
+    if (message.trim().isEmpty) {
+      throw const FormatException('点赞响应文案为空');
+    }
+    return ToggleLikeReaction(message, asJsonInt(map['1']) ?? 0);
   }
 
   final String message;

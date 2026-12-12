@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -19,7 +22,11 @@ class BlocklistSettingsPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     usePostFrameEffect(() {
-      ref.read(blocklistSettingsProvider.notifier).load();
+      unawaited(
+        ref.read(blocklistSettingsProvider.notifier).load().catchError((err) {
+          if (context.mounted) AppToast.error(err);
+        }),
+      );
     });
 
     final state = ref.watch(blocklistSettingsProvider);

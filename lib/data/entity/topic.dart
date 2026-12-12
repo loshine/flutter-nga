@@ -24,8 +24,11 @@ class TopicListData {
   final int rRows;
 
   factory TopicListData.fromJson(Map<String, dynamic> map, int? page) {
-    if (!map.containsKey("__T") && !map.containsKey("__F")) {
-      throw const FormatException('主题列表响应缺少 __T / __F 字段');
+    if (!map.containsKey("__T") &&
+        !map.containsKey("__F") &&
+        !map.containsKey("__ROWS") &&
+        !map.containsKey("__T__ROWS")) {
+      throw const FormatException('主题列表响应缺少主题与分页字段');
     }
     final forumMap =
         asJsonIndexedMapOrNull(map["__F"], 'TopicListData.__F') ?? {};
@@ -180,7 +183,7 @@ class Topic {
     return TopicHistory(
       tid: tid!,
       fid: fid!,
-      subject: subject!,
+      subject: subject ?? '',
       author: author,
       type: type,
       topicMisc: topicMisc,
