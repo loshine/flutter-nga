@@ -36,9 +36,14 @@ Map<String, dynamic> asJsonIndexedMap(dynamic value, String path) {
   return asJsonMap(value, path);
 }
 
-/// 值为 null 时返回 null；支持 `Map` 和 `List`（包括空数组 `[]`）。
+/// 值为 null、空字符串或 `false`（NGA PHP 后端常见空集合占位）时返回 null；
+/// 支持 `Map` 和 `List`（包括空数组 `[]`）。非空标量仍会记日志并抛错。
 Map<String, dynamic>? asJsonIndexedMapOrNull(dynamic value, String path) {
-  if (value == null) return null;
+  if (value == null ||
+      value == false ||
+      (value is String && value.trim().isEmpty)) {
+    return null;
+  }
   return asJsonIndexedMap(value, path);
 }
 
