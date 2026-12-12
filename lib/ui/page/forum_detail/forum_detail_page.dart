@@ -47,10 +47,14 @@ class ForumDetailPage extends HookConsumerWidget {
   /// 内嵌模式下可选自定义左侧操作（如展开侧边栏或返回全部版块）
   final Widget? leading;
 
-  static const _tabs = [Tab(text: '最新'), Tab(text: '精华'), Tab(text: '子版')];
-  static const _segments = [
+  static const _tabsWithoutSub = [Tab(text: '最新'), Tab(text: '精华')];
+  static const _tabsWithSub = [..._tabsWithoutSub, Tab(text: '子版')];
+  static const _segmentsWithoutSub = [
     AppSegment(value: 0, label: '最新'),
     AppSegment(value: 1, label: '精华'),
+  ];
+  static const _segmentsWithSub = [
+    ..._segmentsWithoutSub,
     AppSegment(value: 2, label: '子版'),
   ];
 
@@ -58,20 +62,33 @@ class ForumDetailPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final loadStatus = useListLoadStatus();
-    final tabController = useMaterialTabController(initialLength: _tabs.length);
     final fabScroll = useScrollFabVisibility();
-    final tabSignals = useScrollToTopSignals(_tabs.length);
+    final tabSignals = useScrollToTopSignals(_tabsWithSub.length);
     final latestScrollController = useScrollToTopController(tabSignals[0]);
     final selectedTopic = useState<SelectedTopic?>(null);
-
-    useListenable(tabController);
-    final mainPage = tabController.index == 0;
+    final lastTabIndex = useRef<int>(0);
 
     final forumKey = (fid: fid, type: type ?? 0, recommend: false);
     final state = ref.watch(forumDetailProvider(forumKey));
     final notifier = ref.read(forumDetailProvider(forumKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
     final topics = blockFilter.visibleTopics(state.list);
+
+    final hasSubForums = state.info?.subForums?.isNotEmpty == true;
+    final tabs = hasSubForums ? _tabsWithSub : _tabsWithoutSub;
+    final segments = hasSubForums ? _segmentsWithSub : _segmentsWithoutSub;
+    final safeInitialIndex = lastTabIndex.value < tabs.length
+        ? lastTabIndex.value
+        : 0;
+    final tabController = useMaterialTabController(
+      initialLength: tabs.length,
+      initialIndex: safeInitialIndex,
+      keys: [tabs.length],
+    );
+
+    useListenable(tabController);
+    lastTabIndex.value = tabController.index;
+    final mainPage = tabController.index == 0;
 
     Future<void> onRefresh() async {
       try {
@@ -140,7 +157,7 @@ class ForumDetailPage extends HookConsumerWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                   child: AppSegmentedControl<int>(
-                    segments: _segments,
+                    segments: segments,
                     selected: tabController.index,
                     onChanged: (i) => tabController.animateTo(i),
                   ),
@@ -148,7 +165,7 @@ class ForumDetailPage extends HookConsumerWidget {
               )
             : TabBar(
                 controller: tabController,
-                tabs: _tabs,
+                tabs: tabs,
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
               ),
@@ -165,6 +182,7 @@ class ForumDetailPage extends HookConsumerWidget {
           controller: tabController,
           children: [
             KeepAliveTabView(
+              key: const ValueKey('forum_latest_tab'),
               child: NotificationListener<UserScrollNotification>(
                 onNotification: fabScroll.onNotification,
                 child: EasyRefresh(
@@ -200,6 +218,7 @@ class ForumDetailPage extends HookConsumerWidget {
               ),
             ),
             KeepAliveTabView(
+              key: const ValueKey('forum_recommend_tab'),
               child: ForumRecommendTopicListPage(
                 fid,
                 type: type,
@@ -208,24 +227,28 @@ class ForumDetailPage extends HookConsumerWidget {
                 onTopicSelected: isTwoPane ? selectTopic : null,
               ),
             ),
-            KeepAliveTabView(
-              child: ChildForumListPage(
-                state.info,
-                onToggleSubscription:
-                    (ChildForum childForum, bool subscribed) async {
-                      try {
-                        await notifier.setChildForumSubscribed(
-                          childForum,
-                          subscribed,
-                        );
-                        if (!context.mounted) return;
-                        AppToast.success(subscribed ? '已在父版显示主题' : '已在父版隐藏主题');
-                      } catch (err) {
-                        if (context.mounted) AppToast.error(err);
-                      }
-                    },
+            if (hasSubForums)
+              KeepAliveTabView(
+                key: const ValueKey('forum_sub_tab'),
+                child: ChildForumListPage(
+                  state.info,
+                  onToggleSubscription:
+                      (ChildForum childForum, bool subscribed) async {
+                        try {
+                          await notifier.setChildForumSubscribed(
+                            childForum,
+                            subscribed,
+                          );
+                          if (!context.mounted) return;
+                          AppToast.success(
+                            subscribed ? '已在父版显示主题' : '已在父版隐藏主题',
+                          );
+                        } catch (err) {
+                          if (context.mounted) AppToast.error(err);
+                        }
+                      },
+                ),
               ),
-            ),
           ],
         ),
         primaryAction: AppPrimaryAction(
