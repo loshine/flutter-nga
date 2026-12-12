@@ -114,8 +114,9 @@ class NgaDioConfigurator {
   }
 
   static String _resolveReferer(RequestOptions options) {
-    if (options.baseUrl.isNotEmpty) {
-      return options.baseUrl;
+    final baseUri = Uri.tryParse(options.baseUrl);
+    if (baseUri != null && baseUri.hasScheme && baseUri.host.isNotEmpty) {
+      return '${baseUri.origin}/';
     }
     final uri = options.uri;
     if (uri.hasScheme && uri.host.isNotEmpty) {
@@ -292,20 +293,16 @@ class NgaDioConfigurator {
   ) {
     if (response == null) return null;
     final data = map['data'];
-    if (data is Map && data.containsKey('__MESSAGE')) {
-      final rawMessage = data['__MESSAGE'];
-      Object? errorMessage;
-      if (rawMessage is Map) {
-        errorMessage = rawMessage['1'] ?? rawMessage[1];
-      } else if (rawMessage is List && rawMessage.length > 1) {
-        errorMessage = rawMessage[1];
-      } else if (rawMessage is String) {
-        errorMessage = rawMessage;
-      }
+    final hasNestedMessage = data is Map && data.containsKey('__MESSAGE');
+    final hasTopLevelMessage = map.containsKey('__MESSAGE');
+    if (hasNestedMessage || hasTopLevelMessage) {
+      final rawMessage = hasNestedMessage
+          ? data['__MESSAGE']
+          : map['__MESSAGE'];
       return NgaDioException(
         requestOptions: response.requestOptions,
         response: response,
-        error: errorMessage,
+        error: _extractMessageField(rawMessage),
         kind: NgaDioErrorKind.serverError,
       );
     }
@@ -321,24 +318,62 @@ class NgaDioConfigurator {
     return null;
   }
 
+  static Object? _extractMessageField(dynamic rawMessage) {
+    if (rawMessage is Map) {
+      return rawMessage['1'] ??
+          rawMessage[1] ??
+          rawMessage['0'] ??
+          rawMessage[0];
+    }
+    if (rawMessage is List) {
+      if (rawMessage.length > 1 &&
+          rawMessage[1] is String &&
+          (rawMessage[1] as String).isNotEmpty) {
+        return rawMessage[1];
+      }
+      for (final item in rawMessage) {
+        if (item is String && item.isNotEmpty) return item;
+      }
+      if (rawMessage.length > 1) return rawMessage[1];
+      if (rawMessage.isNotEmpty) return rawMessage[0];
+    }
+    if (rawMessage is String) return rawMessage;
+    return null;
+  }
+
   static String? _extractErrorFieldMessage(dynamic rawError) {
-    if (rawError is String) return rawError;
+    if (rawError == null || rawError == false || rawError == 0) return null;
+    if (rawError is String) return rawError.isNotEmpty ? rawError : null;
     if (rawError is Map) {
+      final rawCode = rawError['code'];
+      final isExplicitZeroCode = rawCode == 0 || rawCode == '0';
       final primary = rawError['0'] ?? rawError[0];
-      if (primary is String) return primary;
-      if (primary is num) return primary.toString();
+      if (primary is String && primary.isNotEmpty) return primary;
+      if (isExplicitZeroCode) return null;
+
+      // 优先提取有意义的错误文案（排除 code 字段），避免被数字错误码覆盖导致无法识别登录提示
       for (final entry in rawError.entries) {
         if (entry.key?.toString() == 'code') continue;
         final value = entry.value;
         if (value is String && value.isNotEmpty) return value;
-        if (value is num) return value.toString();
+      }
+      if (primary is num && primary != 0) return primary.toString();
+      if (rawCode is num && rawCode != 0) return rawCode.toString();
+      if (rawCode is String && rawCode.isNotEmpty && rawCode != '0') {
+        return rawCode;
+      }
+      for (final entry in rawError.entries) {
+        final value = entry.value;
+        if (value is num && value != 0) return value.toString();
       }
       return null;
     }
     if (rawError is List) {
       for (final item in rawError) {
         if (item is String && item.isNotEmpty) return item;
-        if (item is num) return item.toString();
+      }
+      for (final item in rawError) {
+        if (item is num && item != 0) return item.toString();
       }
     }
     return null;

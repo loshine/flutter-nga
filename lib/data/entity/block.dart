@@ -9,8 +9,18 @@ class BlockInfoData {
   BlockInfoData(this.blockUserList, this.blockWordList);
 
   factory BlockInfoData.fromJson(Map map) {
+    if (!map.containsKey("0")) {
+      throw const FormatException('屏蔽名单响应缺少 "0" 字段');
+    }
     final raw = map["0"];
-    final data = raw is String ? raw : "";
+    final String data;
+    if (raw is String) {
+      data = raw;
+    } else if (raw == null || raw == false || raw == 0) {
+      data = "";
+    } else {
+      throw FormatException('屏蔽名单响应格式异常: ${raw.runtimeType}');
+    }
     final userList = <String>[];
     final wordList = <String>[];
     // 1 代表有屏蔽信息

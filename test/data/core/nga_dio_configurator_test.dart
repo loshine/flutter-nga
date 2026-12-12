@@ -292,5 +292,72 @@ void main() {
         expect(response.data, contains('网页正文'));
       },
     );
+
+    test(
+      'uses Uri.origin for Referer even when custom baseUrl has non-ASCII path',
+      () async {
+        final adapter = RecordingHttpClientAdapter(
+          (_) => ResponseBody.fromBytes(gbk.encode('{"data":{"ok":1}}'), 200),
+        );
+        final dio = Dio()
+          ..options.baseUrl = 'http://example.test/示例/'
+          ..httpClientAdapter = adapter;
+        NgaDioConfigurator(
+          () async => null,
+          enableLogging: false,
+        ).configure(dio);
+
+        await dio.get<Map<String, dynamic>>('thread.php?__output=8');
+        expect(
+          adapter.requests.single.headers['Referer'],
+          'http://example.test/',
+        );
+      },
+    );
+
+    test('handles top-level __MESSAGE, code-only error, [code, msg] priority, and ignores zero error codes', () async {
+      Future<Response<dynamic>> runBody(String body) {
+        final dio = Dio()
+          ..options.baseUrl = 'https://bbs.nga.cn/'
+          ..httpClientAdapter = RecordingHttpClientAdapter(
+            (_) => ResponseBody.fromBytes(gbk.encode(body), 200),
+          );
+        NgaDioConfigurator(
+          () async => null,
+          enableLogging: false,
+        ).configure(dio);
+        return dio.get<dynamic>('thread.php?__output=8');
+      }
+
+      // P1-5: 顶层 __MESSAGE
+      await expectLater(
+        () => runBody('{"__MESSAGE":[403,"请登录后访问"]}'),
+        throwsA(
+          isA<NgaDioException>().having((e) => e.error, 'error', '请登录后访问'),
+        ),
+      );
+
+      // P1-5: 仅含非零 code 的 error
+      await expectLater(
+        () => runBody('{"error":{"code":403}}'),
+        throwsA(isA<NgaDioException>().having((e) => e.error, 'error', '403')),
+      );
+
+      // P1-10: [403, "请登录"] 优先返回可读错误文案而非数字码
+      await expectLater(
+        () => runBody('{"error":[403,"请登录"]}'),
+        throwsA(isA<NgaDioException>().having((e) => e.error, 'error', '请登录')),
+      );
+
+      // P1-10: 成功/零值 error 不误判为失败
+      for (final body in [
+        '{"error":{"0":0},"data":{"ok":1}}',
+        '{"error":[0],"data":{"ok":1}}',
+        '{"error":{"code":0,"msg":"OK"},"data":{"ok":1}}',
+      ]) {
+        final res = await runBody(body);
+        expect(res.data, {'ok': 1});
+      }
+    });
   });
 }

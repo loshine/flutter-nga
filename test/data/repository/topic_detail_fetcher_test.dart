@@ -294,5 +294,36 @@ void main() {
       expect(data.replyList['0']?.pid, 4001);
       expect(fetcher.cachedStrategyFor('pid:4001'), TopicFetchStrategy.webHtml);
     });
+
+    test('falls back on non-Map data ([], false, empty string) without replacing shared Dio adapter', () async {
+      for (final badPayload in [
+        '{"data":[]}',
+        '{"data":false}',
+        '{"data":""}',
+      ]) {
+        final adapter = RecordingHttpClientAdapter((options) {
+          if (options.uri.toString().contains('__output=11')) {
+            return ResponseBody.fromBytes(
+              gbk.encode(_validOutput11Json()),
+              200,
+            );
+          }
+          return ResponseBody.fromBytes(gbk.encode(badPayload), 200);
+        });
+        final dio = _createDio(
+          adapter,
+          user: CacheUser('1', 'cid', 'tester', true),
+        );
+        final fetcher = TopicDetailFetcher(dio);
+
+        final data = await fetcher.fetchTopicDetail(tid: 42, page: 1);
+        expect(data.topic.subject, '标准JSON标题');
+        // P1-8: 默认不关闭/替换全局共享 Dio.httpClientAdapter
+        expect(dio.httpClientAdapter, same(adapter));
+        // P2-2: 重试请求同时设置 persistentConnection: false 与 Connection: close
+        expect(adapter.requests[1].persistentConnection, isFalse);
+        expect(adapter.requests[1].headers['Connection'], 'close');
+      }
+    });
   });
 }

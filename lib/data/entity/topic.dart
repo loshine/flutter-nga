@@ -24,6 +24,12 @@ class TopicListData {
   final int rRows;
 
   factory TopicListData.fromJson(Map<String, dynamic> map, int? page) {
+    if (!map.containsKey("__T") && !map.containsKey("__F")) {
+      throw const FormatException('主题列表响应缺少 __T / __F 字段');
+    }
+    final forumMap =
+        asJsonIndexedMapOrNull(map["__F"], 'TopicListData.__F') ?? {};
+    final forum = ForumInfo.fromJson(forumMap);
     final topicMap =
         asJsonIndexedMapOrNull(map["__T"], 'TopicListData.__T') ?? {};
     Map<String, Topic> tempMap = {};
@@ -32,14 +38,16 @@ class TopicListData {
       final topicJson = Map<String, dynamic>.from(
         asJsonMap(entry.value, 'TopicListData.__T.${entry.key}'),
       );
+      if (asJsonInt(topicJson["tid"]) == null) continue;
+      if (asJsonInt(topicJson["fid"]) == null && forum.fid != null) {
+        topicJson["fid"] = forum.fid;
+      }
       topicJson["page"] = page;
       tempMap[entry.key] = Topic.fromJson(topicJson);
     }
-    final forumMap =
-        asJsonIndexedMapOrNull(map["__F"], 'TopicListData.__F') ?? {};
     return TopicListData(
       global: map["__GLOBAL"],
-      forum: ForumInfo.fromJson(forumMap),
+      forum: forum,
       rows: asJsonInt(map["__ROWS"]),
       topicList: tempMap,
       currentRows: asJsonInt(map["__T__ROWS"]) ?? tempMap.length,
@@ -220,10 +228,10 @@ class ForumInfo {
 
   factory ForumInfo.fromJson(Map map) {
     List<ChildForum> subForums = [];
-    final rawSubForums = asJsonIndexedMapOrNull(
-      map['sub_forums'],
-      'ForumInfo.sub_forums',
-    );
+    final rawSub = map['sub_forums'];
+    final rawSubForums = (rawSub is Map || rawSub is List)
+        ? asJsonIndexedMap(rawSub, 'ForumInfo.sub_forums')
+        : null;
     final parentFid = asJsonInt(map['fid']);
     if (rawSubForums != null) {
       final selectedForum = map['__SELECTED_FORUM'];

@@ -227,7 +227,17 @@ class UserDataRepository implements UserRepository {
         data: postData,
         options: options,
       );
-      return response.data?["0"]?.toString() ?? "";
+      final data = response.data;
+      final raw = data?["0"];
+      if (data == null ||
+          !data.containsKey("0") ||
+          raw == null ||
+          raw == false ||
+          raw is Map ||
+          raw is List) {
+        throw FormatException('更新屏蔽名单响应格式异常: ${raw.runtimeType}');
+      }
+      return raw.toString();
     } catch (err) {
       rethrow;
     }
