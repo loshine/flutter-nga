@@ -7,6 +7,9 @@ import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
+import 'package:flutter_nga/utils/topic_misc.dart';
+
+import '../../test_utils/widget_test_helpers.dart';
 
 class _FakeHistoryRepository implements TopicRepository {
   _FakeHistoryRepository(this.ids);
@@ -27,10 +30,17 @@ class _FakeHistoryRepository implements TopicRepository {
 /// topic_misc 首字节为 1 时第 5 字节是样式位，1 = 红色标题
 const _redMisc = 'AQAAAAEA';
 
+/// 多段 topic_misc：先 type=2 (stid=100)，后 type=1 (橙金色 + 加粗)
+final _multiSegmentGoldMisc = encodeTopicMiscRecords([
+  (type: 2, value: 100),
+  (type: 1, value: TopicSubjectColor.orange.mask | TopicMiscStyle.boldMask),
+]);
+
 Future<Color?> _titleColor(
   WidgetTester tester, {
   required Set<int> readIds,
   String? topicMisc,
+  Brightness brightness = Brightness.light,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -40,7 +50,10 @@ Future<Color?> _titleColor(
         ),
       ],
       child: MaterialApp(
-        theme: ThemeData(colorSchemeSeed: Colors.indigo),
+        theme: ThemeData(
+          colorSchemeSeed: Colors.indigo,
+          brightness: brightness,
+        ),
         home: Scaffold(
           body: TopicListItemWidget(
             topic: Topic(
@@ -58,13 +71,8 @@ Future<Color?> _titleColor(
       ),
     ),
   );
-  await tester.pump();
-  final rich = tester.widget<RichText>(
-    find.textContaining('帖子标题', findRichText: true).first,
-  );
-  // Text.rich 外层是 DefaultTextStyle 的根 span，标题 span 在 children 里
-  final root = rich.text as TextSpan;
-  return root.children?.first.style?.color ?? root.style?.color;
+  await tester.pumpAndSettle();
+  return findRichTitleStyle(tester, '帖子标题')?.color;
 }
 
 void main() {
@@ -102,15 +110,40 @@ void main() {
     expect(color, theme.colorScheme.onSurfaceVariant);
   });
 
-  testWidgets('unread colored titles keep their color', (tester) async {
+  testWidgets('unread colored titles keep their theme-aware color', (
+    tester,
+  ) async {
     final color = await _titleColor(tester, readIds: {}, topicMisc: _redMisc);
-    expect(color, Colors.red);
+    expect(color, TopicSubjectColor.red.resolve(Brightness.light));
   });
 
   testWidgets('read colored titles keep their hue with lower opacity', (
     tester,
   ) async {
     final color = await _titleColor(tester, readIds: {1}, topicMisc: _redMisc);
-    expect(color, Colors.red.withValues(alpha: 0.6));
+    expect(
+      color,
+      TopicSubjectColor.red.resolve(Brightness.light).withValues(alpha: 0.6),
+    );
+  });
+
+  testWidgets('multi-segment gold title adapts to dark and light themes', (
+    tester,
+  ) async {
+    final lightColor = await _titleColor(
+      tester,
+      readIds: {},
+      topicMisc: _multiSegmentGoldMisc,
+      brightness: Brightness.light,
+    );
+    expect(lightColor, TopicSubjectColor.orange.resolve(Brightness.light));
+
+    final darkColor = await _titleColor(
+      tester,
+      readIds: {},
+      topicMisc: _multiSegmentGoldMisc,
+      brightness: Brightness.dark,
+    );
+    expect(darkColor, TopicSubjectColor.orange.resolve(Brightness.dark));
   });
 }

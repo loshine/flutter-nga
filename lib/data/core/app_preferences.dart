@@ -22,6 +22,11 @@ abstract final class PrefsKeys {
   static const uiContentSizeMultiple = 'ui_contentSizeMultiple';
   static const uiTitleSizeMultiple = 'ui_titleSizeMultiple';
   static const uiLineHeight = 'ui_lineHeight';
+  static const uiTopicMetaRowCount = 'ui_topicMetaRowCount';
+  static const uiTopicMetaRow1Left = 'ui_topicMetaRow1Left';
+  static const uiTopicMetaRow1Right = 'ui_topicMetaRow1Right';
+  static const uiTopicMetaRow2Left = 'ui_topicMetaRow2Left';
+  static const uiTopicMetaRow2Right = 'ui_topicMetaRow2Right';
 
   // BlocklistSettingsNotifier
   static const blocklistClientBlockEnabled = 'blocklist_clientBlockEnabled';
@@ -40,6 +45,11 @@ abstract final class PrefsKeys {
     uiContentSizeMultiple,
     uiTitleSizeMultiple,
     uiLineHeight,
+    uiTopicMetaRowCount,
+    uiTopicMetaRow1Left,
+    uiTopicMetaRow1Right,
+    uiTopicMetaRow2Left,
+    uiTopicMetaRow2Right,
     blocklistClientBlockEnabled,
     blocklistListBlockEnabled,
     blocklistDetailsBlockEnabled,

@@ -1,0 +1,84 @@
+import 'dart:convert';
+import 'dart:ui';
+
+/// NGA 主题标题配色枚举（对应 `topic_misc` 中 type=1 段的低 5 位颜色标志）。
+enum TopicSubjectColor {
+  red(mask: 0x01, light: Color(0xFFC62828), dark: Color(0xFFFF6B6B)),
+  blue(mask: 0x02, light: Color(0xFF1565C0), dark: Color(0xFF64B5F6)),
+  green(mask: 0x04, light: Color(0xFF2E7D32), dark: Color(0xFF81C784)),
+  // NGA 橙/琥珀金高亮标题（含安科区等金色标题）
+  orange(mask: 0x08, light: Color(0xFFC47A00), dark: Color(0xFFFFCA28)),
+  silver(mask: 0x10, light: Color(0xFF607D8B), dark: Color(0xFFB0BEC5));
+
+  const TopicSubjectColor({
+    required this.mask,
+    required this.light,
+    required this.dark,
+  });
+
+  final int mask;
+  final Color light;
+  final Color dark;
+
+  /// 根据当前主题明暗模式返回兼顾 NGA 视觉语义与可读对比度的标题色。
+  Color resolve(Brightness brightness) =>
+      brightness == Brightness.dark ? dark : light;
+}
+
+/// 解析后的 NGA `topic_misc` 主题标题样式。
+///
+/// NGA `topic_misc` 为 Base64 编码的多段 5 字节记录拼接：
+/// 每段由 1 字节类型（`type`）+ 4 字节大端无符号整数（`value`）组成：
+/// - `type == 1`：标题样式与主题属性位掩码（低 8 位为颜色与粗/斜/下划线）；
+/// - `type == 2`（所属合集 `_STID`）及其他 5 字节段在解析样式时会被自动跳过。
+class TopicMiscStyle {
+  const TopicMiscStyle({this.fontBits = 0});
+
+  static const int boldMask = 0x20;
+  static const int italicMask = 0x40;
+  static const int underlineMask = 0x80;
+
+  static const empty = TopicMiscStyle();
+
+  final int fontBits;
+
+  bool get isBold => (fontBits & boldMask) != 0;
+
+  bool get isItalic => (fontBits & italicMask) != 0;
+
+  bool get isUnderline => (fontBits & underlineMask) != 0;
+
+  TopicSubjectColor? get subjectColor {
+    for (final color in TopicSubjectColor.values) {
+      if ((fontBits & color.mask) != 0) return color;
+    }
+    return null;
+  }
+
+  Color? resolveSubjectColor(Brightness brightness) =>
+      subjectColor?.resolve(brightness);
+
+  static TopicMiscStyle parse(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return empty;
+    final List<int> bytes;
+    try {
+      bytes = base64.decode(base64.normalize(trimmed));
+    } on FormatException {
+      return empty;
+    }
+    if (bytes.length < 5) return empty;
+
+    var fontBits = 0;
+    for (var offset = 0; offset + 5 <= bytes.length; offset += 5) {
+      if (bytes[offset] != 1) continue;
+      fontBits |=
+          (bytes[offset + 1] << 24) |
+          (bytes[offset + 2] << 16) |
+          (bytes[offset + 3] << 8) |
+          bytes[offset + 4];
+    }
+
+    return fontBits == 0 ? empty : TopicMiscStyle(fontBits: fontBits);
+  }
+}

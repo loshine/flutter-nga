@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 步进推进若干帧，用于存在持续动画（如 EasyRefresh）而无法使用 `pumpAndSettle` 的页面测试。
 Future<void> settleFrames(
@@ -9,4 +13,31 @@ Future<void> settleFrames(
   for (var i = 0; i < frames; i++) {
     await tester.pump(step);
   }
+}
+
+/// 将多段 5 字节 `(type, value)` 编码为 NGA `topic_misc` Base64 字符串。
+String encodeTopicMiscRecords(
+  List<({int type, int value})> records, {
+  bool pad = true,
+}) {
+  final bytes = BytesBuilder();
+  for (final record in records) {
+    bytes.addByte(record.type & 0xFF);
+    bytes.addByte((record.value >> 24) & 0xFF);
+    bytes.addByte((record.value >> 16) & 0xFF);
+    bytes.addByte((record.value >> 8) & 0xFF);
+    bytes.addByte(record.value & 0xFF);
+  }
+  final encoded = base64.encode(bytes.toBytes());
+  return pad ? encoded : encoded.replaceAll('=', '');
+}
+
+/// 从 `Text.rich` 渲染的 [RichText] 中提取包含 [titleText] 的首段标题样式。
+TextStyle? findRichTitleStyle(WidgetTester tester, String titleText) {
+  final rich = tester.widget<RichText>(
+    find.textContaining(titleText, findRichText: true).first,
+  );
+  // Text.rich 外层是 DefaultTextStyle 的根 span，标题 span 在 children 里
+  final root = rich.text as TextSpan;
+  return root.children?.first.style ?? root.style;
 }

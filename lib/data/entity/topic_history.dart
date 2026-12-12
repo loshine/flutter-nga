@@ -1,7 +1,5 @@
-import 'dart:convert';
-
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/utils/constant.dart';
+import 'package:flutter_nga/utils/topic_misc.dart';
 
 class TopicHistory {
   TopicHistory({
@@ -63,55 +61,7 @@ class TopicHistory {
     return type! & TOPIC_MASK_TYPE_LOCK == TOPIC_MASK_TYPE_LOCK;
   }
 
-  bool isBold() {
-    return _getLastMiscByte() & TOPIC_MASK_FONT_STYLE_BOLD ==
-        TOPIC_MASK_FONT_STYLE_BOLD;
-  }
-
-  bool isItalic() {
-    return _getLastMiscByte() & TOPIC_MASK_FONT_STYLE_ITALIC ==
-        TOPIC_MASK_FONT_STYLE_ITALIC;
-  }
-
-  bool isUnderline() {
-    return _getLastMiscByte() & TOPIC_MASK_FONT_STYLE_UNDERLINE ==
-        TOPIC_MASK_FONT_STYLE_UNDERLINE;
-  }
-
-  Color? getSubjectColor() {
-    var byte = _getLastMiscByte();
-    if (byte & TOPIC_MASK_FONT_COLOR_RED == TOPIC_MASK_FONT_COLOR_RED) {
-      return Colors.red;
-    } else if (byte & TOPIC_MASK_FONT_COLOR_BLUE ==
-        TOPIC_MASK_FONT_COLOR_BLUE) {
-      return Colors.blue;
-    } else if (byte & TOPIC_MASK_FONT_COLOR_GREEN ==
-        TOPIC_MASK_FONT_COLOR_GREEN) {
-      return Colors.green;
-    } else if (byte & TOPIC_MASK_FONT_COLOR_ORANGE ==
-        TOPIC_MASK_FONT_COLOR_ORANGE) {
-      return Colors.orange;
-    } else if (byte & TOPIC_MASK_FONT_COLOR_SILVER ==
-        TOPIC_MASK_FONT_COLOR_SILVER) {
-      return Color(0xFFC0C0C0);
-    } else {
-      return null;
-    }
-  }
-
-  int _getLastMiscByte() {
-    if (topicMisc != null && topicMisc!.isNotEmpty) {
-      var misc = topicMisc!;
-      while (misc.length * 6 % 8 != 0) {
-        misc += "A";
-      }
-      var bytes = base64.decode(misc);
-      if (bytes.isNotEmpty && bytes[0].toInt() == 1) {
-        return bytes[4].toInt();
-      }
-    }
-    return 0;
-  }
+  late final TopicMiscStyle miscStyle = TopicMiscStyle.parse(topicMisc);
 
   /// 点击时生成浏览历史
   TopicHistory createNewHistory() {
