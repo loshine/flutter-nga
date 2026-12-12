@@ -1,24 +1,29 @@
-import 'package:flutter_nga/data/data.dart';
-import 'package:flutter_nga/data/entity/topic_history.dart';
-import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
+import 'package:flutter_nga/data/entity/topic_history.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 
 class TopicHistoryListState {
   final int page;
   final bool enablePullUp;
   final Map<String, List<TopicHistory>> dateTopicHistoryMap;
 
-  List<dynamic> get list {
-    final result = <dynamic>[];
-    dateTopicHistoryMap.forEach((k, v) {
-      result.add(k);
-      result.addAll(v);
-    });
-    return result;
-  }
+  /// 按日期分组展平后的渲染列表（日期标题 + 历史条目），按状态实例缓存一次。
+  late final List<dynamic> list = [
+    for (final entry in dateTopicHistoryMap.entries) ...[
+      entry.key,
+      ...entry.value,
+    ],
+  ];
 
-  const TopicHistoryListState({
+  bool get isEmpty => dateTopicHistoryMap.isEmpty;
+
+  bool containsTid(int tid) =>
+      dateTopicHistoryMap.values.any((items) => items.any((h) => h.tid == tid));
+
+  TopicHistoryListState({
     this.page = 1,
     this.enablePullUp = false,
     this.dateTopicHistoryMap = const {},
@@ -63,7 +68,8 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
 
   Future<TopicHistoryListState> refresh() async {
     await commitAllDeletions();
-    List<TopicHistory> histories = await Data().topicRepository
+    List<TopicHistory> histories = await ref
+        .read(topicRepositoryProvider)
         .getTopicHistories(_limit, 0);
     Map<String, List<TopicHistory>> map = {};
     for (var history in histories) {
@@ -83,7 +89,8 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
   }
 
   Future<TopicHistoryListState> loadMore() async {
-    List<TopicHistory> histories = await Data().topicRepository
+    List<TopicHistory> histories = await ref
+        .read(topicRepositoryProvider)
         .getTopicHistories(_limit, _offset);
     Map<String, List<TopicHistory>> map = Map.from(state.dateTopicHistoryMap);
     for (var history in histories) {
@@ -133,7 +140,7 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
     final pending = _pending.remove(id);
     if (pending == null) return;
     try {
-      await Data().topicRepository.deleteTopicHistoryById(id);
+      await ref.read(topicRepositoryProvider).deleteTopicHistoryById(id);
       if (ref.mounted) {
         ref.read(readTopicIdsProvider.notifier).reload();
       }
@@ -169,27 +176,12 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
     state = state.copyWith(dateTopicHistoryMap: map);
   }
 
-  Future<void> delete(int id) async {
-    await Data().topicRepository.deleteTopicHistoryById(id);
-    Map<String, List<TopicHistory>> map = {};
-    state.dateTopicHistoryMap.forEach((k, v) {
-      int index = v.indexWhere((it) => it.id == id);
-      if (index > -1) {
-        if (v.length > 1) {
-          map[k] = v.where((it) => it.id != id).toList();
-        }
-      } else {
-        map[k] = v;
-      }
-    });
-    state = state.copyWith(dateTopicHistoryMap: map);
-    ref.read(readTopicIdsProvider.notifier).reload();
-  }
-
   Future<int> clean() async {
     _pending.clear();
-    final count = await Data().topicRepository.deleteAllTopicHistory();
-    state = const TopicHistoryListState();
+    final count = await ref
+        .read(topicRepositoryProvider)
+        .deleteAllTopicHistory();
+    state = TopicHistoryListState.initial();
     ref.read(readTopicIdsProvider.notifier).reload();
     return count;
   }
