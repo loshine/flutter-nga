@@ -305,7 +305,7 @@ class PublishPage extends HookWidget {
                     : null),
           title: Text(tid != null ? "回帖" : "发帖"),
           actions: [
-            if (asDialog && !isApple)
+            if (!isApple)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: FilledButton.icon(
@@ -468,16 +468,16 @@ class PublishPage extends HookWidget {
               ),
             ],
           ),
-          primaryAction: asDialog && !isApple
-              ? null
-              : AppPrimaryAction(
+          primaryAction: isApple
+              ? AppPrimaryAction(
                   tooltip: '发送',
                   loading: submitting.value,
                   onPressed: publish,
                   icon: const Icon(Icons.send),
                   appleIcon: Icon(AppIcons.send(context)),
                   appleLabel: '发送',
-                ),
+                )
+              : null,
         ),
       ),
     );

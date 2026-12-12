@@ -149,4 +149,24 @@ void main() {
     expect(find.byType(PublishPage), findsNothing);
     expect(find.byType(Dialog), findsNothing);
   });
+
+  testWidgets('移动端 Material 发送按钮位于顶栏，不遮挡底部操作栏', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _openPublishPage(tester);
+
+    expect(find.byType(FloatingActionButton), findsNothing);
+    final sendRect = tester.getRect(find.text('发送'));
+    for (final tooltip in const ['开启匿名', '表情', '格式', '附件']) {
+      final toolRect = tester.getRect(find.byTooltip(tooltip));
+      expect(
+        sendRect.overlaps(toolRect),
+        isFalse,
+        reason: '发送按钮不应遮挡底部「$tooltip」按钮',
+      );
+      expect(sendRect.bottom, lessThan(toolRect.top));
+    }
+  });
 }
