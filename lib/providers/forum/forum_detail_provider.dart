@@ -107,12 +107,19 @@ class ForumDetailNotifier extends Notifier<ForumDetailState> {
               ...data.topicList.values,
             ]
           : data.topicList.values.toList();
+      final previousInfo = ref.mounted ? state.info : null;
+      final resolvedInfo =
+          append &&
+              (data.forum.subForums?.isEmpty ?? true) &&
+              (previousInfo?.subForums?.isNotEmpty ?? false)
+          ? previousInfo
+          : data.forum;
       final next = ForumDetailState(
         page: page,
         maxPage: data.maxPage,
         enablePullUp: page < data.maxPage,
         list: items,
-        info: data.forum,
+        info: resolvedInfo,
         isLoading: false,
       );
       if (ref.mounted) state = next;

@@ -3,7 +3,6 @@ import 'dart:collection';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
-import 'package:flutter_nga/data/core/dio_connection_resetter.dart';
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user_agent_config.dart';
@@ -27,21 +26,20 @@ enum TopicFetchStrategy {
   webHtml,
 }
 
-/// 负责 `read.php` 的多 JSON 格式降级、连接池重置与网页 HTML 兜底解析。
+/// 负责 `read.php` 的多 JSON 格式降级、短连接重试与网页 HTML 兜底解析。
 class TopicDetailFetcher {
   TopicDetailFetcher(
     this._dio, {
     bool Function()? isCustomUserAgent,
-    void Function(Dio dio)? resetConnection,
+    this.resetConnection,
     this.maxCacheEntries = 64,
-  }) : _isCustomUserAgent = isCustomUserAgent ?? _neverCustomUserAgent,
-       _resetConnection = resetConnection ?? resetDioConnectionPool;
+  }) : _isCustomUserAgent = isCustomUserAgent ?? _neverCustomUserAgent;
 
   static bool _neverCustomUserAgent() => false;
 
   final Dio _dio;
   final bool Function() _isCustomUserAgent;
-  final void Function(Dio dio) _resetConnection;
+  final void Function(Dio dio)? resetConnection;
   final int maxCacheEntries;
   final LinkedHashMap<String, TopicFetchStrategy> _preferredStrategyCache =
       LinkedHashMap();
@@ -116,7 +114,7 @@ class TopicDetailFetcher {
           'read.php?$baseQuery: $err',
         );
         if (i + 1 < strategies.length) {
-          _resetConnection(_dio);
+          resetConnection?.call(_dio);
         }
       }
     }
@@ -179,15 +177,14 @@ class TopicDetailFetcher {
       return TopicWebHtmlParser.parse(html, requestedPage: requestedPage);
     }
 
-    final response = await _dio.get<Map<String, dynamic>>(
-      path,
-      options: options,
-    );
+    final response = await _dio.get<dynamic>(path, options: options);
     final data = response.data;
-    if (data == null) {
-      throw const FormatException('响应体为空');
+    if (data is! Map) {
+      throw FormatException('帖子详情响应期望 Map，实际是 ${data.runtimeType}');
     }
-    return TopicDetailData.fromJson(data);
+    return TopicDetailData.fromJson(
+      data is Map<String, dynamic> ? data : Map<String, dynamic>.from(data),
+    );
   }
 
   String _buildPath(TopicFetchStrategy strategy, String baseQuery) {
@@ -235,6 +232,7 @@ class TopicDetailFetcher {
     return Options(
       headers: headers.isEmpty ? null : headers,
       extra: extra.isEmpty ? null : extra,
+      persistentConnection: forceCloseConnection ? false : null,
     );
   }
 

@@ -9,8 +9,24 @@ class BlockInfoData {
   BlockInfoData(this.blockUserList, this.blockWordList);
 
   factory BlockInfoData.fromJson(Map map) {
+    if (!map.containsKey("0")) {
+      throw const FormatException('屏蔽名单响应缺少 "0" 字段');
+    }
     final raw = map["0"];
-    final data = raw is String ? raw : "";
+    final String data;
+    if (raw is String) {
+      if (raw.trim().isEmpty) {
+        data = "";
+      } else if (raw.startsWith("1\n")) {
+        data = raw;
+      } else {
+        throw const FormatException('屏蔽名单响应内容格式异常');
+      }
+    } else if (raw == null || raw == false || raw == 0) {
+      data = "";
+    } else {
+      throw FormatException('屏蔽名单响应格式异常: ${raw.runtimeType}');
+    }
     final userList = <String>[];
     final wordList = <String>[];
     // 1 代表有屏蔽信息
@@ -26,7 +42,7 @@ class BlockInfoData {
         final words = wordsAndUsers.substring(0, secondGapIndex);
         final users = wordsAndUsers.substring(secondGapIndex + 1);
         wordList.addAll(words.split(" ").where((e) => e != ""));
-        userList.addAll(users.split(" "));
+        userList.addAll(users.split(" ").where((e) => e != ""));
       }
     }
     return BlockInfoData(userList, wordList);

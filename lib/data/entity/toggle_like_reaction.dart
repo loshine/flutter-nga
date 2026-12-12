@@ -8,10 +8,21 @@ class ToggleLikeReaction {
   }
 
   factory ToggleLikeReaction.fromJson(Map map) {
-    return ToggleLikeReaction(
-      map['0']?.toString() ?? '',
-      asJsonInt(map['1']) ?? 0,
-    );
+    if (!map.containsKey('0')) {
+      throw const FormatException('点赞响应缺少 "0" 字段');
+    }
+    final rawMessage = map['0'];
+    if (rawMessage == null ||
+        rawMessage == false ||
+        rawMessage is Map ||
+        rawMessage is List) {
+      throw FormatException('点赞响应格式异常: ${rawMessage.runtimeType}');
+    }
+    final message = rawMessage.toString();
+    if (message.trim().isEmpty) {
+      throw const FormatException('点赞响应文案为空');
+    }
+    return ToggleLikeReaction(message, asJsonInt(map['1']) ?? 0);
   }
 
   final String message;

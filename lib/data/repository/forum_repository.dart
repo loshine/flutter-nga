@@ -495,18 +495,38 @@ class ForumDataRepository implements ForumRepository {
   @override
   Future<List<Forum>> getForumByName(String keyword) async {
     try {
-      Response<Map<String, dynamic>> response = await _dio.get(
+      final response = await _dio.get<dynamic>(
         "forum.php?&__output=8&key=${code_utils.urlEncode(keyword)}",
       );
-      Map<String, dynamic> map = response.data!;
-      List<Forum> forums = [];
+      final data = response.data;
+      if (data is List && data.isEmpty) return const [];
+      if (data is! Map && data is! List) return const [];
+      final map = asJsonIndexedMap(data, 'ForumDataRepository.getForumByName');
+      final forums = <Forum>[];
       map.forEach((k, v) {
-        forums.add(Forum.fromJson(v));
+        if (v is Map) {
+          forums.add(Forum.fromJson(v));
+        }
       });
       return forums;
     } catch (err) {
       rethrow;
     }
+  }
+
+  String _requireSubscriptionResult(Map<String, dynamic>? data, String action) {
+    if (data == null || !data.containsKey("0")) {
+      throw FormatException('$action响应缺少 "0" 字段');
+    }
+    final raw = data["0"];
+    if (raw == null ||
+        raw == false ||
+        raw is Map ||
+        raw is List ||
+        raw.toString().trim().isEmpty) {
+      throw FormatException('$action响应格式异常: ${raw.runtimeType}');
+    }
+    return raw.toString();
   }
 
   @override
@@ -521,7 +541,7 @@ class ForumDataRepository implements ForumRepository {
         "nuke.php?__lib=user_option&__act=set&raw=3&del=$fid",
         data: formData,
       );
-      return response.data!["0"];
+      return _requireSubscriptionResult(response.data, '订阅子版块');
     } catch (err) {
       rethrow;
     }
@@ -539,7 +559,7 @@ class ForumDataRepository implements ForumRepository {
         "nuke.php?__lib=user_option&__act=set&raw=3&add=$fid",
         data: formData,
       );
-      return response.data!["0"];
+      return _requireSubscriptionResult(response.data, '取消订阅子版块');
     } catch (err) {
       rethrow;
     }

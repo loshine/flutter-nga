@@ -37,6 +37,9 @@ class BlocklistSettingsState {
   final List<String> blockUserList;
   final List<String> blockWordList;
 
+  /// 当前账号的远端屏蔽名单是否已成功同步；未同步前禁止直接拿本地默认空列表全量覆盖服务端。
+  final bool synced;
+
   const BlocklistSettingsState({
     this.clientBlockEnabled = false,
     this.listBlockEnabled = true,
@@ -44,6 +47,7 @@ class BlocklistSettingsState {
     this.blockMode = BlockMode.COLLAPSE,
     this.blockUserList = const [],
     this.blockWordList = const [],
+    this.synced = false,
   });
 
   BlocklistSettingsState copyWith({
@@ -53,6 +57,7 @@ class BlocklistSettingsState {
     BlockMode? blockMode,
     List<String>? blockUserList,
     List<String>? blockWordList,
+    bool? synced,
   }) {
     return BlocklistSettingsState(
       clientBlockEnabled: clientBlockEnabled ?? this.clientBlockEnabled,
@@ -61,6 +66,7 @@ class BlocklistSettingsState {
       blockMode: blockMode ?? this.blockMode,
       blockUserList: blockUserList ?? this.blockUserList,
       blockWordList: blockWordList ?? this.blockWordList,
+      synced: synced ?? this.synced,
     );
   }
 }
@@ -181,6 +187,26 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
     await settings.setBool(PrefsKeys.blocklistDetailsBlockEnabled, enabled);
   }
 
+  /// 切换或退出账号时清空旧账号的远端屏蔽名单缓存并复位同步标记。
+  void onAccountChanged() {
+    _pendingUsers.clear();
+    _pendingWords.clear();
+    _queuedUserCommits.clear();
+    _queuedWordCommits.clear();
+    state = state.copyWith(
+      blockUserList: const [],
+      blockWordList: const [],
+      synced: false,
+    );
+  }
+
+  /// 全量写入服务端前确保至少成功拉取过当前账号的屏蔽名单，避免读取失败后拿空列表覆盖原有名单。
+  Future<void> _ensureSynced() async {
+    if (!state.synced) {
+      await load();
+    }
+  }
+
   Future<void> load() async {
     try {
       final blockInfo = await ref.read(userRepositoryProvider).getBlockInfo();
@@ -193,6 +219,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
         blockWordList: blockInfo.blockWordList
             .where((w) => !hiddenWords.contains(w))
             .toList(),
+        synced: true,
       );
     } catch (err) {
       rethrow;
@@ -201,6 +228,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
 
   Future<String> addUser(String user) {
     return _enqueueWrite(() async {
+      await _ensureSynced();
       final submitUsers = <String>[..._serverUsers(), user];
       final content = await ref
           .read(userRepositoryProvider)
@@ -270,6 +298,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
 
   Future<String> deleteUser(String user) {
     return _enqueueWrite(() async {
+      await _ensureSynced();
       final submitUsers = _serverUsers().where((e) => e != user).toList();
       final content = await ref
           .read(userRepositoryProvider)
@@ -287,6 +316,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
     _pendingUsers.clear();
     _queuedUserCommits.clear();
     return _enqueueWrite(() async {
+      await _ensureSynced();
       final content = await ref
           .read(userRepositoryProvider)
           .setBlockInfo(BlockInfoData(const [], _serverWords()));
@@ -299,6 +329,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
 
   Future<String> addWord(String word) {
     return _enqueueWrite(() async {
+      await _ensureSynced();
       final submitWords = <String>[..._serverWords(), word];
       final content = await ref
           .read(userRepositoryProvider)
@@ -368,6 +399,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
 
   Future<String> deleteWord(String word) {
     return _enqueueWrite(() async {
+      await _ensureSynced();
       final submitWords = _serverWords().where((e) => e != word).toList();
       final content = await ref
           .read(userRepositoryProvider)
@@ -385,6 +417,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
     _pendingWords.clear();
     _queuedWordCommits.clear();
     return _enqueueWrite(() async {
+      await _ensureSynced();
       final content = await ref
           .read(userRepositoryProvider)
           .setBlockInfo(BlockInfoData(_serverUsers(), const []));

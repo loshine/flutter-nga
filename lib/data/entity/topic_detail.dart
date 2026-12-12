@@ -23,6 +23,7 @@ class TopicUsersPayload {
     Map<String, dynamic> userMap, {
     String pathPrefix = 'TopicDetailData.__U',
     bool lenient = false,
+    bool preserveElementUid = false,
   }) {
     final users = <String, User>{};
     var groups = <String, Group>{};
@@ -59,10 +60,16 @@ class TopicUsersPayload {
         final user = User.fromJson(
           asJsonMap(entry.value, '$pathPrefix.${entry.key}'),
         );
-        if (uidKey != user.uid) {
-          user.uid = uidKey;
+        if (preserveElementUid) {
+          final uid = user.uid;
+          if (uid == null) continue;
+          users['$uid'] = user;
+        } else {
+          if (uidKey != user.uid) {
+            user.uid = uidKey;
+          }
+          users[entry.key] = user;
         }
-        users[entry.key] = user;
       }
     }
 
@@ -124,10 +131,14 @@ class TopicDetailData {
   });
 
   factory TopicDetailData.fromJson(Map<String, dynamic> map) {
-    final userMap = asJsonIndexedMap(map["__U"], 'TopicDetailData.__U');
+    final rawUsers = map["__U"];
+    final userMap = asJsonIndexedMap(rawUsers, 'TopicDetailData.__U');
     final replyMap = asJsonIndexedMap(map["__R"], 'TopicDetailData.__R');
     final topicInfoMap = asJsonMap(map["__T"], 'TopicDetailData.__T');
-    final usersPayload = TopicUsersPayload.fromJson(userMap);
+    final usersPayload = TopicUsersPayload.fromJson(
+      userMap,
+      preserveElementUid: rawUsers is List,
+    );
 
     Map<String, Reply> tempReplyMap = {};
     for (MapEntry<String, dynamic> entry in replyMap.entries) {
@@ -153,6 +164,7 @@ class TopicDetailData {
             .cast(),
       );
     }
+    final parsedPageRows = asJsonInt(map["__R__ROWS_PAGE"]);
     return TopicDetailData(
       global: map["__GLOBAL"],
       userList: usersPayload.users,
@@ -161,14 +173,19 @@ class TopicDetailData {
       medalList: usersPayload.medals,
       reputationList: usersPayload.reputations,
       currentRows: asJsonInt(map["__R__ROWS"]) ?? tempReplyMap.length,
-      replyPageRows: asJsonInt(map["__R__ROWS_PAGE"]) ?? 20,
+      replyPageRows: (parsedPageRows != null && parsedPageRows > 0)
+          ? parsedPageRows
+          : 20,
       rows: asJsonInt(map["__ROWS"]) ?? tempReplyMap.length,
       topic: Topic.fromJson(topicInfoMap),
       hotReplies: hotReplies,
     );
   }
 
-  int get maxPage => (rows / replyPageRows.toDouble()).ceil();
+  int get maxPage {
+    if (replyPageRows <= 0 || rows <= 0) return 1;
+    return (rows / replyPageRows.toDouble()).ceil();
+  }
 }
 
 class Reply {
@@ -250,17 +267,28 @@ class Reply {
     T Function(Map<String, dynamic>) fromJson,
   ) {
     if (raw is List) {
-      return [
-        for (var i = 0; i < raw.length; i++)
-          fromJson(asJsonMap(raw[i], '$path.$i')),
-      ];
+      final result = <T>[];
+      for (var i = 0; i < raw.length; i++) {
+        final item = raw[i];
+        if (item is! Map) {
+          logJsonTypeMismatch('$path.$i', item);
+          continue;
+        }
+        result.add(fromJson(asJsonMap(item, '$path.$i')));
+      }
+      return result;
     }
     if (raw is Map) {
       final map = asJsonMap(raw, path);
-      return [
-        for (final entry in map.entries)
-          fromJson(asJsonMap(entry.value, '$path.${entry.key}')),
-      ];
+      final result = <T>[];
+      for (final entry in map.entries) {
+        if (entry.value is! Map) {
+          logJsonTypeMismatch('$path.${entry.key}', entry.value);
+          continue;
+        }
+        result.add(fromJson(asJsonMap(entry.value, '$path.${entry.key}')));
+      }
+      return result;
     }
     return [];
   }

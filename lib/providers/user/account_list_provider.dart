@@ -9,6 +9,7 @@ import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
 import 'package:flutter_nga/providers/notification/notification_list_provider.dart';
 import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
+import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 
 class AccountListState {
@@ -32,6 +33,7 @@ class AccountListNotifier extends Notifier<AccountListState> {
     ref.read(unreadCountProvider.notifier).clear();
     ref.read(homeDrawerHeaderProvider.notifier).clear();
     ref.read(favouriteForumListProvider.notifier).onAccountChanged();
+    ref.read(blocklistSettingsProvider.notifier).onAccountChanged();
     ref.invalidate(conversationListProvider);
     ref.invalidate(notificationListProvider);
     ref.invalidate(favouriteTopicListProvider);

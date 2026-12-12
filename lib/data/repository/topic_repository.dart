@@ -176,13 +176,32 @@ class TopicDataRepository implements TopicRepository {
     }
   }
 
+  String _requireWriteResponseText(
+    Map<String, dynamic>? data,
+    String key,
+    String action,
+  ) {
+    if (data == null || !data.containsKey(key)) {
+      throw FormatException('$action响应缺少 "$key" 字段');
+    }
+    final raw = data[key];
+    if (raw == null || raw == false || raw is Map || raw is List) {
+      throw FormatException('$action响应格式异常: ${raw.runtimeType}');
+    }
+    final text = raw.toString();
+    if (text.trim().isEmpty) {
+      throw FormatException('$action响应为空');
+    }
+    return text;
+  }
+
   @override
   Future<String?> addFavouriteTopic(int? tid) async {
     try {
       Response<Map<String, dynamic>> response = await _dio.post(
         "nuke.php?__lib=topic_favor&__output=8&__act=topic_favor&action=add&tid=$tid",
       );
-      return response.data?['0']?.toString();
+      return _requireWriteResponseText(response.data, '0', '收藏帖子');
     } catch (err) {
       rethrow;
     }
@@ -205,7 +224,7 @@ class TopicDataRepository implements TopicRepository {
         data: postData,
         options: options,
       );
-      return response.data?['0']?.toString();
+      return _requireWriteResponseText(response.data, '0', '取消收藏帖子');
     } catch (err) {
       rethrow;
     }
@@ -266,7 +285,11 @@ class TopicDataRepository implements TopicRepository {
       Response<Map<String, dynamic>> response = await _dio.get(
         "post.php?__output=8&fid=$fid${tid != null ? "&tid=$tid" : ""}&action=$action",
       );
-      return response.data?["auth"]?.toString();
+      final raw = response.data?["auth"];
+      if (raw is! String || raw.trim().isEmpty) {
+        throw FormatException('获取上传凭证格式异常: ${raw.runtimeType}');
+      }
+      return raw;
     } catch (err) {
       rethrow;
     }

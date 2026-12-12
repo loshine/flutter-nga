@@ -202,7 +202,6 @@ class UserDataRepository implements UserRepository {
           "&uid=${cacheUser?.uid}";
       final options = Options()
         ..contentType = Headers.formUrlEncodedContentType;
-      options.headers = {"Referer": _dio.options.baseUrl};
       Response<Map<String, dynamic>> response = await _dio.post(
         "nuke.php",
         data: postData,
@@ -221,13 +220,23 @@ class UserDataRepository implements UserRepository {
           "__lib=ucp&__act=set_block_word&__output=3&data=${code_utils.urlEncode(blockInfo.toData())}";
       final options = Options()
         ..contentType = Headers.formUrlEncodedContentType;
-      options.headers = {"Referer": _dio.options.baseUrl};
       Response<Map<String, dynamic>> response = await _dio.post(
         "nuke.php",
         data: postData,
         options: options,
       );
-      return response.data?["0"]?.toString() ?? "";
+      final data = response.data;
+      final raw = data?["0"];
+      if (data == null ||
+          !data.containsKey("0") ||
+          raw == null ||
+          raw == false ||
+          raw is Map ||
+          raw is List ||
+          raw.toString().trim().isEmpty) {
+        throw FormatException('更新屏蔽名单响应格式异常: ${raw.runtimeType}');
+      }
+      return raw.toString();
     } catch (err) {
       rethrow;
     }

@@ -51,4 +51,23 @@ void main() {
     expect(children.map((child) => child.selected), [true, false, true]);
     expect(children.map((child) => child.tid), [27472427, 27472444, 27472466]);
   });
+
+  test('无子版块时 sub_forums 为空字符串或 false 不抛 FormatException', () {
+    for (final emptyValue in ['', ' ', false, null, const []]) {
+      final data = TopicListData.fromJson({
+        '__T': {
+          '0': {'tid': 1, 'subject': '晴风村测试帖'},
+        },
+        '__ROWS': 1,
+        '__T__ROWS': 1,
+        '__T__ROWS_PAGE': 35,
+        '__R__ROWS_PAGE': 20,
+        '__F': {'fid': -7955747, 'sub_forums': emptyValue},
+      }, 1);
+
+      expect(data.topicList.values.single.subject, '晴风村测试帖');
+      expect(data.forum.fid, -7955747);
+      expect(data.forum.subForums, isEmpty);
+    }
+  });
 }

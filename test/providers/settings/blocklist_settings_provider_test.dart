@@ -129,4 +129,57 @@ void main() {
     await expectLater(notifier.commitUserDeletion('C'), throwsException);
     expect(container.read(blocklistSettingsProvider).blockUserList, ['C']);
   });
+
+  test('读取失败未同步时禁止 addUser/addWord 拿空列表覆盖服务端，切换账号后重置同步标记', () async {
+    var shouldFailLoad = true;
+    final repo = _FailingLoadUserRepository(
+      users: ['oldUser'],
+      words: ['oldWord'],
+      shouldFailLoad: () => shouldFailLoad,
+    );
+    final container = ProviderContainer(
+      overrides: [userRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+
+    final notifier = container.read(blocklistSettingsProvider.notifier);
+    await expectLater(notifier.load, throwsFormatException);
+
+    // 读取失败后尝试新增用户，必须再次触发同步并拒绝覆盖服务端
+    await expectLater(() => notifier.addUser('newUser'), throwsFormatException);
+    expect(repo.submissions, isEmpty);
+    expect(repo.serverUsers, ['oldUser']);
+
+    // 服务端恢复后再新增，应先同步旧名单再追加新用户
+    shouldFailLoad = false;
+    await notifier.addUser('newUser');
+    expect(repo.serverUsers, ['oldUser', 'newUser']);
+    expect(repo.serverWords, ['oldWord']);
+
+    // 切换账号后清空本地名单并重置 synced 标记，下一次写入前会重新拉取
+    notifier.onAccountChanged();
+    expect(container.read(blocklistSettingsProvider).synced, isFalse);
+    expect(container.read(blocklistSettingsProvider).blockUserList, isEmpty);
+    shouldFailLoad = true;
+    await expectLater(() => notifier.addWord('other'), throwsFormatException);
+    expect(repo.submissions.length, 1);
+  });
+}
+
+class _FailingLoadUserRepository extends _FakeUserRepository {
+  _FailingLoadUserRepository({
+    super.users,
+    super.words,
+    required this.shouldFailLoad,
+  });
+
+  final bool Function() shouldFailLoad;
+
+  @override
+  Future<BlockInfoData> getBlockInfo() async {
+    if (shouldFailLoad()) {
+      throw const FormatException('屏蔽名单响应缺少 "0" 字段');
+    }
+    return super.getBlockInfo();
+  }
 }
