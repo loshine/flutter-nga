@@ -12,10 +12,10 @@ import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
-import 'package:flutter_nga/utils/app_snack_bar.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/haptics.dart';
+import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
+import 'package:flutter_nga/utils/hooks/undo_snack_bar_hook.dart';
 
 class TopicHistoryListPage extends HookConsumerWidget {
   const TopicHistoryListPage({
@@ -67,39 +67,24 @@ class TopicHistoryListPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
-    final activeUndo = useRef<UndoSnackBarHandle?>(null);
-
-    useEffect(() {
-      return () {
-        if (!notifier.hasPendingDeletion) return;
-        activeUndo.value?.dismiss();
-        activeUndo.value = null;
-        notifier.commitAllDeletions().then((err) {
-          if (err != null) AppToast.error(err);
-        });
-      };
-    }, [notifier]);
-
-    useOnAppLifecycleStateChange((_, lifecycle) {
-      if ((lifecycle == AppLifecycleState.paused ||
-              lifecycle == AppLifecycleState.hidden) &&
-          notifier.hasPendingDeletion) {
-        activeUndo.value?.dismiss();
-        activeUndo.value = null;
-      }
-    });
+    final showUndo = useUndoSnackBar(
+      hasPending: () => notifier.hasPendingDeletion,
+      commitAll: notifier.commitAllDeletions,
+      keys: [notifier],
+    );
 
     void remove(BuildContext hostContext, TopicHistory history) {
       final id = history.id;
       if (id == null) return;
+      if (selectedTopic.value?.tid == history.tid) {
+        selectedTopic.value = null;
+      }
       notifier.removeLocally(history);
-      activeUndo.value = AppSnackBar.undo(
+      showUndo(
         hostContext,
         message: '已删除浏览记录',
         onUndo: () => notifier.undoDeletion(id),
-        onCommit: () => notifier.commitDeletion(id).catchError((err) {
-          AppToast.error(err);
-        }),
+        onCommit: () => notifier.commitDeletion(id),
       );
     }
 
@@ -122,7 +107,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
           IconButton(
             icon: Icon(AppIcons.delete(paneContext)),
             tooltip: '清空浏览历史',
-            onPressed: historyState.list.isEmpty
+            onPressed: historyState.isEmpty
                 ? null
                 : () => _showCleanDialog(
                     paneContext,
@@ -145,11 +130,18 @@ class TopicHistoryListPage extends HookConsumerWidget {
           ),
         ),
       ),
-      detailBuilder: (context) => TopicDetailPane(
-        selected: selectedTopic.value,
-        emptySubtitle: '从左侧历史记录选择一篇帖子继续阅读',
-        onClose: () => selectedTopic.value = null,
-      ),
+      detailBuilder: (context) {
+        final current = selectedTopic.value;
+        final activeSelected =
+            current != null && historyState.containsTid(current.tid)
+            ? current
+            : null;
+        return TopicDetailPane(
+          selected: activeSelected,
+          emptySubtitle: '从左侧历史记录选择一篇帖子继续阅读',
+          onClose: () => selectedTopic.value = null,
+        );
+      },
     );
   }
 
@@ -161,12 +153,25 @@ class TopicHistoryListPage extends HookConsumerWidget {
     ValueChanged<TopicHistory>? onSelect,
   }) {
     if (itemData is TopicHistory) {
-      return _HistoryDismissibleItem(
+      return AppMoreMenuAnchor<String>(
         key: ValueKey('history-${itemData.id}'),
-        history: itemData,
-        selected: selectedTid != null && selectedTid == itemData.tid,
-        onTap: onSelect != null ? () => onSelect(itemData) : null,
-        onRemove: () => onRemove(itemData),
+        titleBuilder: () => code_utils.unescapeHtml(itemData.subject),
+        onSelected: (_) => onRemove(itemData),
+        actions: [
+          AppMenuAction(
+            value: 'delete',
+            label: '删除记录',
+            icon: AppIcons.delete(context),
+            destructive: true,
+          ),
+        ],
+        builder: (context, showMenu, menuButton) => TopicHistoryListItemWidget(
+          topicHistory: itemData,
+          selected: selectedTid != null && selectedTid == itemData.tid,
+          onTap: onSelect != null ? () => onSelect(itemData) : null,
+          onLongPress: showMenu,
+          trailing: menuButton,
+        ),
       );
     } else {
       final theme = Theme.of(context);
@@ -219,7 +224,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
     int? selectedTid,
     ValueChanged<TopicHistory>? onSelect,
   }) {
-    if (historyState.list.isNotEmpty) {
+    if (!historyState.isEmpty) {
       return ReadableListPadding(
         builder: (context, padding) => ListView.builder(
           padding: padding,
@@ -244,68 +249,5 @@ class TopicHistoryListPage extends HookConsumerWidget {
         ],
       );
     }
-  }
-}
-
-class _HistoryDismissibleItem extends StatefulWidget {
-  const _HistoryDismissibleItem({
-    super.key,
-    required this.history,
-    required this.onRemove,
-    this.onTap,
-    this.selected = false,
-  });
-
-  final TopicHistory history;
-  final VoidCallback onRemove;
-  final VoidCallback? onTap;
-  final bool selected;
-
-  @override
-  State<_HistoryDismissibleItem> createState() =>
-      _HistoryDismissibleItemState();
-}
-
-class _HistoryDismissibleItemState extends State<_HistoryDismissibleItem> {
-  final _menuKey = GlobalKey<AppMoreMenuButtonState<String>>();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Dismissible(
-      key: ValueKey('dismiss-history-${widget.history.id}'),
-      direction: DismissDirection.endToStart,
-      onUpdate: AppHaptics.onDismissUpdate,
-      onDismissed: (_) => widget.onRemove(),
-      background: Container(
-        color: colorScheme.errorContainer,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Icon(
-          AppIcons.delete(context),
-          color: colorScheme.onErrorContainer,
-          semanticLabel: '删除记录',
-        ),
-      ),
-      child: TopicHistoryListItemWidget(
-        topicHistory: widget.history,
-        selected: widget.selected,
-        onTap: widget.onTap,
-        onLongPress: () => _menuKey.currentState?.showMenu(),
-        trailing: AppMoreMenuButton<String>(
-          key: _menuKey,
-          tooltip: '更多操作',
-          onSelected: (_) => widget.onRemove(),
-          actions: [
-            AppMenuAction(
-              value: 'delete',
-              label: '删除记录',
-              icon: AppIcons.delete(context),
-              destructive: true,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

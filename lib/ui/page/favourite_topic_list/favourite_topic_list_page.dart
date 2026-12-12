@@ -11,12 +11,11 @@ import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
-import 'package:flutter_nga/utils/app_snack_bar.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
-import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/hooks/undo_snack_bar_hook.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 class FavouriteTopicListPage extends HookConsumerWidget {
@@ -71,27 +70,11 @@ class FavouriteTopicListPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
-    final activeUndo = useRef<UndoSnackBarHandle?>(null);
-
-    // 离开页面、App 退到后台/隐藏时关掉撤销提示，使待删条目立即提交
-    useEffect(() {
-      return () {
-        if (!notifier.hasPendingDeletion) return;
-        activeUndo.value?.dismiss();
-        activeUndo.value = null;
-        notifier.commitAllDeletions().then((err) {
-          if (err != null) AppToast.error(err);
-        });
-      };
-    }, [notifier]);
-    useOnAppLifecycleStateChange((_, lifecycle) {
-      if ((lifecycle == AppLifecycleState.paused ||
-              lifecycle == AppLifecycleState.hidden) &&
-          notifier.hasPendingDeletion) {
-        activeUndo.value?.dismiss();
-        activeUndo.value = null;
-      }
-    });
+    final showUndo = useUndoSnackBar(
+      hasPending: () => notifier.hasPendingDeletion,
+      commitAll: notifier.commitAllDeletions,
+      keys: [notifier],
+    );
 
     void remove(BuildContext hostContext, Topic topic) {
       final tid = topic.tid;
@@ -100,14 +83,11 @@ class FavouriteTopicListPage extends HookConsumerWidget {
         selectedTopic.value = null;
       }
       notifier.removeLocally(topic);
-      activeUndo.value = AppSnackBar.undo(
+      showUndo(
         hostContext,
         message: '已取消收藏',
         onUndo: () => notifier.undoDeletion(tid),
-        onCommit: () => notifier.commitDeletion(tid).catchError((err) {
-          AppToast.error(err);
-          return null;
-        }),
+        onCommit: () => notifier.commitDeletion(tid),
       );
     }
 
@@ -157,15 +137,30 @@ class FavouriteTopicListPage extends HookConsumerWidget {
                 itemCount: state.list.length,
                 itemBuilder: (context, index) {
                   final topic = state.list[index];
-                  return _FavouriteTopicItem(
+                  return AppMoreMenuAnchor<String>(
                     key: ValueKey(topic.tid),
-                    topic: topic,
-                    selected:
-                        isTwoPane && selectedTopic.value?.tid == topic.tid,
-                    onTap: () => isTwoPane
-                        ? selectTopic(topic)
-                        : openFavouritedTopic(topic),
-                    onRemove: () => remove(paneContext, topic),
+                    titleBuilder: () => code_utils.unescapeHtml(topic.subject),
+                    onSelected: (_) => remove(paneContext, topic),
+                    actions: [
+                      AppMenuAction(
+                        value: 'remove',
+                        label: '取消收藏',
+                        icon: AppIcons.delete(context),
+                        destructive: true,
+                      ),
+                    ],
+                    builder: (context, showMenu, menuButton) =>
+                        TopicListItemWidget(
+                          topic: topic,
+                          selected:
+                              isTwoPane &&
+                              selectedTopic.value?.tid == topic.tid,
+                          onTap: () => isTwoPane
+                              ? selectTopic(topic)
+                              : openFavouritedTopic(topic),
+                          onLongPress: showMenu,
+                          trailing: menuButton,
+                        ),
                   );
                 },
               ),
@@ -186,70 +181,6 @@ class FavouriteTopicListPage extends HookConsumerWidget {
           onClose: () => selectedTopic.value = null,
         );
       },
-    );
-  }
-}
-
-/// 收藏条目：行尾菜单是主入口，左滑和长按是快捷方式。
-class _FavouriteTopicItem extends StatefulWidget {
-  const _FavouriteTopicItem({
-    super.key,
-    required this.topic,
-    required this.onRemove,
-    this.onTap,
-    this.selected = false,
-  });
-
-  final Topic topic;
-  final VoidCallback onRemove;
-  final VoidCallback? onTap;
-  final bool selected;
-
-  @override
-  State<_FavouriteTopicItem> createState() => _FavouriteTopicItemState();
-}
-
-class _FavouriteTopicItemState extends State<_FavouriteTopicItem> {
-  final _menuKey = GlobalKey<AppMoreMenuButtonState<String>>();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Dismissible(
-      key: ValueKey('dismiss-${widget.topic.tid}'),
-      direction: DismissDirection.endToStart,
-      onUpdate: AppHaptics.onDismissUpdate,
-      onDismissed: (_) => widget.onRemove(),
-      background: Container(
-        color: colorScheme.errorContainer,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Icon(
-          AppIcons.delete(context),
-          color: colorScheme.onErrorContainer,
-          semanticLabel: '取消收藏',
-        ),
-      ),
-      child: TopicListItemWidget(
-        topic: widget.topic,
-        selected: widget.selected,
-        onTap: widget.onTap,
-        // 长按弹出与行尾按钮相同的菜单
-        onLongPress: () => _menuKey.currentState?.showMenu(),
-        trailing: AppMoreMenuButton<String>(
-          key: _menuKey,
-          tooltip: '更多操作',
-          onSelected: (_) => widget.onRemove(),
-          actions: [
-            AppMenuAction(
-              value: 'remove',
-              label: '取消收藏',
-              icon: AppIcons.delete(context),
-              destructive: true,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

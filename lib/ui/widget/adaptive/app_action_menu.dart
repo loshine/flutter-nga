@@ -117,6 +117,7 @@ class AppMoreMenuButton<T> extends StatefulWidget {
     this.tooltip = '更多操作',
     this.icon,
     this.title,
+    this.titleBuilder,
   });
 
   final List<AppMenuAction<T>> actions;
@@ -124,6 +125,9 @@ class AppMoreMenuButton<T> extends StatefulWidget {
   final String tooltip;
   final Widget? icon;
   final String? title;
+
+  /// 仅在需要展示菜单标题时（如 iOS ActionSheet）延迟求值，避免列表项每次 build 重复计算。
+  final String? Function()? titleBuilder;
 
   @override
   State<AppMoreMenuButton<T>> createState() => AppMoreMenuButtonState<T>();
@@ -144,9 +148,12 @@ class AppMoreMenuButtonState<T> extends State<AppMoreMenuButton<T>> {
     try {
       final box = context.findRenderObject() as RenderBox?;
       final pos = box?.localToGlobal(Offset(box.size.width, box.size.height));
+      final title = context.isMacDesktopAppleStyle
+          ? null
+          : (widget.titleBuilder?.call() ?? widget.title);
       final selected = await showAppActionMenu<T>(
         context: context,
-        title: widget.title,
+        title: title,
         globalPosition: pos,
         actions: widget.actions,
       );
@@ -206,5 +213,55 @@ class AppMoreMenuButtonState<T> extends State<AppMoreMenuButton<T>> {
           ),
       ],
     );
+  }
+}
+
+/// 封装行尾 [AppMoreMenuButton] 及其 [GlobalKey]，供列表项长按与行尾按钮共享同一菜单。
+class AppMoreMenuAnchor<T> extends StatefulWidget {
+  const AppMoreMenuAnchor({
+    super.key,
+    required this.actions,
+    required this.onSelected,
+    required this.builder,
+    this.tooltip = '更多操作',
+    this.icon,
+    this.title,
+    this.titleBuilder,
+  });
+
+  final List<AppMenuAction<T>> actions;
+  final ValueChanged<T> onSelected;
+  final Widget Function(
+    BuildContext context,
+    VoidCallback showMenu,
+    Widget menuButton,
+  )
+  builder;
+  final String tooltip;
+  final Widget? icon;
+  final String? title;
+  final String? Function()? titleBuilder;
+
+  @override
+  State<AppMoreMenuAnchor<T>> createState() => _AppMoreMenuAnchorState<T>();
+}
+
+class _AppMoreMenuAnchorState<T> extends State<AppMoreMenuAnchor<T>> {
+  final _menuKey = GlobalKey<AppMoreMenuButtonState<T>>();
+
+  void _showMenu() => _menuKey.currentState?.showMenu();
+
+  @override
+  Widget build(BuildContext context) {
+    final menuButton = AppMoreMenuButton<T>(
+      key: _menuKey,
+      tooltip: widget.tooltip,
+      icon: widget.icon,
+      title: widget.title,
+      titleBuilder: widget.titleBuilder,
+      onSelected: widget.onSelected,
+      actions: widget.actions,
+    );
+    return widget.builder(context, _showMenu, menuButton);
   }
 }

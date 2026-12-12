@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 
@@ -10,7 +9,7 @@ class TopicHistoryNotifier extends Notifier<void> {
   void build() {}
 
   void insertHistory(TopicHistory history) {
-    Data().topicRepository.insertTopicHistory(history);
+    ref.read(topicRepositoryProvider).insertTopicHistory(history);
     ref.read(readTopicIdsProvider.notifier).markRead(history.tid);
   }
 }

@@ -1,5 +1,4 @@
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 
 /// 关键操作的轻量触感反馈，统一从这里调用。
 ///
@@ -15,15 +14,4 @@ abstract final class AppHaptics {
 
   /// 收藏 / 关键开关状态切换成功。
   static Future<void> selectionChanged() => HapticFeedback.selectionClick();
-
-  /// 滑动操作越过或退回触发阈值。
-  static Future<void> swipeThresholdChanged() =>
-      HapticFeedback.selectionClick();
-
-  /// 供 [Dismissible.onUpdate] 使用：仅在越过 / 退回阈值的那一帧反馈一次。
-  static void onDismissUpdate(DismissUpdateDetails details) {
-    if (details.reached != details.previousReached) {
-      swipeThresholdChanged();
-    }
-  }
 }

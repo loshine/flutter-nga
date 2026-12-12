@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/utils/haptics.dart';
 
 void main() {
@@ -29,25 +28,8 @@ void main() {
     expect(haptics, ['HapticFeedbackType.lightImpact']);
   });
 
-  test('dismiss updates only fire when the threshold state changes', () async {
-    DismissUpdateDetails details(bool reached, bool previousReached) =>
-        DismissUpdateDetails(
-          direction: DismissDirection.endToStart,
-          reached: reached,
-          previousReached: previousReached,
-          progress: 0.5,
-        );
-
-    AppHaptics.onDismissUpdate(details(false, false));
-    AppHaptics.onDismissUpdate(details(true, true));
-    expect(haptics, isEmpty);
-
-    AppHaptics.onDismissUpdate(details(true, false));
-    AppHaptics.onDismissUpdate(details(false, true));
-    await Future<void>.delayed(Duration.zero);
-    expect(haptics, [
-      'HapticFeedbackType.selectionClick',
-      'HapticFeedbackType.selectionClick',
-    ]);
+  test('selection changed uses a selection click', () async {
+    await AppHaptics.selectionChanged();
+    expect(haptics, ['HapticFeedbackType.selectionClick']);
   });
 }

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +14,8 @@ import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/utils/app_snack_bar.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+
+import '../../../test_utils/widget_test_helpers.dart';
 
 Topic _topic(int tid, {int page = 1}) => Topic(
   tid: tid,
@@ -70,12 +71,6 @@ class _FakeRepository implements TopicRepository {
 
 List<int?> _tids(ProviderContainer c) =>
     c.read(favouriteTopicListProvider).list.map((t) => t.tid).toList();
-
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 15; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
 
 void main() {
   group('FavouriteTopicListNotifier', () {
@@ -160,7 +155,7 @@ void main() {
           ),
         ),
       );
-      await _settle(tester);
+      await settleFrames(tester);
       expect(find.text('收藏2'), findsOneWidget);
       return repository;
     }
@@ -169,89 +164,73 @@ void main() {
       final repository = await pump(tester);
 
       await tester.tap(find.byTooltip('更多操作').at(1));
-      await _settle(tester);
+      await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
-      await _settle(tester);
+      await settleFrames(tester);
       expect(find.text('收藏2'), findsNothing);
       expect(find.text('已取消收藏'), findsOneWidget);
 
       await tester.tap(find.text('撤销'));
-      await _settle(tester);
+      await settleFrames(tester);
       expect(find.text('收藏2'), findsOneWidget);
       expect(repository.deletes, isEmpty);
     });
 
-    testWidgets('swipe removal commits after the snack bar times out', (
+    testWidgets('menu removal commits after the snack bar times out', (
       tester,
     ) async {
       final repository = await pump(tester);
 
-      await tester.drag(find.text('收藏1'), const Offset(-600, 0));
-      await _settle(tester);
+      await tester.tap(find.byTooltip('更多操作').first);
+      await settleFrames(tester);
+      await tester.tap(find.text('取消收藏'));
+      await settleFrames(tester);
       expect(find.text('收藏1'), findsNothing);
       expect(repository.deletes, isEmpty);
 
       await tester.pump(const Duration(seconds: 5));
-      await _settle(tester);
+      await settleFrames(tester);
       expect(repository.deletes, ['1@1']);
     });
 
-    testWidgets(
-      'swipe gives haptic feedback only when crossing the threshold',
-      (tester) async {
-        final haptics = <Object?>[];
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          (call) async {
-            if (call.method == 'HapticFeedback.vibrate') {
-              haptics.add(call.arguments);
-            }
-            return null;
-          },
-        );
-        addTearDown(
-          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            SystemChannels.platform,
-            null,
-          ),
-        );
-        final repository = await pump(tester);
+    testWidgets('swiping left does not remove favourite topic', (tester) async {
+      final repository = await pump(tester);
 
-        final gesture = await tester.startGesture(
-          tester.getCenter(find.text('收藏1')),
-        );
-        await gesture.moveBy(const Offset(-100, 0));
-        await tester.pump();
-        expect(haptics, isEmpty);
+      expect(find.byType(Dismissible), findsNothing);
 
-        // 越过 40% 宽度的删除阈值
-        await gesture.moveBy(const Offset(-300, 0));
-        await tester.pump();
-        await gesture.moveBy(const Offset(-50, 0));
-        await tester.pump();
-        expect(haptics, ['HapticFeedbackType.selectionClick']);
+      await tester.drag(find.text('收藏1'), const Offset(-600, 0));
+      await settleFrames(tester);
+      await tester.drag(find.text('收藏1'), const Offset(600, 0));
+      await settleFrames(tester);
 
-        // 退回阈值内后松手，条目保留
-        await gesture.moveBy(const Offset(300, 0));
-        await tester.pump();
-        await gesture.up();
-        await _settle(tester);
-        expect(haptics, [
-          'HapticFeedbackType.selectionClick',
-          'HapticFeedbackType.selectionClick',
-        ]);
-        expect(find.text('收藏1'), findsOneWidget);
-        expect(repository.deletes, isEmpty);
-      },
-    );
+      expect(find.text('收藏1'), findsOneWidget);
+      expect(find.text('已取消收藏'), findsNothing);
+      expect(repository.deletes, isEmpty);
+    });
+
+    testWidgets('long press opens menu to remove and undo', (tester) async {
+      final repository = await pump(tester);
+
+      await tester.longPress(find.text('收藏2'));
+      await settleFrames(tester);
+      await tester.tap(find.text('取消收藏'));
+      await settleFrames(tester);
+      expect(find.text('收藏2'), findsNothing);
+      expect(find.text('已取消收藏'), findsOneWidget);
+
+      await tester.tap(find.text('撤销'));
+      await settleFrames(tester);
+      expect(find.text('收藏2'), findsOneWidget);
+      expect(repository.deletes, isEmpty);
+    });
 
     testWidgets('leaving the page commits pending deletions', (tester) async {
       final repository = await pump(tester);
 
       await tester.tap(find.byTooltip('更多操作').first);
-      await _settle(tester);
+      await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
-      await _settle(tester);
+      await settleFrames(tester);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
@@ -290,13 +269,13 @@ void main() {
             ),
           ),
         );
-        await _settle(tester);
+        await settleFrames(tester);
 
         // 删除第一条后，紧凑胶囊位于左侧列表栏底部且宽度不超过 360
         await tester.tap(find.byTooltip('更多操作').first);
-        await _settle(tester);
+        await settleFrames(tester);
         await tester.tap(find.text('取消收藏'));
-        await _settle(tester);
+        await settleFrames(tester);
 
         final snackBar = tester.widget<SnackBar>(find.byType(SnackBar));
         expect(snackBar.width, isNotNull);
@@ -307,14 +286,14 @@ void main() {
 
         // 连续删除第二条：第一条立刻提交，第二条仍可撤销
         await tester.tap(find.byTooltip('更多操作').first);
-        await _settle(tester);
+        await settleFrames(tester);
         await tester.tap(find.text('取消收藏'));
-        await _settle(tester);
+        await settleFrames(tester);
         expect(repository.deletes, ['1@1']);
 
         // 桌面应用隐藏（AppLifecycleState.hidden）立即结算且不重复提交
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-        await _settle(tester);
+        await settleFrames(tester);
         expect(repository.deletes, ['1@1', '2@1']);
       },
     );

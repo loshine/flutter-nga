@@ -114,12 +114,17 @@ void main() {
     await _cleanUpToasts(tester);
   });
 
-  testWidgets('点击屏蔽用户行文本不会误删，点删除按钮支持撤销', (tester) async {
+  testWidgets('点击和左滑屏蔽用户行不会误删，点删除按钮支持撤销', (tester) async {
     final notifier = await _pump(tester, const BlocklistUsersPage());
+
+    expect(find.byType(Dismissible), findsNothing);
 
     await tester.tap(find.text('用户A'));
     await tester.pumpAndSettle();
+    await tester.drag(find.text('用户A'), const Offset(-600, 0));
+    await tester.pumpAndSettle();
     expect(find.text('用户A'), findsOneWidget);
+    expect(find.text('撤销'), findsNothing);
     expect(notifier.committedUsers, isEmpty);
 
     await tester.tap(find.byTooltip('移除屏蔽'));
@@ -135,10 +140,18 @@ void main() {
     await _cleanUpToasts(tester);
   });
 
-  testWidgets('左滑移除屏蔽关键词并在超时后提交', (tester) async {
+  testWidgets('左滑不会误删屏蔽关键词，点击删除按钮在超时后提交', (tester) async {
     final notifier = await _pump(tester, const BlocklistKeywordsPage());
 
+    expect(find.byType(Dismissible), findsNothing);
+
     await tester.drag(find.text('关键词A'), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('关键词A'), findsOneWidget);
+    expect(find.text('撤销'), findsNothing);
+    expect(notifier.committedWords, isEmpty);
+
+    await tester.tap(find.byTooltip('移除屏蔽'));
     await tester.pumpAndSettle();
     expect(find.text('关键词A'), findsNothing);
     expect(notifier.committedWords, isEmpty);
