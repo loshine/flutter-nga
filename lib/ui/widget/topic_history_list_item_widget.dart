@@ -9,9 +9,9 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
+import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
-import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -39,16 +39,25 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final interfaceState = ref.watch(interfaceSettingsProvider);
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    final (titleSizeMultiple, lineHeight) = ref.watch(
+      interfaceSettingsProvider.select(
+        (s) => (s.titleSizeMultiple, s.lineHeight),
+      ),
+    );
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final history = topicHistory!;
+    final subjectText = code_utils.unescapeHtml(history.subject);
 
     if (context.isAppleStyle) {
       return _buildAppleItem(
         context,
         ref,
-        history: topicHistory!,
-        interfaceState: interfaceState,
+        history: history,
+        subjectText: subjectText,
+        titleSizeMultiple: titleSizeMultiple,
+        lineHeight: lineHeight,
         colorScheme: colorScheme,
         textTheme: textTheme,
       );
@@ -58,12 +67,16 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 标题
-        _buildTitle(
-          context,
-          topicHistory!,
-          interfaceState,
-          textTheme,
-          colorScheme,
+        TopicTitleText(
+          subject: subjectText,
+          miscStyle: history.miscStyle,
+          titleSizeMultiple: titleSizeMultiple,
+          lineHeight: lineHeight,
+          textTheme: textTheme,
+          colorScheme: colorScheme,
+          parentName: history.topicParentName,
+          locked: history.locked(),
+          isAssemble: history.isAssemble(),
         ),
         const SizedBox(height: 8),
         // 元信息行
@@ -141,7 +154,9 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     required TopicHistory history,
-    required InterfaceSettingsState interfaceState,
+    required String subjectText,
+    required double titleSizeMultiple,
+    required CustomLineHeight lineHeight,
     required ColorScheme colorScheme,
     required TextTheme textTheme,
   }) {
@@ -149,7 +164,6 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     final selectedBg = isMac
         ? colorScheme.primary.withValues(alpha: 0.14)
         : colorScheme.primary.withValues(alpha: 0.10);
-    final subjectText = code_utils.unescapeHtml(history.subject);
     final metaStyle = textTheme.bodySmall?.copyWith(
       fontSize: isMac ? 11.5 : 12,
       color: colorScheme.onSurfaceVariant,
@@ -191,12 +205,16 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildTitle(
-          context,
-          history,
-          interfaceState,
-          textTheme,
-          colorScheme,
+        TopicTitleText(
+          subject: subjectText,
+          miscStyle: history.miscStyle,
+          titleSizeMultiple: titleSizeMultiple,
+          lineHeight: lineHeight,
+          textTheme: textTheme,
+          colorScheme: colorScheme,
+          parentName: history.topicParentName,
+          locked: history.locked(),
+          isAssemble: history.isAssemble(),
           appleCompact: isMac,
         ),
         SizedBox(height: isMac ? 5 : 6),
@@ -277,81 +295,6 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
           color: colorScheme.outlineVariant,
         ),
       ],
-    );
-  }
-
-  Widget _buildTitle(
-    BuildContext context,
-    TopicHistory topicHistory,
-    InterfaceSettingsState interfaceState,
-    TextTheme textTheme,
-    ColorScheme colorScheme, {
-    bool appleCompact = false,
-  }) {
-    final baseFontSize = appleCompact ? 13.5 : Dimen.titleMedium;
-    return Text.rich(
-      TextSpan(
-        text: code_utils.unescapeHtml(topicHistory.subject),
-        style: textTheme.titleMedium?.copyWith(
-          fontSize: baseFontSize * interfaceState.titleSizeMultiple,
-          color: topicHistory.getSubjectColor() ?? textTheme.bodyLarge?.color,
-          fontWeight: topicHistory.isBold()
-              ? FontWeight.w600
-              : (appleCompact ? FontWeight.w500 : FontWeight.normal),
-          fontStyle: topicHistory.isItalic()
-              ? FontStyle.italic
-              : FontStyle.normal,
-          decoration: topicHistory.isUnderline()
-              ? TextDecoration.underline
-              : null,
-          height: interfaceState.lineHeight.size,
-        ),
-        children: [
-          if (topicHistory.topicParentName?.isNotEmpty == true)
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colorScheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    code_utils.unescapeHtml(topicHistory.topicParentName!),
-                    style: textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSecondaryContainer,
-                      fontSize: 10,
-                      height: 1,
-                    ),
-                    // WidgetSpan 已随外层 Text.rich 整体缩放，这里不再重复缩放。
-                    textScaler: TextScaler.noScaling,
-                  ),
-                ),
-              ),
-            ),
-          if (topicHistory.locked())
-            TextSpan(
-              text: " [锁定]",
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.error,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-          if (topicHistory.isAssemble())
-            TextSpan(
-              text: " [合集]",
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.tertiary,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-        ],
-      ),
     );
   }
 

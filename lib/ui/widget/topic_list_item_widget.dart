@@ -10,10 +10,10 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
+import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
+import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
-import 'package:flutter_nga/utils/dimen.dart';
-import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -46,25 +46,30 @@ class TopicListItemWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final interfaceState = ref.watch(interfaceSettingsProvider);
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+    // 隐藏模式：页面通常已通过 BlockFilter.visibleTopics 移除，这里兜底
+    if (blockMode == BlockMode.GONE) {
+      return const SizedBox.shrink();
+    }
 
-    final topicSubject = code_utils.unescapeHtml(topic.subject);
-    // select 只在本帖已读状态变化时重建，集合查找为 O(1)
-    final isRead = ref.watch(
-      readTopicIdsProvider.select((ids) => ids.contains(topic.tid)),
-    );
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     // 折叠模式
     if (blockMode == BlockMode.COLLAPSE) {
       return _buildCollapsedCard(context, colorScheme);
     }
 
-    // 隐藏模式：页面通常已通过 BlockFilter.visibleTopics 移除，这里兜底
-    if (blockMode == BlockMode.GONE) {
-      return const SizedBox.shrink();
-    }
+    final (titleSizeMultiple, lineHeight, metaLayout) = ref.watch(
+      interfaceSettingsProvider.select(
+        (s) => (s.titleSizeMultiple, s.lineHeight, s.topicCardMetaLayout),
+      ),
+    );
+    final textTheme = theme.textTheme;
+    final topicSubject = code_utils.unescapeHtml(topic.subject);
+    // select 只在本帖已读状态变化时重建，集合查找为 O(1)
+    final isRead = ref.watch(
+      readTopicIdsProvider.select((ids) => ids.contains(topic.tid)),
+    );
 
     // 计算透明度
     final alpha = blockMode == BlockMode.ALPHA ? 0.38 : 1.0;
@@ -74,7 +79,9 @@ class TopicListItemWidget extends ConsumerWidget {
         context,
         ref,
         topicSubject: topicSubject,
-        interfaceState: interfaceState,
+        titleSizeMultiple: titleSizeMultiple,
+        lineHeight: lineHeight,
+        metaLayout: metaLayout,
         colorScheme: colorScheme,
         textTheme: textTheme,
         isRead: isRead,
@@ -114,20 +121,30 @@ class TopicListItemWidget extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // 标题
-                        _buildTitle(
-                          context,
-                          topic,
-                          topicSubject,
-                          interfaceState,
-                          textTheme,
-                          colorScheme,
+                        TopicTitleText(
+                          subject: topicSubject,
+                          miscStyle: topic.miscStyle,
+                          titleSizeMultiple: titleSizeMultiple,
+                          lineHeight: lineHeight,
+                          textTheme: textTheme,
+                          colorScheme: colorScheme,
+                          parentName: topic.parent?.name,
+                          locked: topic.locked(),
+                          isAssemble: topic.isAssemble(),
                           isRead: isRead,
+                          blockMode: blockMode,
                         ),
 
                         const SizedBox(height: 8),
 
-                        // 元信息行
-                        _buildMetaRow(context, colorScheme, textTheme),
+                        // 元信息行（默认两行经典样式，可自定义为三行与左右槽位）
+                        TopicMetaRows(
+                          topic: topic,
+                          layout: metaLayout,
+                          colorScheme: colorScheme,
+                          textTheme: textTheme,
+                          blockMode: blockMode,
+                        ),
                       ],
                     ),
                   ),
@@ -183,7 +200,9 @@ class TopicListItemWidget extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     required String topicSubject,
-    required InterfaceSettingsState interfaceState,
+    required double titleSizeMultiple,
+    required CustomLineHeight lineHeight,
+    required TopicCardMetaLayout metaLayout,
     required ColorScheme colorScheme,
     required TextTheme textTheme,
     required bool isRead,
@@ -228,20 +247,6 @@ class TopicListItemWidget extends ConsumerWidget {
       }
     }
 
-    final isPaintBlockMode = blockMode == BlockMode.PAINT;
-    final authorName = name_utils.getShowName(topic.author ?? '');
-    final dateText = topic.lastPost != null
-        ? code_utils.formatPostDate(topic.lastPost! * 1000)
-        : '';
-
-    final metaStyle = textTheme.bodySmall?.copyWith(
-      fontSize: isMac ? 11.5 : 12,
-      color: isPaintBlockMode
-          ? Colors.transparent
-          : colorScheme.onSurfaceVariant,
-      backgroundColor: isPaintBlockMode ? colorScheme.onSurfaceVariant : null,
-    );
-
     final rowBody = Opacity(
       opacity: alpha,
       child: Padding(
@@ -255,41 +260,29 @@ class TopicListItemWidget extends ConsumerWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildTitle(
-                context,
-                topic,
-                topicSubject,
-                interfaceState,
-                textTheme,
-                colorScheme,
+              TopicTitleText(
+                subject: topicSubject,
+                miscStyle: topic.miscStyle,
+                titleSizeMultiple: titleSizeMultiple,
+                lineHeight: lineHeight,
+                textTheme: textTheme,
+                colorScheme: colorScheme,
+                parentName: topic.parent?.name,
+                locked: topic.locked(),
+                isAssemble: topic.isAssemble(),
                 isRead: isRead,
+                blockMode: blockMode,
                 appleCompact: isMac,
               ),
               SizedBox(height: isMac ? 5 : 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      authorName,
-                      style: metaStyle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (topic.hasAttachment()) ...[
-                    Icon(
-                      CupertinoIcons.paperclip,
-                      size: 12,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Text('${topic.replies} 回复', style: metaStyle),
-                  if (dateText.isNotEmpty) ...[
-                    Text(' · ', style: metaStyle),
-                    Text(dateText, style: metaStyle),
-                  ],
-                ],
+              TopicMetaRows(
+                topic: topic,
+                layout: metaLayout,
+                colorScheme: colorScheme,
+                textTheme: textTheme,
+                isApple: true,
+                appleCompact: isMac,
+                blockMode: blockMode,
               ),
             ],
           ),
@@ -351,165 +344,6 @@ class TopicListItemWidget extends ConsumerWidget {
           thickness: 0.5,
           indent: 16,
           color: colorScheme.outlineVariant,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTitle(
-    BuildContext context,
-    Topic topic,
-    String topicSubject,
-    InterfaceSettingsState interfaceState,
-    TextTheme textTheme,
-    ColorScheme colorScheme, {
-    required bool isRead,
-    bool appleCompact = false,
-  }) {
-    final isPaintBlockMode = blockMode == BlockMode.PAINT;
-    final subjectColor = topic.getSubjectColor();
-    // 已读：有标题色的保留色相、降低不透明度，普通标题改用弱色
-    final titleColor = isRead
-        ? subjectColor?.withValues(alpha: 0.6) ?? colorScheme.onSurfaceVariant
-        : subjectColor ?? textTheme.bodyLarge?.color;
-    final isDeleteBlockMode = blockMode == BlockMode.DELETE_LINE;
-    final baseFontSize = appleCompact ? 13.5 : Dimen.titleMedium;
-
-    return Text.rich(
-      TextSpan(
-        text: topicSubject,
-        style: textTheme.titleMedium?.copyWith(
-          fontSize: baseFontSize * interfaceState.titleSizeMultiple,
-          backgroundColor: isPaintBlockMode
-              ? textTheme.bodyMedium?.color
-              : null,
-          color: isPaintBlockMode ? Colors.transparent : titleColor,
-          fontWeight: topic.isBold()
-              ? FontWeight.w600
-              : (appleCompact ? FontWeight.w500 : FontWeight.normal),
-          fontStyle: topic.isItalic() ? FontStyle.italic : FontStyle.normal,
-          decoration: isDeleteBlockMode
-              ? TextDecoration.lineThrough
-              : topic.isUnderline()
-              ? TextDecoration.underline
-              : null,
-          height: interfaceState.lineHeight.size,
-        ),
-        children: [
-          if (topic.parent?.name?.isNotEmpty == true)
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colorScheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    code_utils.unescapeHtml(topic.parent!.name!),
-                    style: textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSecondaryContainer,
-                      fontSize: 10,
-                      height: 1,
-                    ),
-                    // WidgetSpan 已随外层 Text.rich 整体缩放，这里不再重复缩放。
-                    textScaler: TextScaler.noScaling,
-                  ),
-                ),
-              ),
-            ),
-          if (topic.locked())
-            TextSpan(
-              text: " [锁定]",
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.error,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-          if (topic.isAssemble())
-            TextSpan(
-              text: " [合集]",
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.tertiary,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMetaRow(
-    BuildContext context,
-    ColorScheme colorScheme,
-    TextTheme textTheme,
-  ) {
-    final isPaintBlockMode = blockMode == BlockMode.PAINT;
-
-    return Row(
-      children: [
-        // 作者
-        Icon(
-          Icons.person_outline,
-          size: 14,
-          color: colorScheme.onSurfaceVariant,
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          child: Text(
-            name_utils.getShowName(topic.author ?? ''),
-            style: textTheme.bodySmall?.copyWith(
-              color: isPaintBlockMode
-                  ? Colors.transparent
-                  : colorScheme.onSurfaceVariant,
-              backgroundColor: isPaintBlockMode
-                  ? colorScheme.onSurfaceVariant
-                  : null,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-
-        // 附件图标
-        if (topic.hasAttachment()) ...[
-          Icon(
-            Icons.attach_file,
-            size: 14,
-            color: colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 12),
-        ],
-
-        // 回复数
-        Icon(
-          Icons.chat_bubble_outline,
-          size: 14,
-          color: colorScheme.onSurfaceVariant,
-        ),
-        const SizedBox(width: 4),
-        Text(
-          "${topic.replies}",
-          style: textTheme.bodySmall?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-
-        const SizedBox(width: 12),
-
-        // 时间
-        Icon(Icons.access_time, size: 14, color: colorScheme.onSurfaceVariant),
-        const SizedBox(width: 4),
-        Text(
-          code_utils.formatPostDate(topic.lastPost! * 1000),
-          style: textTheme.bodySmall?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
         ),
       ],
     );

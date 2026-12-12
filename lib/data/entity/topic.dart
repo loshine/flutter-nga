@@ -1,10 +1,8 @@
-import 'dart:convert';
-
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/utils/constant.dart';
 import 'package:flutter_nga/utils/json_cast.dart';
+import 'package:flutter_nga/utils/topic_misc.dart';
 
 class TopicListData {
   const TopicListData({
@@ -78,6 +76,29 @@ class Topic {
     this.topicMisc,
     this.page,
     this.parent,
+  }) : _parsedMiscStyle = null;
+
+  const Topic._(
+    this._parsedMiscStyle, {
+    this.tid,
+    this.fid,
+    this.tpcurl,
+    this.quoteFrom,
+    this.quoteTo,
+    this.author,
+    this.subject,
+    this.icon,
+    this.postDate,
+    this.lastPoster,
+    this.lastPost,
+    this.lastModify,
+    this.recommend,
+    this.authorId,
+    this.type,
+    this.replies,
+    this.topicMisc,
+    this.page,
+    this.parent,
   });
 
   final int? tid;
@@ -90,7 +111,7 @@ class Topic {
   final String? subject;
   final int? icon;
   final int? postDate;
-  final dynamic lastPoster; // 也可能匿名
+  final String? lastPoster; // 也可能匿名
   final int? lastPost;
   final int? lastModify;
   final int? recommend;
@@ -100,9 +121,12 @@ class Topic {
   final int? page; // 用于记录是收藏的第几页
 
   final TopicParent? parent;
+  final TopicMiscStyle? _parsedMiscStyle;
 
   factory Topic.fromJson(Map<String, dynamic> map) {
-    return Topic(
+    final topicMisc = map["topic_misc"]?.toString();
+    return Topic._(
+      TopicMiscStyle.parse(topicMisc),
       tid: asJsonInt(map["tid"]),
       fid: asJsonInt(map["fid"]),
       tpcurl: map["tpcurl"]?.toString(),
@@ -115,13 +139,13 @@ class Topic {
       subject: map["subject"]?.toString() ?? "",
       icon: asJsonInt(map["icon"]),
       postDate: asJsonInt(map["postdate"]),
-      lastPoster: map["lastposter"],
+      lastPoster: map["lastposter"]?.toString(),
       lastPost: asJsonInt(map["lastpost"]),
       lastModify: asJsonInt(map["lastmodify"]),
       recommend: asJsonInt(map["recommend"]),
       type: asJsonInt(map["type"]),
       replies: asJsonInt(map["replies"]),
-      topicMisc: map["topic_misc"]?.toString(),
+      topicMisc: topicMisc,
       page: asJsonInt(map["page"]),
       parent: TopicParent.parse(map["parent"]),
     );
@@ -140,55 +164,8 @@ class Topic {
     return (type ?? 0) & TOPIC_MASK_TYPE_LOCK == TOPIC_MASK_TYPE_LOCK;
   }
 
-  bool isBold() {
-    return _getLastMiscByte() & TOPIC_MASK_FONT_STYLE_BOLD ==
-        TOPIC_MASK_FONT_STYLE_BOLD;
-  }
-
-  bool isItalic() {
-    return _getLastMiscByte() & TOPIC_MASK_FONT_STYLE_ITALIC ==
-        TOPIC_MASK_FONT_STYLE_ITALIC;
-  }
-
-  bool isUnderline() {
-    return _getLastMiscByte() & TOPIC_MASK_FONT_STYLE_UNDERLINE ==
-        TOPIC_MASK_FONT_STYLE_UNDERLINE;
-  }
-
-  Color? getSubjectColor() {
-    var byte = _getLastMiscByte();
-    if (byte & TOPIC_MASK_FONT_COLOR_RED == TOPIC_MASK_FONT_COLOR_RED) {
-      return Colors.red;
-    } else if (byte & TOPIC_MASK_FONT_COLOR_BLUE ==
-        TOPIC_MASK_FONT_COLOR_BLUE) {
-      return Colors.blue;
-    } else if (byte & TOPIC_MASK_FONT_COLOR_GREEN ==
-        TOPIC_MASK_FONT_COLOR_GREEN) {
-      return Colors.green;
-    } else if (byte & TOPIC_MASK_FONT_COLOR_ORANGE ==
-        TOPIC_MASK_FONT_COLOR_ORANGE) {
-      return Colors.orange;
-    } else if (byte & TOPIC_MASK_FONT_COLOR_SILVER ==
-        TOPIC_MASK_FONT_COLOR_SILVER) {
-      return Color(0xFFC0C0C0);
-    } else {
-      return null;
-    }
-  }
-
-  int _getLastMiscByte() {
-    if (topicMisc != null && topicMisc!.isNotEmpty) {
-      var misc = topicMisc!;
-      while (misc.length * 6 % 8 != 0) {
-        misc += "A";
-      }
-      var bytes = base64.decode(misc);
-      if (bytes.isNotEmpty && bytes[0].toInt() == 1) {
-        return bytes[4].toInt();
-      }
-    }
-    return 0;
-  }
+  TopicMiscStyle get miscStyle =>
+      _parsedMiscStyle ?? TopicMiscStyle.parse(topicMisc);
 
   /// 点击时生成浏览历史
   TopicHistory createHistory() {
