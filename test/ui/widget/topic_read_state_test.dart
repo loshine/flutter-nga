@@ -30,12 +30,6 @@ class _FakeHistoryRepository implements TopicRepository {
 /// topic_misc 首字节为 1 时第 5 字节是样式位，1 = 红色标题
 const _redMisc = 'AQAAAAEA';
 
-/// 多段 topic_misc：先 type=2 (stid=100)，后 type=1 (橙金色 + 加粗)
-final _multiSegmentGoldMisc = encodeTopicMiscRecords([
-  (type: 2, value: 100),
-  (type: 1, value: TopicSubjectColor.orange.mask | TopicMiscStyle.boldMask),
-]);
-
 Future<Color?> _titleColor(
   WidgetTester tester, {
   required Set<int> readIds,
@@ -133,7 +127,7 @@ void main() {
     final lightColor = await _titleColor(
       tester,
       readIds: {},
-      topicMisc: _multiSegmentGoldMisc,
+      topicMisc: multiSegmentGoldMisc,
       brightness: Brightness.light,
     );
     expect(lightColor, TopicSubjectColor.orange.resolve(Brightness.light));
@@ -141,7 +135,7 @@ void main() {
     final darkColor = await _titleColor(
       tester,
       readIds: {},
-      topicMisc: _multiSegmentGoldMisc,
+      topicMisc: multiSegmentGoldMisc,
       brightness: Brightness.dark,
     );
     expect(darkColor, TopicSubjectColor.orange.resolve(Brightness.dark));

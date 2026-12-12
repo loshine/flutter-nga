@@ -21,10 +21,8 @@ import '../../test_utils/widget_test_helpers.dart';
 
 const _anonymousAuthor = '#anony_6b0df884c0e44bf854e195a52cbc3a0e';
 const _anonymousReplier = '#anony_1234567890abcdef1234567890abcdef';
-final _multiSegmentGoldMisc = encodeTopicMiscRecords([
-  (type: 2, value: 100),
-  (type: 1, value: TopicSubjectColor.orange.mask | TopicMiscStyle.boldMask),
-]);
+const _samplePostDateSec = 1765400000;
+const _sampleLastPostSec = 1765548000;
 
 class _FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
   _FixedInterfaceSettingsNotifier(this._initial);
@@ -33,6 +31,66 @@ class _FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
 
   @override
   InterfaceSettingsState build() => _initial;
+}
+
+Future<void> _pumpTopicItem(
+  WidgetTester tester, {
+  TopicCardMetaLayout layout = TopicCardMetaLayout.defaultTwoLine,
+  String author = '非常非常长的发帖作者用户名测试截断效果',
+  String? lastPoster = _anonymousReplier,
+  String subject = '窄屏测试标题',
+  int replies = 9999,
+  BlockMode? blockMode,
+  AppDesignStyle style = AppDesignStyle.material,
+  double width = 320,
+  double titleScale = 1.0,
+  double textScale = 1.0,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        interfaceSettingsProvider.overrideWith(
+          () => _FixedInterfaceSettingsNotifier(
+            InterfaceSettingsState(
+              topicCardMetaLayout: layout,
+              titleSizeMultiple: titleScale,
+            ),
+          ),
+        ),
+      ],
+      child: AppDesignStyleScope(
+        style: style,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+            child: Scaffold(
+              body: SizedBox(
+                width: width,
+                child: TopicListItemWidget(
+                  blockMode: blockMode,
+                  topic: Topic(
+                    tid: 1,
+                    fid: 10,
+                    author: author,
+                    lastPoster: lastPoster,
+                    subject: subject,
+                    postDate: _samplePostDateSec,
+                    lastPost: _sampleLastPostSec,
+                    replies: replies,
+                    type: 0,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
 }
 
 void main() {
@@ -135,65 +193,15 @@ void main() {
     'topic list defaults to classic two-line and supports custom slots',
     (tester) async {
       final displayReplier = name_utils.getShowName(_anonymousReplier);
-      const postDateSec = 1765400000;
-      const lastPostSec = 1765548000;
-      final formattedPostDate = code_utils.formatPostDate(postDateSec * 1000);
-      final formattedLastPost = code_utils.formatPostDate(lastPostSec * 1000);
-
-      Future<void> pump({
-        TopicCardMetaLayout layout = TopicCardMetaLayout.defaultTwoLine,
-        String? lastPoster = _anonymousReplier,
-        BlockMode? blockMode,
-        AppDesignStyle style = AppDesignStyle.material,
-        double width = 320,
-        double titleScale = 1.0,
-      }) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            key: UniqueKey(),
-            overrides: [
-              interfaceSettingsProvider.overrideWith(
-                () => _FixedInterfaceSettingsNotifier(
-                  InterfaceSettingsState(
-                    topicCardMetaLayout: layout,
-                    titleSizeMultiple: titleScale,
-                  ),
-                ),
-              ),
-            ],
-            child: AppDesignStyleScope(
-              style: style,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                home: Scaffold(
-                  body: SizedBox(
-                    width: width,
-                    child: TopicListItemWidget(
-                      blockMode: blockMode,
-                      topic: Topic(
-                        tid: 1,
-                        fid: 10,
-                        author: '非常非常长的发帖作者用户名测试截断效果',
-                        lastPoster: lastPoster,
-                        subject: '窄屏测试标题',
-                        postDate: postDateSec,
-                        lastPost: lastPostSec,
-                        replies: 9999,
-                        type: 0,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-      }
+      final formattedPostDate = code_utils.formatPostDate(
+        _samplePostDateSec * 1000,
+      );
+      final formattedLastPost = code_utils.formatPostDate(
+        _sampleLastPostSec * 1000,
+      );
 
       // 默认两行经典样式：展示作者、回复数与最新回复时间，不展示最新回复人
-      await pump();
+      await _pumpTopicItem(tester);
       expect(find.text('非常非常长的发帖作者用户名测试截断效果'), findsOneWidget);
       expect(find.text('9999'), findsOneWidget);
       expect(find.text(formattedLastPost), findsOneWidget);
@@ -201,7 +209,11 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // 三行默认预设（Material 320px 窄屏 + 1.5x 字号）：匿名最新回复人被还原且无溢出
-      await pump(layout: TopicCardMetaLayout.defaultThreeLine, titleScale: 1.5);
+      await _pumpTopicItem(
+        tester,
+        layout: TopicCardMetaLayout.defaultThreeLine,
+        titleScale: 1.5,
+      );
       expect(find.text(displayReplier), findsOneWidget);
       expect(find.text(_anonymousReplier), findsNothing);
       expect(find.text('9999'), findsOneWidget);
@@ -209,7 +221,8 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // 自定义 3 个元素按先后顺序组合排列：发帖时间 -> 最新回复人 -> 最新回复时间
-      await pump(
+      await _pumpTopicItem(
+        tester,
         layout: const TopicCardMetaLayout(
           rowCount: TopicMetaRowCount.threeLines,
           row1Left: [TopicMetaField.author],
@@ -236,7 +249,8 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // 同行双弹性文本（左作者 + 右最新回复人）在 320px 窄屏无溢出
-      await pump(
+      await _pumpTopicItem(
+        tester,
         layout: const TopicCardMetaLayout(
           rowCount: TopicMetaRowCount.twoLines,
           row1Left: [TopicMetaField.author],
@@ -249,7 +263,8 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // Apple 风格（iOS 窄屏）三行多元素组合无溢出
-      await pump(
+      await _pumpTopicItem(
+        tester,
         layout: const TopicCardMetaLayout(
           rowCount: TopicMetaRowCount.threeLines,
           row1Left: [TopicMetaField.author],
@@ -267,7 +282,8 @@ void main() {
       // Apple 风格（macOS 紧凑列表）三行无溢出
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      await pump(
+      await _pumpTopicItem(
+        tester,
         layout: TopicCardMetaLayout.defaultThreeLine,
         lastPoster: '桌面侧边栏长回复人用户名测试',
         style: AppDesignStyle.apple,
@@ -278,7 +294,8 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
 
       // 涂抹屏蔽模式在多元素组合槽位下使用统一 DecoratedBox 遮挡最新回复人（不再依赖 TextStyle.backgroundColor）
-      await pump(
+      await _pumpTopicItem(
+        tester,
         layout: const TopicCardMetaLayout(
           rowCount: TopicMetaRowCount.threeLines,
           row1Left: [TopicMetaField.author],
@@ -332,62 +349,6 @@ void main() {
   testWidgets(
     'topic meta row avoids overflow and weights slots by field count',
     (tester) async {
-      const postDateSec = 1765400000;
-      const lastPostSec = 1765548000;
-
-      Future<void> pumpLayout({
-        required TopicCardMetaLayout layout,
-        required String author,
-        required String lastPoster,
-        double width = 320,
-        double textScale = 1.0,
-        AppDesignStyle style = AppDesignStyle.material,
-      }) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            key: UniqueKey(),
-            overrides: [
-              interfaceSettingsProvider.overrideWith(
-                () => _FixedInterfaceSettingsNotifier(
-                  InterfaceSettingsState(topicCardMetaLayout: layout),
-                ),
-              ),
-            ],
-            child: AppDesignStyleScope(
-              style: style,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                home: MediaQuery(
-                  data: MediaQueryData(
-                    textScaler: TextScaler.linear(textScale),
-                  ),
-                  child: Scaffold(
-                    body: SizedBox(
-                      width: width,
-                      child: TopicListItemWidget(
-                        topic: Topic(
-                          tid: 10,
-                          fid: 20,
-                          author: author,
-                          lastPoster: lastPoster,
-                          subject: '防溢出与权重测试',
-                          postDate: postDateSec,
-                          lastPost: lastPostSec,
-                          replies: 12345,
-                          type: 0,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-      }
-
       // 1. 单行满配 6 个控件（左右各 3 个）在 320px 窄屏（Material 与 Apple）均不溢出
       const crowdedLayout = TopicCardMetaLayout(
         rowCount: TopicMetaRowCount.twoLines,
@@ -402,25 +363,32 @@ void main() {
           TopicMetaField.lastPostTime,
         ],
       );
-      await pumpLayout(
+      await _pumpTopicItem(
+        tester,
         layout: crowdedLayout,
         author: '超级超级长的发帖作者名称用来压测窄屏防溢出',
         lastPoster: '超级超级长的最新回复人名称用来压测窄屏防溢出',
+        subject: '防溢出与权重测试',
+        replies: 12345,
         width: 320,
       );
       expect(tester.takeException(), isNull);
 
-      await pumpLayout(
+      await _pumpTopicItem(
+        tester,
         layout: crowdedLayout,
         author: '超级超级长的发帖作者名称用来压测窄屏防溢出',
         lastPoster: '超级超级长的最新回复人名称用来压测窄屏防溢出',
+        subject: '防溢出与权重测试',
+        replies: 12345,
         width: 320,
         style: AppDesignStyle.apple,
       );
       expect(tester.takeException(), isNull);
 
       // 2. 纯固定宽多控件 + 200% 系统大字号 + 260px 极窄宽度不溢出
-      await pumpLayout(
+      await _pumpTopicItem(
+        tester,
         layout: const TopicCardMetaLayout(
           rowCount: TopicMetaRowCount.twoLines,
           row1Left: [
@@ -436,13 +404,16 @@ void main() {
         ),
         author: '作者',
         lastPoster: '回复人',
+        subject: '防溢出与权重测试',
+        replies: 12345,
         width: 260,
         textScale: 2.0,
       );
       expect(tester.takeException(), isNull);
 
       // 3. 左右 1:3 控件数量加权：两槽都较长时，右槽（3 个控件）分配宽度明显大于左槽（1 个控件）
-      await pumpLayout(
+      await _pumpTopicItem(
+        tester,
         layout: const TopicCardMetaLayout(
           rowCount: TopicMetaRowCount.twoLines,
           row1Left: [TopicMetaField.author],
@@ -454,19 +425,22 @@ void main() {
         ),
         author: '这是一个非常非常非常长的发帖作者名称',
         lastPoster: '这是一个非常非常非常长的最新回复人名称',
+        subject: '防溢出与权重测试',
+        replies: 12345,
         width: 320,
       );
       expect(tester.takeException(), isNull);
       final leftBox = tester.getRect(find.text('这是一个非常非常非常长的发帖作者名称'));
       final rightReplierBox = tester.getRect(find.text('这是一个非常非常非常长的最新回复人名称'));
       final rightTimeBox = tester.getRect(
-        find.text(code_utils.formatPostDate(lastPostSec * 1000)),
+        find.text(code_utils.formatPostDate(_sampleLastPostSec * 1000)),
       );
       final rightSpanWidth = rightTimeBox.right - rightReplierBox.left;
       expect(rightSpanWidth, greaterThan(leftBox.width));
 
       // 4. 富余宽度回流：左槽短作者 + 右槽超长回复人时，右槽可获得超过一半行宽而非硬性 50/50 截断
-      await pumpLayout(
+      await _pumpTopicItem(
+        tester,
         layout: const TopicCardMetaLayout(
           rowCount: TopicMetaRowCount.twoLines,
           row1Left: [TopicMetaField.author],
@@ -474,6 +448,8 @@ void main() {
         ),
         author: '甲',
         lastPoster: '非常非常长的最新回复人用户名用于验证富余回流超过一半宽度',
+        subject: '防溢出与权重测试',
+        replies: 12345,
         width: 320,
       );
       expect(tester.takeException(), isNull);
@@ -503,7 +479,7 @@ void main() {
                 fid: 10,
                 author: '历史作者',
                 subject: '金色历史标题',
-                topicMisc: _multiSegmentGoldMisc,
+                topicMisc: multiSegmentGoldMisc,
                 type: 0,
               ),
             ),
@@ -554,11 +530,11 @@ void main() {
     ]);
 
     final prefs = await AppPreferences.instance();
-    expect(prefs.getInt(PrefsKeys.uiTopicMetaRowCount), 3);
-    expect(prefs.getString(PrefsKeys.uiTopicMetaRow2Left), '');
+    final savedRaw = prefs.getString(PrefsKeys.uiTopicCardMetaLayout);
+    expect(savedRaw, isNotNull);
     expect(
-      prefs.getString(PrefsKeys.uiTopicMetaRow2Right),
-      'last_poster,last_post_time,post_date',
+      TopicCardMetaLayout.fromStorageString('{bad json'),
+      TopicCardMetaLayout.defaultTwoLine,
     );
 
     final container2 = ProviderContainer();

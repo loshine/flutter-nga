@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,16 +62,16 @@ enum TopicMetaRowCount {
 enum TopicMetaSlot {
   row1Left(label: '第 2 行左侧', twoLineLabel: '元信息左侧'),
   row1Right(label: '第 2 行右侧', twoLineLabel: '元信息右侧'),
-  row2Left(label: '第 3 行左侧', twoLineLabel: '第 3 行左侧'),
-  row2Right(label: '第 3 行右侧', twoLineLabel: '第 3 行右侧');
+  row2Left(label: '第 3 行左侧'),
+  row2Right(label: '第 3 行右侧');
 
-  const TopicMetaSlot({required this.label, required this.twoLineLabel});
+  const TopicMetaSlot({required this.label, this.twoLineLabel});
 
   final String label;
-  final String twoLineLabel;
+  final String? twoLineLabel;
 
   String labelFor(TopicMetaRowCount rowCount) =>
-      rowCount == TopicMetaRowCount.twoLines ? twoLineLabel : label;
+      rowCount == TopicMetaRowCount.twoLines ? (twoLineLabel ?? label) : label;
 }
 
 /// 每个元信息槽位可选的基础信息控件（每槽支持按序多选，最多 3 个）。
@@ -95,28 +97,23 @@ enum TopicMetaField {
     return null;
   }
 
-  /// 将槽位有序列表编码为逗号分隔字符串（空列表编码为空串）。
-  static String encodeList(List<TopicMetaField> fields) =>
-      fields.map((f) => f.storageValue).join(',');
-
-  /// 从持久化字符串解码有序槽位列表；`null` 表示未配置使用 [fallback]，空串表示留空。
-  static List<TopicMetaField> decodeList(
-    String? raw, {
-    required List<TopicMetaField> fallback,
+  /// 按插入顺序去重、截断至 [maxCount] 并冻结为不可变列表。
+  static List<TopicMetaField> normalizeList(
+    Iterable<TopicMetaField> fields, {
     int maxCount = TopicCardMetaLayout.maxFieldsPerSlot,
+  }) => List.unmodifiable({...fields}.take(maxCount));
+
+  static List<TopicMetaField> _fromStorageJsonList(
+    Object? raw, {
+    required List<TopicMetaField> fallback,
   }) {
-    if (raw == null) return fallback;
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return const [];
-    final result = <TopicMetaField>[];
-    for (final token in trimmed.split(',')) {
-      final field = fromStorageToken(token.trim());
-      if (field != null && !result.contains(field)) {
-        result.add(field);
-        if (result.length >= maxCount) break;
-      }
-    }
-    return List.unmodifiable(result);
+    if (raw is! List) return fallback;
+    return normalizeList(
+      raw
+          .whereType<String>()
+          .map((token) => fromStorageToken(token.trim()))
+          .whereType<TopicMetaField>(),
+    );
   }
 }
 
@@ -191,10 +188,18 @@ class TopicCardMetaLayout {
   }) {
     return TopicCardMetaLayout(
       rowCount: rowCount ?? this.rowCount,
-      row1Left: row1Left != null ? _normalize(row1Left) : this.row1Left,
-      row1Right: row1Right != null ? _normalize(row1Right) : this.row1Right,
-      row2Left: row2Left != null ? _normalize(row2Left) : this.row2Left,
-      row2Right: row2Right != null ? _normalize(row2Right) : this.row2Right,
+      row1Left: row1Left != null
+          ? TopicMetaField.normalizeList(row1Left)
+          : this.row1Left,
+      row1Right: row1Right != null
+          ? TopicMetaField.normalizeList(row1Right)
+          : this.row1Right,
+      row2Left: row2Left != null
+          ? TopicMetaField.normalizeList(row2Left)
+          : this.row2Left,
+      row2Right: row2Right != null
+          ? TopicMetaField.normalizeList(row2Right)
+          : this.row2Right,
     );
   }
 
@@ -202,16 +207,15 @@ class TopicCardMetaLayout {
     TopicMetaSlot slot,
     List<TopicMetaField> fields,
   ) {
-    final normalized = _normalize(fields);
     switch (slot) {
       case TopicMetaSlot.row1Left:
-        return copyWith(row1Left: normalized);
+        return copyWith(row1Left: fields);
       case TopicMetaSlot.row1Right:
-        return copyWith(row1Right: normalized);
+        return copyWith(row1Right: fields);
       case TopicMetaSlot.row2Left:
-        return copyWith(row2Left: normalized);
+        return copyWith(row2Left: fields);
       case TopicMetaSlot.row2Right:
-        return copyWith(row2Right: normalized);
+        return copyWith(row2Right: fields);
     }
   }
 
@@ -228,15 +232,44 @@ class TopicCardMetaLayout {
     return copyWith(rowCount: target);
   }
 
-  static List<TopicMetaField> _normalize(List<TopicMetaField> fields) {
-    final result = <TopicMetaField>[];
-    for (final field in fields) {
-      if (!result.contains(field)) {
-        result.add(field);
-        if (result.length >= maxFieldsPerSlot) break;
-      }
+  String toStorageString() => jsonEncode({
+    'rowCount': rowCount.storageValue,
+    'row1Left': [for (final f in row1Left) f.storageValue],
+    'row1Right': [for (final f in row1Right) f.storageValue],
+    'row2Left': [for (final f in row2Left) f.storageValue],
+    'row2Right': [for (final f in row2Right) f.storageValue],
+  });
+
+  static TopicCardMetaLayout fromStorageString(String? raw) {
+    if (raw == null || raw.isEmpty) return defaultTwoLine;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return defaultTwoLine;
+      final rawRowCount = decoded['rowCount'];
+      return TopicCardMetaLayout(
+        rowCount: TopicMetaRowCount.fromStorage(
+          rawRowCount is int ? rawRowCount : null,
+        ),
+        row1Left: TopicMetaField._fromStorageJsonList(
+          decoded['row1Left'],
+          fallback: defaultTwoLine.row1Left,
+        ),
+        row1Right: TopicMetaField._fromStorageJsonList(
+          decoded['row1Right'],
+          fallback: defaultTwoLine.row1Right,
+        ),
+        row2Left: TopicMetaField._fromStorageJsonList(
+          decoded['row2Left'],
+          fallback: defaultTwoLine.row2Left,
+        ),
+        row2Right: TopicMetaField._fromStorageJsonList(
+          decoded['row2Right'],
+          fallback: defaultTwoLine.row2Right,
+        ),
+      );
+    } on FormatException {
+      return defaultTwoLine;
     }
-    return List.unmodifiable(result);
   }
 
   @override
@@ -323,26 +356,8 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     final lineHeightIndex =
         settings.getInt(PrefsKeys.uiLineHeight) ??
         CustomLineHeight.MEDIUM.index;
-    final metaLayout = TopicCardMetaLayout(
-      rowCount: TopicMetaRowCount.fromStorage(
-        settings.getInt(PrefsKeys.uiTopicMetaRowCount),
-      ),
-      row1Left: TopicMetaField.decodeList(
-        settings.getString(PrefsKeys.uiTopicMetaRow1Left),
-        fallback: TopicCardMetaLayout.defaultTwoLine.row1Left,
-      ),
-      row1Right: TopicMetaField.decodeList(
-        settings.getString(PrefsKeys.uiTopicMetaRow1Right),
-        fallback: TopicCardMetaLayout.defaultTwoLine.row1Right,
-      ),
-      row2Left: TopicMetaField.decodeList(
-        settings.getString(PrefsKeys.uiTopicMetaRow2Left),
-        fallback: TopicCardMetaLayout.defaultTwoLine.row2Left,
-      ),
-      row2Right: TopicMetaField.decodeList(
-        settings.getString(PrefsKeys.uiTopicMetaRow2Right),
-        fallback: TopicCardMetaLayout.defaultTwoLine.row2Right,
-      ),
+    final metaLayout = TopicCardMetaLayout.fromStorageString(
+      settings.getString(PrefsKeys.uiTopicCardMetaLayout),
     );
 
     state = InterfaceSettingsState(
@@ -398,28 +413,10 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
   Future<void> _saveMetaLayout(TopicCardMetaLayout layout) async {
     state = state.copyWith(topicCardMetaLayout: layout);
     final settings = await _settings;
-    await Future.wait([
-      settings.setInt(
-        PrefsKeys.uiTopicMetaRowCount,
-        layout.rowCount.storageValue,
-      ),
-      settings.setString(
-        PrefsKeys.uiTopicMetaRow1Left,
-        TopicMetaField.encodeList(layout.row1Left),
-      ),
-      settings.setString(
-        PrefsKeys.uiTopicMetaRow1Right,
-        TopicMetaField.encodeList(layout.row1Right),
-      ),
-      settings.setString(
-        PrefsKeys.uiTopicMetaRow2Left,
-        TopicMetaField.encodeList(layout.row2Left),
-      ),
-      settings.setString(
-        PrefsKeys.uiTopicMetaRow2Right,
-        TopicMetaField.encodeList(layout.row2Right),
-      ),
-    ]);
+    await settings.setString(
+      PrefsKeys.uiTopicCardMetaLayout,
+      layout.toStorageString(),
+    );
   }
 
   CustomLineHeight _getLineHeightByIndex(int index) {

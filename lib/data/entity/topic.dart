@@ -76,7 +76,29 @@ class Topic {
     this.topicMisc,
     this.page,
     this.parent,
-    this.parsedMiscStyle,
+  }) : _parsedMiscStyle = null;
+
+  const Topic._(
+    this._parsedMiscStyle, {
+    this.tid,
+    this.fid,
+    this.tpcurl,
+    this.quoteFrom,
+    this.quoteTo,
+    this.author,
+    this.subject,
+    this.icon,
+    this.postDate,
+    this.lastPoster,
+    this.lastPost,
+    this.lastModify,
+    this.recommend,
+    this.authorId,
+    this.type,
+    this.replies,
+    this.topicMisc,
+    this.page,
+    this.parent,
   });
 
   final int? tid;
@@ -99,11 +121,12 @@ class Topic {
   final int? page; // 用于记录是收藏的第几页
 
   final TopicParent? parent;
-  final TopicMiscStyle? parsedMiscStyle;
+  final TopicMiscStyle? _parsedMiscStyle;
 
   factory Topic.fromJson(Map<String, dynamic> map) {
     final topicMisc = map["topic_misc"]?.toString();
-    return Topic(
+    return Topic._(
+      TopicMiscStyle.parse(topicMisc),
       tid: asJsonInt(map["tid"]),
       fid: asJsonInt(map["fid"]),
       tpcurl: map["tpcurl"]?.toString(),
@@ -125,7 +148,6 @@ class Topic {
       topicMisc: topicMisc,
       page: asJsonInt(map["page"]),
       parent: TopicParent.parse(map["parent"]),
-      parsedMiscStyle: TopicMiscStyle.parse(topicMisc),
     );
   }
 
@@ -143,7 +165,7 @@ class Topic {
   }
 
   TopicMiscStyle get miscStyle =>
-      parsedMiscStyle ?? TopicMiscStyle.parse(topicMisc);
+      _parsedMiscStyle ?? TopicMiscStyle.parse(topicMisc);
 
   /// 点击时生成浏览历史
   TopicHistory createHistory() {

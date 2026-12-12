@@ -11,7 +11,7 @@ import 'package:flutter_nga/ui/widget/line_height_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
-import 'package:flutter_nga/ui/widget/topic_title_text.dart';
+import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
 import 'package:flutter_nga/utils/constant.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
@@ -88,9 +88,22 @@ class InterfaceSettingsPage extends ConsumerWidget {
               title: "帖子列表卡片",
               dividerIndent: 16,
               children: [
-                _RowCountSettingItem(
-                  rowCount: metaLayout.rowCount,
-                  onChanged: notifier.setTopicMetaRowCount,
+                M3SettingsTile(
+                  title: '卡片显示行数',
+                  subtitle: metaLayout.rowCount == TopicMetaRowCount.twoLines
+                      ? '标题 + 1 行元信息（默认）'
+                      : '标题 + 2 行元信息（可自由组合）',
+                  showChevron: false,
+                  trailing: AppSegmentedControl<TopicMetaRowCount>(
+                    expand: false,
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final count in TopicMetaRowCount.values)
+                        AppSegment(value: count, label: count.label),
+                    ],
+                    selected: metaLayout.rowCount,
+                    onChanged: notifier.setTopicMetaRowCount,
+                  ),
                 ),
                 for (final slot in metaLayout.activeSlots)
                   M3SettingsTile(
@@ -247,66 +260,6 @@ class _TypographyPreviewCard extends StatelessWidget {
   }
 }
 
-class _RowCountSettingItem extends StatelessWidget {
-  const _RowCountSettingItem({required this.rowCount, required this.onChanged});
-
-  final TopicMetaRowCount rowCount;
-  final ValueChanged<TopicMetaRowCount> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '卡片显示行数',
-                  style: textTheme.bodyLarge?.copyWith(
-                    fontSize: isApple ? 15 : null,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  rowCount == TopicMetaRowCount.twoLines
-                      ? '标题 + 1 行元信息（默认）'
-                      : '标题 + 2 行元信息（可自由组合）',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: Dimen.spacingS),
-          SegmentedButton<TopicMetaRowCount>(
-            showSelectedIcon: false,
-            segments: [
-              for (final count in TopicMetaRowCount.values)
-                ButtonSegment<TopicMetaRowCount>(
-                  value: count,
-                  label: Text(count.label),
-                ),
-            ],
-            selected: {rowCount},
-            onSelectionChanged: (values) {
-              if (values.isNotEmpty) onChanged(values.first);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TopicMetaSlotEditorSheet extends ConsumerWidget {
   const _TopicMetaSlotEditorSheet({required this.title, required this.slot});
 
@@ -428,79 +381,14 @@ class _TopicMetaSlotEditorSheet extends ConsumerWidget {
                         for (var i = 0; i < fields.length; i++)
                           Padding(
                             padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
-                            child: Material(
-                              color: isApple
-                                  ? colorScheme.primary.withValues(alpha: 0.10)
-                                  : colorScheme.secondaryContainer.withValues(
-                                      alpha: 0.65,
-                                    ),
-                              borderRadius: BorderRadius.circular(
-                                Dimen.radiusM,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 22,
-                                      height: 22,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: colorScheme.primary,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Text(
-                                        '${i + 1}',
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: colorScheme.onPrimary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        fields[i].label,
-                                        style: textTheme.bodyMedium?.copyWith(
-                                          color: colorScheme.onSurface,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.arrow_upward,
-                                        size: 18,
-                                      ),
-                                      tooltip: '上移${fields[i].label}',
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: i > 0
-                                          ? () => move(i, -1)
-                                          : null,
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.arrow_downward,
-                                        size: 18,
-                                      ),
-                                      tooltip: '下移${fields[i].label}',
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: i < fields.length - 1
-                                          ? () => move(i, 1)
-                                          : null,
-                                    ),
-                                    IconButton(
-                                      icon: Icon(
-                                        AppIcons.close(context),
-                                        size: 18,
-                                      ),
-                                      tooltip: '移除${fields[i].label}',
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () => removeAt(i),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                            child: _SelectedFieldTile(
+                              order: i + 1,
+                              field: fields[i],
+                              onMoveUp: i > 0 ? () => move(i, -1) : null,
+                              onMoveDown: i < fields.length - 1
+                                  ? () => move(i, 1)
+                                  : null,
+                              onRemove: () => removeAt(i),
                             ),
                           ),
                       ],
@@ -547,6 +435,87 @@ class _TopicMetaSlotEditorSheet extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SelectedFieldTile extends StatelessWidget {
+  const _SelectedFieldTile({
+    required this.order,
+    required this.field,
+    required this.onMoveUp,
+    required this.onMoveDown,
+    required this.onRemove,
+  });
+
+  final int order;
+  final TopicMetaField field;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+
+    return Material(
+      color: isApple
+          ? colorScheme.primary.withValues(alpha: 0.10)
+          : colorScheme.secondaryContainer.withValues(alpha: 0.65),
+      borderRadius: BorderRadius.circular(Dimen.radiusM),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        child: Row(
+          children: [
+            Container(
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: colorScheme.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '$order',
+                style: textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                field.label,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.arrow_upward, size: 18),
+              tooltip: '上移${field.label}',
+              visualDensity: VisualDensity.compact,
+              onPressed: onMoveUp,
+            ),
+            IconButton(
+              icon: const Icon(Icons.arrow_downward, size: 18),
+              tooltip: '下移${field.label}',
+              visualDensity: VisualDensity.compact,
+              onPressed: onMoveDown,
+            ),
+            IconButton(
+              icon: Icon(AppIcons.close(context), size: 18),
+              tooltip: '移除${field.label}',
+              visualDensity: VisualDensity.compact,
+              onPressed: onRemove,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -91,12 +91,14 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.expand = true,
+    this.showSelectedIcon = true,
   });
 
   final List<AppSegment<T>> segments;
   final T selected;
   final ValueChanged<T> onChanged;
   final bool expand;
+  final bool showSelectedIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -147,6 +149,7 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
     }
 
     final button = SegmentedButton<T>(
+      showSelectedIcon: showSelectedIcon,
       segments: [
         for (final segment in segments)
           ButtonSegment<T>(

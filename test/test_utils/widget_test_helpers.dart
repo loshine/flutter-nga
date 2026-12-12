@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/utils/topic_misc.dart';
 
 /// 步进推进若干帧，用于存在持续动画（如 EasyRefresh）而无法使用 `pumpAndSettle` 的页面测试。
 Future<void> settleFrames(
@@ -31,6 +32,12 @@ String encodeTopicMiscRecords(
   final encoded = base64.encode(bytes.toBytes());
   return pad ? encoded : encoded.replaceAll('=', '');
 }
+
+/// 多段 `topic_misc` 测试夹具：先 `type=2` (stid=100)，后 `type=1` (橙金色 + 加粗)。
+final multiSegmentGoldMisc = encodeTopicMiscRecords([
+  (type: 2, value: 100),
+  (type: 1, value: TopicSubjectColor.orange.mask | TopicMiscStyle.boldMask),
+]);
 
 /// 从 `Text.rich` 渲染的 [RichText] 中提取包含 [titleText] 的首段标题样式。
 TextStyle? findRichTitleStyle(WidgetTester tester, String titleText) {
