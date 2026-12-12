@@ -11,6 +11,7 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/ui/page/settings/interface_settings_page.dart';
 import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
+import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/topic_misc.dart';
@@ -276,7 +277,7 @@ void main() {
       expect(tester.takeException(), isNull);
       debugDefaultTargetPlatformOverride = null;
 
-      // 涂抹屏蔽模式在多元素组合槽位下同步遮挡最新回复人
+      // 涂抹屏蔽模式在多元素组合槽位下使用统一 DecoratedBox 遮挡最新回复人（不再依赖 TextStyle.backgroundColor）
       await pump(
         layout: const TopicCardMetaLayout(
           rowCount: TopicMetaRowCount.threeLines,
@@ -285,14 +286,48 @@ void main() {
           row2Left: [],
           row2Right: [TopicMetaField.lastPoster, TopicMetaField.lastPostTime],
         ),
-        lastPoster: '被涂抹的回复人',
+        lastPoster: '被涂抹的[ABC]回复人',
         blockMode: BlockMode.PAINT,
       );
-      final replierText = tester.widget<Text>(find.text('被涂抹的回复人'));
+      final replierFinder = find.text('被涂抹的[ABC]回复人');
+      final replierText = tester.widget<Text>(replierFinder);
       expect(replierText.style?.color, Colors.transparent);
-      expect(replierText.style?.backgroundColor, isNotNull);
+      expect(replierText.style?.backgroundColor, isNull);
+      final replierMask = tester.widget<DecoratedBox>(
+        find
+            .ancestor(of: replierFinder, matching: find.byType(DecoratedBox))
+            .first,
+      );
+      final replierDecoration = replierMask.decoration as BoxDecoration;
+      expect(replierDecoration.color, isNotNull);
+      expect(replierDecoration.borderRadius, BorderRadius.circular(2));
+
+      // 涂抹屏蔽标题也移除 TextStyle.backgroundColor，交由按行合并遮罩统一绘制
+      final titleStyle = findRichTitleStyle(tester, '窄屏测试标题');
+      expect(titleStyle?.color, Colors.transparent);
+      expect(titleStyle?.backgroundColor, isNull);
+      expect(tester.takeException(), isNull);
     },
   );
+
+  test('mergePaintBlockLineRects merges mixed-font runs per visual line', () {
+    final merged = mergePaintBlockLineRects(const [
+      // 第一行：西文符号（[、]）与中文运行框上下边界不一致
+      Rect.fromLTRB(0, 1, 6, 21),
+      Rect.fromLTRB(6, 2, 70, 20),
+      Rect.fromLTRB(70, 1, 76, 21),
+      Rect.fromLTRB(76, 2, 240, 20),
+      // 空框应被忽略
+      Rect.fromLTRB(240, 2, 240, 20),
+      // 第二行保持独立
+      Rect.fromLTRB(0, 28, 100, 46),
+    ]);
+
+    expect(merged, const [
+      Rect.fromLTRB(0, 1, 240, 21),
+      Rect.fromLTRB(0, 28, 100, 46),
+    ]);
+  });
 
   testWidgets(
     'topic meta row avoids overflow and weights slots by field count',
