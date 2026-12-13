@@ -161,7 +161,10 @@ class TopicWebHtmlParser {
     }
 
     final firstReply = replyMap['0'];
-    final mainPost = firstReply?.lou == 0 ? firstReply : null;
+    final mainPost =
+        (firstReply?.lou == 0 && (authorid == null || firstReply?.pid == 0))
+        ? firstReply
+        : null;
     final topicAuthorId = defaults?.authorId ?? mainPost?.authorId;
     final topicAuthorName = topicAuthorId != null
         ? usersPayload.users['$topicAuthorId']?.username
@@ -538,20 +541,23 @@ class TopicWebHtmlParser {
         }
         return totalPages * rowsPerPage;
       }
-      if (totalPages != null && totalPages <= 0) {
-        // 对齐 NGA commonui.pageBtn：max < 0 表示至少还有 -max 页，max == 0 表示可能有下一页
-        final estimatedPages = totalPages < 0
-            ? actualPage - totalPages
-            : (!pageOverflow && replyCount < rowsPerPage
-                  ? actualPage
-                  : actualPage + 1);
-        return estimatedPages * rowsPerPage;
+      // 服务端已明确回退到更小页码（越界），直接收敛到 actualPage，不再推测后续空白页
+      if (pageOverflow) {
+        return (actualPage > 0 ? actualPage : 1) * rowsPerPage;
       }
-      if (!pageOverflow && replyCount > 0) {
+      if (totalPages != null && totalPages < 0) {
+        // 对齐 NGA commonui.pageBtn：max < 0 表示至少还有 -max 页
+        return (actualPage - totalPages) * rowsPerPage;
+      }
+      // totalPages == 0 或缺失时：若本页已满，保留下一页探测入口；否则当前页即末页
+      if (replyCount >= rowsPerPage) {
+        return (actualPage + 1) * rowsPerPage;
+      }
+      if (replyCount > 0) {
         return (actualPage > 1 ? (actualPage - 1) * rowsPerPage : 0) +
             replyCount;
       }
-      return actualPage > 0 ? actualPage * rowsPerPage : replyCount;
+      return (actualPage > 0 ? actualPage : 1) * rowsPerPage;
     }
 
     final defaultTotalRows =

@@ -308,5 +308,65 @@ commonui.postArg.proc( 20, $('postcontainer20'),$('postsubject20'),$('postconten
       expect(data.rows, 23);
       expect(data.maxPage, 2);
     });
+
+    test('converges author overflow to actualPage and probes next page when totalPages is missing on full page', () {
+      const zeroTotalHtml = r'''
+<html>
+<head><title>搜索指定用户的发帖 NGA玩家社区</title>
+<script>
+var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=1,__CURRENT_PAGE_POSTS=2;
+var __PAGE = {0:'/read.php?tid=39760855&authorid=10002',1:0,2:1,3:2};
+</script></head>
+<body>
+<script>
+commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
+commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,5000,1712200000,2);
+</script>
+<table>
+  <tr id='post1strow0'><td id='postcontainer0'>
+    <span id='postdate0'>2026-12-13 10:00</span><h3 id='postsubject0'>回复自带小标题</h3>
+    <span id='postcontent0'>发言1</span>
+  </td></tr>
+  <tr id='post1strow1'><td id='postcontainer1'>
+    <span id='postdate1'>2026-12-13 11:00</span><h3 id='postsubject1'></h3>
+    <span id='postcontent1'>发言2</span>
+  </td></tr>
+</table>
+<script>
+commonui.postArg.proc( 0, $('postcontainer0'),$('postsubject0'),$('postcontent0'),null,null,null,null, null,null,701,0, null,'10002',1712159653,'0,0,0','10', '','','','',null,0 );
+commonui.postArg.proc( 1, $('postcontainer1'),$('postsubject1'),$('postcontent1'),null,null,null,null, null,null,702,0, null,'10002',1712159654,'0,0,0','10', '','','','',null,0 );
+</script>
+</body></html>
+''';
+      // 满页且 __PAGE[1] == 0：允许探测下一页；非主楼（pid != 0）即使 lou == 0 也不覆盖标题
+      final fullPage = TopicWebHtmlParser.parse(
+        zeroTotalHtml,
+        requestedPage: 1,
+        authorid: 10002,
+      );
+      expect(fullPage.maxPage, 2);
+      expect(fullPage.topic.subject, '搜索指定用户的发帖');
+
+      // 越界请求第 2 页被服务端回退到第 1 页：收敛回第 1 页，不保留空白第 2 页
+      final overflow = TopicWebHtmlParser.parse(
+        zeroTotalHtml,
+        requestedPage: 2,
+        authorid: 10002,
+      );
+      expect(overflow.replyList, isEmpty);
+      expect(overflow.maxPage, 1);
+
+      // 缺少 __PAGE[1] 但本页已满：同样保留下一页入口
+      final missingTotalHtml = zeroTotalHtml.replaceFirst(
+        '1:0,2:1,3:2',
+        '2:1,3:2',
+      );
+      final missingTotalFull = TopicWebHtmlParser.parse(
+        missingTotalHtml,
+        requestedPage: 1,
+        authorid: 10002,
+      );
+      expect(missingTotalFull.maxPage, 2);
+    });
   });
 }

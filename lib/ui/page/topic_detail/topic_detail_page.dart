@@ -77,9 +77,8 @@ class TopicDetailPage extends HookConsumerWidget {
 
     usePostFrameEffect(() {
       final detail = ref.read(topicDetailProvider(providerKey));
-      if (detail.topic != null) return;
 
-      // 详情状态会随页面释放，正文缓存则可能在重进时跳过首次刷新。
+      // 详情状态会随页面释放，正文缓存则可能在重进或切换到已缓存页时跳过刷新。
       final cached = ref.read(
         topicSinglePageProvider((
           tid: providerKey.tid,
@@ -88,12 +87,18 @@ class TopicDetailPage extends HookConsumerWidget {
         )),
       );
       if (cached.replyList.isEmpty) return;
-      notifier.updateMetadata(
-        maxPage: cached.maxPage,
-        maxFloor: cached.maxFloor,
-        topic: cached.topic,
-      );
-    }, [providerKey]);
+      if (detail.topic == null ||
+          (!detail.hasFreshMetadata && cached.maxPage > detail.maxPage)) {
+        notifier.updateMetadata(
+          maxPage: cached.maxPage,
+          maxFloor: cached.maxFloor > detail.maxFloor
+              ? cached.maxFloor
+              : detail.maxFloor,
+          topic: detail.topic ?? cached.topic,
+          fromCache: true,
+        );
+      }
+    }, [providerKey, state.currentPage]);
 
     final length = state.maxPage < 1 ? 1 : state.maxPage;
     final initialIndex = (state.currentPage - 1).clamp(0, length - 1);

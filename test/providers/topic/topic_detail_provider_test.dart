@@ -219,6 +219,34 @@ void main() {
     expect(container.read(provider).latestPageRefreshTick, 1);
   });
 
+  test('notifyReplyPublished in author view also notifies full view when on latest page', () {
+    final container = ProviderContainer();
+    const fullKey = (tid: 42, authorid: null);
+    const authorKey = (tid: 42, authorid: 99);
+    final fullProvider = topicDetailProvider(fullKey);
+    final authorProvider = topicDetailProvider(authorKey);
+    final authorSub = container.listen(authorProvider, (_, _) {});
+    addTearDown(() {
+      authorSub.close();
+      container.dispose();
+    });
+
+    // 全帖未挂载时，只看他发帖不会影响未挂载的全帖状态；挂载且处于末页时同步刷新
+    container.read(authorProvider.notifier).notifyReplyPublished();
+    expect(container.read(authorProvider).latestPageRefreshTick, 1);
+
+    final fullSub = container.listen(fullProvider, (_, _) {});
+    addTearDown(fullSub.close);
+    expect(container.read(fullProvider).latestPageRefreshTick, 0);
+    container
+        .read(fullProvider.notifier)
+        .updateMetadata(maxPage: 3, maxFloor: 50, topic: null);
+    container.read(fullProvider.notifier).setCurrentPage(3);
+
+    container.read(authorProvider.notifier).notifyReplyPublished();
+    expect(container.read(fullProvider).latestPageRefreshTick, 1);
+  });
+
   test('markKnownFavourited initializes unknown state without overriding manual toggle', () async {
     final repository = _FakeFavouriteRepository();
     final container = ProviderContainer(

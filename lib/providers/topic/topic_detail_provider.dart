@@ -83,6 +83,23 @@ final topicFavouriteProvider = NotifierProvider.autoDispose
       TopicFavouriteNotifier.new,
     );
 
+/// 按 `tid` 共享的回帖成功计数，供同一帖子的全帖与「只看他」视图共同监听。
+class TopicReplyPublishedNotifier extends Notifier<int> {
+  TopicReplyPublishedNotifier(this.tid);
+
+  final int tid;
+
+  @override
+  int build() => 0;
+
+  void notifyPublished() => state++;
+}
+
+final topicReplyPublishedTickProvider = NotifierProvider.autoDispose
+    .family<TopicReplyPublishedNotifier, int, int>(
+      TopicReplyPublishedNotifier.new,
+    );
+
 class TopicDetailState {
   final int currentPage;
   final int maxPage;
@@ -92,12 +109,16 @@ class TopicDetailState {
   /// 回帖成功且处于最后一页时递增，通知当前页自动刷新
   final int latestPageRefreshTick;
 
+  /// 当前会话是否已经通过真实网络刷新更新过分页元数据
+  final bool hasFreshMetadata;
+
   const TopicDetailState({
     this.currentPage = 1,
     this.maxPage = 1,
     this.maxFloor = 1,
     this.topic,
     this.latestPageRefreshTick = 0,
+    this.hasFreshMetadata = false,
   });
 
   String? get subject => topic?.subject;
@@ -108,6 +129,7 @@ class TopicDetailState {
     int? maxFloor,
     Topic? topic,
     int? latestPageRefreshTick,
+    bool? hasFreshMetadata,
   }) {
     return TopicDetailState(
       currentPage: currentPage ?? this.currentPage,
@@ -116,6 +138,7 @@ class TopicDetailState {
       topic: topic ?? this.topic,
       latestPageRefreshTick:
           latestPageRefreshTick ?? this.latestPageRefreshTick,
+      hasFreshMetadata: hasFreshMetadata ?? this.hasFreshMetadata,
     );
   }
 }
@@ -126,12 +149,24 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
   final TopicDetailKey key;
 
   @override
-  TopicDetailState build() => const TopicDetailState();
+  TopicDetailState build() {
+    ref.listen<int>(topicReplyPublishedTickProvider(key.tid), (previous, next) {
+      if (previous != null &&
+          next != previous &&
+          state.currentPage >= state.maxPage) {
+        state = state.copyWith(
+          latestPageRefreshTick: state.latestPageRefreshTick + 1,
+        );
+      }
+    });
+    return const TopicDetailState();
+  }
 
   void updateMetadata({
     required int maxPage,
     required int maxFloor,
     required Topic? topic,
+    bool fromCache = false,
   }) {
     final safeMaxPage = maxPage < 1 ? 1 : maxPage;
     var safeCurrentPage = state.currentPage;
@@ -145,6 +180,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
       maxFloor: maxFloor,
       currentPage: safeCurrentPage,
       topic: topic,
+      hasFreshMetadata: fromCache ? state.hasFreshMetadata : true,
     );
   }
 
@@ -157,13 +193,11 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     state = state.copyWith(currentPage: safeCurrentPage);
   }
 
-  /// 回帖成功后调用：仅当当前正处于最后一页（最新一页）时触发该页自动刷新。
+  /// 回帖成功后调用：通知同帖子下当前正处于最后一页的详情视图自动刷新。
   void notifyReplyPublished() {
-    if (state.currentPage >= state.maxPage) {
-      state = state.copyWith(
-        latestPageRefreshTick: state.latestPageRefreshTick + 1,
-      );
-    }
+    ref
+        .read(topicReplyPublishedTickProvider(key.tid).notifier)
+        .notifyPublished();
   }
 }
 

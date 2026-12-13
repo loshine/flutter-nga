@@ -367,4 +367,56 @@ void main() {
       expect(container.read(topicDetailProvider(fullKey)).maxPage, 50);
     },
   );
+
+  testWidgets(
+    'reopening cached pages restores higher maxPage when navigating to later cached page',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: 99);
+      const page2Key = (tid: 2, page: 2, authorid: 99);
+      container
+          .read(topicSinglePageProvider(page1Key).notifier)
+          .state = TopicSinglePageState(
+        maxPage: 2,
+        maxFloor: 40,
+        topic: const Topic(tid: 2, subject: '原帖标题'),
+        replyList: [
+          Reply.fromJson({'tid': 2, 'pid': 1, 'lou': 0, 'postdate': '12:00'}),
+        ],
+      );
+      container
+          .read(topicSinglePageProvider(page2Key).notifier)
+          .state = TopicSinglePageState(
+        maxPage: 3,
+        maxFloor: 60,
+        topic: const Topic(tid: 2, subject: '原帖标题'),
+        replyList: [
+          Reply.fromJson({'tid': 2, 'pid': 2, 'lou': 20, 'postdate': '12:01'}),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(2, 10, subject: '原帖标题', authorid: 99),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1/2'), findsOneWidget);
+
+      // 翻到已缓存的第 2 页，应恢复其保存的 maxPage=3，保留继续翻到第 3 页的能力
+      await tester.tap(find.byTooltip('下一页'));
+      await tester.pumpAndSettle();
+      expect(find.text('2/3'), findsOneWidget);
+    },
+  );
 }
