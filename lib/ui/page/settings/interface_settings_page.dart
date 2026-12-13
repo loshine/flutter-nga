@@ -1,4 +1,3 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart'
+    show TopicAuthorBadge;
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
@@ -522,21 +523,7 @@ class _TypographyPreviewCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: colorScheme.primary),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            '楼主',
-                            style: TextStyle(
-                              color: colorScheme.primary,
-                              fontSize: Dimen.labelSmall,
-                              height: 1.35,
-                            ),
-                          ),
-                        ),
+                        const TopicAuthorBadge(),
                       ],
                     ),
                     Text(
@@ -561,7 +548,7 @@ class _TypographyPreviewCard extends StatelessWidget {
                 )
               else
                 Icon(
-                  isApple ? AppIcons.more(context) : Icons.more_vert,
+                  AppIcons.more(context),
                   size: 18,
                   color: colorScheme.onSurfaceVariant,
                 ),
@@ -622,9 +609,7 @@ class _TypographyPreviewCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      isApple
-                          ? CupertinoIcons.hand_thumbsup
-                          : Icons.thumb_up_outlined,
+                      AppIcons.thumbUp(context),
                       size: 13,
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -637,9 +622,7 @@ class _TypographyPreviewCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Icon(
-                      isApple
-                          ? CupertinoIcons.hand_thumbsdown
-                          : Icons.thumb_down_outlined,
+                      AppIcons.thumbDown(context),
                       size: 13,
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -1023,151 +1006,22 @@ class _TimePatternSelectionSheet extends ConsumerWidget {
       interfaceSettingsProvider.select((s) => s.timeDisplayConfig),
     );
     final notifier = ref.read(interfaceSettingsProvider.notifier);
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
     final sample = DateTime.now();
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
-              '选择时间格式',
-              textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style: (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                  ?.copyWith(
-                    color: colorScheme.onSurface,
-                    fontWeight: isApple ? FontWeight.w600 : null,
-                  ),
-            ),
+    return M3SelectionSheet(
+      title: '选择时间格式',
+      children: [
+        for (final pattern in TimeDisplayPattern.values)
+          M3SelectionOptionTile(
+            title: pattern.label,
+            subtitle: timeConfig.exampleForPattern(pattern, sample: sample),
+            selected: timeConfig.pattern == pattern,
+            onTap: () {
+              notifier.setTimeDisplayPattern(pattern);
+              Navigator.of(context).pop();
+            },
           ),
-          const SizedBox(height: 12),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final pattern in TimeDisplayPattern.values)
-                    _TimePatternOption(
-                      label: pattern.label,
-                      example: timeConfig.exampleForPattern(
-                        pattern,
-                        sample: sample,
-                      ),
-                      selected: timeConfig.pattern == pattern,
-                      onTap: () {
-                        notifier.setTimeDisplayPattern(pattern);
-                        Navigator.of(context).pop();
-                      },
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('关闭'),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TimePatternOption extends StatelessWidget {
-  const _TimePatternOption({
-    required this.label,
-    required this.example,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final String example;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: selected
-            ? (isApple
-                  ? colorScheme.primary.withValues(alpha: 0.12)
-                  : colorScheme.secondaryContainer)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(Dimen.radiusM),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: textTheme.bodyLarge?.copyWith(
-                          fontSize: isApple ? 15 : null,
-                          fontWeight: isApple && selected
-                              ? FontWeight.w600
-                              : null,
-                          color: selected
-                              ? (isApple
-                                    ? colorScheme.primary
-                                    : colorScheme.onSecondaryContainer)
-                              : colorScheme.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        example,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: selected && !isApple
-                              ? colorScheme.onSecondaryContainer.withValues(
-                                  alpha: 0.8,
-                                )
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (selected)
-                  Icon(
-                    AppIcons.check(context),
-                    size: isApple ? 18 : 24,
-                    color: isApple
-                        ? colorScheme.primary
-                        : colorScheme.onSecondaryContainer,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      ],
     );
   }
 }

@@ -258,7 +258,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                               ),
                               if (widget.isTopicAuthor) ...[
                                 const SizedBox(width: 6),
-                                _TopicAuthorBadge(),
+                                const TopicAuthorBadge(),
                               ],
                             ],
                           ),
@@ -320,44 +320,18 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                     ),
                                   ),
                                 ),
-                              Builder(
-                                builder: (btnContext) => IconButton(
-                                  tooltip: '楼层操作',
-                                  icon: Icon(
-                                    AppIcons.more(context),
-                                    size: context.isMacDesktopAppleStyle
-                                        ? 16
-                                        : 20,
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                  onPressed: () {
-                                    final box =
-                                        btnContext.findRenderObject()
-                                            as RenderBox?;
-                                    final pos = box?.localToGlobal(
-                                      Offset(box.size.width, box.size.height),
-                                    );
-                                    _openAppleFloorMenu(
-                                      context,
-                                      globalPosition: pos,
-                                    );
-                                  },
-                                ),
+                              _buildFloorMenuButton(
+                                context,
+                                appleCompactSize: 20,
+                                materialIcon: const Icon(Icons.more_vert),
                               ),
                             ],
                           )
                         else
-                          PopupMenuButton<ReplyMenuAction>(
-                            tooltip: '楼层操作',
-                            icon: const Icon(Icons.more_vert),
-                            onSelected: _onMenuSelected,
-                            itemBuilder: (BuildContext context) => [
-                              for (final action in _actions)
-                                PopupMenuItem<ReplyMenuAction>(
-                                  value: action,
-                                  child: Text(action.label),
-                                ),
-                            ],
+                          _buildFloorMenuButton(
+                            context,
+                            appleCompactSize: 20,
+                            materialIcon: const Icon(Icons.more_vert),
                           ),
                       ],
                     ),
@@ -497,7 +471,9 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
             width: double.infinity,
             child: Padding(
               padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Column(children: _getCommentListWidgets(visibleComments)),
+              child: Column(
+                children: _getCommentListWidgets(visibleComments, timeConfig),
+              ),
             ),
           ),
         Offstage(
@@ -551,13 +527,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                     children: <Widget>[
                       _reactionButton(
                         tooltip: "点赞",
-                        icon: context.isAppleStyle
-                            ? (isLiked
-                                  ? CupertinoIcons.hand_thumbsup_fill
-                                  : CupertinoIcons.hand_thumbsup)
-                            : (isLiked
-                                  ? Icons.thumb_up
-                                  : Icons.thumb_up_outlined),
+                        icon: AppIcons.thumbUp(context, filled: isLiked),
                         color: isLiked ? thumbFgActive : thumbFgInactive,
                         onPressed: _toggleLike,
                       ),
@@ -571,13 +541,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                       ),
                       _reactionButton(
                         tooltip: "点踩",
-                        icon: context.isAppleStyle
-                            ? (isDisliked
-                                  ? CupertinoIcons.hand_thumbsdown_fill
-                                  : CupertinoIcons.hand_thumbsdown)
-                            : (isDisliked
-                                  ? Icons.thumb_down
-                                  : Icons.thumb_down_outlined),
+                        icon: AppIcons.thumbDown(context, filled: isDisliked),
                         color: isDisliked ? thumbFgActive : thumbFgInactive,
                         onPressed: _toggleDislike,
                       ),
@@ -600,42 +564,15 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                         ),
                         onPressed: () => _onMenuSelected(ReplyMenuAction.reply),
                       ),
-                    if (context.isAppleStyle)
-                      Builder(
-                        builder: (btnContext) => IconButton(
-                          tooltip: '楼层操作',
-                          icon: Icon(
-                            AppIcons.more(context),
-                            size: context.isMacDesktopAppleStyle ? 16 : 18,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          onPressed: () {
-                            final box =
-                                btnContext.findRenderObject() as RenderBox?;
-                            final pos = box?.localToGlobal(
-                              Offset(box.size.width, box.size.height),
-                            );
-                            _openAppleFloorMenu(context, globalPosition: pos);
-                          },
-                        ),
-                      )
-                    else
-                      PopupMenuButton<ReplyMenuAction>(
-                        tooltip: '楼层操作',
-                        icon: Icon(
-                          Icons.more_horiz,
-                          size: 18,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        onSelected: _onMenuSelected,
-                        itemBuilder: (BuildContext context) => [
-                          for (final action in _actions)
-                            PopupMenuItem<ReplyMenuAction>(
-                              value: action,
-                              child: Text(action.label),
-                            ),
-                        ],
+                    _buildFloorMenuButton(
+                      context,
+                      appleCompactSize: 18,
+                      materialIcon: Icon(
+                        Icons.more_horiz,
+                        size: 18,
+                        color: colorScheme.onSurfaceVariant,
                       ),
+                    ),
                   ],
                 )
               else if (postDateText.isNotEmpty)
@@ -655,22 +592,63 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       ],
     );
 
-    final wrapped = context.isMacDesktopAppleStyle
-        ? MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onSecondaryTapDown: (d) => _openAppleFloorMenu(
-                context,
-                globalPosition: d.globalPosition,
-              ),
-              child: floor,
-            ),
-          )
-        : floor;
+    Widget wrapped = floor;
+    if (context.isMacDesktopAppleStyle) {
+      wrapped = GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onSecondaryTapDown: (d) =>
+            _openAppleFloorMenu(context, globalPosition: d.globalPosition),
+        child: wrapped,
+      );
+      if (!showBottomActions) {
+        wrapped = MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: wrapped,
+        );
+      }
+    }
 
     return BlockedContent(mode: widget.blockMode, child: wrapped);
+  }
+
+  Widget _buildFloorMenuButton(
+    BuildContext context, {
+    required double appleCompactSize,
+    required Widget materialIcon,
+  }) {
+    if (context.isAppleStyle) {
+      final colorScheme = Theme.of(context).colorScheme;
+      return Builder(
+        builder: (btnContext) => IconButton(
+          tooltip: '楼层操作',
+          icon: Icon(
+            AppIcons.more(context),
+            size: context.isMacDesktopAppleStyle ? 16 : appleCompactSize,
+            color: colorScheme.onSurfaceVariant,
+          ),
+          onPressed: () {
+            final box = btnContext.findRenderObject() as RenderBox?;
+            final pos = box?.localToGlobal(
+              Offset(box.size.width, box.size.height),
+            );
+            _openAppleFloorMenu(context, globalPosition: pos);
+          },
+        ),
+      );
+    }
+    return PopupMenuButton<ReplyMenuAction>(
+      tooltip: '楼层操作',
+      icon: materialIcon,
+      onSelected: _onMenuSelected,
+      itemBuilder: (BuildContext context) => [
+        for (final action in _actions)
+          PopupMenuItem<ReplyMenuAction>(
+            value: action,
+            child: Text(action.label),
+          ),
+      ],
+    );
   }
 
   /// 隐藏模式的评论直接移除，其余评论连同各自的屏蔽模式一起返回
@@ -768,7 +746,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     }
   }
 
-  Future<void> _openPostEditor(PostAction action) async {
+  Future<void> _openPostEditor(PostAction action, {Object? extra}) async {
     final replyTid = _effectiveTid;
     if (replyTid == null || !_hasExplicitPostTarget) return;
     final replyFid = _effectiveFid;
@@ -782,34 +760,23 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         if (replyFid != null && replyFid != 0) 'fid': '$replyFid',
         if (replyPid != null && replyPid > 0) 'pid': '$replyPid',
       },
+      extra: extra,
     );
   }
 
   Future<void> _openPartialQuote(String selectedText) async {
     final replyTid = _effectiveTid;
     if (replyTid == null || !_hasExplicitPostTarget) return;
-    final replyFid = _effectiveFid;
-    final replyPid = widget.reply.pid;
     final quoteUbb = buildPartialQuoteUbb(
       selectedText: selectedText,
       tid: replyTid,
-      pid: replyPid,
+      pid: widget.reply.pid,
       isMainFloor: _isMainFloor,
       uid: widget.user?.uid,
       username: widget.user?.username,
       postDate: widget.reply.postDate,
     );
-    await Routes.navigateTo(
-      context,
-      Routes.TOPIC_PUBLISH,
-      queryParams: {
-        'action': PostAction.quote.value,
-        'tid': '$replyTid',
-        if (replyFid != null && replyFid != 0) 'fid': '$replyFid',
-        if (replyPid != null && replyPid > 0) 'pid': '$replyPid',
-      },
-      extra: quoteUbb,
-    );
+    await _openPostEditor(PostAction.quote, extra: quoteUbb);
   }
 
   void _onMenuSelected(ReplyMenuAction action) {
@@ -907,7 +874,10 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     }
   }
 
-  List<Container> _getCommentListWidgets(List<(Reply, BlockMode?)> comments) {
+  List<Container> _getCommentListWidgets(
+    List<(Reply, BlockMode?)> comments,
+    TimeDisplayConfig timeConfig,
+  ) {
     final colorScheme = Theme.of(context).colorScheme;
     return [
       Container(
@@ -962,6 +932,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                   textDecoration: mode == BlockMode.DELETE_LINE
                       ? TextDecoration.lineThrough
                       : null,
+                  timeConfig: timeConfig,
                 ),
               ),
             ],
@@ -1093,7 +1064,9 @@ class AttachmentPlaceholder extends StatelessWidget {
 }
 
 /// 楼主标记：主题色描边小标签
-class _TopicAuthorBadge extends StatelessWidget {
+class TopicAuthorBadge extends StatelessWidget {
+  const TopicAuthorBadge({super.key});
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;

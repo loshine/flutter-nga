@@ -31,7 +31,11 @@ class NgaHtmlContentWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final interfaceState = ref.watch(interfaceSettingsProvider);
+    final (contentSizeMultiple, lineHeight) = ref.watch(
+      interfaceSettingsProvider.select(
+        (s) => (s.contentSizeMultiple, s.lineHeight),
+      ),
+    );
     return NgaHtml(
       NgaContentParser.parse(
         content,
@@ -42,8 +46,8 @@ class NgaHtmlContentWidget extends ConsumerWidget {
         quoteBodyByPid: quoteBodyByPid,
       ),
       textStyle: TextStyle(
-        fontSize: Dimen.bodyMedium * interfaceState.contentSizeMultiple,
-        height: interfaceState.lineHeight.size,
+        fontSize: Dimen.bodyMedium * contentSizeMultiple,
+        height: lineHeight.size,
         color: Theme.of(context).textTheme.bodyLarge?.color,
         decoration: textDecoration,
       ),

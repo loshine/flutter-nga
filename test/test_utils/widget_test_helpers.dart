@@ -3,7 +3,18 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/utils/topic_misc.dart';
+
+/// 固定返回初始状态的 [InterfaceSettingsNotifier] 测试替身，避免依赖本地偏好存储。
+class FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
+  FixedInterfaceSettingsNotifier(this._initial);
+
+  final InterfaceSettingsState _initial;
+
+  @override
+  InterfaceSettingsState build() => _initial;
+}
 
 /// 步进推进若干帧，用于存在持续动画（如 EasyRefresh）而无法使用 `pumpAndSettle` 的页面测试。
 Future<void> settleFrames(

@@ -6,14 +6,19 @@ import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/ui/page/forum_group/forum_category_page.dart';
 
 void main() {
-  Future<void> pumpPage(WidgetTester tester, ForumCategory category) {
-    return tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(body: ForumCategoryPage(category: category)),
-        ),
-      ),
-    );
+  Future<void> pumpPage(
+    WidgetTester tester,
+    ForumCategory category, {
+    TextScaler? textScaler,
+  }) {
+    Widget home = Scaffold(body: ForumCategoryPage(category: category));
+    if (textScaler != null) {
+      home = MediaQuery(
+        data: MediaQueryData(textScaler: textScaler),
+        child: home,
+      );
+    }
+    return tester.pumpWidget(ProviderScope(child: MaterialApp(home: home)));
   }
 
   testWidgets('tapping a group header collapses and expands its forums', (
@@ -140,25 +145,16 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
-            child: const Scaffold(
-              body: ForumCategoryPage(
-                category: ForumCategory('trad', '传统游戏', [
-                  ForumGroup('传统游戏', [
-                    Forum(1, '一只IT喵的自我修养'),
-                    Forum(2, '英雄联盟 Let\'s Gank'),
-                    Forum(3, '消费电子 IT新闻'),
-                  ]),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ),
+    await pumpPage(
+      tester,
+      const ForumCategory('trad', '传统游戏', [
+        ForumGroup('传统游戏', [
+          Forum(1, '一只IT喵的自我修养'),
+          Forum(2, '英雄联盟 Let\'s Gank'),
+          Forum(3, '消费电子 IT新闻'),
+        ]),
+      ]),
+      textScaler: const TextScaler.linear(1.5),
     );
     await tester.pumpAndSettle();
 

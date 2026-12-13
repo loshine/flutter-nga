@@ -11,6 +11,8 @@ import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
 
+import '../../../test_utils/widget_test_helpers.dart';
+
 class _PendingTopicSinglePageNotifier extends TopicSinglePageNotifier {
   _PendingTopicSinglePageNotifier(super.key, this.completer, this.started);
 
@@ -1112,7 +1114,7 @@ void main() {
         overrides: [
           topicSinglePageProvider.overrideWith2(harness.createNotifier),
           interfaceSettingsProvider.overrideWith(
-            () => _FixedInterfaceSettingsNotifier(
+            () => FixedInterfaceSettingsNotifier(
               const InterfaceSettingsState(swipePageTurnEnabled: false),
             ),
           ),
@@ -1166,7 +1168,7 @@ void main() {
         overrides: [
           topicSinglePageProvider.overrideWith2(harness.createNotifier),
           interfaceSettingsProvider.overrideWith(
-            () => _FixedInterfaceSettingsNotifier(
+            () => FixedInterfaceSettingsNotifier(
               const InterfaceSettingsState(swipePageTurnEnabled: true),
             ),
           ),
@@ -1190,14 +1192,6 @@ void main() {
       );
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });
-}
-
-class _FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
-  _FixedInterfaceSettingsNotifier(this._initial);
-  final InterfaceSettingsState _initial;
-
-  @override
-  InterfaceSettingsState build() => _initial;
 }
 
 class _QueuedTopicSinglePageNotifier extends TopicSinglePageNotifier {

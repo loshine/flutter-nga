@@ -27,7 +27,11 @@ class NgaHtmlCommentWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final interfaceState = ref.watch(interfaceSettingsProvider);
+    final (contentSizeMultiple, lineHeight) = ref.watch(
+      interfaceSettingsProvider.select(
+        (s) => (s.contentSizeMultiple, s.lineHeight),
+      ),
+    );
     return NgaHtml(
       NgaContentParser.parseComment(
         content,
@@ -38,8 +42,8 @@ class NgaHtmlCommentWidget extends ConsumerWidget {
       ),
       decorateBlocks: false,
       textStyle: TextStyle(
-        fontSize: Dimen.bodyMedium * interfaceState.contentSizeMultiple,
-        height: interfaceState.lineHeight.size,
+        fontSize: Dimen.bodyMedium * contentSizeMultiple,
+        height: lineHeight.size,
         color: Theme.of(context).textTheme.bodyLarge?.color,
         decoration: textDecoration,
       ),

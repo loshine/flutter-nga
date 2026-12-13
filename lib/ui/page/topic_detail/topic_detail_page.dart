@@ -135,6 +135,8 @@ class TopicDetailPage extends HookConsumerWidget {
       if (animation == null) return null;
 
       void onScrollOffset() {
+        // 忽略代码触发的 animateTo 跳转动画，避免跨多页跳转时误挂载并请求未访问的邻页。
+        if (tabController.indexIsChanging) return;
         final value = animation.value;
         final current = tabController.index;
         int? target;
@@ -159,22 +161,13 @@ class TopicDetailPage extends HookConsumerWidget {
     );
 
     void goToPage(int target) {
-      if (target < 0 || target >= tabController.length) return;
-      if (!visitedPages.value.contains(target)) {
-        visitedPages.value = {...visitedPages.value, target};
-      }
-      // 立即同步目标页码，避免 300ms 动画期间 maxPage 扩页重建 TabController 时弹回旧页。
-      notifier.setCurrentPage(target + 1);
-      tabController.animateTo(target);
-    }
-
-    void jumpToPage(int targetPage) {
       final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
       final safeMax = latestMax < 1 ? 1 : latestMax;
-      final target = (targetPage - 1).clamp(0, safeMax - 1).toInt();
+      if (target < 0 || target >= safeMax) return;
       if (!visitedPages.value.contains(target)) {
         visitedPages.value = {...visitedPages.value, target};
       }
+      // 立即同步目标页码，避免 300ms 动画期间或同帧 maxPage 扩页重建 TabController 时弹回旧页。
       notifier.setCurrentPage(target + 1);
       if (target < tabController.length) {
         tabController.animateTo(target);
@@ -201,7 +194,7 @@ class TopicDetailPage extends HookConsumerWidget {
             page: i + 1,
             authorid: authorid,
             onJumpToFloor: jumpToFloor,
-            onJumpToPage: jumpToPage,
+            onJumpToPage: (targetPage) => goToPage(targetPage - 1),
           )
         else
           const SizedBox.shrink(),

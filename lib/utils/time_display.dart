@@ -66,10 +66,14 @@ enum TimeDisplayPattern {
     return dateTimeDash;
   }
 
+  static final Map<String, DateFormat> _formatters = {};
+
   /// 按是否包含年份格式化 [date]。
   String format(DateTime date, {required bool includeYear}) {
     final pattern = includeYear ? patternWithYear : patternWithoutYear;
-    return DateFormat(pattern).format(date);
+    return _formatters
+        .putIfAbsent(pattern, () => DateFormat(pattern))
+        .format(date);
   }
 }
 
@@ -135,32 +139,23 @@ class TimeDisplayConfig {
   int get hashCode => Object.hash(mode, pattern, showCurrentYear);
 }
 
-final _ngaDateTimeWithSecondsRegex = RegExp(
-  r'^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$',
+final _ngaPostDateRegex = RegExp(
+  r'^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$',
 );
-final _ngaDateOnlyRegex = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$');
 
 /// 解析 NGA 接口常见的日期时间文本（如 `2026-12-13 22:03`）。
 DateTime? parseNgaPostDateString(String? raw) {
   final text = raw?.trim() ?? '';
   if (text.isEmpty) return null;
-  final dtMatch = _ngaDateTimeWithSecondsRegex.firstMatch(text);
-  if (dtMatch != null) {
+  final match = _ngaPostDateRegex.firstMatch(text);
+  if (match != null) {
     return DateTime(
-      int.parse(dtMatch.group(1)!),
-      int.parse(dtMatch.group(2)!),
-      int.parse(dtMatch.group(3)!),
-      int.parse(dtMatch.group(4)!),
-      int.parse(dtMatch.group(5)!),
-      int.tryParse(dtMatch.group(6) ?? '') ?? 0,
-    );
-  }
-  final dMatch = _ngaDateOnlyRegex.firstMatch(text);
-  if (dMatch != null) {
-    return DateTime(
-      int.parse(dMatch.group(1)!),
-      int.parse(dMatch.group(2)!),
-      int.parse(dMatch.group(3)!),
+      int.parse(match.group(1)!),
+      int.parse(match.group(2)!),
+      int.parse(match.group(3)!),
+      int.tryParse(match.group(4) ?? '') ?? 0,
+      int.tryParse(match.group(5) ?? '') ?? 0,
+      int.tryParse(match.group(6) ?? '') ?? 0,
     );
   }
   return DateTime.tryParse(text);

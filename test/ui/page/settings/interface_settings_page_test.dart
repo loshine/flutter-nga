@@ -11,18 +11,26 @@ import 'package:flutter_nga/utils/time_display.dart';
 import '../../../test_utils/preferences.dart';
 
 void main() {
+  Future<void> pumpSettingsPage(
+    WidgetTester tester, {
+    ProviderContainer? container,
+  }) async {
+    final app = MaterialApp(
+      theme: ThemeBuilder.buildLightTheme(Colors.brown),
+      home: const InterfaceSettingsPage(),
+    );
+    await tester.pumpWidget(
+      container != null
+          ? UncontrolledProviderScope(container: container, child: app)
+          : ProviderScope(child: app),
+    );
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('界面设置页提供实时排版预览并随滑块变化', (tester) async {
     setUpTestPreferences();
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: const InterfaceSettingsPage(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpSettingsPage(tester);
 
     expect(find.text('实时预览'), findsOneWidget);
     final titleFinder = find.text('[讨论] 艾泽拉斯国家地理排版效果预览标题');
@@ -47,16 +55,7 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: const InterfaceSettingsPage(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpSettingsPage(tester, container: container);
 
     expect(
       container.read(interfaceSettingsProvider).replyBottomActionsEnabled,
@@ -98,15 +97,7 @@ void main() {
   testWidgets('macOS 桌面端隐藏左右滑动翻页开关', (tester) async {
     setUpTestPreferences();
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: const InterfaceSettingsPage(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpSettingsPage(tester);
 
     await tester.scrollUntilVisible(find.text('楼层底栏快捷操作'), 200);
     await tester.pumpAndSettle();
@@ -119,16 +110,7 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: const InterfaceSettingsPage(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpSettingsPage(tester, container: container);
 
     expect(
       container.read(interfaceSettingsProvider).timeDisplayConfig,
@@ -170,15 +152,7 @@ void main() {
   testWidgets('实时预览支持切换列表/详情并与楼层底栏设置联动', (tester) async {
     setUpTestPreferences();
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: const InterfaceSettingsPage(),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpSettingsPage(tester);
 
     // 初始展示列表预览
     expect(find.byKey(const ValueKey('preview_list')), findsOneWidget);

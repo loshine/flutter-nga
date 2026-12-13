@@ -24,15 +24,6 @@ const _anonymousReplier = '#anony_1234567890abcdef1234567890abcdef';
 const _samplePostDateSec = 1765400000;
 const _sampleLastPostSec = 1765548000;
 
-class _FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
-  _FixedInterfaceSettingsNotifier(this._initial);
-
-  final InterfaceSettingsState _initial;
-
-  @override
-  InterfaceSettingsState build() => _initial;
-}
-
 Future<void> _pumpTopicItem(
   WidgetTester tester, {
   TopicCardMetaLayout layout = TopicCardMetaLayout.defaultTwoLine,
@@ -51,7 +42,7 @@ Future<void> _pumpTopicItem(
       key: UniqueKey(),
       overrides: [
         interfaceSettingsProvider.overrideWith(
-          () => _FixedInterfaceSettingsNotifier(
+          () => FixedInterfaceSettingsNotifier(
             InterfaceSettingsState(
               topicCardMetaLayout: layout,
               titleSizeMultiple: titleScale,

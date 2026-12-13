@@ -1,20 +1,19 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
-import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_comment_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 
 /// 贴条评论项：紧凑 M3 风格，由外层容器提供背景与分割线
-class TopicReplyCommentItemWidget extends ConsumerWidget {
+class TopicReplyCommentItemWidget extends StatelessWidget {
   const TopicReplyCommentItemWidget(
     this.reply,
     this.user, {
     super.key,
     this.textDecoration,
+    this.timeConfig = TimeDisplayConfig.defaults,
   });
 
   final User? user;
@@ -23,13 +22,13 @@ class TopicReplyCommentItemWidget extends ConsumerWidget {
   /// 用户名与正文的文字装饰，用于屏蔽的删除线模式
   final TextDecoration? textDecoration;
 
+  /// 由父级楼层传入的时间展示配置，避免每条评论单独订阅设置 provider。
+  final TimeDisplayConfig timeConfig;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final timeConfig = ref.watch(
-      interfaceSettingsProvider.select((s) => s.timeDisplayConfig),
-    );
     final postDateText = formatReplyPostDate(
       timestampSeconds: reply.postDateTimestamp,
       fallbackText: reply.postDate,

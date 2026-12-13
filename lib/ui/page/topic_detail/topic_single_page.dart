@@ -19,8 +19,6 @@ import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 
-enum _ReloadSource { silent, pullDown, pullUp }
-
 class TopicSinglePage extends HookConsumerWidget {
   const TopicSinglePage({
     super.key,
@@ -50,12 +48,12 @@ class TopicSinglePage extends HookConsumerWidget {
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
-    final maxPage = ref.watch(
-      topicDetailProvider(detailProviderKey).select((s) => s.maxPage),
+    final isAtLastPage = ref.watch(
+      topicDetailProvider(detailProviderKey).select((s) => page >= s.maxPage),
     );
     final blockFilter = ref.watch(blockFilterProvider);
     final currentEditVersion = ref.read(topicReplyEditedTickProvider(tid));
-    final isLastPage = page >= maxPage && state.replyList.isNotEmpty;
+    final isLastPage = isAtLastPage && state.replyList.isNotEmpty;
     final isApple = context.isAppleStyle;
 
     // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
@@ -64,7 +62,36 @@ class TopicSinglePage extends HookConsumerWidget {
       cachedReplyList.value = state.replyList;
     }
 
-    Future<void> reloadData({required _ReloadSource source}) async {
+    Future<TopicSinglePageState?> refreshPage() async {
+      final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
+      try {
+        final next = await notifier.refresh();
+        if (!context.mounted) return null;
+        ref
+            .read(topicDetailProvider(detailProviderKey).notifier)
+            .syncFromPage(page, next);
+        loadStatus.succeed();
+        return next;
+      } catch (err) {
+        if (!context.mounted) return null;
+        final hasData = ref
+            .read(topicSinglePageProvider(providerKey))
+            .replyList
+            .isNotEmpty;
+        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
+        return null;
+      }
+    }
+
+    Future<void> handlePullDown() async {
+      final next = await refreshPage();
+      if (!context.mounted) return;
+      refreshController.finishRefresh(
+        next != null ? IndicatorResult.success : IndicatorResult.fail,
+      );
+    }
+
+    Future<void> handlePullUp() async {
       final previousState = ref.read(topicSinglePageProvider(providerKey));
       final previousCount = previousState.replyList.length;
       final previousLastPid = previousState.replyList.isEmpty
@@ -73,49 +100,23 @@ class TopicSinglePage extends HookConsumerWidget {
       final previousMaxPage = ref
           .read(topicDetailProvider(detailProviderKey))
           .maxPage;
-      final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
-      try {
-        final next = await notifier.refresh();
-        if (!context.mounted) return;
-
-        ref
-            .read(topicDetailProvider(detailProviderKey).notifier)
-            .syncFromPage(page, next);
-        loadStatus.succeed();
-        switch (source) {
-          case _ReloadSource.pullDown:
-            refreshController.finishRefresh();
-          case _ReloadSource.pullUp:
-            refreshController.finishLoad();
-            final hasNewOnCurrentPage =
-                next.replyList.length > previousCount ||
-                (next.replyList.isNotEmpty &&
-                    next.replyList.last.pid != previousLastPid);
-            final hasNewNextPage =
-                next.maxPage > page && next.maxPage > previousMaxPage;
-            if (!hasNewOnCurrentPage && hasNewNextPage) {
-              onJumpToPage?.call(page + 1);
-            } else if (hasNewOnCurrentPage && hasNewNextPage) {
-              AppToast.info('当前页已更新，第 ${page + 1} 页有更多新回复');
-            }
-          case _ReloadSource.silent:
-            break;
+      final next = await refreshPage();
+      if (!context.mounted) return;
+      if (next == null) {
+        refreshController.finishLoad(IndicatorResult.fail);
+        return;
+      }
+      refreshController.finishLoad();
+      if (next.maxPage > page && next.maxPage > previousMaxPage) {
+        final hasNewOnCurrentPage =
+            next.replyList.length > previousCount ||
+            (next.replyList.isNotEmpty &&
+                next.replyList.last.pid != previousLastPid);
+        if (hasNewOnCurrentPage) {
+          AppToast.info('当前页已更新，第 ${page + 1} 页有更多新回复');
+        } else {
+          onJumpToPage?.call(page + 1);
         }
-      } catch (err) {
-        if (!context.mounted) return;
-        switch (source) {
-          case _ReloadSource.pullDown:
-            refreshController.finishRefresh(IndicatorResult.fail);
-          case _ReloadSource.pullUp:
-            refreshController.finishLoad(IndicatorResult.fail);
-          case _ReloadSource.silent:
-            break;
-        }
-        final hasData = ref
-            .read(topicSinglePageProvider(providerKey))
-            .replyList
-            .isNotEmpty;
-        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       }
     }
 
@@ -134,7 +135,7 @@ class TopicSinglePage extends HookConsumerWidget {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
         if (page == detail.currentPage) {
           // 编辑后静默原地刷新，保留当前阅读滚动位置，避免 EasyRefresh 跳回顶部。
-          unawaited(reloadData(source: _ReloadSource.silent));
+          unawaited(refreshPage());
         }
       }
     });
@@ -158,10 +159,8 @@ class TopicSinglePage extends HookConsumerWidget {
               noMoreText: '暂无新回复',
               showMessage: false,
             ),
-      onRefresh: () => reloadData(source: _ReloadSource.pullDown),
-      onLoad: isLastPage
-          ? () => reloadData(source: _ReloadSource.pullUp)
-          : null,
+      onRefresh: handlePullDown,
+      onLoad: isLastPage ? handlePullUp : null,
       child: ListStatusSwitcher(
         status: loadStatus,
         isEmpty: state.replyList.isEmpty,

@@ -16,6 +16,8 @@ import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 
+import '../../../test_utils/widget_test_helpers.dart';
+
 class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
   final added = <String>[];
   int loadCalls = 0;
@@ -126,7 +128,7 @@ class _Harness {
           blocklistSettingsProvider.overrideWith(() => notifier),
           currentLoginUidProvider.overrideWith((_) async => currentLoginUid),
           interfaceSettingsProvider.overrideWith(
-            () => _FixedInterfaceSettingsNotifier(
+            () => FixedInterfaceSettingsNotifier(
               InterfaceSettingsState(
                 replyBottomActionsEnabled: replyBottomActionsEnabled,
                 timeDisplayConfig: timeDisplayConfig,
@@ -618,12 +620,4 @@ void main() {
       },
     );
   });
-}
-
-class _FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
-  _FixedInterfaceSettingsNotifier(this._initial);
-  final InterfaceSettingsState _initial;
-
-  @override
-  InterfaceSettingsState build() => _initial;
 }
