@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/providers/user/user_info_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
@@ -44,6 +46,13 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
     }, [widget.uid, widget.username]);
 
     final userInfo = ref.watch(userInfoProvider(query));
+    final currentUid = ref.watch(currentLoginUidProvider).asData?.value;
+    final targetUid = userInfo.uid;
+    final canSendMessage =
+        !userInfo.isLoading &&
+        targetUid != null &&
+        targetUid > 0 &&
+        currentUid != targetUid;
     final entryGroup = _EntryGroup(
       title: '发布',
       children: [
@@ -66,6 +75,18 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
 
     return AppScaffold(
       title: Text(userInfo.username ?? ""),
+      actions: [
+        if (canSendMessage)
+          IconButton(
+            tooltip: '发送短消息',
+            icon: Icon(AppIcons.mail(context)),
+            onPressed: () => Routes.navigateToWithParams(
+              context,
+              Routes.SEND_MESSAGE,
+              {'mid': '0', 'to': '$targetUid'},
+            ),
+          ),
+      ],
       // 应用栏保持全宽，其余内容在大屏下分左右两栏，中小屏居中收窄。
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -266,13 +287,19 @@ class _HeaderCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          userInfo.username ?? "",
-                          style: textTheme.titleMedium?.copyWith(
-                            color: colorScheme.onSurface,
-                            fontWeight: FontWeight.w600,
+                        if (!code_utils.isStringEmpty(userInfo.username))
+                          _buildCopyable(
+                            tooltip: '点击复制用户名',
+                            text: userInfo.username!,
+                            label: '用户名',
+                            child: Text(
+                              userInfo.username!,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: colorScheme.onSurface,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                        ),
                         const SizedBox(height: Dimen.spacingXS),
                         Wrap(
                           spacing: Dimen.spacingS,
@@ -281,12 +308,7 @@ class _HeaderCard extends StatelessWidget {
                           children: [
                             if (!code_utils.isStringEmpty(userInfo.group))
                               _GroupChip(label: userInfo.group!),
-                            Text(
-                              'UID: ${userInfo.uid ?? '-'}',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
+                            _buildUidWidget(context),
                           ],
                         ),
                       ],
@@ -324,6 +346,57 @@ class _HeaderCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _buildCopyable({
+    required String tooltip,
+    required String text,
+    required String label,
+    required Widget child,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () => _copyText(text, label),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _buildUidWidget(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final uidStyle = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: colorScheme.onSurfaceVariant);
+    final uid = userInfo.uid;
+    if (uid == null || uid <= 0) {
+      return Text('UID: -', style: uidStyle);
+    }
+    return _buildCopyable(
+      tooltip: '点击复制 UID',
+      text: '$uid',
+      label: 'UID',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('UID: $uid', style: uidStyle),
+            const SizedBox(width: 4),
+            Icon(
+              AppIcons.copy(context),
+              size: 13,
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copyText(String text, String label) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    AppToast.success('已复制$label');
   }
 
   String _formatFame(int? fame) {
