@@ -9,6 +9,7 @@ import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart'
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
+import 'package:flutter_nga/utils/time_display.dart';
 
 /// 可配置的帖子列表元信息行（支持两行默认样式及三行有序多选槽位，每槽最多 3 个控件），
 /// 供 [TopicListItemWidget]（Material / Apple）与界面设置实时预览卡片共用。
@@ -19,6 +20,7 @@ class TopicMetaRows extends StatelessWidget {
     required this.layout,
     required this.colorScheme,
     required this.textTheme,
+    this.timeConfig = TimeDisplayConfig.defaults,
     this.isApple = false,
     this.appleCompact = false,
     this.blockMode,
@@ -28,6 +30,7 @@ class TopicMetaRows extends StatelessWidget {
   final TopicCardMetaLayout layout;
   final ColorScheme colorScheme;
   final TextTheme textTheme;
+  final TimeDisplayConfig timeConfig;
   final bool isApple;
   final bool appleCompact;
   final BlockMode? blockMode;
@@ -202,7 +205,10 @@ class TopicMetaRows extends StatelessWidget {
     required bool alignEnd,
   }) {
     if (seconds == null) return null;
-    final dateText = code_utils.formatPostDate(seconds * 1000);
+    final dateText = code_utils.formatPostDate(
+      seconds * 1000,
+      config: timeConfig,
+    );
     if (dateText.isEmpty) return null;
     return _iconText(
       icon: isApple ? null : icon,

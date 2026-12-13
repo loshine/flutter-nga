@@ -2,9 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/page/settings/interface_settings_page.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+import 'package:flutter_nga/utils/time_display.dart';
 
 import '../../../test_utils/preferences.dart';
 
@@ -39,4 +41,168 @@ void main() {
       greaterThan(Dimen.titleMedium),
     );
   });
+
+  testWidgets('帖子详情设置开关持久化并恢复状态', (tester) async {
+    setUpTestPreferences();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: ThemeBuilder.buildLightTheme(Colors.brown),
+          home: const InterfaceSettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      container.read(interfaceSettingsProvider).replyBottomActionsEnabled,
+      isTrue,
+    );
+    expect(
+      container.read(interfaceSettingsProvider).swipePageTurnEnabled,
+      isFalse,
+    );
+
+    await tester.scrollUntilVisible(find.text('左右滑动翻页'), 200);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('楼层底栏快捷操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('左右滑动翻页'));
+    await tester.pumpAndSettle();
+
+    expect(
+      container.read(interfaceSettingsProvider).replyBottomActionsEnabled,
+      isFalse,
+    );
+    expect(
+      container.read(interfaceSettingsProvider).swipePageTurnEnabled,
+      isTrue,
+    );
+
+    // 新建容器模拟冷启动，确认从 SharedPreferencesWithCache 恢复。
+    final fresh = ProviderContainer();
+    addTearDown(fresh.dispose);
+    await fresh.read(interfaceSettingsProvider.notifier).init();
+    expect(
+      fresh.read(interfaceSettingsProvider).replyBottomActionsEnabled,
+      isFalse,
+    );
+    expect(fresh.read(interfaceSettingsProvider).swipePageTurnEnabled, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('macOS 桌面端隐藏左右滑动翻页开关', (tester) async {
+    setUpTestPreferences();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: ThemeBuilder.buildLightTheme(Colors.brown),
+          home: const InterfaceSettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('楼层底栏快捷操作'), 200);
+    await tester.pumpAndSettle();
+    expect(find.text('楼层底栏快捷操作'), findsOneWidget);
+    expect(find.text('左右滑动翻页'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('时间显示设置（社交/全部、格式、当年显示年份）持久化并恢复', (tester) async {
+    setUpTestPreferences();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: ThemeBuilder.buildLightTheme(Colors.brown),
+          home: const InterfaceSettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      container.read(interfaceSettingsProvider).timeDisplayConfig,
+      TimeDisplayConfig.defaults,
+    );
+
+    await tester.scrollUntilVisible(find.text('当年显示年份'), 200);
+    await tester.pumpAndSettle();
+
+    // 切换为「全部显示」
+    await tester.tap(find.text('全部显示'));
+    await tester.pumpAndSettle();
+    // 开启「当年显示年份」
+    await tester.tap(find.text('当年显示年份'));
+    await tester.pumpAndSettle();
+    // 打开「时间格式」弹窗选择「中文 + 时分」
+    await tester.tap(find.text('时间格式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('中文 + 时分'));
+    await tester.pumpAndSettle();
+
+    const expected = TimeDisplayConfig(
+      mode: TimeDisplayMode.absolute,
+      pattern: TimeDisplayPattern.dateTimeCn,
+      showCurrentYear: true,
+    );
+    expect(
+      container.read(interfaceSettingsProvider).timeDisplayConfig,
+      expected,
+    );
+
+    // 冷启动恢复验证
+    final fresh = ProviderContainer();
+    addTearDown(fresh.dispose);
+    await fresh.read(interfaceSettingsProvider.notifier).init();
+    expect(fresh.read(interfaceSettingsProvider).timeDisplayConfig, expected);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('实时预览支持切换列表/详情并与楼层底栏设置联动', (tester) async {
+    setUpTestPreferences();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: ThemeBuilder.buildLightTheme(Colors.brown),
+          home: const InterfaceSettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 初始展示列表预览
+    expect(find.byKey(const ValueKey('preview_list')), findsOneWidget);
+    expect(find.byKey(const ValueKey('preview_detail')), findsNothing);
+
+    // 手动切到详情预览
+    await tester.tap(find.text('详情'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('preview_detail')), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert), findsNothing);
+
+    // 切回列表预览后，点击下方「楼层底栏快捷操作」自动联动切回详情预览并变为经典样式
+    await tester.tap(find.text('列表'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('preview_list')), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('楼层底栏快捷操作'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('楼层底栏快捷操作'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('preview_detail')), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

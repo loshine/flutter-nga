@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'package:fast_gbk/fast_gbk.dart';
 import 'package:html_unescape/html_unescape.dart';
 import 'package:intl/intl.dart';
-import 'package:timeago/timeago.dart' as time_ago;
+
+import 'package:flutter_nga/utils/time_display.dart';
 
 final _htmlUnescape = HtmlUnescape();
 final _dateTimeFormat = DateFormat('yyyy-MM-dd HH:mm:ss');
-final _postDateFormat = DateFormat('yyyy-MM-dd');
 
 /// 解码 html 特殊字符
 String unescapeHtml(String? data) {
@@ -60,15 +60,14 @@ String formatDate(DateTime dateTime) {
   return _dateTimeFormat.format(dateTime);
 }
 
-/// 格式化贴子时间
-String formatPostDate(int time) {
+/// 格式化贴子时间（毫秒时间戳），按 [config] 统一遵循列表与详情页规则。
+String formatPostDate(
+  int time, {
+  TimeDisplayConfig config = TimeDisplayConfig.defaults,
+  DateTime? now,
+}) {
   final date = DateTime.fromMillisecondsSinceEpoch(time);
-  final nowDate = DateTime.now();
-  if (nowDate.difference(date).inDays > 2) {
-    return _postDateFormat.format(date);
-  } else {
-    return time_ago.format(date);
-  }
+  return config.formatDateTime(date, now: now);
 }
 
 /// fluro 传递中文参数前，先转换，fluro 不支持中文传递

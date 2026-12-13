@@ -12,6 +12,7 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_comment_item_widget.dart';
@@ -32,6 +33,7 @@ import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/parser/plain_text.dart';
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/time_display.dart';
 
 /// 楼层右上角菜单项
 enum ReplyMenuAction {
@@ -105,6 +107,9 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
 
   /// 点赞 / 点踩请求进行中，期间忽略重复点击。
   bool _reacting = false;
+
+  /// 正文 SelectionArea 当前选中的纯文本，用于划词「引用回复」。
+  String _selectedText = '';
 
   /// 匿名用户没有可访问的主页，也无法按用户名屏蔽。
   bool get _isAnonymous =>
@@ -200,6 +205,16 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         : null;
     final visibleComments = _visibleComments();
     final headerStats = replyHeaderStats(widget.user, widget.group);
+    final (showBottomActions, timeConfig) = ref.watch(
+      interfaceSettingsProvider.select(
+        (s) => (s.replyBottomActionsEnabled, s.timeDisplayConfig),
+      ),
+    );
+    final postDateText = formatReplyPostDate(
+      timestampSeconds: widget.reply.postDateTimestamp,
+      fallbackText: widget.reply.postDate,
+      config: timeConfig,
+    );
 
     final floor = Column(
       mainAxisSize: MainAxisSize.min,
@@ -216,7 +231,10 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
             ),
             Expanded(
               child: Padding(
-                padding: EdgeInsets.only(top: 4, right: 4),
+                padding: EdgeInsets.only(
+                  top: showBottomActions ? 14 : 4,
+                  right: showBottomActions ? 16 : 4,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -245,9 +263,18 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                             ],
                           ),
                         ),
-                        // Apple 风格：iOS 弹出原生 ActionSheet，macOS 悬停展示快捷引用/回复与紧凑菜单；
-                        // Material 风格：保留 48dp 触控区 PopupMenuButton。
-                        if (context.isAppleStyle)
+                        if (showBottomActions) ...[
+                          if (postDateText.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              postDateText,
+                              maxLines: 1,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ] else if (context.isAppleStyle)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -335,19 +362,24 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                       ],
                     ),
                     if (headerStats.isNotEmpty)
-                      Wrap(
-                        children: [
-                          for (final stat in headerStats)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 16),
-                              child: Text(
-                                stat,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: showBottomActions ? 4 : 0,
+                        ),
+                        child: Wrap(
+                          children: [
+                            for (final stat in headerStats)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 16),
+                                child: Text(
+                                  stat,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     if (widget.medalList?.isNotEmpty ?? false)
                       Padding(
@@ -360,42 +392,38 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
             ),
           ],
         ),
-        Row(
-          children: [
-            Padding(
-              padding: EdgeInsets.only(left: 16, bottom: 8),
-              child: Row(
-                children: [
-                  Text(
-                    "[${widget.reply.lou} 楼]",
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Row(
+            children: [
+              Text(
+                "[${widget.reply.lou} 楼]",
+                style: textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              // 评论楼层标识
+              if (widget.commentSource != null) ...[
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    "评论",
+                    style: textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSecondaryContainer,
                     ),
                   ),
-                  // 评论楼层标识
-                  if (widget.commentSource != null) ...[
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 0,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colorScheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        "评论",
-                        style: textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
+                ),
+              ],
+            ],
+          ),
         ),
         SizedBox(
           // 评论楼层隐藏"对主题发表了一条评论"占位标题
@@ -423,8 +451,35 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           width: double.infinity,
           child: Padding(
             padding: EdgeInsets.only(left: 16, right: 16),
-            // 长按选择、复制正文；链接、图片、折叠块等点击手势照常生效。
+            // 长按选择、复制正文或划词引用回复；链接、图片、折叠块等点击手势照常生效。
             child: SelectionArea(
+              onSelectionChanged: (selected) {
+                _selectedText = selected?.plainText ?? '';
+              },
+              contextMenuBuilder: (menuContext, selectableRegionState) {
+                final items = List<ContextMenuButtonItem>.from(
+                  selectableRegionState.contextMenuButtonItems,
+                );
+                final selected = _selectedText.trim();
+                if (selected.isNotEmpty &&
+                    _effectiveTid != null &&
+                    _hasExplicitPostTarget) {
+                  items.insert(
+                    0,
+                    ContextMenuButtonItem(
+                      label: '引用回复',
+                      onPressed: () {
+                        selectableRegionState.hideToolbar();
+                        _openPartialQuote(selected);
+                      },
+                    ),
+                  );
+                }
+                return AdaptiveTextSelectionToolbar.buttonItems(
+                  anchors: selectableRegionState.contextMenuAnchors,
+                  buttonItems: items,
+                );
+              },
               child: NgaHtmlContentWidget(
                 content: contentReply.content,
                 authorId: contentReply.authorId,
@@ -472,7 +527,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(8, 4, 16, 4),
+          padding: EdgeInsets.fromLTRB(8, 4, showBottomActions ? 4 : 16, 4),
           child: Row(
             children: [
               // 按钮保留 48dp 触控区，底色胶囊只画在图标与分数周围，外观保持紧凑。
@@ -531,12 +586,65 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                 ],
               ),
               const Spacer(),
-              Text(
-                widget.reply.postDate!,
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+              if (showBottomActions)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_effectiveTid != null && _hasExplicitPostTarget)
+                      IconButton(
+                        tooltip: '回复此楼',
+                        icon: Icon(
+                          AppIcons.reply(context),
+                          size: 16,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        onPressed: () => _onMenuSelected(ReplyMenuAction.reply),
+                      ),
+                    if (context.isAppleStyle)
+                      Builder(
+                        builder: (btnContext) => IconButton(
+                          tooltip: '楼层操作',
+                          icon: Icon(
+                            AppIcons.more(context),
+                            size: context.isMacDesktopAppleStyle ? 16 : 18,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          onPressed: () {
+                            final box =
+                                btnContext.findRenderObject() as RenderBox?;
+                            final pos = box?.localToGlobal(
+                              Offset(box.size.width, box.size.height),
+                            );
+                            _openAppleFloorMenu(context, globalPosition: pos);
+                          },
+                        ),
+                      )
+                    else
+                      PopupMenuButton<ReplyMenuAction>(
+                        tooltip: '楼层操作',
+                        icon: Icon(
+                          Icons.more_horiz,
+                          size: 18,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        onSelected: _onMenuSelected,
+                        itemBuilder: (BuildContext context) => [
+                          for (final action in _actions)
+                            PopupMenuItem<ReplyMenuAction>(
+                              value: action,
+                              child: Text(action.label),
+                            ),
+                        ],
+                      ),
+                  ],
+                )
+              else if (postDateText.isNotEmpty)
+                Text(
+                  postDateText,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -674,6 +782,33 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         if (replyFid != null && replyFid != 0) 'fid': '$replyFid',
         if (replyPid != null && replyPid > 0) 'pid': '$replyPid',
       },
+    );
+  }
+
+  Future<void> _openPartialQuote(String selectedText) async {
+    final replyTid = _effectiveTid;
+    if (replyTid == null || !_hasExplicitPostTarget) return;
+    final replyFid = _effectiveFid;
+    final replyPid = widget.reply.pid;
+    final quoteUbb = buildPartialQuoteUbb(
+      selectedText: selectedText,
+      tid: replyTid,
+      pid: replyPid,
+      isMainFloor: _isMainFloor,
+      uid: widget.user?.uid,
+      username: widget.user?.username,
+      postDate: widget.reply.postDate,
+    );
+    await Routes.navigateTo(
+      context,
+      Routes.TOPIC_PUBLISH,
+      queryParams: {
+        'action': PostAction.quote.value,
+        'tid': '$replyTid',
+        if (replyFid != null && replyFid != 0) 'fid': '$replyFid',
+        if (replyPid != null && replyPid > 0) 'pid': '$replyPid',
+      },
+      extra: quoteUbb,
     );
   }
 
@@ -904,6 +1039,34 @@ List<String> replyHeaderStats(User? user, Group? group) {
     if (user?.rvrc != null) '威望: ${user!.getShowReputation()}',
     if (user?.postNum != null) '发帖: ${user!.postNum}',
   ];
+}
+
+/// 按 NGA 标准引用格式拼装划词局部引用 UBB，与服务端 `preparePost` 格式一致。
+@visibleForTesting
+String buildPartialQuoteUbb({
+  required String selectedText,
+  required int tid,
+  int? pid,
+  required bool isMainFloor,
+  int? uid,
+  String? username,
+  String? postDate,
+}) {
+  final trimmed = selectedText.trim();
+  final target = !isMainFloor && pid != null && pid > 0
+      ? '[pid=$pid,$tid,1]Reply[/pid]'
+      : '[tid=$tid]Topic[/tid]';
+  final rawName = (username ?? '').trim();
+  final author =
+      uid != null &&
+          uid > 0 &&
+          rawName.isNotEmpty &&
+          !rawName.startsWith('#anony_')
+      ? '[uid=$uid]$rawName[/uid]'
+      : (rawName.isNotEmpty ? name_utils.getShowName(rawName) : '匿名用户');
+  final trimmedDate = (postDate ?? '').trim();
+  final datePart = trimmedDate.isNotEmpty ? ' ($trimmedDate)' : '';
+  return '[quote]$target [b]Post by $author$datePart:[/b]\n\n$trimmed[/quote]\n';
 }
 
 /// 附件缩略图的加载 / 失败占位：中性底色加图片图标。

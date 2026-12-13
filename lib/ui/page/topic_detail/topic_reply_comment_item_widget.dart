@@ -1,12 +1,15 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_comment_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
+import 'package:flutter_nga/utils/time_display.dart';
 
 /// 贴条评论项：紧凑 M3 风格，由外层容器提供背景与分割线
-class TopicReplyCommentItemWidget extends StatelessWidget {
+class TopicReplyCommentItemWidget extends ConsumerWidget {
   const TopicReplyCommentItemWidget(
     this.reply,
     this.user, {
@@ -21,9 +24,17 @@ class TopicReplyCommentItemWidget extends StatelessWidget {
   final TextDecoration? textDecoration;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final timeConfig = ref.watch(
+      interfaceSettingsProvider.select((s) => s.timeDisplayConfig),
+    );
+    final postDateText = formatReplyPostDate(
+      timestampSeconds: reply.postDateTimestamp,
+      fallbackText: reply.postDate,
+      config: timeConfig,
+    );
 
     return Padding(
       padding: const EdgeInsets.all(12),
@@ -48,7 +59,7 @@ class TopicReplyCommentItemWidget extends StatelessWidget {
                 ),
               ),
               Text(
-                reply.postDate ?? '',
+                postDateText,
                 style: textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),

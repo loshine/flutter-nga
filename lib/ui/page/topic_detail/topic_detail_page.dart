@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
@@ -118,6 +119,39 @@ class TopicDetailPage extends HookConsumerWidget {
       return () => tabController.removeListener(listener);
     }, [tabController]);
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
+    final swipeEnabled =
+        !isMacDesktop &&
+        ref.watch(
+          interfaceSettingsProvider.select((s) => s.swipePageTurnEnabled),
+        );
+
+    // 启用横滑翻页时，手指刚拖动出偏移即挂载目标相邻页，避免拖动过程中出现空白页。
+    useEffect(() {
+      if (!swipeEnabled) return null;
+      final animation = tabController.animation;
+      if (animation == null) return null;
+
+      void onScrollOffset() {
+        final value = animation.value;
+        final current = tabController.index;
+        int? target;
+        if (value > current + 0.01 && current + 1 < tabController.length) {
+          target = current + 1;
+        } else if (value < current - 0.01 && current - 1 >= 0) {
+          target = current - 1;
+        }
+        if (target != null && !visitedPages.value.contains(target)) {
+          visitedPages.value = {...visitedPages.value, target};
+        }
+      }
+
+      animation.addListener(onScrollOffset);
+      return () => animation.removeListener(onScrollOffset);
+    }, [tabController, swipeEnabled]);
+
     final displaySubject = TopicDetailState.resolveDisplaySubject(
       preferFallback: authorid != null,
       routeSubject: state.fallbackSubject ?? subject,
@@ -132,6 +166,19 @@ class TopicDetailPage extends HookConsumerWidget {
       // 立即同步目标页码，避免 300ms 动画期间 maxPage 扩页重建 TabController 时弹回旧页。
       notifier.setCurrentPage(target + 1);
       tabController.animateTo(target);
+    }
+
+    void jumpToPage(int targetPage) {
+      final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
+      final safeMax = latestMax < 1 ? 1 : latestMax;
+      final target = (targetPage - 1).clamp(0, safeMax - 1).toInt();
+      if (!visitedPages.value.contains(target)) {
+        visitedPages.value = {...visitedPages.value, target};
+      }
+      notifier.setCurrentPage(target + 1);
+      if (target < tabController.length) {
+        tabController.animateTo(target);
+      }
     }
 
     void jumpToFloor(int lou) {
@@ -154,6 +201,7 @@ class TopicDetailPage extends HookConsumerWidget {
             page: i + 1,
             authorid: authorid,
             onJumpToFloor: jumpToFloor,
+            onJumpToPage: jumpToPage,
           )
         else
           const SizedBox.shrink(),
@@ -161,9 +209,6 @@ class TopicDetailPage extends HookConsumerWidget {
 
     final hasPrevious = state.currentPage > 1;
     final hasNext = state.currentPage < state.maxPage;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isApple = context.isAppleStyle;
-    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     void openPageSelector() {
       TopicPageSelectDialog.show(
@@ -400,7 +445,9 @@ class TopicDetailPage extends HookConsumerWidget {
           ),
       ],
       body: TabBarView(
-        physics: const NeverScrollableScrollPhysics(),
+        physics: swipeEnabled
+            ? const PageScrollPhysics()
+            : const NeverScrollableScrollPhysics(),
         controller: tabController,
         children: widgets,
       ),

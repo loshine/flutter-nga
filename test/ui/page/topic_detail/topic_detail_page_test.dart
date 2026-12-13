@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
@@ -933,6 +934,270 @@ void main() {
       );
     },
   );
+
+  group('末页底部上拉刷新与可选左右滑动翻页', () {
+    testWidgets('仅末页挂载底部 onLoad 且关闭 infiniteOffset', (tester) async {
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      const page2Key = (tid: 2, page: 2, authorid: null);
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 2, maxFloor: 25, pid: 10, content: '第一页');
+      container.read(topicSinglePageProvider(page2Key).notifier).state =
+          _cachedPageState(maxPage: 2, maxFloor: 25, pid: 20, content: '第二页');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 当前在第 1 页（非末页），底部 onLoad 为 null。
+      final page1Refresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
+      expect(page1Refresh.onLoad, isNull);
+      expect((page1Refresh.footer as ClassicFooter).infiniteOffset, isNull);
+
+      // 切到第 2 页（末页），底部 onLoad 生效。
+      await tester.tap(find.byTooltip('下一页'));
+      await tester.pumpAndSettle();
+
+      final page2Refresh = tester.widget<EasyRefresh>(
+        find.byType(EasyRefresh).last,
+      );
+      expect(page2Refresh.onLoad, isNotNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('末页上拉刷新本页无新增但跨入下一页时自动跳转', (tester) async {
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      final page2Started = Completer<void>();
+      final page2Completer = Completer<TopicSinglePageState>();
+
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2((key) {
+            if (key == page1Key) {
+              return _QueuedTopicSinglePageNotifier(
+                key,
+                () async => _cachedPageState(
+                  maxPage: 2,
+                  maxFloor: 21,
+                  pid: 10,
+                  content: '第一页原内容',
+                ),
+              );
+            }
+            return _QueuedTopicSinglePageNotifier(key, () {
+              if (!page2Started.isCompleted) page2Started.complete();
+              return page2Completer.future;
+            });
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // 初始只有 1 页，最后一条 pid=10。
+      container
+          .read(topicSinglePageProvider(page1Key).notifier)
+          .state = _cachedPageState(
+        maxPage: 1,
+        maxFloor: 20,
+        pid: 10,
+        content: '第一页原内容',
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 触发末页底部 onLoad：本页仍为 pid=10，但 maxPage 增长到 2。
+      final easyRefresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
+      expect(easyRefresh.onLoad, isNotNull);
+      await easyRefresh.onLoad!();
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        container
+            .read(topicDetailProvider((tid: 2, authorid: null)))
+            .currentPage,
+        2,
+      );
+      for (var i = 0; i < 50 && !page2Started.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(page2Started.isCompleted, isTrue);
+
+      page2Completer.complete(
+        _cachedPageState(maxPage: 2, maxFloor: 21, pid: 21, content: '第二页新楼层'),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('第二页新楼层', findRichText: true), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('末页上拉刷新本页有新增楼层时停留在当前页展示新内容', (tester) async {
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(
+            (key) => _QueuedTopicSinglePageNotifier(
+              key,
+              () async => TopicSinglePageState(
+                maxPage: 1,
+                maxFloor: 2,
+                topic: const Topic(tid: 2, subject: '原帖标题'),
+                replyList: [
+                  Reply.fromJson({
+                    'tid': 2,
+                    'pid': 10,
+                    'lou': 0,
+                    'content': '原有楼层',
+                    'postdate': '12:00',
+                  }),
+                  Reply.fromJson({
+                    'tid': 2,
+                    'pid': 11,
+                    'lou': 1,
+                    'content': '新增楼层',
+                    'postdate': '12:05',
+                  }),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 1, maxFloor: 1, pid: 10, content: '原有楼层');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final easyRefresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
+      await easyRefresh.onLoad!();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(
+        container
+            .read(topicDetailProvider((tid: 2, authorid: null)))
+            .currentPage,
+        1,
+      );
+      expect(find.textContaining('新增楼层', findRichText: true), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('左右滑动翻页开关控制 TabBarView 手势翻页，macOS 保持禁用', (tester) async {
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      const page2Key = (tid: 2, page: 2, authorid: null);
+      final harness = _TopicRequestHarness();
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+          interfaceSettingsProvider.overrideWith(
+            () => _FixedInterfaceSettingsNotifier(
+              const InterfaceSettingsState(swipePageTurnEnabled: false),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 2, maxFloor: 25, pid: 10, content: '第一页');
+      container.read(topicSinglePageProvider(page2Key).notifier).state =
+          _cachedPageState(maxPage: 2, maxFloor: 25, pid: 20, content: '第二页');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<TabBarView>(find.byType(TabBarView)).physics,
+        isA<NeverScrollableScrollPhysics>(),
+      );
+
+      // 开启左右滑动翻页后，TabBarView 支持横滑切页并同步当前页码。
+      container.read(interfaceSettingsProvider.notifier).state =
+          const InterfaceSettingsState(swipePageTurnEnabled: true);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<TabBarView>(find.byType(TabBarView)).physics,
+        isA<PageScrollPhysics>(),
+      );
+
+      await tester.drag(find.byType(TabBarView), const Offset(-500, 0));
+      await tester.pumpAndSettle();
+
+      expect(
+        container
+            .read(topicDetailProvider((tid: 2, authorid: null)))
+            .currentPage,
+        2,
+      );
+      expect(find.textContaining('第二页', findRichText: true), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('macOS 桌面端即使开启开关也保持禁用横滑翻页', (tester) async {
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      final harness = _TopicRequestHarness();
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+          interfaceSettingsProvider.overrideWith(
+            () => _FixedInterfaceSettingsNotifier(
+              const InterfaceSettingsState(swipePageTurnEnabled: true),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 2, maxFloor: 25, pid: 10, content: '第一页');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<TabBarView>(find.byType(TabBarView)).physics,
+        isA<NeverScrollableScrollPhysics>(),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
+}
+
+class _FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
+  _FixedInterfaceSettingsNotifier(this._initial);
+  final InterfaceSettingsState _initial;
+
+  @override
+  InterfaceSettingsState build() => _initial;
 }
 
 class _QueuedTopicSinglePageNotifier extends TopicSinglePageNotifier {

@@ -1,3 +1,5 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,127 +16,278 @@ import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
 import 'package:flutter_nga/utils/constant.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/motion.dart';
+import 'package:flutter_nga/utils/time_display.dart';
 
-class InterfaceSettingsPage extends ConsumerWidget {
+enum _PreviewTab {
+  list('列表'),
+  detail('详情');
+
+  const _PreviewTab(this.label);
+
+  final String label;
+}
+
+class InterfaceSettingsPage extends HookConsumerWidget {
   const InterfaceSettingsPage({super.key, this.embedded = false});
 
   /// 是否作为大屏双栏设置页的右侧内嵌面板展示
   final bool embedded;
 
+  /// 视口高度达到此阈值时将实时预览固定在顶部；横屏/矮屏退化为随列表滚动。
+  static const double _pinnedPreviewMinHeight = 560;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final previewTab = useState(_PreviewTab.list);
     final state = ref.watch(interfaceSettingsProvider);
     final notifier = ref.read(interfaceSettingsProvider.notifier);
     final mediaPadding = MediaQuery.paddingOf(context);
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final pinPreview = screenHeight >= _pinnedPreviewMinHeight;
     final metaLayout = state.topicCardMetaLayout;
+    final timeConfig = state.timeDisplayConfig;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+
+    void focusListPreview() => previewTab.value = _PreviewTab.list;
+    void focusDetailPreview() => previewTab.value = _PreviewTab.detail;
+
+    final previewCard = _TypographyPreviewCard(
+      state: state,
+      activeTab: previewTab.value,
+      onTabChanged: (tab) => previewTab.value = tab,
+    );
+
+    final settingsGroups = <Widget>[
+      M3SettingsGroup(
+        title: "字号与行距",
+        dividerIndent: 16,
+        children: [
+          _SliderSettingItem(
+            title: "帖子列表标题缩放",
+            subtitle: "控制帖子列表标题字体大小",
+            valueLabel: "${state.titleSizeMultiple.toStringAsFixed(1)}x",
+            value: state.titleSizeMultiple,
+            min: 1.0,
+            max: 2.0,
+            divisions: 10,
+            onChanged: (value) {
+              focusListPreview();
+              notifier.setTitleSizeMultiple(value);
+            },
+          ),
+          _SliderSettingItem(
+            title: "帖子正文字体缩放",
+            subtitle: "控制帖子正文内容字体大小",
+            valueLabel: "${state.contentSizeMultiple.toStringAsFixed(1)}x",
+            value: state.contentSizeMultiple,
+            min: 1.0,
+            max: 2.0,
+            divisions: 10,
+            onChanged: (value) {
+              focusDetailPreview();
+              notifier.setContentSizeMultiple(value);
+            },
+          ),
+          M3SettingsTile(
+            icon: AppIcons.lineSpacing(context),
+            title: "帖子正文行间距",
+            subtitle: "控制帖子正文及列表标题的行间距",
+            trailing: Text(
+              state.lineHeight.nameWithSize,
+              style: textTheme.bodyMedium?.copyWith(
+                color: colorScheme.primary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            onTap: () => _showLineHeightSelectionDialog(context),
+          ),
+        ],
+      ),
+      M3SettingsGroup(
+        title: "帖子列表卡片",
+        dividerIndent: 16,
+        children: [
+          M3SettingsTile(
+            title: '卡片显示行数',
+            subtitle: metaLayout.rowCount == TopicMetaRowCount.twoLines
+                ? '标题 + 1 行元信息（默认）'
+                : '标题 + 2 行元信息（可自由组合）',
+            showChevron: false,
+            trailing: AppSegmentedControl<TopicMetaRowCount>(
+              expand: false,
+              showSelectedIcon: false,
+              segments: [
+                for (final count in TopicMetaRowCount.values)
+                  AppSegment(value: count, label: count.label),
+              ],
+              selected: metaLayout.rowCount,
+              onChanged: (count) {
+                focusListPreview();
+                notifier.setTopicMetaRowCount(count);
+              },
+            ),
+          ),
+          for (final slot in metaLayout.activeSlots)
+            M3SettingsTile(
+              title: slot.labelFor(metaLayout.rowCount),
+              subtitle: metaLayout.summaryFor(slot),
+              trailing: Text(
+                '${metaLayout.fieldsFor(slot).length}/${TopicCardMetaLayout.maxFieldsPerSlot}',
+                style: textTheme.labelMedium?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onTap: () {
+                focusListPreview();
+                _showSlotEditorSheet(
+                  context,
+                  slot: slot,
+                  rowCount: metaLayout.rowCount,
+                );
+              },
+            ),
+          if (!metaLayout.isDefault)
+            M3SettingsTile(
+              icon: AppIcons.refresh(context),
+              title: "恢复默认布局",
+              subtitle: "恢复为两行经典样式（左作者，右回复数与时间）",
+              showChevron: false,
+              onTap: () {
+                focusListPreview();
+                notifier.resetTopicCardMetaLayout();
+              },
+            ),
+        ],
+      ),
+      M3SettingsGroup(
+        title: "帖子详情",
+        dividerIndent: 16,
+        children: [
+          M3SettingsSwitchTile(
+            title: "楼层底栏快捷操作",
+            subtitle: state.replyBottomActionsEnabled
+                ? "操作入口收口在楼底（回复与更多），发帖时间移至楼顶右侧"
+                : "经典样式：楼顶右上角显示操作菜单，楼底右侧显示发帖时间",
+            value: state.replyBottomActionsEnabled,
+            onChanged: (enabled) {
+              focusDetailPreview();
+              notifier.setReplyBottomActionsEnabled(enabled);
+            },
+          ),
+          if (!context.isMacDesktopAppleStyle)
+            M3SettingsSwitchTile(
+              title: "左右滑动翻页",
+              subtitle: "在帖子详情页左右滑动切换上一页/下一页（可能与边缘返回或宽表格横滑冲突）",
+              value: state.swipePageTurnEnabled,
+              onChanged: notifier.setSwipePageTurnEnabled,
+            ),
+        ],
+      ),
+      M3SettingsGroup(
+        title: "时间显示",
+        dividerIndent: 16,
+        children: [
+          M3SettingsTile(
+            title: "显示方式",
+            subtitle: timeConfig.mode == TimeDisplayMode.social
+                ? "2 天内显示相对时间（如 5 分钟前），超过后按格式显示"
+                : "始终按下方格式完整显示具体时间",
+            showChevron: false,
+            trailing: AppSegmentedControl<TimeDisplayMode>(
+              expand: false,
+              showSelectedIcon: false,
+              segments: [
+                for (final mode in TimeDisplayMode.values)
+                  AppSegment(value: mode, label: mode.label),
+              ],
+              selected: timeConfig.mode,
+              onChanged: notifier.setTimeDisplayMode,
+            ),
+          ),
+          M3SettingsTile(
+            title: "时间格式",
+            subtitle: "列表与详情页显示具体日期/时间时采用的格式",
+            trailing: Text(
+              timeConfig.exampleForPattern(timeConfig.pattern),
+              style: textTheme.bodyMedium?.copyWith(
+                color: colorScheme.primary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            onTap: () => _showTimePatternSheet(context),
+          ),
+          M3SettingsSwitchTile(
+            title: "当年显示年份",
+            subtitle: timeConfig.showCurrentYear
+                ? "始终显示完整年份（如 ${timeConfig.exampleForPattern(timeConfig.pattern)}）"
+                : "当年时间默认省略年份，跨年时间始终显示年份",
+            value: timeConfig.showCurrentYear,
+            onChanged: notifier.setTimeShowCurrentYear,
+          ),
+        ],
+      ),
+    ];
 
     return AppScaffold(
       embedded: embedded,
       title: const Text("界面设置"),
-      body: ReadableListPadding(
-        padding: EdgeInsets.fromLTRB(
-          mediaPadding.left,
-          8,
-          mediaPadding.right,
-          16 + mediaPadding.bottom,
-        ),
-        builder: (context, padding) => ListView(
-          padding: padding,
-          children: [
-            _TypographyPreviewCard(state: state),
-            M3SettingsGroup(
-              title: "字号与行距",
-              dividerIndent: 16,
+      body: pinPreview
+          ? Column(
               children: [
-                _SliderSettingItem(
-                  title: "帖子列表标题缩放",
-                  subtitle: "控制帖子列表标题字体大小",
-                  valueLabel: "${state.titleSizeMultiple.toStringAsFixed(1)}x",
-                  value: state.titleSizeMultiple,
-                  min: 1.0,
-                  max: 2.0,
-                  divisions: 10,
-                  onChanged: notifier.setTitleSizeMultiple,
-                ),
-                _SliderSettingItem(
-                  title: "帖子正文字体缩放",
-                  subtitle: "控制帖子正文内容字体大小",
-                  valueLabel:
-                      "${state.contentSizeMultiple.toStringAsFixed(1)}x",
-                  value: state.contentSizeMultiple,
-                  min: 1.0,
-                  max: 2.0,
-                  divisions: 10,
-                  onChanged: notifier.setContentSizeMultiple,
-                ),
-                M3SettingsTile(
-                  icon: AppIcons.lineSpacing(context),
-                  title: "帖子正文行间距",
-                  subtitle: "控制帖子正文及列表标题的行间距",
-                  trailing: Text(
-                    state.lineHeight.nameWithSize,
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  onTap: () => _showLineHeightSelectionDialog(context),
-                ),
-              ],
-            ),
-            M3SettingsGroup(
-              title: "帖子列表卡片",
-              dividerIndent: 16,
-              children: [
-                M3SettingsTile(
-                  title: '卡片显示行数',
-                  subtitle: metaLayout.rowCount == TopicMetaRowCount.twoLines
-                      ? '标题 + 1 行元信息（默认）'
-                      : '标题 + 2 行元信息（可自由组合）',
-                  showChevron: false,
-                  trailing: AppSegmentedControl<TopicMetaRowCount>(
-                    expand: false,
-                    showSelectedIcon: false,
-                    segments: [
-                      for (final count in TopicMetaRowCount.values)
-                        AppSegment(value: count, label: count.label),
-                    ],
-                    selected: metaLayout.rowCount,
-                    onChanged: notifier.setTopicMetaRowCount,
-                  ),
-                ),
-                for (final slot in metaLayout.activeSlots)
-                  M3SettingsTile(
-                    title: slot.labelFor(metaLayout.rowCount),
-                    subtitle: metaLayout.summaryFor(slot),
-                    trailing: Text(
-                      '${metaLayout.fieldsFor(slot).length}/${TopicCardMetaLayout.maxFieldsPerSlot}',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: colorScheme.primary,
-                        fontWeight: FontWeight.w600,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    border: Border(
+                      bottom: BorderSide(
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.6,
+                        ),
+                        width: context.isAppleStyle ? 0.5 : 1,
                       ),
                     ),
-                    onTap: () => _showSlotEditorSheet(
-                      context,
-                      slot: slot,
-                      rowCount: metaLayout.rowCount,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      mediaPadding.left,
+                      4,
+                      mediaPadding.right,
+                      8,
+                    ),
+                    child: ReadableWidth(
+                      alignment: Alignment.topCenter,
+                      child: previewCard,
                     ),
                   ),
-                if (!metaLayout.isDefault)
-                  M3SettingsTile(
-                    icon: AppIcons.refresh(context),
-                    title: "恢复默认布局",
-                    subtitle: "恢复为两行经典样式（左作者，右回复数与时间）",
-                    showChevron: false,
-                    onTap: notifier.resetTopicCardMetaLayout,
+                ),
+                Expanded(
+                  child: ReadableListPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      mediaPadding.left,
+                      0,
+                      mediaPadding.right,
+                      16 + mediaPadding.bottom,
+                    ),
+                    builder: (context, padding) =>
+                        ListView(padding: padding, children: settingsGroups),
                   ),
+                ),
               ],
+            )
+          : ReadableListPadding(
+              padding: EdgeInsets.fromLTRB(
+                mediaPadding.left,
+                8,
+                mediaPadding.right,
+                16 + mediaPadding.bottom,
+              ),
+              builder: (context, padding) => ListView(
+                padding: padding,
+                children: [previewCard, ...settingsGroups],
+              ),
             ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -155,35 +308,55 @@ class InterfaceSettingsPage extends ConsumerWidget {
       ),
     );
   }
+
+  Future<void> _showTimePatternSheet(BuildContext context) {
+    return showM3SelectionSheet<void>(
+      context: context,
+      builder: (_) => const _TimePatternSelectionSheet(),
+    );
+  }
 }
 
-/// 实时排版与列表卡片布局预览：随字号、行距与卡片槽位变化即时更新。
+/// 实时预览卡片：支持切换「列表 / 详情」两种形态，随字号、行距、卡片槽位、
+/// 楼层底栏样式与时间显示设置实时刷新。
 class _TypographyPreviewCard extends StatelessWidget {
-  const _TypographyPreviewCard({required this.state});
+  const _TypographyPreviewCard({
+    required this.state,
+    required this.activeTab,
+    required this.onTabChanged,
+  });
 
   final InterfaceSettingsState state;
+  final _PreviewTab activeTab;
+  final ValueChanged<_PreviewTab> onTabChanged;
 
-  static const _previewTopic = Topic(
-    tid: 0,
-    fid: 0,
-    author: '艾泽拉斯旅人',
-    lastPoster: '热心骰娘',
-    subject: '[讨论] 艾泽拉斯国家地理排版效果预览标题',
-    postDate: 1765500000,
-    lastPost: 1765548000,
-    replies: 128,
-    type: TOPIC_MASK_TYPE_ATTACHMENT,
-  );
+  static Topic _buildPreviewTopic(DateTime now) {
+    return Topic(
+      tid: 0,
+      fid: 0,
+      author: '艾泽拉斯旅人',
+      lastPoster: '热心骰娘',
+      subject: '[讨论] 艾泽拉斯国家地理排版效果预览标题',
+      postDate:
+          now.subtract(const Duration(days: 10)).millisecondsSinceEpoch ~/ 1000,
+      lastPost:
+          now.subtract(const Duration(minutes: 30)).millisecondsSinceEpoch ~/
+          1000,
+      replies: 128,
+      type: TOPIC_MASK_TYPE_ATTACHMENT,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
     final isApple = context.isAppleStyle;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(isApple ? 16 : 12, 8, isApple ? 16 : 12, 4),
+      padding: EdgeInsets.fromLTRB(isApple ? 16 : 12, 4, isApple ? 16 : 12, 0),
       child: Material(
         color: isApple
             ? colorScheme.surfaceContainerLow
@@ -196,10 +369,17 @@ class _TypographyPreviewCard extends StatelessWidget {
               ? BorderSide(color: colorScheme.outlineVariant, width: 0.5)
               : BorderSide.none,
         ),
+        clipBehavior: Clip.antiAlias,
         child: Padding(
-          padding: const EdgeInsets.all(Dimen.spacingL),
+          padding: const EdgeInsets.fromLTRB(
+            Dimen.spacingL,
+            Dimen.spacingM,
+            Dimen.spacingL,
+            Dimen.spacingM,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Row(
                 children: [
@@ -216,45 +396,280 @@ class _TypographyPreviewCard extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+                  const Spacer(),
+                  AppSegmentedControl<_PreviewTab>(
+                    expand: false,
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final tab in _PreviewTab.values)
+                        AppSegment(value: tab, label: tab.label),
+                    ],
+                    selected: activeTab,
+                    onChanged: onTabChanged,
+                  ),
                 ],
               ),
               const SizedBox(height: Dimen.spacingM),
-              Text(
-                _previewTopic.subject!,
-                style: textTheme.titleMedium?.copyWith(
-                  fontSize: Dimen.titleMedium * state.titleSizeMultiple,
-                  height: state.lineHeight.size,
-                  color: colorScheme.onSurface,
-                  fontWeight: FontWeight.w600,
+              AnimatedSize(
+                duration: Motion.resolveDuration(
+                  context,
+                  Motion.durationShort4,
                 ),
-              ),
-              const SizedBox(height: Dimen.spacingS),
-              TopicMetaRows(
-                topic: _previewTopic,
-                layout: state.topicCardMetaLayout,
-                colorScheme: colorScheme,
-                textTheme: textTheme,
-                isApple: isApple,
-                appleCompact: context.isMacDesktopAppleStyle,
-              ),
-              const SizedBox(height: Dimen.spacingM),
-              Divider(
-                height: 1,
-                thickness: isApple ? 0.5 : 1,
-                color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-              ),
-              const SizedBox(height: Dimen.spacingS),
-              Text(
-                '拖动下方滑块、切换行间距或调整卡片槽位，可以实时观察帖子列表卡片与楼层正文的排版效果。',
-                style: textTheme.bodyMedium?.copyWith(
-                  fontSize: Dimen.bodyMedium * state.contentSizeMultiple,
-                  height: state.lineHeight.size,
-                  color: colorScheme.onSurfaceVariant,
-                ),
+                curve: Motion.standard,
+                alignment: Alignment.topCenter,
+                child: activeTab == _PreviewTab.list
+                    ? _buildListPreview(context, now)
+                    : _buildDetailPreview(context, now),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildListPreview(BuildContext context, DateTime now) {
+    final previewTopic = _buildPreviewTopic(now);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final isApple = context.isAppleStyle;
+
+    return Column(
+      key: const ValueKey('preview_list'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          previewTopic.subject!,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: textTheme.titleMedium?.copyWith(
+            fontSize: Dimen.titleMedium * state.titleSizeMultiple,
+            height: state.lineHeight.size,
+            color: colorScheme.onSurface,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: Dimen.spacingS),
+        TopicMetaRows(
+          topic: previewTopic,
+          layout: state.topicCardMetaLayout,
+          timeConfig: state.timeDisplayConfig,
+          colorScheme: colorScheme,
+          textTheme: textTheme,
+          isApple: isApple,
+          appleCompact: context.isMacDesktopAppleStyle,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDetailPreview(BuildContext context, DateTime now) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final isApple = context.isAppleStyle;
+    final showBottomActions = state.replyBottomActionsEnabled;
+    final mainPostDate = state.timeDisplayConfig.formatDateTime(
+      now.subtract(const Duration(days: 10)),
+      now: now,
+    );
+    final recentCommentDate = state.timeDisplayConfig.formatDateTime(
+      now.subtract(const Duration(minutes: 30)),
+      now: now,
+    );
+    final thumbBg = isApple
+        ? colorScheme.surfaceContainerHighest
+        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.75);
+
+    return IgnorePointer(
+      key: const ValueKey('preview_detail'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              CircleAvatar(
+                radius: 15,
+                backgroundColor: colorScheme.primaryContainer,
+                child: Text(
+                  '旅',
+                  style: textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '艾泽拉斯旅人',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: colorScheme.onSurface,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: colorScheme.primary),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            '楼主',
+                            style: TextStyle(
+                              color: colorScheme.primary,
+                              fontSize: Dimen.labelSmall,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      '[1 楼]  级别: 旅人  威望: 1.5',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (showBottomActions)
+                Text(
+                  mainPostDate,
+                  maxLines: 1,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                )
+              else
+                Icon(
+                  isApple ? AppIcons.more(context) : Icons.more_vert,
+                  size: 18,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+            ],
+          ),
+          const SizedBox(height: Dimen.spacingS),
+          Text(
+            '拖动字号、行距或切换楼层底栏与时间设置，可在此实时预览帖子详情楼层的阅读效果。',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.bodyMedium?.copyWith(
+              fontSize: Dimen.bodyMedium * state.contentSizeMultiple,
+              height: state.lineHeight.size,
+              color: colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: colorScheme.surface.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '热心骰娘：赞同导游的这次判定！',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  recentCommentDate,
+                  maxLines: 1,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Dimen.spacingS),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: thumbBg,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isApple
+                          ? CupertinoIcons.hand_thumbsup
+                          : Icons.thumb_up_outlined,
+                      size: 13,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '12',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      isApple
+                          ? CupertinoIcons.hand_thumbsdown
+                          : Icons.thumb_down_outlined,
+                      size: 13,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              if (showBottomActions) ...[
+                Icon(
+                  AppIcons.reply(context),
+                  size: 15,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 14),
+                Icon(
+                  isApple ? AppIcons.more(context) : Icons.more_horiz,
+                  size: 17,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ] else
+                Text(
+                  mainPostDate,
+                  maxLines: 1,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -594,6 +1009,164 @@ class _SliderSettingItem extends StatelessWidget {
             onChanged: onChanged,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TimePatternSelectionSheet extends ConsumerWidget {
+  const _TimePatternSelectionSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final timeConfig = ref.watch(
+      interfaceSettingsProvider.select((s) => s.timeDisplayConfig),
+    );
+    final notifier = ref.read(interfaceSettingsProvider.notifier);
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+    final sample = DateTime.now();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(
+              '选择时间格式',
+              textAlign: isApple ? TextAlign.center : TextAlign.start,
+              style: (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
+                  ?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: isApple ? FontWeight.w600 : null,
+                  ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final pattern in TimeDisplayPattern.values)
+                    _TimePatternOption(
+                      label: pattern.label,
+                      example: timeConfig.exampleForPattern(
+                        pattern,
+                        sample: sample,
+                      ),
+                      selected: timeConfig.pattern == pattern,
+                      onTap: () {
+                        notifier.setTimeDisplayPattern(pattern);
+                        Navigator.of(context).pop();
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('关闭'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimePatternOption extends StatelessWidget {
+  const _TimePatternOption({
+    required this.label,
+    required this.example,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String example;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Material(
+        color: selected
+            ? (isApple
+                  ? colorScheme.primary.withValues(alpha: 0.12)
+                  : colorScheme.secondaryContainer)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(Dimen.radiusM),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: textTheme.bodyLarge?.copyWith(
+                          fontSize: isApple ? 15 : null,
+                          fontWeight: isApple && selected
+                              ? FontWeight.w600
+                              : null,
+                          color: selected
+                              ? (isApple
+                                    ? colorScheme.primary
+                                    : colorScheme.onSecondaryContainer)
+                              : colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        example,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: selected && !isApple
+                              ? colorScheme.onSecondaryContainer.withValues(
+                                  alpha: 0.8,
+                                )
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (selected)
+                  Icon(
+                    AppIcons.check(context),
+                    size: isApple ? 18 : 24,
+                    color: isApple
+                        ? colorScheme.primary
+                        : colorScheme.onSecondaryContainer,
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

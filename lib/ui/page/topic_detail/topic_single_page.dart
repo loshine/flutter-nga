@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/hot_replies_section.dart';
@@ -18,6 +19,8 @@ import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 
+enum _ReloadSource { silent, pullDown, pullUp }
+
 class TopicSinglePage extends HookConsumerWidget {
   const TopicSinglePage({
     super.key,
@@ -25,6 +28,7 @@ class TopicSinglePage extends HookConsumerWidget {
     required this.page,
     this.authorid,
     this.onJumpToFloor,
+    this.onJumpToPage,
   });
 
   final int tid;
@@ -34,17 +38,25 @@ class TopicSinglePage extends HookConsumerWidget {
   /// 跳转原楼层回调，参数为楼层号（lou）
   final ValueChanged<int>? onJumpToFloor;
 
+  /// 跳转指定页码回调，参数为 1-based 页码（末页上拉刷新跨入下一页时触发）
+  final ValueChanged<int>? onJumpToPage;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final refreshController = useEasyRefreshController();
+    final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
     final cachedReplyList = useRef<List<Reply>?>(null);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
+    final maxPage = ref.watch(
+      topicDetailProvider(detailProviderKey).select((s) => s.maxPage),
+    );
     final blockFilter = ref.watch(blockFilterProvider);
     final currentEditVersion = ref.read(topicReplyEditedTickProvider(tid));
+    final isLastPage = page >= maxPage && state.replyList.isNotEmpty;
+    final isApple = context.isAppleStyle;
 
     // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
     if (!identical(cachedReplyList.value, state.replyList)) {
@@ -52,7 +64,15 @@ class TopicSinglePage extends HookConsumerWidget {
       cachedReplyList.value = state.replyList;
     }
 
-    Future<void> reloadData({required bool fromEasyRefresh}) async {
+    Future<void> reloadData({required _ReloadSource source}) async {
+      final previousState = ref.read(topicSinglePageProvider(providerKey));
+      final previousCount = previousState.replyList.length;
+      final previousLastPid = previousState.replyList.isEmpty
+          ? null
+          : previousState.replyList.last.pid;
+      final previousMaxPage = ref
+          .read(topicDetailProvider(detailProviderKey))
+          .maxPage;
       final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
       try {
         final next = await notifier.refresh();
@@ -62,11 +82,34 @@ class TopicSinglePage extends HookConsumerWidget {
             .read(topicDetailProvider(detailProviderKey).notifier)
             .syncFromPage(page, next);
         loadStatus.succeed();
-        if (fromEasyRefresh) refreshController.finishRefresh();
+        switch (source) {
+          case _ReloadSource.pullDown:
+            refreshController.finishRefresh();
+          case _ReloadSource.pullUp:
+            refreshController.finishLoad();
+            final hasNewOnCurrentPage =
+                next.replyList.length > previousCount ||
+                (next.replyList.isNotEmpty &&
+                    next.replyList.last.pid != previousLastPid);
+            final hasNewNextPage =
+                next.maxPage > page && next.maxPage > previousMaxPage;
+            if (!hasNewOnCurrentPage && hasNewNextPage) {
+              onJumpToPage?.call(page + 1);
+            } else if (hasNewOnCurrentPage && hasNewNextPage) {
+              AppToast.info('当前页已更新，第 ${page + 1} 页有更多新回复');
+            }
+          case _ReloadSource.silent:
+            break;
+        }
       } catch (err) {
         if (!context.mounted) return;
-        if (fromEasyRefresh) {
-          refreshController.finishRefresh(IndicatorResult.fail);
+        switch (source) {
+          case _ReloadSource.pullDown:
+            refreshController.finishRefresh(IndicatorResult.fail);
+          case _ReloadSource.pullUp:
+            refreshController.finishLoad(IndicatorResult.fail);
+          case _ReloadSource.silent:
+            break;
         }
         final hasData = ref
             .read(topicSinglePageProvider(providerKey))
@@ -91,7 +134,7 @@ class TopicSinglePage extends HookConsumerWidget {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
         if (page == detail.currentPage) {
           // 编辑后静默原地刷新，保留当前阅读滚动位置，避免 EasyRefresh 跳回顶部。
-          unawaited(reloadData(fromEasyRefresh: false));
+          unawaited(reloadData(source: _ReloadSource.silent));
         }
       }
     });
@@ -101,7 +144,24 @@ class TopicSinglePage extends HookConsumerWidget {
       refreshOnStart:
           state.replyList.isEmpty ||
           state.syncedEditVersion < currentEditVersion,
-      onRefresh: () => reloadData(fromEasyRefresh: true),
+      // 关闭 infiniteOffset，避免末页滚到底部时自动循环触发刷新；仅在主动上拉松手时刷新。
+      footer: isApple
+          ? const CupertinoFooter(infiniteOffset: null)
+          : const ClassicFooter(
+              infiniteOffset: null,
+              dragText: '上拉刷新当前页',
+              armedText: '松开刷新',
+              readyText: '正在刷新...',
+              processingText: '正在刷新...',
+              processedText: '刷新完成',
+              failedText: '刷新失败',
+              noMoreText: '暂无新回复',
+              showMessage: false,
+            ),
+      onRefresh: () => reloadData(source: _ReloadSource.pullDown),
+      onLoad: isLastPage
+          ? () => reloadData(source: _ReloadSource.pullUp)
+          : null,
       child: ListStatusSwitcher(
         status: loadStatus,
         isEmpty: state.replyList.isEmpty,

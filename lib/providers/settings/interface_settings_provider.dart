@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_nga/data/core/app_preferences.dart';
+import 'package:flutter_nga/utils/time_display.dart';
 
 enum CustomLineHeight { NORMAL, MEDIUM, LARGE, XLARGE, XXLARGE }
 
@@ -298,11 +299,24 @@ class InterfaceSettingsState {
   final CustomLineHeight lineHeight;
   final TopicCardMetaLayout topicCardMetaLayout;
 
+  /// 帖子详情页是否启用左右滑动翻页（默认关闭，macOS 桌面端不生效）。
+  final bool swipePageTurnEnabled;
+
+  /// 帖子楼层是否采用底栏快捷操作样式（默认开启：发帖时间显示在楼层号旁，
+  /// 底栏展示回复与更多操作；关闭后恢复经典样式）。
+  final bool replyBottomActionsEnabled;
+
+  /// 帖子列表与帖子详情共用的时间显示配置。
+  final TimeDisplayConfig timeDisplayConfig;
+
   const InterfaceSettingsState({
     this.contentSizeMultiple = 1.0,
     this.titleSizeMultiple = 1.0,
     this.lineHeight = CustomLineHeight.MEDIUM,
     this.topicCardMetaLayout = TopicCardMetaLayout.defaultTwoLine,
+    this.swipePageTurnEnabled = false,
+    this.replyBottomActionsEnabled = true,
+    this.timeDisplayConfig = TimeDisplayConfig.defaults,
   });
 
   InterfaceSettingsState copyWith({
@@ -310,12 +324,19 @@ class InterfaceSettingsState {
     double? titleSizeMultiple,
     CustomLineHeight? lineHeight,
     TopicCardMetaLayout? topicCardMetaLayout,
+    bool? swipePageTurnEnabled,
+    bool? replyBottomActionsEnabled,
+    TimeDisplayConfig? timeDisplayConfig,
   }) {
     return InterfaceSettingsState(
       contentSizeMultiple: contentSizeMultiple ?? this.contentSizeMultiple,
       titleSizeMultiple: titleSizeMultiple ?? this.titleSizeMultiple,
       lineHeight: lineHeight ?? this.lineHeight,
       topicCardMetaLayout: topicCardMetaLayout ?? this.topicCardMetaLayout,
+      swipePageTurnEnabled: swipePageTurnEnabled ?? this.swipePageTurnEnabled,
+      replyBottomActionsEnabled:
+          replyBottomActionsEnabled ?? this.replyBottomActionsEnabled,
+      timeDisplayConfig: timeDisplayConfig ?? this.timeDisplayConfig,
     );
   }
 
@@ -326,7 +347,10 @@ class InterfaceSettingsState {
           other.contentSizeMultiple == contentSizeMultiple &&
           other.titleSizeMultiple == titleSizeMultiple &&
           other.lineHeight == lineHeight &&
-          other.topicCardMetaLayout == topicCardMetaLayout;
+          other.topicCardMetaLayout == topicCardMetaLayout &&
+          other.swipePageTurnEnabled == swipePageTurnEnabled &&
+          other.replyBottomActionsEnabled == replyBottomActionsEnabled &&
+          other.timeDisplayConfig == timeDisplayConfig;
 
   @override
   int get hashCode => Object.hash(
@@ -334,6 +358,9 @@ class InterfaceSettingsState {
     titleSizeMultiple,
     lineHeight,
     topicCardMetaLayout,
+    swipePageTurnEnabled,
+    replyBottomActionsEnabled,
+    timeDisplayConfig,
   );
 }
 
@@ -359,12 +386,29 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     final metaLayout = TopicCardMetaLayout.fromStorageString(
       settings.getString(PrefsKeys.uiTopicCardMetaLayout),
     );
+    final swipePageTurnEnabled =
+        settings.getBool(PrefsKeys.uiSwipePageTurnEnabled) ?? false;
+    final replyBottomActionsEnabled =
+        settings.getBool(PrefsKeys.uiReplyBottomActionsEnabled) ?? true;
+    final timeDisplayConfig = TimeDisplayConfig(
+      mode: TimeDisplayMode.fromStorage(
+        settings.getString(PrefsKeys.uiTimeDisplayMode),
+      ),
+      pattern: TimeDisplayPattern.fromStorage(
+        settings.getString(PrefsKeys.uiTimeDisplayPattern),
+      ),
+      showCurrentYear:
+          settings.getBool(PrefsKeys.uiTimeShowCurrentYear) ?? false,
+    );
 
     state = InterfaceSettingsState(
       contentSizeMultiple: contentSize,
       titleSizeMultiple: titleSize,
       lineHeight: _getLineHeightByIndex(lineHeightIndex),
       topicCardMetaLayout: metaLayout,
+      swipePageTurnEnabled: swipePageTurnEnabled,
+      replyBottomActionsEnabled: replyBottomActionsEnabled,
+      timeDisplayConfig: timeDisplayConfig,
     );
   }
 
@@ -408,6 +452,52 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
   Future<void> resetTopicCardMetaLayout() async {
     if (state.topicCardMetaLayout.isDefault) return;
     await _saveMetaLayout(TopicCardMetaLayout.defaultTwoLine);
+  }
+
+  Future<void> setSwipePageTurnEnabled(bool enabled) async {
+    if (enabled == state.swipePageTurnEnabled) return;
+    state = state.copyWith(swipePageTurnEnabled: enabled);
+    final settings = await _settings;
+    await settings.setBool(PrefsKeys.uiSwipePageTurnEnabled, enabled);
+  }
+
+  Future<void> setReplyBottomActionsEnabled(bool enabled) async {
+    if (enabled == state.replyBottomActionsEnabled) return;
+    state = state.copyWith(replyBottomActionsEnabled: enabled);
+    final settings = await _settings;
+    await settings.setBool(PrefsKeys.uiReplyBottomActionsEnabled, enabled);
+  }
+
+  Future<void> setTimeDisplayMode(TimeDisplayMode mode) async {
+    if (mode == state.timeDisplayConfig.mode) return;
+    state = state.copyWith(
+      timeDisplayConfig: state.timeDisplayConfig.copyWith(mode: mode),
+    );
+    final settings = await _settings;
+    await settings.setString(PrefsKeys.uiTimeDisplayMode, mode.storageValue);
+  }
+
+  Future<void> setTimeDisplayPattern(TimeDisplayPattern pattern) async {
+    if (pattern == state.timeDisplayConfig.pattern) return;
+    state = state.copyWith(
+      timeDisplayConfig: state.timeDisplayConfig.copyWith(pattern: pattern),
+    );
+    final settings = await _settings;
+    await settings.setString(
+      PrefsKeys.uiTimeDisplayPattern,
+      pattern.storageValue,
+    );
+  }
+
+  Future<void> setTimeShowCurrentYear(bool show) async {
+    if (show == state.timeDisplayConfig.showCurrentYear) return;
+    state = state.copyWith(
+      timeDisplayConfig: state.timeDisplayConfig.copyWith(
+        showCurrentYear: show,
+      ),
+    );
+    final settings = await _settings;
+    await settings.setBool(PrefsKeys.uiTimeShowCurrentYear, show);
   }
 
   Future<void> _saveMetaLayout(TopicCardMetaLayout layout) async {

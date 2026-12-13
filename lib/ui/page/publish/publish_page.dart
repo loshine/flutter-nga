@@ -66,7 +66,13 @@ class PublishPage extends HookConsumerWidget {
             action == PostAction.reply);
 
     final subjectController = useTextEditingController();
-    final contentController = useTextEditingController(text: content ?? "");
+    final initialText = content ?? "";
+    final contentController = useTextEditingController.fromValue(
+      TextEditingValue(
+        text: initialText,
+        selection: TextSelection.collapsed(offset: initialText.length),
+      ),
+    );
     final isAnonymous = useState(false);
     final openPanel = useState<_BottomPanel?>(null);
     final selectedTags = useState(<String>[]);
