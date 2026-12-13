@@ -306,10 +306,15 @@ void main() {
         throwsFormatException,
       );
 
-      // content: false 必须报错，不能转成字面量 "false"
+      // content: false 或定向回复空正文必须报错
       harness.setResponseData({'auth': 'ok', 'content': false});
       await expectLater(
         harness.repo.preparePost(action: PostAction.quote, tid: 100, pid: 2),
+        throwsFormatException,
+      );
+      harness.setResponseData({'auth': 'ok', 'content': ''});
+      await expectLater(
+        harness.repo.preparePost(action: PostAction.reply, tid: 100, pid: 2),
         throwsFormatException,
       );
 

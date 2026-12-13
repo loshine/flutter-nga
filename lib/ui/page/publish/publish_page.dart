@@ -308,8 +308,9 @@ class PublishPage extends HookConsumerWidget {
         }
       }
       submitting.value = true;
+      final container = ProviderScope.containerOf(context, listen: false);
       try {
-        final repository = ref.read(topicRepositoryProvider);
+        final repository = container.read(topicRepositoryProvider);
         final String message;
         if (isModify) {
           if (tid == null) return;
@@ -355,7 +356,7 @@ class PublishPage extends HookConsumerWidget {
           final tickProvider = isModify
               ? topicReplyEditedTickProvider(tid!)
               : topicReplyPublishedTickProvider(tid!);
-          ref.read(tickProvider.notifier).notifyPublished();
+          container.read(tickProvider.notifier).notifyPublished();
         }
         // 提交期间可能打开了标签、面板等对话框，先关掉它们再关闭编辑页，
         // 避免只关掉对话框、内容留在页面上被再次提交。
@@ -449,7 +450,7 @@ class PublishPage extends HookConsumerWidget {
       final contentHint = isModify && modifyAppend ? '输入要追加至原帖末尾的内容' : '回复内容';
       return Column(
         children: [
-          if (isModify && modifyAppend && !keyboardVisible)
+          if (isModify && modifyAppend && !keyboardVisible && !panelOpen)
             ReadableWidth(
               maxWidth: _contentMaxWidth,
               child: Container(

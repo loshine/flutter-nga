@@ -416,6 +416,12 @@ class TopicDataRepository implements TopicRepository {
     if (action == PostAction.quote && content.isEmpty) {
       throw const FormatException('获取引用内容失败，请重试');
     }
+    if (action == PostAction.reply &&
+        pid != null &&
+        pid > 0 &&
+        content.isEmpty) {
+      throw const FormatException('获取回复内容失败，请重试');
+    }
     if (action == PostAction.modify && !modifyAppend && content.isEmpty) {
       throw const FormatException('获取原帖内容失败，请重试');
     }

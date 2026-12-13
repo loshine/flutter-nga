@@ -511,6 +511,18 @@ void main() {
     expect(tester.getSize(appendField).height, greaterThan(0));
     expect(tester.takeException(), isNull);
 
+    // 收起键盘后展开底部格式面板：提示条同样收起，保留正文可见高度且无溢出
+    tester.view.viewInsets = FakeViewPadding.zero;
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 48);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('超过修改时限'), findsNothing);
+    expect(tester.getSize(appendField).height, greaterThan(0));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+
     await tester.enterText(appendField, '补充说明内容');
     await tester.pump();
     await tester.tap(find.byTooltip('发送'));
@@ -664,22 +676,26 @@ void main() {
     final publishRoute = buildRoutes().firstWhere(
       (r) => r.path == Routes.TOPIC_PUBLISH,
     );
-    final router = GoRouter(
-      initialLocation:
-          '${Routes.TOPIC_PUBLISH}?action=modify&tid=100&pid=invalid',
-      routes: [publishRoute],
-    );
-    addTearDown(router.dispose);
+    for (final badLocation in [
+      '${Routes.TOPIC_PUBLISH}?action=modify&tid=100&pid=invalid',
+      '${Routes.TOPIC_PUBLISH}?action=modify&tid=100&pid=',
+    ]) {
+      final router = GoRouter(
+        initialLocation: badLocation,
+        routes: [publishRoute],
+      );
+      addTearDown(router.dispose);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [topicRepositoryProvider.overrideWithValue(repo)],
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(called, isFalse);
-    expect(find.text('目标帖子参数无效，请返回重试'), findsOneWidget);
+      expect(called, isFalse);
+      expect(find.text('目标帖子参数无效，请返回重试'), findsOneWidget);
+    }
   });
 }

@@ -699,6 +699,7 @@ void main() {
           Reply.fromJson({
             'tid': 2,
             'fid': 10,
+            'pid': 0,
             'lou': 0,
             'content': '主楼独立正文',
             'postdate': '12:00',
@@ -706,6 +707,7 @@ void main() {
           Reply.fromJson({
             'tid': 2,
             'fid': 10,
+            'pid': 0,
             'lou': 1,
             'content': '普通回复独立正文',
             'postdate': '12:01',

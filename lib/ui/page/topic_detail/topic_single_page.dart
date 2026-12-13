@@ -257,7 +257,7 @@ class TopicSinglePage extends HookConsumerWidget {
       blockMode,
       ...commentBlockModes,
     ].map((mode) => mode?.index ?? '-').join();
-    final floorIdentity = reply.pid != null
+    final floorIdentity = reply.pid != null && reply.pid! > 0
         ? '${reply.pid}'
         : 'pos_${position}_lou_${reply.lou}';
     final uniqueId = "${floorIdentity}_${reply.tid}_${reply.fid}_$blockKey";
