@@ -37,10 +37,17 @@ class TopicSinglePage extends HookConsumerWidget {
     final refreshController = useEasyRefreshController();
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
+    final cachedReplyList = useRef<List<Reply>?>(null);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
     final blockFilter = ref.watch(blockFilterProvider);
+
+    // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
+    if (!identical(cachedReplyList.value, state.replyList)) {
+      replyWidgetCache.value.clear();
+      cachedReplyList.value = state.replyList;
+    }
 
     ref.listen<int>(topicReplyPublishedTickProvider(tid), (previous, next) {
       if (previous != null && next != previous) {
@@ -178,7 +185,7 @@ class TopicSinglePage extends HookConsumerWidget {
     final user = _findUser(state, reply.authorId) ?? User();
     // 评论占位楼层（无正文、标题为系统文案）按 pid 找回真实评论
     Reply? commentSource;
-    if (reply.content.isEmpty && (reply.subject ?? '').contains('发表了一条评论')) {
+    if (reply.isCommentPlaceholder) {
       commentSource = _findCommentByPid(state, reply.pid);
     }
     final blockMode =
@@ -241,6 +248,8 @@ class TopicSinglePage extends HookConsumerWidget {
 
       cached = TopicReplyItemWidget(
         reply: reply,
+        topicTid: tid,
+        topicFid: state.topic?.fid,
         user: user,
         group: group,
         medalList: medalList,

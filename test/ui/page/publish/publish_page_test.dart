@@ -410,6 +410,7 @@ void main() {
 
     expect(find.text('编辑'), findsOneWidget);
     expect(find.byTooltip('开启匿名'), findsNothing);
+    expect(find.byTooltip('选择标签'), findsNothing);
     expect(find.text('原有标题'), findsOneWidget);
     expect(find.text('原正文内容'), findsOneWidget);
 
@@ -506,6 +507,35 @@ void main() {
 
     expect(attempts, 2);
     expect(find.text('恢复后的正文'), findsOneWidget);
+    await _cleanUpToasts(tester);
+  });
+
+  testWidgets('仅含 Emoji 的正文按转实体后的 GBK 长度校验并正常提交', (tester) async {
+    String? capturedContent;
+    final repo = _FakePublishRepository(
+      onReply:
+          ({
+            tid,
+            fid,
+            pid,
+            action = PostAction.reply,
+            required subject,
+            required content,
+            required isAnonymous,
+          }) async {
+            capturedContent = content;
+            return '发贴完毕 ...';
+          },
+    );
+
+    await _openPublishPage(tester, tid: 100, fid: 7, repository: repo);
+    await tester.enterText(_contentField, '😀');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+
+    expect(capturedContent, '😀');
+    expect(find.byType(PublishPage), findsNothing);
     await _cleanUpToasts(tester);
   });
 }

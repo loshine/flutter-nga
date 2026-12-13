@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:fast_gbk/fast_gbk.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart';
 import 'package:sembast/sembast.dart';
@@ -318,17 +319,48 @@ class TopicDataRepository implements TopicRepository {
     }
   }
 
+  static const _gbk = GbkCodec(allowMalformed: true);
+
   /// 对齐 NGA 网页版 `ubbcode.unSecureText(txt)`（不替换 `<br/>`）：
-  /// `post.php` 下发的编辑内容已使用真实换行，仅需做单层 HTML 实体解码，
-  /// 并将 `&nbsp;` / U+00A0 归一化为普通空格，避免提交 GBK 编码时乱码。
+  /// 仅单层解码安全 HTML 实体并规范换行，保留 `&#128512;` 等非 GBK 数字实体，
+  /// 避免编辑/引用回填后提交 GBK 编码时破坏原帖中的 Emoji 或生僻字符。
   @visibleForTesting
   static String decodeEditorText(String? raw) {
     if (raw == null || raw.isEmpty) return '';
-    final normalized = raw
+    return raw
         .replaceAll('\r\n', '\n')
         .replaceAll('\r', '\n')
-        .replaceAll(RegExp(r'&nbsp;', caseSensitive: false), ' ');
-    return code_utils.unescapeHtml(normalized).replaceAll('\u00A0', ' ');
+        .replaceAll(RegExp(r'&nbsp;', caseSensitive: false), ' ')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&#92;', r'\')
+        .replaceAll('&#36;', r'$')
+        .replaceAll('&amp;', '&');
+  }
+
+  static bool _isLosslessGbk(String text) =>
+      _gbk.decode(_gbk.encode(text)) == text;
+
+  /// 将 GBK 无法无损编码的字符（如新输入的 Emoji）转为十进制数字实体，
+  /// 避免 `code_utils.urlEncode()`（基于 `fast_gbk`）将其破坏为乱码。
+  static String encodeForGbkSubmit(String text) {
+    if (text.isEmpty || _isLosslessGbk(text)) return text;
+    final buffer = StringBuffer();
+    for (final rune in text.runes) {
+      if (rune <= 0x7F) {
+        buffer.writeCharCode(rune);
+        continue;
+      }
+      final char = String.fromCharCode(rune);
+      if (_isLosslessGbk(char)) {
+        buffer.write(char);
+      } else {
+        buffer.write('&#$rune;');
+      }
+    }
+    return buffer.toString();
   }
 
   static bool _isTruthyFlag(dynamic raw) {
@@ -337,6 +369,13 @@ class TopicDataRepository implements TopicRepository {
     if (raw is num) return raw != 0;
     final text = raw.toString().trim().toLowerCase();
     return text.isNotEmpty && text != '0' && text != 'false';
+  }
+
+  static String? _parseDraftTextField(dynamic raw, String fieldName) {
+    if (raw == null) return null;
+    if (raw is String) return raw;
+    if (raw is num) return raw.toString();
+    throw FormatException('获取编辑$fieldName格式异常: ${raw.runtimeType}');
   }
 
   @override
@@ -361,19 +400,37 @@ class TopicDataRepository implements TopicRepository {
     if (data == null) {
       throw const FormatException('获取编辑内容响应为空');
     }
-    final subject = decodeEditorText(data['subject']?.toString());
-    var content = decodeEditorText(data['content']?.toString()).trimRight();
+    final modifyAppend = _isTruthyFlag(data['modify_append']);
+    final rawContent = _parseDraftTextField(data['content'], '正文');
+    final rawSubjectValue = data['subject'];
+    final rawSubject = rawSubjectValue == false
+        ? null
+        : _parseDraftTextField(rawSubjectValue, '标题');
+
+    final subject = decodeEditorText(rawSubject);
+    var content = decodeEditorText(rawContent).trimRight();
+
+    if (action == PostAction.quote && content.isEmpty) {
+      throw const FormatException('获取引用内容失败，请重试');
+    }
+    if (action == PostAction.modify && !modifyAppend && content.isEmpty) {
+      throw const FormatException('获取原帖内容失败，请重试');
+    }
+
     if (content.isNotEmpty &&
         (action == PostAction.quote || action == PostAction.reply)) {
       content = '$content\n';
     }
-    final rawAuth = data['auth']?.toString().trim();
+    final rawAuth = data['auth'];
+    final auth = (rawAuth is String && rawAuth.trim().isNotEmpty)
+        ? rawAuth.trim()
+        : null;
     return PostDraft(
       subject: subject,
       content: content,
       fid: asJsonInt(data['fid']) ?? fid,
-      auth: (rawAuth != null && rawAuth.isNotEmpty) ? rawAuth : null,
-      modifyAppend: _isTruthyFlag(data['modify_append']),
+      auth: auth,
+      modifyAppend: modifyAppend,
     );
   }
 
@@ -521,13 +578,15 @@ class TopicDataRepository implements TopicRepository {
     bool contentNotModify = false,
     bool subjectNotModify = false,
   }) {
+    final encodedContent = encodeForGbkSubmit(content);
+    final encodedSubject = encodeForGbkSubmit(subject);
     final parts = <String>[
       'step=2',
-      'post_content=${code_utils.urlEncode(content)}',
+      'post_content=${code_utils.urlEncode(encodedContent)}',
       if (tid != null && tid != 0) 'tid=$tid',
       if (pid != null && pid != 0) 'pid=$pid',
       'action=${action.value}',
-      'post_subject=${code_utils.urlEncode(subject)}',
+      'post_subject=${code_utils.urlEncode(encodedSubject)}',
       if (fid != null) 'fid=$fid',
       if (isAnonymous && action != PostAction.modify) 'anony=1',
       if (modifyAppend && action == PostAction.modify) 'modify_append=1',

@@ -74,9 +74,15 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
   /// 当前帖子详情页的作者筛选条件（非 null 表示正在「只看他」视图中）
   final int? filterAuthorId;
 
+  /// 帖子级 tid / fid 兜底（当楼层 `__R` 项未携带 tid / fid 时使用）
+  final int? topicTid;
+  final int? topicFid;
+
   const TopicReplyItemWidget({
     super.key,
     required this.reply,
+    this.topicTid,
+    this.topicFid,
     this.user,
     this.group,
     this.medalList,
@@ -105,10 +111,27 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       (widget.user?.username ?? '').startsWith('#anony_') ||
       (widget.user?.uid ?? 0) <= 0;
 
-  /// 当前楼层是否属于已登录用户本人（评论占位楼层与匿名楼层不支持编辑）。
+  int? get _effectiveTid => widget.reply.tid ?? widget.topicTid;
+
+  int? get _effectiveFid => widget.reply.fid ?? widget.topicFid;
+
+  /// 明确识别为主楼（0 楼且无正数 pid）。
+  bool get _isMainFloor =>
+      widget.reply.lou == 0 &&
+      (widget.reply.pid == null || widget.reply.pid == 0);
+
+  /// 是否有可用于编辑/引用的明确楼层目标（主楼或正数 pid），防止缺 pid 的普通楼层误改主楼。
+  bool get _hasExplicitPostTarget =>
+      _isMainFloor || (widget.reply.pid != null && widget.reply.pid! > 0);
+
+  /// 当前楼层是否属于已登录用户本人（评论占位楼层、匿名楼层及缺 pid 普通楼层不支持编辑）。
   bool get _canEdit {
-    if (_isAnonymous || widget.commentSource != null) return false;
-    if (widget.reply.tid == null) return false;
+    if (_isAnonymous ||
+        widget.commentSource != null ||
+        widget.reply.isCommentPlaceholder) {
+      return false;
+    }
+    if (_effectiveTid == null || !_hasExplicitPostTarget) return false;
     final currentUid = ref.read(currentLoginUidProvider).asData?.value;
     return currentUid != null &&
         currentUid > 0 &&
@@ -116,10 +139,11 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   }
 
   List<ReplyMenuAction> get _actions => [
-    ReplyMenuAction.quote,
-    ReplyMenuAction.reply,
+    if (_effectiveTid != null && _hasExplicitPostTarget) ReplyMenuAction.quote,
+    if (_effectiveTid != null) ReplyMenuAction.reply,
     if (_canEdit) ReplyMenuAction.edit,
-    if (widget.reply.authorId != null &&
+    if (_effectiveTid != null &&
+        widget.reply.authorId != null &&
         widget.reply.authorId != widget.filterAuthorId)
       ReplyMenuAction.onlyAuthor,
     ReplyMenuAction.copyContent,
@@ -634,9 +658,13 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   }
 
   Future<void> _openPostEditor(PostAction action) async {
-    final replyTid = widget.reply.tid;
+    final replyTid = _effectiveTid;
     if (replyTid == null) return;
-    final replyFid = widget.reply.fid;
+    if ((action == PostAction.modify || action == PostAction.quote) &&
+        !_hasExplicitPostTarget) {
+      return;
+    }
+    final replyFid = _effectiveFid;
     final replyPid = widget.reply.pid;
     final published = await Routes.navigateTo(
       context,
@@ -666,7 +694,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       case ReplyMenuAction.edit:
         _openPostEditor(PostAction.modify);
       case ReplyMenuAction.onlyAuthor:
-        final tid = widget.reply.tid;
+        final tid = _effectiveTid;
         final targetAuthorId = widget.reply.authorId;
         if (tid == null || targetAuthorId == null) return;
         final topicSubject = ref
@@ -676,7 +704,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
             .displaySubject;
         Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
           'tid': '$tid',
-          if (widget.reply.fid != null) 'fid': '${widget.reply.fid}',
+          if (_effectiveFid != null) 'fid': '$_effectiveFid',
           'authorid': '$targetAuthorId',
           'subject': ?topicSubject,
         });

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 
@@ -216,7 +217,7 @@ void main() {
   });
 
   group('TopicDataRepository.preparePost / decodeEditorText', () {
-    test('decodeEditorText 单层解码 HTML 实体、保留真实换行且不替换字面 <br/>', () {
+    test('decodeEditorText 单层解码安全实体、保留非 GBK 数字实体与真实换行且不替换字面 <br/>', () {
       expect(
         TopicDataRepository.decodeEditorText(
           '第一行\r\n第二行&nbsp;&lt;tag&gt;&amp;lt;&quot;&#39;&#92;&#36;',
@@ -227,6 +228,122 @@ void main() {
         TopicDataRepository.decodeEditorText('字面&lt;br/&gt;不转换行'),
         '字面<br/>不转换行',
       );
+      expect(
+        TopicDataRepository.decodeEditorText('A&#128512;B&#x1F602;C'),
+        'A&#128512;B&#x1F602;C',
+      );
+    });
+
+    test('encodeForGbkSubmit 无损保留 GBK 字符并将 Emoji 转为十进制数字实体', () {
+      expect(
+        TopicDataRepository.encodeForGbkSubmit('普通中文ABC123'),
+        '普通中文ABC123',
+      );
+      expect(
+        TopicDataRepository.encodeForGbkSubmit('A😀B😂C'),
+        'A&#128512;B&#128514;C',
+      );
+    });
+
+    test('modifyPost 提交新输入的 Emoji 会自动转为数字实体，不产生 GBK 乱码', () async {
+      final database = await databaseFactoryMemory.openDatabase(
+        'topic-emoji-modify-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+
+      String? capturedData;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              capturedData = options.data?.toString();
+              handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  data: '<html><head><title>修改完毕 ...</title></head><body><!--msginfostart-->修改完毕 ...<!--msginfoend--></body></html>',
+                ),
+              );
+            },
+          ),
+        );
+      final repo = TopicDataRepository(database, dio);
+
+      await repo.modifyPost(
+        tid: 100,
+        fid: -7,
+        pid: 888,
+        subject: '标题😀',
+        content: '原帖保留&#128512;加上新😀',
+      );
+
+      expect(capturedData, contains('%26%23128512%3B'));
+      expect(capturedData, isNot(contains('%F6')));
+    });
+
+    test('preparePost 拒绝缺失或非法的正文并忽略非字符串 auth，追加模式允许空正文', () async {
+      final database = await databaseFactoryMemory.openDatabase(
+        'topic-prepare-invalid-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+
+      Map<String, dynamic> mockData = {};
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  data: mockData,
+                ),
+              );
+            },
+          ),
+        );
+      final repo = TopicDataRepository(database, dio);
+
+      // 仅含 auth 的残缺响应在非追加修改下必须报错，避免打开空白框覆盖原帖
+      mockData = {'auth': 'only_auth'};
+      await expectLater(
+        repo.preparePost(action: PostAction.modify, tid: 100, pid: 2),
+        throwsFormatException,
+      );
+
+      // content: false 必须报错，不能转成字面量 "false"
+      mockData = {'auth': 'ok', 'content': false};
+      await expectLater(
+        repo.preparePost(action: PostAction.quote, tid: 100, pid: 2),
+        throwsFormatException,
+      );
+
+      // 追加模式允许空正文，且 auth: false 被视为无凭证 null
+      mockData = {'auth': false, 'modify_append': 1, 'subject': false};
+      final appendDraft = await repo.preparePost(
+        action: PostAction.modify,
+        tid: 100,
+        pid: 2,
+      );
+      expect(appendDraft.modifyAppend, isTrue);
+      expect(appendDraft.content, '');
+      expect(appendDraft.subject, '');
+      expect(appendDraft.auth, isNull);
+    });
+
+    test('TopicDetailData.fromJson 为缺少 tid/fid 的楼层补齐帖子级标识', () {
+      final data = TopicDetailData.fromJson({
+        '__T': {'tid': 777, 'fid': -7, 'subject': '帖子标题'},
+        '__U': {
+          '123': {'uid': 123, 'username': '测试用户'},
+        },
+        '__R': {
+          '0': {'pid': 0, 'lou': 0, 'authorid': 123, 'content': '主楼'},
+          '1': {'pid': 999, 'lou': 1, 'authorid': 123, 'content': '二楼'},
+        },
+      });
+      expect(data.replyList['0']?.tid, 777);
+      expect(data.replyList['0']?.fid, -7);
+      expect(data.replyList['1']?.tid, 777);
+      expect(data.replyList['1']?.fid, -7);
     });
 
     test('preparePost 引用模式请求 post.php 并返回真实换行与 auth', () async {

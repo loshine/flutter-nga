@@ -140,11 +140,15 @@ class TopicDetailData {
       preserveElementUid: rawUsers is List,
     );
 
+    final topic = Topic.fromJson(topicInfoMap);
     Map<String, Reply> tempReplyMap = {};
     for (MapEntry<String, dynamic> entry in replyMap.entries) {
-      tempReplyMap[entry.key] = Reply.fromJson(
+      final reply = Reply.fromJson(
         asJsonMap(entry.value, 'TopicDetailData.__R.${entry.key}'),
       );
+      reply.tid ??= topic.tid;
+      reply.fid ??= topic.fid;
+      tempReplyMap[entry.key] = reply;
     }
     final topicMisc =
         asJsonIndexedMapOrNull(
@@ -177,7 +181,7 @@ class TopicDetailData {
           ? parsedPageRows
           : 20,
       rows: asJsonInt(map["__ROWS"]) ?? tempReplyMap.length,
-      topic: Topic.fromJson(topicInfoMap),
+      topic: topic,
       hotReplies: hotReplies,
     );
   }
@@ -292,6 +296,10 @@ class Reply {
     }
     return [];
   }
+
+  /// 是否为「对主题/回复发表了一条评论」的占位楼层（无正文、标题为系统文案）。
+  bool get isCommentPlaceholder =>
+      content.isEmpty && (subject ?? '').contains('发表了一条评论');
 
   void merge(Reply comment) {
     content = comment.content;

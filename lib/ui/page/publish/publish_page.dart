@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
+import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/forum_tag_dialog.dart';
@@ -287,7 +288,7 @@ class PublishPage extends HookConsumerWidget {
           isModify && !modifyAppend.value && body == initialContent.value;
       final subjectNotModify = isModify && subject == initialSubject.value;
       final gbkLength = const GbkCodec(allowMalformed: true)
-          .encode(body)
+          .encode(TopicDataRepository.encodeForGbkSubmit(body))
           .length;
       final allowShortBodyForSubjectOnlyEdit =
           isModify &&
@@ -454,13 +455,17 @@ class PublishPage extends HookConsumerWidget {
                       subjectController: subjectController,
                       contentController: contentController,
                       selectedTags: selectedTags,
-                      onShowTags: effectiveFid != null ? showTagDialog : null,
+                      onShowTags: !isModify && effectiveFid != null
+                          ? showTagDialog
+                          : null,
                     )
                   : _buildMaterialEditor(
                       subjectController: subjectController,
                       contentController: contentController,
                       selectedTags: selectedTags,
-                      onShowTags: effectiveFid != null ? showTagDialog : null,
+                      onShowTags: !isModify && effectiveFid != null
+                          ? showTagDialog
+                          : null,
                     ),
             ),
           ),

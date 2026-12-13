@@ -45,8 +45,13 @@ class _Harness {
 
   Future<void> pump({
     String content = '正文',
+    String? subject,
     User? user,
-    int pid = 2,
+    int? tid = 1,
+    int? fid = 7,
+    int? pid = 2,
+    int? topicTid,
+    int? topicFid,
     int lou = 3,
     int? currentLoginUid,
     Reply? commentSource,
@@ -94,8 +99,9 @@ class _Harness {
               child: TopicReplyItemWidget(
                 reply: Reply(
                   content: content,
-                  tid: 1,
-                  fid: 7,
+                  subject: subject,
+                  tid: tid,
+                  fid: fid,
                   pid: pid,
                   lou: lou,
                   authorId: user?.uid ?? 123,
@@ -103,6 +109,8 @@ class _Harness {
                   commentList: [],
                   attachmentList: [],
                 ),
+                topicTid: topicTid,
+                topicFid: topicFid,
                 user: user ?? User(uid: 123, username: '测试用户'),
                 commentSource: commentSource,
                 medalList: const [],
@@ -347,6 +355,67 @@ void main() {
         await h.cleanUp();
       },
     );
+
+    testWidgets(
+      'hides edit and quote on non-main floor without valid pid to avoid editing main floor',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(pid: null, lou: 3, currentLoginUid: 123);
+        await tester.tap(find.byTooltip('楼层操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑'), findsNothing);
+        expect(find.text('引用'), findsNothing);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets(
+      'hides edit on unresolved comment placeholder even when commentSource is null',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(
+          content: '',
+          subject: '对主题发表了一条评论',
+          pid: 456,
+          lou: 3,
+          currentLoginUid: 123,
+          commentSource: null,
+        );
+        await tester.tap(find.byTooltip('楼层操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑'), findsNothing);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets('falls back to topicTid and topicFid when reply omits them', (
+      tester,
+    ) async {
+      final h = _Harness(tester);
+      await h.pump(
+        tid: null,
+        fid: null,
+        topicTid: 88,
+        topicFid: -7,
+        pid: 456,
+        lou: 3,
+        currentLoginUid: 123,
+      );
+      await h.selectMenu('编辑');
+
+      expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
+      expect(h.lastRoute?.queryParameters, {
+        'action': 'modify',
+        'tid': '88',
+        'fid': '-7',
+        'pid': '456',
+      });
+      await h.cleanUp();
+    });
   });
 
   group('selectable content keeps tap gestures', () {

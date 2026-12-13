@@ -73,6 +73,7 @@ TopicSinglePageState _cachedPageState({
   required int maxPage,
   int maxFloor = 40,
   String subject = '原帖标题',
+  String content = '',
   int pid = 1,
   int lou = 0,
 }) {
@@ -81,7 +82,13 @@ TopicSinglePageState _cachedPageState({
     maxFloor: maxFloor,
     topic: Topic(tid: 2, subject: subject),
     replyList: [
-      Reply.fromJson({'tid': 2, 'pid': pid, 'lou': lou, 'postdate': '12:00'}),
+      Reply.fromJson({
+        'tid': 2,
+        'pid': pid,
+        'lou': lou,
+        'content': content,
+        'postdate': '12:00',
+      }),
     ],
   );
 }
@@ -544,17 +551,29 @@ void main() {
       expect(harness.refreshStarts[page1Key]!.isCompleted, isFalse);
       expect(page1Notifier.refreshCount, 0);
 
-      // 非末页收到编辑通知立即刷新当前页
+      // 非末页收到编辑通知立即刷新当前页；即使刷新在途发生重建，新正文仍应覆盖旧楼层缓存
       container
           .read(topicReplyEditedTickProvider(2).notifier)
           .notifyPublished();
       await tester.pump(const Duration(milliseconds: 50));
       await harness.waitForRefreshStart(tester, page1Key);
       expect(page1Notifier.refreshCount, 1);
+
+      // 模拟刷新在途软键盘收起/视口变化触发重绘
+      tester.view.viewInsets = const FakeViewPadding(bottom: 120);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      tester.view.resetViewInsets();
+      await tester.pump();
+
       await harness.completeAndSettle(
         tester,
         page1Key,
-        _cachedPageState(maxPage: 3, maxFloor: 60),
+        _cachedPageState(maxPage: 3, maxFloor: 60, content: '编辑后的最新楼层正文'),
+      );
+      expect(
+        find.textContaining('编辑后的最新楼层正文', findRichText: true),
+        findsOneWidget,
       );
     },
   );
