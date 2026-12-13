@@ -225,9 +225,9 @@ class ForumInfo {
   final int? fid;
   final List<ChildForum>? subForums;
 
-  ForumInfo copyWith({List<ChildForum>? subForums}) {
+  ForumInfo copyWith({int? topForumId, List<ChildForum>? subForums}) {
     return ForumInfo(
-      topForumId: topForumId,
+      topForumId: topForumId ?? this.topForumId,
       fid: fid,
       subForums: subForums ?? this.subForums,
     );
