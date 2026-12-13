@@ -575,7 +575,7 @@ class PublishPage extends HookConsumerWidget {
                                 ),
                                 if (!asDialog) ...[
                                   const Spacer(),
-                                  IconButton.filled(
+                                  IconButton.filledTonal(
                                     tooltip: '发送',
                                     onPressed: canSubmit ? publish : null,
                                     icon: submitting.value
@@ -585,7 +585,7 @@ class PublishPage extends HookConsumerWidget {
                                               strokeWidth: 2,
                                             ),
                                           )
-                                        : const Icon(Icons.send, size: 20),
+                                        : const Icon(Icons.send),
                                   ),
                                 ],
                               ],
