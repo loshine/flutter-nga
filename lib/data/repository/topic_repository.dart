@@ -37,7 +37,7 @@ abstract class TopicRepository {
 
   Future<List<TopicTag>> getTopicTagList(int fid);
 
-  Future<String?> getAuthCode(int? fid, int? tid, String action);
+  Future<String?> getAuthCode(int? fid, int? tid, String action, {int? pid});
 
   Future<PostDraft> preparePost({
     required PostAction action,
@@ -304,10 +304,23 @@ class TopicDataRepository implements TopicRepository {
   }
 
   @override
-  Future<String?> getAuthCode(int? fid, int? tid, String action) async {
+  Future<String?> getAuthCode(
+    int? fid,
+    int? tid,
+    String action, {
+    int? pid,
+  }) async {
     try {
+      final queryParameters = <String, dynamic>{
+        '__output': '8',
+        'action': action,
+        if (fid != null && fid != 0) 'fid': '$fid',
+        if (tid != null && tid != 0) 'tid': '$tid',
+        if (pid != null && pid != 0) 'pid': '$pid',
+      };
       Response<Map<String, dynamic>> response = await _dio.get(
-        "post.php?__output=8&fid=$fid${tid != null ? "&tid=$tid" : ""}&action=$action",
+        'post.php',
+        queryParameters: queryParameters,
       );
       final raw = response.data?["auth"];
       if (raw is! String || raw.trim().isEmpty) {

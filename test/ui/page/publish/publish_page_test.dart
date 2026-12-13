@@ -434,11 +434,16 @@ void main() {
     await _cleanUpToasts(tester);
   });
 
-  testWidgets('超时追加编辑展示提示并在提交时携带 modifyAppend=true', (tester) async {
+  testWidgets('超时追加编辑展示提示、不预填原正文并在提交时携带 modifyAppend=true', (tester) async {
     bool? capturedModifyAppend;
+    String? capturedContent;
     final repo = _FakePublishRepository(
-      onPrepare: (action, fid, tid, pid) async =>
-          const PostDraft(fid: 7, content: '', modifyAppend: true),
+      onPrepare: (action, fid, tid, pid) async => const PostDraft(
+        fid: 7,
+        subject: '原有标题',
+        content: '服务端顺带返回的原帖正文',
+        modifyAppend: true,
+      ),
       onModify:
           ({
             required tid,
@@ -451,6 +456,7 @@ void main() {
             required subjectNotModify,
           }) async {
             capturedModifyAppend = modifyAppend;
+            capturedContent = content;
             return '修改完毕 ...';
           },
     );
@@ -465,12 +471,16 @@ void main() {
     );
 
     expect(find.textContaining('超过修改时限'), findsOneWidget);
+    final field = tester.widget<TextField>(_contentField);
+    expect(field.controller?.text, isEmpty);
+
     await tester.enterText(_contentField, '补充说明内容');
     await tester.pump();
     await tester.tap(find.byTooltip('发送'));
     await tester.pumpAndSettle();
 
     expect(capturedModifyAppend, isTrue);
+    expect(capturedContent, '补充说明内容');
     expect(find.byType(PublishPage), findsNothing);
     await _cleanUpToasts(tester);
   });

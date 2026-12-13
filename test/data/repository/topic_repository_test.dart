@@ -445,6 +445,42 @@ void main() {
       expect(draft.auth, 'edit_auth');
       expect(draft.modifyAppend, isTrue);
     });
+
+    test('getAuthCode 携带 pid 时正确透传给 post.php', () async {
+      final database = await databaseFactoryMemory.openDatabase(
+        'topic-auth-pid-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+
+      RequestOptions? capturedRequest;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              capturedRequest = options;
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  data: {'auth': 'pid_auth_token'},
+                ),
+              );
+            },
+          ),
+        );
+      final repo = TopicDataRepository(database, dio);
+
+      final auth = await repo.getAuthCode(-7, 200, 'modify', pid: 888);
+
+      expect(auth, 'pid_auth_token');
+      expect(capturedRequest?.path, 'post.php');
+      expect(capturedRequest?.queryParameters, {
+        '__output': '8',
+        'action': 'modify',
+        'fid': '-7',
+        'tid': '200',
+        'pid': '888',
+      });
+    });
   });
 
   group('TopicDataRepository.searchTopic', () {

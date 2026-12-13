@@ -106,16 +106,20 @@ class PublishPage extends HookConsumerWidget {
             resolvedFid.value = draft.fid ?? fid;
             prefetchedAuth.value = draft.auth;
             modifyAppend.value = draft.modifyAppend;
+            // 追加模式下提交内容会附加到原帖末尾，编辑框正文必须初始化为空，避免重复提交原帖内容。
+            final editableContent = draft.modifyAppend ? '' : draft.content;
             initialSubject.value = draft.subject;
-            initialContent.value = draft.content;
+            initialContent.value = editableContent;
             subjectController.text = draft.subject;
             contentController.value = TextEditingValue(
-              text: draft.content,
-              selection: TextSelection.collapsed(offset: draft.content.length),
+              text: editableContent,
+              selection: TextSelection.collapsed(
+                offset: editableContent.length,
+              ),
             );
             selection.value = (
-              start: draft.content.length,
-              end: draft.content.length,
+              start: editableContent.length,
+              end: editableContent.length,
             );
             preparing.value = false;
           })
@@ -234,6 +238,7 @@ class PublishPage extends HookConsumerWidget {
       _BottomPanel.attachment => AttachmentWidget(
         tid: tid,
         fid: effectiveFid,
+        pid: pid,
         action: effectiveAction,
         initialAuthCode: prefetchedAuth.value,
         callback: inputCallback,

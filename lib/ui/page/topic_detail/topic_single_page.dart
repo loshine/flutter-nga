@@ -38,10 +38,13 @@ class TopicSinglePage extends HookConsumerWidget {
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
     final cachedReplyList = useRef<List<Reply>?>(null);
+    final refreshing = useRef(false);
+    final pendingEditRefresh = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
     final blockFilter = ref.watch(blockFilterProvider);
+    final currentEditVersion = ref.read(topicReplyEditedTickProvider(tid));
 
     // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
     if (!identical(cachedReplyList.value, state.replyList)) {
@@ -63,38 +66,61 @@ class TopicSinglePage extends HookConsumerWidget {
       if (previous != null && next != previous) {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
         if (page == detail.currentPage) {
-          refreshController.callRefreshImmediately();
+          if (refreshing.value) {
+            pendingEditRefresh.value = true;
+          } else {
+            refreshController.callRefreshImmediately(force: true);
+          }
         }
       }
     });
 
     Future<void> onRefresh() async {
-      replyWidgetCache.value.clear();
+      refreshing.value = true;
       final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
       try {
-        final next = await notifier.refresh();
-        if (!context.mounted) return;
+        while (true) {
+          pendingEditRefresh.value = false;
+          replyWidgetCache.value.clear();
+          final next = await notifier.refresh();
+          if (!context.mounted) return;
 
-        ref
-            .read(topicDetailProvider(detailProviderKey).notifier)
-            .syncFromPage(page, next);
-        loadStatus.succeed();
+          ref
+              .read(topicDetailProvider(detailProviderKey).notifier)
+              .syncFromPage(page, next);
+          loadStatus.succeed();
+          if (!pendingEditRefresh.value) break;
+        }
         refreshController.finishRefresh();
       } catch (err) {
         if (!context.mounted) return;
 
+        if (pendingEditRefresh.value) {
+          pendingEditRefresh.value = false;
+          refreshController.finishRefresh();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) {
+              refreshController.callRefreshImmediately(force: true);
+            }
+          });
+          return;
+        }
         refreshController.finishRefresh(IndicatorResult.fail);
         final hasData = ref
             .read(topicSinglePageProvider(providerKey))
             .replyList
             .isNotEmpty;
         if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
+      } finally {
+        refreshing.value = false;
       }
     }
 
     return EasyRefresh(
       controller: refreshController,
-      refreshOnStart: state.replyList.isEmpty,
+      refreshOnStart:
+          state.replyList.isEmpty ||
+          state.syncedEditVersion < currentEditVersion,
       onRefresh: onRefresh,
       child: ListStatusSwitcher(
         status: loadStatus,

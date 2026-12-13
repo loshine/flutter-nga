@@ -21,6 +21,7 @@ class AttachmentWidget extends StatefulWidget {
   const AttachmentWidget({
     this.tid,
     this.fid,
+    this.pid,
     this.action,
     this.initialAuthCode,
     this.callback,
@@ -30,6 +31,7 @@ class AttachmentWidget extends StatefulWidget {
 
   final int? tid;
   final int? fid;
+  final int? pid;
   final PostAction? action;
   final String? initialAuthCode;
   final InputCallback? callback;
@@ -79,6 +81,7 @@ class _AttachmentState extends State<AttachmentWidget> {
           widget.fid,
           widget.tid,
           uploadAction.value,
+          pid: widget.pid,
         );
         final data = await topicRepository.uploadAttachment(
           widget.fid,

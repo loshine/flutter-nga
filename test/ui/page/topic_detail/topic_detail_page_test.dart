@@ -577,4 +577,117 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'reopening previously cached author-filtered view refreshes after editing in full topic',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      const authorPage1Key = (tid: 2, page: 1, authorid: 123);
+      container.read(topicSinglePageProvider(authorPage1Key).notifier).state =
+          _cachedPageState(maxPage: 1, maxFloor: 5, content: '旧正文');
+
+      // 在全帖完成编辑后递增编辑版本号
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10, authorid: 123)),
+        ),
+      );
+      await harness.waitForRefreshStart(tester, authorPage1Key);
+      await harness.completeAndSettle(
+        tester,
+        authorPage1Key,
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '同步后的新正文'),
+      );
+
+      expect(
+        find.textContaining('同步后的新正文', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'edit tick arriving during an in-flight refresh queues a follow-up refresh',
+    (tester) async {
+      final firstCompleter = Completer<TopicSinglePageState>();
+      final secondCompleter = Completer<TopicSinglePageState>();
+      final firstStarted = Completer<void>();
+      final secondStarted = Completer<void>();
+      var callCount = 0;
+
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(
+            (key) => _QueuedTopicSinglePageNotifier(key, () {
+              callCount++;
+              if (callCount == 1) {
+                firstStarted.complete();
+                return firstCompleter.future;
+              }
+              secondStarted.complete();
+              return secondCompleter.future;
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      for (var i = 0; i < 50 && !firstStarted.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(firstStarted.isCompleted, isTrue);
+
+      // 首次刷新仍在途时收到编辑成功通知，应排队等待补刷
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      await tester.pump();
+
+      firstCompleter.complete(
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '旧请求返回的正文'),
+      );
+      for (var i = 0; i < 50 && !secondStarted.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(secondStarted.isCompleted, isTrue);
+      expect(callCount, 2);
+
+      secondCompleter.complete(
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '补刷得到的编辑后正文'),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('补刷得到的编辑后正文', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _QueuedTopicSinglePageNotifier extends TopicSinglePageNotifier {
+  _QueuedTopicSinglePageNotifier(super.key, this._onRefresh);
+
+  final Future<TopicSinglePageState> Function() _onRefresh;
+
+  @override
+  Future<TopicSinglePageState> refresh() async {
+    return state = await _onRefresh();
+  }
 }

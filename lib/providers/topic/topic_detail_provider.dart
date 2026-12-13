@@ -100,9 +100,9 @@ final topicReplyPublishedTickProvider = NotifierProvider.autoDispose
       TopicReplyPublishedNotifier.new,
     );
 
-/// 按 `tid` 共享的楼层编辑成功计数，用于触发当前浏览页刷新。
-final topicReplyEditedTickProvider = NotifierProvider.autoDispose
-    .family<TopicReplyPublishedNotifier, int, int>(
+/// 按 `tid` 共享的楼层编辑成功计数，用于触发当前浏览页刷新并使同帖旧缓存失效。
+final topicReplyEditedTickProvider =
+    NotifierProvider.family<TopicReplyPublishedNotifier, int, int>(
       TopicReplyPublishedNotifier.new,
     );
 

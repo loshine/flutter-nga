@@ -52,6 +52,7 @@ class _Harness {
     int? pid = 2,
     int? topicTid,
     int? topicFid,
+    int? filterAuthorId,
     int lou = 3,
     int? currentLoginUid,
     Reply? commentSource,
@@ -111,6 +112,7 @@ class _Harness {
                 ),
                 topicTid: topicTid,
                 topicFid: topicFid,
+                filterAuthorId: filterAuthorId,
                 user: user ?? User(uid: 123, username: '测试用户'),
                 commentSource: commentSource,
                 medalList: const [],
@@ -386,6 +388,26 @@ void main() {
         await tester.tap(find.byTooltip('楼层操作'));
         await tester.pumpAndSettle();
         expect(find.text('编辑'), findsNothing);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets(
+      'hides edit and quote on author-filtered floor with lou=0 and missing pid',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(
+          pid: null,
+          lou: 0,
+          filterAuthorId: 123,
+          currentLoginUid: 123,
+        );
+        await tester.tap(find.byTooltip('楼层操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑'), findsNothing);
+        expect(find.text('引用'), findsNothing);
         await tester.tapAt(Offset.zero);
         await tester.pumpAndSettle();
         await h.cleanUp();

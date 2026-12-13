@@ -115,10 +115,12 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
 
   int? get _effectiveFid => widget.reply.fid ?? widget.topicFid;
 
-  /// 明确识别为主楼（0 楼且无正数 pid）。
+  /// 明确识别为主楼：全帖 0 楼可省略 pid，但「只看他」视图首条普通回复也可能为 0 楼，
+  /// 必须存在明确的 `pid == 0` 才视为主楼。
   bool get _isMainFloor =>
       widget.reply.lou == 0 &&
-      (widget.reply.pid == null || widget.reply.pid == 0);
+      (widget.reply.pid == 0 ||
+          (widget.reply.pid == null && widget.filterAuthorId == null));
 
   /// 是否有可用于编辑/引用的明确楼层目标（主楼或正数 pid），防止缺 pid 的普通楼层误改主楼。
   bool get _hasExplicitPostTarget =>

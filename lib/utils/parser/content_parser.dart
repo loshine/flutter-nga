@@ -135,7 +135,7 @@ class NgaContentParser {
 
     final quoteSuffix = (quoteBodyByPid == null || quoteBodyByPid.isEmpty)
         ? ''
-        : '__q${quoteBodyByPid.length}_${quoteBodyByPid.keys.fold<int>(0, (a, b) => a ^ b)}';
+        : '__q${quoteBodyByPid.length}_${quoteBodyByPid.entries.fold<int>(0, (a, e) => a ^ Object.hash(e.key, e.value))}';
     final cacheKey = authorId != null
         ? '__dice_${authorId}_${tid}_${pid}_$postDateTimestamp${quoteSuffix}__$content'
         : '__postdate_$postDateTimestamp${quoteSuffix}__$content';
