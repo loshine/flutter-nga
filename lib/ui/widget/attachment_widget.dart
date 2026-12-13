@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
@@ -20,6 +21,9 @@ class AttachmentWidget extends StatefulWidget {
   const AttachmentWidget({
     this.tid,
     this.fid,
+    this.pid,
+    this.action,
+    this.initialAuthCode,
     this.callback,
     this.attachmentCallback,
     super.key,
@@ -27,6 +31,9 @@ class AttachmentWidget extends StatefulWidget {
 
   final int? tid;
   final int? fid;
+  final int? pid;
+  final PostAction? action;
+  final String? initialAuthCode;
   final InputCallback? callback;
   final AttachmentCallback? attachmentCallback;
 
@@ -66,10 +73,13 @@ class _AttachmentState extends State<AttachmentWidget> {
       setState(() => _imageFileList.add(image));
       try {
         final topicRepository = Data().topicRepository;
+        final uploadAction = PostAction.resolve(widget.action, tid: widget.tid);
+        _authCode ??= widget.initialAuthCode;
         _authCode ??= await topicRepository.getAuthCode(
           widget.fid,
           widget.tid,
-          widget.tid == null ? "new" : "reply",
+          uploadAction.value,
+          pid: widget.pid,
         );
         final data = await topicRepository.uploadAttachment(
           widget.fid,

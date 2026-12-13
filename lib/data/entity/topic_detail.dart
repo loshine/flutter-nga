@@ -140,11 +140,15 @@ class TopicDetailData {
       preserveElementUid: rawUsers is List,
     );
 
+    final topic = Topic.fromJson(topicInfoMap);
     Map<String, Reply> tempReplyMap = {};
     for (MapEntry<String, dynamic> entry in replyMap.entries) {
-      tempReplyMap[entry.key] = Reply.fromJson(
+      final reply = Reply.fromJson(
         asJsonMap(entry.value, 'TopicDetailData.__R.${entry.key}'),
       );
+      reply.tid ??= topic.tid;
+      reply.fid ??= topic.fid;
+      tempReplyMap[entry.key] = reply;
     }
     final topicMisc =
         asJsonIndexedMapOrNull(
@@ -177,7 +181,7 @@ class TopicDetailData {
           ? parsedPageRows
           : 20,
       rows: asJsonInt(map["__ROWS"]) ?? tempReplyMap.length,
-      topic: Topic.fromJson(topicInfoMap),
+      topic: topic,
       hotReplies: hotReplies,
     );
   }
@@ -293,13 +297,14 @@ class Reply {
     return [];
   }
 
-  String get quoteContent {
-    var c = content;
-    if (c.length > 250) {
-      c = c.substring(0, 250);
-    }
-    return c;
-  }
+  /// 是否为「对主题/回复发表了一条评论」的占位楼层（无正文、标题为系统文案）。
+  bool get isCommentPlaceholder =>
+      content.isEmpty && (subject ?? '').contains('发表了一条评论');
+
+  /// 是否明确为主楼：全帖 0 楼可省略 `pid`，但「只看他」视图首条普通回复也可能为 0 楼，
+  /// 必须存在明确的 `pid == 0` 才视为主楼。
+  bool isMainFloor({bool authorFiltered = false}) =>
+      lou == 0 && (pid == 0 || (pid == null && !authorFiltered));
 
   void merge(Reply comment) {
     content = comment.content;

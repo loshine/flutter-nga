@@ -105,18 +105,72 @@ String blacklist(String str, String chars) {
   return str.replaceAll(RegExp('[$chars]+'), '');
 }
 
+const _gbkCodec = GbkCodec(allowMalformed: true);
+
 String urlDecode(String content) {
-  return Uri.decodeQueryComponent(
-    content,
-    encoding: const GbkCodec(allowMalformed: true),
-  );
+  return Uri.decodeQueryComponent(content, encoding: _gbkCodec);
 }
 
 String urlEncode(String content) {
-  return Uri.encodeQueryComponent(
-    content,
-    encoding: const GbkCodec(allowMalformed: true),
-  );
+  return Uri.encodeQueryComponent(content, encoding: _gbkCodec);
+}
+
+bool _isLosslessGbk(String text, [List<int>? encodedBytes]) {
+  final bytes = encodedBytes ?? _gbkCodec.encode(text);
+  return _gbkCodec.decode(bytes) == text;
+}
+
+/// 将 GBK 无法无损编码的字符（如 Emoji、生僻 Unicode）转为十进制数字实体，
+/// 避免 `urlEncode`（基于 `fast_gbk`）将其破坏为乱码。
+String encodeForGbkSubmit(String text) {
+  if (text.isEmpty) return text;
+  final bytes = _gbkCodec.encode(text);
+  if (_isLosslessGbk(text, bytes)) return text;
+
+  final buffer = StringBuffer();
+  final bmpRun = StringBuffer();
+
+  void flushBmpRun() {
+    if (bmpRun.isEmpty) return;
+    final segment = bmpRun.toString();
+    bmpRun.clear();
+    if (_isLosslessGbk(segment)) {
+      buffer.write(segment);
+      return;
+    }
+    for (final rune in segment.runes) {
+      if (rune <= 0x7F) {
+        buffer.writeCharCode(rune);
+        continue;
+      }
+      final char = String.fromCharCode(rune);
+      if (_isLosslessGbk(char)) {
+        buffer.write(char);
+      } else {
+        buffer.write('&#$rune;');
+      }
+    }
+  }
+
+  for (final rune in text.runes) {
+    // 非 BMP 字符（如绝大多数 Emoji）GBK 永远无法编码，直接短路为数字实体。
+    if (rune > 0xFFFF) {
+      flushBmpRun();
+      buffer.write('&#$rune;');
+    } else {
+      bmpRun.writeCharCode(rune);
+    }
+  }
+  flushBmpRun();
+  return buffer.toString();
+}
+
+/// 计算经 [encodeForGbkSubmit] 保护后提交到 GBK 表单的实际字节长度。
+int gbkSubmitByteLength(String text) {
+  if (text.isEmpty) return 0;
+  final bytes = _gbkCodec.encode(text);
+  if (_isLosslessGbk(text, bytes)) return bytes.length;
+  return _gbkCodec.encode(encodeForGbkSubmit(text)).length;
 }
 
 /// 路由查询参数编码（UTF-8）

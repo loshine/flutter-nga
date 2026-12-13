@@ -86,3 +86,10 @@ final accountListProvider =
     NotifierProvider<AccountListNotifier, AccountListState>(
       AccountListNotifier.new,
     );
+
+/// 当前默认登录用户的 uid（纯本地读取，账号切换或退出时自动刷新）。
+final currentLoginUidProvider = FutureProvider<int?>((ref) async {
+  ref.watch(accountSessionVersionProvider);
+  final user = await ref.read(userRepositoryProvider).getDefaultUser();
+  return int.tryParse(user?.uid ?? '');
+});

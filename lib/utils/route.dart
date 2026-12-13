@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/ui/page/account_management/account_management_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_list_page.dart';
@@ -207,22 +208,21 @@ List<GoRoute> buildRoutes() {
       path: Routes.TOPIC_PUBLISH,
       name: Routes.TOPIC_PUBLISH,
       pageBuilder: (context, state) {
-        final tid = state.uri.queryParameters["tid"];
-        final fid = state.uri.queryParameters["fid"];
-        final content = state.extra as String? ?? "";
+        final tid = int.tryParse(state.uri.queryParameters["tid"] ?? "");
+        final fid = int.tryParse(state.uri.queryParameters["fid"] ?? "");
+        final pid = int.tryParse(state.uri.queryParameters["pid"] ?? "");
+        final action = PostAction.tryParse(state.uri.queryParameters["action"]);
+        final content = state.extra as String?;
         return _AdaptiveModalPage<Object?>(
           key: state.pageKey,
-          builder: (asDialog) => tid != null && tid.isNotEmpty
-              ? PublishPage(
-                  tid: int.tryParse(tid) ?? 0,
-                  fid: int.tryParse(fid ?? "") ?? 0,
-                  content: content,
-                  asDialog: asDialog,
-                )
-              : PublishPage(
-                  fid: int.tryParse(fid ?? "") ?? 0,
-                  asDialog: asDialog,
-                ),
+          builder: (asDialog) => PublishPage(
+            tid: tid,
+            fid: fid,
+            pid: pid,
+            action: action,
+            content: content,
+            asDialog: asDialog,
+          ),
         );
       },
     ),

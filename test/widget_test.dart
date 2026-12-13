@@ -328,4 +328,27 @@ void main() {
     expect(parsed.contains('这是被回复'), false);
     expect(parsed.contains('我的回复'), true);
   });
+
+  test(
+    'Reply-to parse cache invalidates when cached body changes for same pid',
+    () {
+      NgaContentParser.clearCache();
+      const raw =
+          '[b]Reply to [pid=875718629,47217372,1]Reply[/pid] Post by '
+          '[uid=66738726]golcore[/uid] (2026-07-20 00:43)[/b]我的回复';
+
+      final before = NgaContentParser.parse(
+        raw,
+        quoteBodyByPid: const {875718629: '修改前原文'},
+      );
+      final after = NgaContentParser.parse(
+        raw,
+        quoteBodyByPid: const {875718629: '修改后最新原文'},
+      );
+
+      expect(before, contains('修改前原文'));
+      expect(after, contains('修改后最新原文'));
+      expect(after, isNot(contains('修改前原文')));
+    },
+  );
 }

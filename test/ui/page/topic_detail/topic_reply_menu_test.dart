@@ -8,6 +8,7 @@ import 'package:toastification/toastification.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -38,8 +39,22 @@ class _Harness {
   final notifier = _FakeBlocklistNotifier();
   String? clipboard;
   Uri? lastRoute;
+  Object? lastExtra;
 
-  Future<void> pump({String content = '正文', User? user, int pid = 2}) async {
+  Future<void> pump({
+    String content = '正文',
+    String? subject,
+    User? user,
+    int? tid = 1,
+    int? fid = 7,
+    int? pid = 2,
+    int? topicTid,
+    int? topicFid,
+    int? filterAuthorId,
+    int lou = 3,
+    int? currentLoginUid,
+    Reply? commentSource,
+  }) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
@@ -58,6 +73,7 @@ class _Harness {
 
     Widget capture(BuildContext context, GoRouterState state) {
       lastRoute = state.uri;
+      lastExtra = state.extra;
       return const Scaffold(body: Text('目标页'));
     }
 
@@ -70,16 +86,21 @@ class _Harness {
               child: TopicReplyItemWidget(
                 reply: Reply(
                   content: content,
-                  tid: 1,
-                  fid: 7,
+                  subject: subject,
+                  tid: tid,
+                  fid: fid,
                   pid: pid,
-                  lou: 3,
+                  lou: lou,
                   authorId: user?.uid ?? 123,
                   postDate: '2026-07-26 12:00',
                   commentList: [],
                   attachmentList: [],
                 ),
+                topicTid: topicTid,
+                topicFid: topicFid,
+                filterAuthorId: filterAuthorId,
                 user: user ?? User(uid: 123, username: '测试用户'),
+                commentSource: commentSource,
                 medalList: const [],
               ),
             ),
@@ -96,7 +117,10 @@ class _Harness {
     );
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [blocklistSettingsProvider.overrideWith(() => notifier)],
+        overrides: [
+          blocklistSettingsProvider.overrideWith(() => notifier),
+          currentLoginUidProvider.overrideWith((_) async => currentLoginUid),
+        ],
         child: ToastificationWrapper(
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -187,11 +211,196 @@ void main() {
     await tester.tap(find.byTooltip('楼层操作'));
     await tester.pumpAndSettle();
     expect(find.text('复制内容'), findsOneWidget);
+    expect(find.text('编辑'), findsNothing);
     expect(find.text('查看用户'), findsNothing);
     expect(find.text('屏蔽该用户'), findsNothing);
     await tester.tapAt(Offset.zero);
     await tester.pumpAndSettle();
     await h.cleanUp();
+  });
+
+  group('quote / reply / edit menu actions', () {
+    testWidgets(
+      'quote navigates with action=quote and pid without raw <br/> extra',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(content: '第一行<br/>第二行', pid: 456);
+        await h.selectMenu('引用');
+
+        expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
+        expect(h.lastRoute?.queryParameters, {
+          'action': 'quote',
+          'tid': '1',
+          'fid': '7',
+          'pid': '456',
+        });
+        expect(h.lastExtra, isNull);
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets('reply on main floor omits pid', (tester) async {
+      final h = _Harness(tester);
+      await h.pump(pid: 0, lou: 0);
+      await h.selectMenu('回复');
+
+      expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
+      expect(h.lastRoute?.queryParameters, {
+        'action': 'reply',
+        'tid': '1',
+        'fid': '7',
+      });
+      await h.cleanUp();
+    });
+
+    testWidgets(
+      'shows edit only for own non-comment floor and routes to modify',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(pid: 456, currentLoginUid: 123);
+
+        await h.selectMenu('编辑');
+        expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
+        expect(h.lastRoute?.queryParameters, {
+          'action': 'modify',
+          'tid': '1',
+          'fid': '7',
+          'pid': '456',
+        });
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets('shows edit for own main floor (pid=0) and omits pid', (
+      tester,
+    ) async {
+      final h = _Harness(tester);
+      await h.pump(pid: 0, lou: 0, currentLoginUid: 123);
+      await h.selectMenu('编辑');
+
+      expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
+      expect(h.lastRoute?.queryParameters, {
+        'action': 'modify',
+        'tid': '1',
+        'fid': '7',
+      });
+      await h.cleanUp();
+    });
+
+    testWidgets(
+      'hides edit for other users, guests, and comment placeholders',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(currentLoginUid: 999);
+        await tester.tap(find.byTooltip('楼层操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑'), findsNothing);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+
+        await h.pump(
+          currentLoginUid: 123,
+          commentSource: Reply(
+            content: '评论内容',
+            tid: 1,
+            fid: 7,
+            pid: 2,
+            authorId: 123,
+            commentList: [],
+            attachmentList: [],
+          ),
+        );
+        await tester.tap(find.byTooltip('楼层操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑'), findsNothing);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets(
+      'hides edit and quote on non-main floor without valid pid to avoid editing main floor',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(pid: null, lou: 3, currentLoginUid: 123);
+        await tester.tap(find.byTooltip('楼层操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑'), findsNothing);
+        expect(find.text('引用'), findsNothing);
+        expect(find.text('回复'), findsNothing);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets(
+      'hides edit on unresolved comment placeholder even when commentSource is null',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(
+          content: '',
+          subject: '对主题发表了一条评论',
+          pid: 456,
+          lou: 3,
+          currentLoginUid: 123,
+          commentSource: null,
+        );
+        await tester.tap(find.byTooltip('楼层操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑'), findsNothing);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets(
+      'hides edit and quote on author-filtered floor with lou=0 and missing pid',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(
+          pid: null,
+          lou: 0,
+          filterAuthorId: 123,
+          currentLoginUid: 123,
+        );
+        await tester.tap(find.byTooltip('楼层操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑'), findsNothing);
+        expect(find.text('引用'), findsNothing);
+        expect(find.text('回复'), findsNothing);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        await h.cleanUp();
+      },
+    );
+
+    testWidgets('falls back to topicTid and topicFid when reply omits them', (
+      tester,
+    ) async {
+      final h = _Harness(tester);
+      await h.pump(
+        tid: null,
+        fid: null,
+        topicTid: 88,
+        topicFid: -7,
+        pid: 456,
+        lou: 3,
+        currentLoginUid: 123,
+      );
+      await h.selectMenu('编辑');
+
+      expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
+      expect(h.lastRoute?.queryParameters, {
+        'action': 'modify',
+        'tid': '88',
+        'fid': '-7',
+        'pid': '456',
+      });
+      await h.cleanUp();
+    });
   });
 
   group('selectable content keeps tap gestures', () {

@@ -120,7 +120,7 @@ class TopicDetailPage extends HookConsumerWidget {
 
     final displaySubject = TopicDetailState.resolveDisplaySubject(
       preferFallback: authorid != null,
-      routeSubject: subject ?? state.fallbackSubject,
+      routeSubject: state.fallbackSubject ?? subject,
       stateSubject: state.subject,
     );
 
@@ -183,15 +183,10 @@ class TopicDetailPage extends HookConsumerWidget {
 
     Future<void> openReply() async {
       if (fid == null && state.topic == null) return;
-      final published = await Routes.navigateTo(
+      await Routes.navigateTo(
         context,
         "${Routes.TOPIC_PUBLISH}?tid=$tid&fid=${fid ?? state.topic!.fid}",
       );
-      if (published == true && context.mounted) {
-        ref
-            .read(topicReplyPublishedTickProvider(tid!).notifier)
-            .notifyPublished();
-      }
     }
 
     void handleMenuSelected(TopicDetailMenuAction action) {

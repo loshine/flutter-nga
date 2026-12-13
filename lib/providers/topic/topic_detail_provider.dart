@@ -100,6 +100,12 @@ final topicReplyPublishedTickProvider = NotifierProvider.autoDispose
       TopicReplyPublishedNotifier.new,
     );
 
+/// 按 `tid` 共享的楼层编辑成功计数，用于触发当前浏览页刷新并使同帖旧缓存失效。
+final topicReplyEditedTickProvider =
+    NotifierProvider.family<TopicReplyPublishedNotifier, int, int>(
+      TopicReplyPublishedNotifier.new,
+    );
+
 class TopicDetailState {
   final int currentPage;
   final int maxPage;
@@ -175,6 +181,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     required int maxPage,
     required int maxFloor,
     required Topic? topic,
+    String? fallbackSubject,
   }) {
     final safeMaxPage = maxPage < 1 ? 1 : maxPage;
     var safeCurrentPage = state.currentPage;
@@ -188,6 +195,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
       maxFloor: maxFloor,
       currentPage: safeCurrentPage,
       topic: topic,
+      fallbackSubject: fallbackSubject,
     );
   }
 
@@ -206,10 +214,20 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
             .clampMaxPage(pageState.maxPage);
       }
     }
+    final hasMainPost =
+        page == 1 &&
+        pageState.replyList.isNotEmpty &&
+        pageState.replyList.first.isMainFloor(
+          authorFiltered: key.authorid != null,
+        );
+    final refreshedMainSubject = hasMainPost
+        ? code_utils.firstNonBlank(pageState.topic?.subject, null)
+        : null;
     updateMetadata(
       maxPage: pageState.maxPage,
       maxFloor: pageState.maxFloor,
       topic: pageState.topic,
+      fallbackSubject: refreshedMainSubject,
     );
   }
 

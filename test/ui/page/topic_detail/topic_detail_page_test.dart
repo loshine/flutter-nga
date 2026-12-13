@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -73,6 +74,7 @@ TopicSinglePageState _cachedPageState({
   required int maxPage,
   int maxFloor = 40,
   String subject = '原帖标题',
+  String content = '',
   int pid = 1,
   int lou = 0,
 }) {
@@ -81,7 +83,13 @@ TopicSinglePageState _cachedPageState({
     maxFloor: maxFloor,
     topic: Topic(tid: 2, subject: subject),
     replyList: [
-      Reply.fromJson({'tid': 2, 'pid': pid, 'lou': lou, 'postdate': '12:00'}),
+      Reply.fromJson({
+        'tid': 2,
+        'pid': pid,
+        'lou': lou,
+        'content': content,
+        'postdate': '12:00',
+      }),
     ],
   );
 }
@@ -512,4 +520,428 @@ void main() {
       expect(find.text('1/1'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'editing a reply on a non-last page refreshes the current page immediately',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 3, maxFloor: 60);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1/3'), findsOneWidget);
+
+      // 非末页收到普通回帖通知不刷新第 1 页
+      final page1Notifier = container.read(
+        topicSinglePageProvider(page1Key).notifier,
+      ) as _PendingTopicSinglePageNotifier;
+      container
+          .read(topicReplyPublishedTickProvider(2).notifier)
+          .notifyPublished();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(harness.refreshStarts[page1Key]!.isCompleted, isFalse);
+      expect(page1Notifier.refreshCount, 0);
+
+      // 非末页收到编辑通知立即刷新当前页；即使刷新在途发生重建，新正文仍应覆盖旧楼层缓存
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      await tester.pump(const Duration(milliseconds: 50));
+      await harness.waitForRefreshStart(tester, page1Key);
+      expect(page1Notifier.refreshCount, 1);
+
+      // 模拟刷新在途软键盘收起/视口变化触发重绘
+      tester.view.viewInsets = const FakeViewPadding(bottom: 120);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      tester.view.resetViewInsets();
+      await tester.pump();
+
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
+        _cachedPageState(maxPage: 3, maxFloor: 60, content: '编辑后的最新楼层正文'),
+      );
+      expect(
+        find.textContaining('编辑后的最新楼层正文', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'reopening previously cached author-filtered view refreshes after editing in full topic',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      const authorPage1Key = (tid: 2, page: 1, authorid: 123);
+      container.read(topicSinglePageProvider(authorPage1Key).notifier).state =
+          _cachedPageState(maxPage: 1, maxFloor: 5, content: '旧正文');
+
+      // 在全帖完成编辑后递增编辑版本号
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10, authorid: 123)),
+        ),
+      );
+      await harness.waitForRefreshStart(tester, authorPage1Key);
+      await harness.completeAndSettle(
+        tester,
+        authorPage1Key,
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '同步后的新正文'),
+      );
+
+      expect(
+        find.textContaining('同步后的新正文', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'edit tick arriving during an in-flight refresh triggers a follow-up refresh',
+    (tester) async {
+      final firstCompleter = Completer<TopicSinglePageState>();
+      final secondCompleter = Completer<TopicSinglePageState>();
+      final firstStarted = Completer<void>();
+      final secondStarted = Completer<void>();
+      var callCount = 0;
+
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(
+            (key) => _QueuedTopicSinglePageNotifier(key, () {
+              callCount++;
+              if (callCount == 1) {
+                firstStarted.complete();
+                return firstCompleter.future;
+              }
+              secondStarted.complete();
+              return secondCompleter.future;
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      for (var i = 0; i < 50 && !firstStarted.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(firstStarted.isCompleted, isTrue);
+
+      // 首次刷新仍在途时收到编辑成功通知，应排队等待补刷
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      await tester.pump();
+
+      firstCompleter.complete(
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '旧请求返回的正文'),
+      );
+      for (var i = 0; i < 50 && !secondStarted.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(secondStarted.isCompleted, isTrue);
+      expect(callCount, 2);
+
+      secondCompleter.complete(
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '补刷得到的编辑后正文'),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('补刷得到的编辑后正文', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'floors missing pid do not collide in widget cache and author view syncs edited main title',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      const authorPage1Key = (tid: 2, page: 1, authorid: 123);
+      container
+          .read(topicSinglePageProvider(authorPage1Key).notifier)
+          .state = TopicSinglePageState(
+        maxPage: 1,
+        maxFloor: 2,
+        topic: const Topic(tid: 2, subject: '旧主楼标题'),
+        replyList: [
+          Reply.fromJson({
+            'tid': 2,
+            'fid': 10,
+            'pid': 0,
+            'lou': 0,
+            'content': '主楼独立正文',
+            'postdate': '12:00',
+          }),
+          Reply.fromJson({
+            'tid': 2,
+            'fid': 10,
+            'pid': 0,
+            'lou': 1,
+            'content': '普通回复独立正文',
+            'postdate': '12:01',
+          }),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(2, 10, subject: '旧主楼标题', authorid: 123),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 两个缺 pid 楼层各自展示正确正文，不串用主楼缓存
+      expect(find.textContaining('主楼独立正文', findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining('普通回复独立正文', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('旧主楼标题'), findsOneWidget);
+
+      // 在含明确主楼（pid == 0）的「只看他」视图完成主楼编辑后，顶部标题应同步更新
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      await harness.waitForRefreshStart(tester, authorPage1Key);
+      await harness.completeAndSettle(
+        tester,
+        authorPage1Key,
+        _cachedPageState(
+          maxPage: 1,
+          maxFloor: 2,
+          subject: '修改后的新主楼标题',
+          content: '主楼最新正文',
+          pid: 0,
+          lou: 0,
+        ),
+      );
+      expect(find.text('修改后的新主楼标题'), findsOneWidget);
+    },
+  );
+
+  testWidgets('silent edit refresh preserves scroll offset on current page', (
+    tester,
+  ) async {
+    final harness = _TopicRequestHarness();
+    final container = harness.createContainer();
+    addTearDown(container.dispose);
+
+    const page1Key = (tid: 2, page: 1, authorid: null);
+    List<Reply> buildFloors(String suffix) => [
+      for (var i = 0; i < 15; i++)
+        Reply.fromJson({
+          'tid': 2,
+          'fid': 10,
+          'pid': i,
+          'lou': i,
+          'content': '第 $i 楼正文内容 $suffix\n第二行\n第三行\n第四行',
+          'postdate': '12:00',
+        }),
+    ];
+
+    container
+        .read(topicSinglePageProvider(page1Key).notifier)
+        .state = TopicSinglePageState(
+      maxPage: 1,
+      maxFloor: 15,
+      topic: const Topic(tid: 2, subject: '长页帖子'),
+      replyList: buildFloors('旧版'),
+    );
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: TopicDetailPage(2, 10)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    scrollable.position.jumpTo(600);
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(400));
+
+    container.read(topicReplyEditedTickProvider(2).notifier).notifyPublished();
+    await harness.waitForRefreshStart(tester, page1Key);
+    await harness.completeAndSettle(
+      tester,
+      page1Key,
+      TopicSinglePageState(
+        maxPage: 1,
+        maxFloor: 15,
+        topic: const Topic(tid: 2, subject: '长页帖子'),
+        replyList: buildFloors('新版'),
+      ),
+    );
+
+    expect(scrollable.position.pixels, greaterThan(400));
+  });
+
+  testWidgets(
+    'pull-to-refresh overlapping a silent edit refresh finishes EasyRefresh cleanly',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 1, maxFloor: 5, content: '旧正文');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 先触发静默编辑刷新（保持在途）
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      await harness.waitForRefreshStart(tester, page1Key);
+
+      // 静默刷新未完成时手动触发 EasyRefresh 下拉刷新
+      final easyRefresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
+      final controller = easyRefresh.controller!;
+      unawaited(controller.callRefresh(duration: null));
+      await tester.pump();
+
+      // 完成在途的静默刷新后，EasyRefresh 应被正常 finishRefresh，收起后回到 inactive
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '最新正文'),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(controller.headerState?.mode, IndicatorMode.inactive);
+    },
+  );
+
+  testWidgets(
+    'published tick arriving during an in-flight silent edit refresh on last page triggers a follow-up refresh',
+    (tester) async {
+      final firstCompleter = Completer<TopicSinglePageState>();
+      final secondCompleter = Completer<TopicSinglePageState>();
+      final firstStarted = Completer<void>();
+      final secondStarted = Completer<void>();
+      var callCount = 0;
+
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(
+            (key) => _QueuedTopicSinglePageNotifier(key, () {
+              callCount++;
+              if (callCount == 1) {
+                firstStarted.complete();
+                return firstCompleter.future;
+              }
+              secondStarted.complete();
+              return secondCompleter.future;
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 1, maxFloor: 5, content: '初始正文');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 末页先触发静默编辑刷新
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      for (var i = 0; i < 50 && !firstStarted.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(firstStarted.isCompleted, isTrue);
+
+      // 静默刷新在途期间又发表了新回复
+      container
+          .read(topicReplyPublishedTickProvider(2).notifier)
+          .notifyPublished();
+      await tester.pump();
+
+      firstCompleter.complete(
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '编辑后尚未含新回复'),
+      );
+      for (var i = 0; i < 50 && !secondStarted.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(secondStarted.isCompleted, isTrue);
+      expect(callCount, 2);
+
+      secondCompleter.complete(
+        _cachedPageState(maxPage: 1, maxFloor: 6, content: '补刷后包含新回复'),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('补刷后包含新回复', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _QueuedTopicSinglePageNotifier extends TopicSinglePageNotifier {
+  _QueuedTopicSinglePageNotifier(super.key, this._onRefresh);
+
+  final Future<TopicSinglePageState> Function() _onRefresh;
+
+  @override
+  Future<TopicSinglePageState> refresh() async {
+    return state = await _onRefresh();
+  }
 }

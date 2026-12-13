@@ -1,10 +1,52 @@
+import 'dart:async';
+
 import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _FakeDetailRaceRepository implements TopicRepository {
+  _FakeDetailRaceRepository(this._onGetTopicDetail);
+
+  final Future<TopicDetailData> Function() _onGetTopicDetail;
+
+  @override
+  Future<TopicDetailData> getTopicDetail(int tid, int page, int? authorid) =>
+      _onGetTopicDetail();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+TopicDetailData _buildSingleReplyDetail(int tid, String content) {
+  return TopicDetailData(
+    userList: const {},
+    replyList: {
+      '0': Reply(
+        content: content,
+        tid: tid,
+        fid: 7,
+        pid: 100,
+        lou: 1,
+        commentList: const [],
+        attachmentList: const [],
+      ),
+    },
+    groupList: const {},
+    medalList: const {},
+    reputationList: const {},
+    rows: 1,
+    currentRows: 1,
+    replyPageRows: 20,
+    topic: Topic(tid: tid, fid: 7, subject: '测试帖'),
+    hotReplies: const [],
+  );
+}
 
 class _FakeFavouriteRepository implements TopicRepository {
   final calls = <String>[];
@@ -209,6 +251,75 @@ void main() {
     expect(container.read(tickA), 1);
     expect(container.read(tickB), 0);
   });
+
+  test('topicReplyEditedTickProvider broadcasts per tid independently from published tick', () {
+    final container = ProviderContainer();
+    final editA = topicReplyEditedTickProvider(42);
+    final editB = topicReplyEditedTickProvider(99);
+    final pubA = topicReplyPublishedTickProvider(42);
+    final subEditA = container.listen(editA, (_, _) {});
+    final subEditB = container.listen(editB, (_, _) {});
+    final subPubA = container.listen(pubA, (_, _) {});
+    addTearDown(() {
+      subEditA.close();
+      subEditB.close();
+      subPubA.close();
+      container.dispose();
+    });
+
+    container.read(editA.notifier).notifyPublished();
+    expect(container.read(editA), 1);
+    expect(container.read(editB), 0);
+    expect(container.read(pubA), 0);
+  });
+
+  test(
+    'stale single-page refresh response does not overwrite newer edited state',
+    () async {
+      final firstRequest = Completer<TopicDetailData>();
+      final secondRequest = Completer<TopicDetailData>();
+      var calls = 0;
+
+      final repo = _FakeDetailRaceRepository(() {
+        calls++;
+        return calls == 1 ? firstRequest.future : secondRequest.future;
+      });
+      final container = ProviderContainer(
+        overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+
+      const key = (tid: 42, page: 1, authorid: null);
+      final notifier = container.read(topicSinglePageProvider(key).notifier);
+
+      // 编辑前发出的旧请求尚未返回
+      final staleFuture = notifier.refresh();
+
+      // 期间编辑成功并触发了新的刷新且率先返回
+      container
+          .read(topicReplyEditedTickProvider(42).notifier)
+          .notifyPublished();
+      final freshFuture = notifier.refresh();
+      secondRequest.complete(_buildSingleReplyDetail(42, '编辑后最新正文'));
+      await freshFuture;
+
+      expect(container.read(topicSinglePageProvider(key)).syncedEditVersion, 1);
+      expect(
+        container.read(topicSinglePageProvider(key)).replyList.first.content,
+        '编辑后最新正文',
+      );
+
+      // 较早的旧请求晚到，必须被丢弃
+      firstRequest.complete(_buildSingleReplyDetail(42, '编辑前旧正文'));
+      await staleFuture;
+
+      expect(container.read(topicSinglePageProvider(key)).syncedEditVersion, 1);
+      expect(
+        container.read(topicSinglePageProvider(key)).replyList.first.content,
+        '编辑后最新正文',
+      );
+    },
+  );
 
   test('markKnownFavourited initializes unknown state without overriding manual toggle', () async {
     final repository = _FakeFavouriteRepository();

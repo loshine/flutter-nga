@@ -4,6 +4,7 @@ import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class TopicSinglePageState {
@@ -11,6 +12,7 @@ class TopicSinglePageState {
   final int maxPage;
   final int maxFloor;
   final bool enablePullUp;
+  final int syncedEditVersion;
   final Topic? topic;
   final List<Reply> replyList;
   final List<Reply> hotReplyList;
@@ -23,6 +25,7 @@ class TopicSinglePageState {
     this.maxPage = 1,
     this.maxFloor = 1,
     this.enablePullUp = false,
+    this.syncedEditVersion = 0,
     this.topic,
     this.replyList = const [],
     this.hotReplyList = const [],
@@ -36,6 +39,7 @@ class TopicSinglePageState {
     maxPage: 1,
     maxFloor: 1,
     enablePullUp: false,
+    syncedEditVersion: 0,
     topic: null,
     replyList: [],
     hotReplyList: [],
@@ -49,6 +53,7 @@ class TopicSinglePageState {
     int? maxPage,
     int? maxFloor,
     bool? enablePullUp,
+    int? syncedEditVersion,
     Topic? topic,
     List<Reply>? replyList,
     List<Reply>? hotReplyList,
@@ -61,6 +66,7 @@ class TopicSinglePageState {
       maxPage: maxPage ?? this.maxPage,
       maxFloor: maxFloor ?? this.maxFloor,
       enablePullUp: enablePullUp ?? this.enablePullUp,
+      syncedEditVersion: syncedEditVersion ?? this.syncedEditVersion,
       topic: topic ?? this.topic,
       replyList: replyList ?? this.replyList,
       hotReplyList: hotReplyList ?? this.hotReplyList,
@@ -77,6 +83,7 @@ typedef TopicSinglePageKey = ({int tid, int page, int? authorid});
 class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
   TopicSinglePageNotifier(this.key);
   final TopicSinglePageKey key;
+  int _requestSeq = 0;
 
   @override
   TopicSinglePageState build() => TopicSinglePageState.initial();
@@ -89,13 +96,18 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
   }
 
   Future<TopicSinglePageState> refresh() async {
+    final seq = ++_requestSeq;
     try {
+      final editVersion = ref.read(topicReplyEditedTickProvider(key.tid));
       final repository = ref.read(topicRepositoryProvider);
       final data = await repository.getTopicDetail(
         key.tid,
         key.page,
         key.authorid,
       );
+      if (seq != _requestSeq || editVersion < state.syncedEditVersion) {
+        return state;
+      }
 
       List<Reply> replyList = [];
       for (var reply in data.replyList.values) {
@@ -124,11 +136,17 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
         }
       }
 
+      // 丢弃已被更新请求或更高编辑版本取代的过期响应，避免旧数据回退覆盖编辑结果。
+      if (seq != _requestSeq || editVersion < state.syncedEditVersion) {
+        return state;
+      }
+
       state = TopicSinglePageState(
         page: 1,
         maxPage: data.maxPage,
         maxFloor: data.rows,
         enablePullUp: 1 < data.maxPage,
+        syncedEditVersion: editVersion,
         topic: data.topic,
         replyList: replyList,
         hotReplyList: hotReplyList,

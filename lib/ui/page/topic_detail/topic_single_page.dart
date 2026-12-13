@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -37,10 +39,42 @@ class TopicSinglePage extends HookConsumerWidget {
     final refreshController = useEasyRefreshController();
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
+    final cachedReplyList = useRef<List<Reply>?>(null);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
     final blockFilter = ref.watch(blockFilterProvider);
+    final currentEditVersion = ref.read(topicReplyEditedTickProvider(tid));
+
+    // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
+    if (!identical(cachedReplyList.value, state.replyList)) {
+      replyWidgetCache.value.clear();
+      cachedReplyList.value = state.replyList;
+    }
+
+    Future<void> reloadData({required bool fromEasyRefresh}) async {
+      final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
+      try {
+        final next = await notifier.refresh();
+        if (!context.mounted) return;
+
+        ref
+            .read(topicDetailProvider(detailProviderKey).notifier)
+            .syncFromPage(page, next);
+        loadStatus.succeed();
+        if (fromEasyRefresh) refreshController.finishRefresh();
+      } catch (err) {
+        if (!context.mounted) return;
+        if (fromEasyRefresh) {
+          refreshController.finishRefresh(IndicatorResult.fail);
+        }
+        final hasData = ref
+            .read(topicSinglePageProvider(providerKey))
+            .replyList
+            .isNotEmpty;
+        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
+      }
+    }
 
     ref.listen<int>(topicReplyPublishedTickProvider(tid), (previous, next) {
       if (previous != null && next != previous) {
@@ -52,34 +86,22 @@ class TopicSinglePage extends HookConsumerWidget {
       }
     });
 
-    Future<void> onRefresh() async {
-      replyWidgetCache.value.clear();
-      final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
-      try {
-        final next = await notifier.refresh();
-        if (!context.mounted) return;
-
-        ref
-            .read(topicDetailProvider(detailProviderKey).notifier)
-            .syncFromPage(page, next);
-        loadStatus.succeed();
-        refreshController.finishRefresh();
-      } catch (err) {
-        if (!context.mounted) return;
-
-        refreshController.finishRefresh(IndicatorResult.fail);
-        final hasData = ref
-            .read(topicSinglePageProvider(providerKey))
-            .replyList
-            .isNotEmpty;
-        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
+    ref.listen<int>(topicReplyEditedTickProvider(tid), (previous, next) {
+      if (previous != null && next != previous) {
+        final detail = ref.read(topicDetailProvider(detailProviderKey));
+        if (page == detail.currentPage) {
+          // 编辑后静默原地刷新，保留当前阅读滚动位置，避免 EasyRefresh 跳回顶部。
+          unawaited(reloadData(fromEasyRefresh: false));
+        }
       }
-    }
+    });
 
     return EasyRefresh(
       controller: refreshController,
-      refreshOnStart: state.replyList.isEmpty,
-      onRefresh: onRefresh,
+      refreshOnStart:
+          state.replyList.isEmpty ||
+          state.syncedEditVersion < currentEditVersion,
+      onRefresh: () => reloadData(fromEasyRefresh: true),
       child: ListStatusSwitcher(
         status: loadStatus,
         isEmpty: state.replyList.isEmpty,
@@ -127,6 +149,7 @@ class TopicSinglePage extends HookConsumerWidget {
         : const <Reply>[];
     final replyWidget = _buildReplyWidget(
       context,
+      position,
       reply,
       state,
       blockFilter,
@@ -160,6 +183,7 @@ class TopicSinglePage extends HookConsumerWidget {
 
   Widget _buildReplyWidget(
     BuildContext context,
+    int position,
     Reply reply,
     TopicSinglePageState state,
     BlockFilter blockFilter,
@@ -169,7 +193,7 @@ class TopicSinglePage extends HookConsumerWidget {
     final user = _findUser(state, reply.authorId) ?? User();
     // 评论占位楼层（无正文、标题为系统文案）按 pid 找回真实评论
     Reply? commentSource;
-    if (reply.content.isEmpty && (reply.subject ?? '').contains('发表了一条评论')) {
+    if (reply.isCommentPlaceholder) {
       commentSource = _findCommentByPid(state, reply.pid);
     }
     final blockMode =
@@ -191,7 +215,10 @@ class TopicSinglePage extends HookConsumerWidget {
       blockMode,
       ...commentBlockModes,
     ].map((mode) => mode?.index ?? '-').join();
-    final uniqueId = "${reply.pid}_${reply.tid}_${reply.fid}_$blockKey";
+    final floorIdentity = reply.pid != null && reply.pid! > 0
+        ? '${reply.pid}'
+        : 'pos_${position}_lou_${reply.lou}';
+    final uniqueId = "${floorIdentity}_${reply.tid}_${reply.fid}_$blockKey";
     var cached = replyWidgetCache[uniqueId];
     if (cached != null) {
       return cached;
@@ -232,6 +259,8 @@ class TopicSinglePage extends HookConsumerWidget {
 
       cached = TopicReplyItemWidget(
         reply: reply,
+        topicTid: tid,
+        topicFid: state.topic?.fid,
         user: user,
         group: group,
         medalList: medalList,

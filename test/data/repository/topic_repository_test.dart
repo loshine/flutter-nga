@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
 
+import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 
@@ -147,6 +149,285 @@ void main() {
         repo.createTopic(-7, '标题', '正文内容测试', false, '', ''),
         throwsA(isA<DioException>().having((e) => e.error, 'error', '发表过于频繁')),
       );
+    });
+
+    test('引用回复提交携带 action=quote 与 pid，且不包含字面 <br/>', () async {
+      responseHtml = "<html><head><title>发贴完毕 ...</title></head><body><!--msginfostart-->发贴完毕 ...<!--msginfoend--></body></html>";
+      final repo = TopicDataRepository(database, dio);
+
+      final message = await repo.createReply(
+        100,
+        -7,
+        '',
+        '[quote]第一行\n第二行[/quote]\n回复正文',
+        false,
+        '',
+        '',
+        pid: 888,
+        action: PostAction.quote,
+      );
+
+      expect(message, '发贴完毕 ...');
+      expect(capturedData, contains('action=quote'));
+      expect(capturedData, contains('tid=100'));
+      expect(capturedData, contains('pid=888'));
+      expect(capturedData, isNot(contains('%3Cbr')));
+      expect(capturedData, contains('%0A'));
+    });
+
+    test('modifyPost 提交 action=modify、支持 modify_append 且不携带 anony', () async {
+      responseHtml = "<html><head><title>修改完毕 ...</title></head><body><!--msginfostart-->修改完毕 ...<!--msginfoend--></body></html>";
+      final repo = TopicDataRepository(database, dio);
+
+      final message = await repo.modifyPost(
+        tid: 100,
+        fid: -7,
+        pid: 888,
+        subject: '原标题',
+        content: '追加内容测试',
+        modifyAppend: true,
+        subjectNotModify: true,
+      );
+
+      expect(message, '修改完毕 ...');
+      expect(capturedData, contains('action=modify'));
+      expect(capturedData, contains('tid=100'));
+      expect(capturedData, contains('pid=888'));
+      expect(capturedData, contains('modify_append=1'));
+      expect(capturedData, contains('subject_not_modify=1'));
+      expect(capturedData, isNot(contains('anony=')));
+    });
+
+    test('modifyPost 编辑主楼（pid=0）时省略 pid 参数', () async {
+      responseHtml = "<html><head><title>修改完毕 ...</title></head><body><!--msginfostart-->修改完毕 ...<!--msginfoend--></body></html>";
+      final repo = TopicDataRepository(database, dio);
+
+      await repo.modifyPost(
+        tid: 100,
+        fid: -7,
+        pid: 0,
+        subject: '新标题',
+        content: '新正文内容',
+      );
+
+      expect(capturedData, contains('action=modify'));
+      expect(capturedData, contains('tid=100'));
+      expect(capturedData, isNot(contains('pid=')));
+    });
+
+    test('modifyPost 提交新输入的 Emoji 会自动转为数字实体，不产生 GBK 乱码', () async {
+      responseHtml = '<html><head><title>修改完毕 ...</title></head><body><!--msginfostart-->修改完毕 ...<!--msginfoend--></body></html>';
+      final repo = TopicDataRepository(database, dio);
+
+      await repo.modifyPost(
+        tid: 100,
+        fid: -7,
+        pid: 888,
+        subject: '标题😀',
+        content: '原帖保留&#128512;加上新😀',
+      );
+
+      expect(capturedData, contains('%26%23128512%3B'));
+      expect(capturedData, isNot(contains('%F6')));
+    });
+  });
+
+  group('TopicDataRepository.preparePost / decodeEditorText', () {
+    Future<
+      ({
+        TopicDataRepository repo,
+        RequestOptions? Function() lastRequest,
+        void Function(Map<String, dynamic>) setResponseData,
+      })
+    >
+    createPrepareRepo(String dbTag, Map<String, dynamic> initialData) async {
+      final database = await databaseFactoryMemory.openDatabase(
+        '$dbTag-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+      var responseData = initialData;
+      RequestOptions? capturedRequest;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              capturedRequest = options;
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  data: responseData,
+                ),
+              );
+            },
+          ),
+        );
+      return (
+        repo: TopicDataRepository(database, dio),
+        lastRequest: () => capturedRequest,
+        setResponseData: (Map<String, dynamic> next) => responseData = next,
+      );
+    }
+
+    test('decodeEditorText 单层解码安全实体、保留非 GBK 数字实体与真实换行且不替换字面 <br/>', () {
+      expect(
+        TopicDataRepository.decodeEditorText(
+          '第一行\r\n第二行&nbsp;&lt;tag&gt;&amp;lt;&quot;&#39;&#92;&#36;',
+        ),
+        '第一行\n第二行 <tag>&lt;"\'\\\$',
+      );
+      expect(
+        TopicDataRepository.decodeEditorText('字面&lt;br/&gt;不转换行'),
+        '字面<br/>不转换行',
+      );
+      expect(
+        TopicDataRepository.decodeEditorText('A&#128512;B&#x1F602;C'),
+        'A&#128512;B&#x1F602;C',
+      );
+    });
+
+    test('encodeForGbkSubmit 无损保留 GBK 字符并将 Emoji 转为十进制数字实体', () {
+      expect(
+        TopicDataRepository.encodeForGbkSubmit('普通中文ABC123'),
+        '普通中文ABC123',
+      );
+      expect(
+        TopicDataRepository.encodeForGbkSubmit('A😀B😂C'),
+        'A&#128512;B&#128514;C',
+      );
+    });
+
+    test('preparePost 拒绝缺失或非法的正文并忽略非字符串 auth，追加模式允许空正文', () async {
+      final harness = await createPrepareRepo('topic-prepare-invalid', {});
+
+      // 仅含 auth 的残缺响应在非追加修改下必须报错，避免打开空白框覆盖原帖
+      harness.setResponseData({'auth': 'only_auth'});
+      await expectLater(
+        harness.repo.preparePost(action: PostAction.modify, tid: 100, pid: 2),
+        throwsFormatException,
+      );
+
+      // content: false 或定向回复空正文必须报错
+      harness.setResponseData({'auth': 'ok', 'content': false});
+      await expectLater(
+        harness.repo.preparePost(action: PostAction.quote, tid: 100, pid: 2),
+        throwsFormatException,
+      );
+      harness.setResponseData({'auth': 'ok', 'content': ''});
+      await expectLater(
+        harness.repo.preparePost(action: PostAction.reply, tid: 100, pid: 2),
+        throwsFormatException,
+      );
+
+      // 追加模式允许空正文，且 auth: false 被视为无凭证 null
+      harness.setResponseData({
+        'auth': false,
+        'modify_append': 1,
+        'subject': false,
+      });
+      final appendDraft = await harness.repo.preparePost(
+        action: PostAction.modify,
+        tid: 100,
+        pid: 2,
+      );
+      expect(appendDraft.modifyAppend, isTrue);
+      expect(appendDraft.content, '');
+      expect(appendDraft.subject, '');
+      expect(appendDraft.auth, isNull);
+    });
+
+    test('TopicDetailData.fromJson 为缺少 tid/fid 的楼层补齐帖子级标识', () {
+      final data = TopicDetailData.fromJson({
+        '__T': {'tid': 777, 'fid': -7, 'subject': '帖子标题'},
+        '__U': {
+          '123': {'uid': 123, 'username': '测试用户'},
+        },
+        '__R': {
+          '0': {'pid': 0, 'lou': 0, 'authorid': 123, 'content': '主楼'},
+          '1': {'pid': 999, 'lou': 1, 'authorid': 123, 'content': '二楼'},
+        },
+      });
+      expect(data.replyList['0']?.tid, 777);
+      expect(data.replyList['0']?.fid, -7);
+      expect(data.replyList['1']?.tid, 777);
+      expect(data.replyList['1']?.fid, -7);
+    });
+
+    test('preparePost 引用模式请求 post.php 并返回真实换行与 auth', () async {
+      final harness = await createPrepareRepo('topic-prepare-quote', {
+        'fid': -7,
+        'auth': 'auth_token_123',
+        'subject': '',
+        'content': '[quote][pid=888,100,1]Reply[/pid]\r\n\r\n第一行&nbsp;第二行\r\n第三行[/quote]\r\n',
+      });
+
+      final draft = await harness.repo.preparePost(
+        action: PostAction.quote,
+        fid: -7,
+        tid: 100,
+        pid: 888,
+      );
+
+      expect(harness.lastRequest()?.path, 'post.php');
+      expect(harness.lastRequest()?.queryParameters, {
+        '__output': '8',
+        'action': 'quote',
+        'fid': '-7',
+        'tid': '100',
+        'pid': '888',
+      });
+      expect(
+        draft.content,
+        '[quote][pid=888,100,1]Reply[/pid]\n\n第一行 第二行\n第三行[/quote]\n',
+      );
+      expect(draft.content, isNot(contains('<br')));
+      expect(draft.fid, -7);
+      expect(draft.auth, 'auth_token_123');
+      expect(draft.modifyAppend, isFalse);
+    });
+
+    test('preparePost 编辑主楼（pid=0）省略 pid 并解析 subject 与 modify_append', () async {
+      final harness = await createPrepareRepo('topic-prepare-modify', {
+        'fid': 335,
+        'auth': 'edit_auth',
+        'subject': '主楼&amp;标题',
+        'content': '原正文第一行\n原正文第二行   ',
+        'modify_append': 1,
+      });
+
+      final draft = await harness.repo.preparePost(
+        action: PostAction.modify,
+        tid: 200,
+        pid: 0,
+      );
+
+      expect(harness.lastRequest()?.queryParameters, {
+        '__output': '8',
+        'action': 'modify',
+        'tid': '200',
+      });
+      expect(draft.subject, '主楼&标题');
+      expect(draft.content, '原正文第一行\n原正文第二行');
+      expect(draft.fid, 335);
+      expect(draft.auth, 'edit_auth');
+      expect(draft.modifyAppend, isTrue);
+    });
+
+    test('getAuthCode 携带 pid 时正确透传给 post.php', () async {
+      final harness = await createPrepareRepo('topic-auth-pid', {
+        'auth': 'pid_auth_token',
+      });
+
+      final auth = await harness.repo.getAuthCode(-7, 200, 'modify', pid: 888);
+
+      expect(auth, 'pid_auth_token');
+      expect(harness.lastRequest()?.path, 'post.php');
+      expect(harness.lastRequest()?.queryParameters, {
+        '__output': '8',
+        'action': 'modify',
+        'fid': '-7',
+        'tid': '200',
+        'pid': '888',
+      });
     });
   });
 
