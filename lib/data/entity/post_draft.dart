@@ -1,0 +1,38 @@
+/// NGA `post.php` 支持的发帖 / 回帖 / 引用 / 编辑操作类型。
+enum PostAction {
+  newTopic('new'),
+  reply('reply'),
+  quote('quote'),
+  modify('modify');
+
+  const PostAction(this.value);
+
+  final String value;
+
+  static PostAction? tryParse(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    for (final action in values) {
+      if (action.value == raw) return action;
+    }
+    return null;
+  }
+}
+
+/// `GET post.php?__output=8&action=...` 返回的编辑器初始数据。
+class PostDraft {
+  const PostDraft({
+    this.subject = '',
+    this.content = '',
+    this.fid,
+    this.auth,
+    this.modifyAppend = false,
+  });
+
+  final String subject;
+  final String content;
+  final int? fid;
+  final String? auth;
+
+  /// 帖子超过修改时限时为 true，提交的内容会追加至原帖末尾。
+  final bool modifyAppend;
+}

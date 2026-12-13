@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart';
 import 'package:sembast/sembast.dart';
+import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/toggle_like_reaction.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
@@ -37,6 +38,13 @@ abstract class TopicRepository {
 
   Future<String?> getAuthCode(int? fid, int? tid, String action);
 
+  Future<PostDraft> preparePost({
+    required PostAction action,
+    int? fid,
+    int? tid,
+    int? pid,
+  });
+
   Future<Map<String, dynamic>> uploadAttachment(
     int? fid,
     String? authCode,
@@ -61,8 +69,23 @@ abstract class TopicRepository {
     String content,
     bool isAnonymous,
     String attachments,
-    String attachmentsCheck,
-  );
+    String attachmentsCheck, {
+    int? pid,
+    PostAction action = PostAction.reply,
+  });
+
+  Future<String> modifyPost({
+    required int tid,
+    int? fid,
+    int? pid,
+    required String subject,
+    required String content,
+    String attachments = '',
+    String attachmentsCheck = '',
+    bool modifyAppend = false,
+    bool contentNotModify = false,
+    bool subjectNotModify = false,
+  });
 
   Future<ToggleLikeReaction> likeReply(int? tid, int? pid);
 
@@ -295,6 +318,65 @@ class TopicDataRepository implements TopicRepository {
     }
   }
 
+  /// 对齐 NGA 网页版 `ubbcode.unSecureText(txt)`（不替换 `<br/>`）：
+  /// `post.php` 下发的编辑内容已使用真实换行，仅需做单层 HTML 实体解码，
+  /// 并将 `&nbsp;` / U+00A0 归一化为普通空格，避免提交 GBK 编码时乱码。
+  @visibleForTesting
+  static String decodeEditorText(String? raw) {
+    if (raw == null || raw.isEmpty) return '';
+    final normalized = raw
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .replaceAll(RegExp(r'&nbsp;', caseSensitive: false), ' ');
+    return code_utils.unescapeHtml(normalized).replaceAll('\u00A0', ' ');
+  }
+
+  static bool _isTruthyFlag(dynamic raw) {
+    if (raw == null || raw == false || raw == 0) return false;
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    final text = raw.toString().trim().toLowerCase();
+    return text.isNotEmpty && text != '0' && text != 'false';
+  }
+
+  @override
+  Future<PostDraft> preparePost({
+    required PostAction action,
+    int? fid,
+    int? tid,
+    int? pid,
+  }) async {
+    final queryParameters = <String, dynamic>{
+      '__output': '8',
+      'action': action.value,
+      if (fid != null && fid != 0) 'fid': '$fid',
+      if (tid != null && tid != 0) 'tid': '$tid',
+      if (pid != null && pid != 0) 'pid': '$pid',
+    };
+    final Response<Map<String, dynamic>> response = await _dio.get(
+      'post.php',
+      queryParameters: queryParameters,
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('获取编辑内容响应为空');
+    }
+    final subject = decodeEditorText(data['subject']?.toString());
+    var content = decodeEditorText(data['content']?.toString()).trimRight();
+    if (content.isNotEmpty &&
+        (action == PostAction.quote || action == PostAction.reply)) {
+      content = '$content\n';
+    }
+    final rawAuth = data['auth']?.toString().trim();
+    return PostDraft(
+      subject: subject,
+      content: content,
+      fid: asJsonInt(data['fid']) ?? fid,
+      auth: (rawAuth != null && rawAuth.isNotEmpty) ? rawAuth : null,
+      modifyAppend: _isTruthyFlag(data['modify_append']),
+    );
+  }
+
   @override
   Future<Map<String, dynamic>> uploadAttachment(
     int? fid,
@@ -355,15 +437,17 @@ class TopicDataRepository implements TopicRepository {
     String attachments,
     String attachmentsCheck,
   ) async {
-    final postData =
-        "step=2"
-        "&post_content=${code_utils.urlEncode(content)}"
-        "&action=new"
-        "&post_subject=${code_utils.urlEncode(subject)}"
-        "&fid=$fid${isAnonymous ? "&anony=1" : ""}"
-        "${!code_utils.isStringEmpty(attachments) ? "&attachments=$attachments" : ""}"
-        "${!code_utils.isStringEmpty(attachmentsCheck) ? "&attachments_check=$attachmentsCheck" : ""}";
-    return _submitPostForm(postData);
+    return _submitPostForm(
+      _buildPostFormData(
+        action: PostAction.newTopic,
+        fid: fid,
+        subject: subject,
+        content: content,
+        isAnonymous: isAnonymous,
+        attachments: attachments,
+        attachmentsCheck: attachmentsCheck,
+      ),
+    );
   }
 
   @override
@@ -374,18 +458,88 @@ class TopicDataRepository implements TopicRepository {
     String content,
     bool isAnonymous,
     String attachments,
-    String attachmentsCheck,
-  ) async {
-    final postData =
-        "step=2"
-        "&post_content=${code_utils.urlEncode(content)}"
-        "&tid=$tid"
-        "&action=reply"
-        "&post_subject=${code_utils.urlEncode(subject)}"
-        "&fid=$fid${isAnonymous ? "&anony=1" : ""}"
-        "${!code_utils.isStringEmpty(attachments) ? "&attachments=$attachments" : ""}"
-        "${!code_utils.isStringEmpty(attachmentsCheck) ? "&attachments_check=$attachmentsCheck" : ""}";
-    return _submitPostForm(postData);
+    String attachmentsCheck, {
+    int? pid,
+    PostAction action = PostAction.reply,
+  }) async {
+    return _submitPostForm(
+      _buildPostFormData(
+        action: action,
+        tid: tid,
+        fid: fid,
+        pid: pid,
+        subject: subject,
+        content: content,
+        isAnonymous: isAnonymous,
+        attachments: attachments,
+        attachmentsCheck: attachmentsCheck,
+      ),
+    );
+  }
+
+  @override
+  Future<String> modifyPost({
+    required int tid,
+    int? fid,
+    int? pid,
+    required String subject,
+    required String content,
+    String attachments = '',
+    String attachmentsCheck = '',
+    bool modifyAppend = false,
+    bool contentNotModify = false,
+    bool subjectNotModify = false,
+  }) async {
+    return _submitPostForm(
+      _buildPostFormData(
+        action: PostAction.modify,
+        tid: tid,
+        fid: fid,
+        pid: pid,
+        subject: subject,
+        content: content,
+        attachments: attachments,
+        attachmentsCheck: attachmentsCheck,
+        modifyAppend: modifyAppend,
+        contentNotModify: contentNotModify,
+        subjectNotModify: subjectNotModify,
+      ),
+    );
+  }
+
+  String _buildPostFormData({
+    required PostAction action,
+    int? fid,
+    int? tid,
+    int? pid,
+    required String subject,
+    required String content,
+    bool isAnonymous = false,
+    String attachments = '',
+    String attachmentsCheck = '',
+    bool modifyAppend = false,
+    bool contentNotModify = false,
+    bool subjectNotModify = false,
+  }) {
+    final parts = <String>[
+      'step=2',
+      'post_content=${code_utils.urlEncode(content)}',
+      if (tid != null && tid != 0) 'tid=$tid',
+      if (pid != null && pid != 0) 'pid=$pid',
+      'action=${action.value}',
+      'post_subject=${code_utils.urlEncode(subject)}',
+      if (fid != null) 'fid=$fid',
+      if (isAnonymous && action != PostAction.modify) 'anony=1',
+      if (modifyAppend && action == PostAction.modify) 'modify_append=1',
+      if (contentNotModify && action == PostAction.modify)
+        'content_not_modify=1',
+      if (subjectNotModify && action == PostAction.modify)
+        'subject_not_modify=1',
+      if (!code_utils.isStringEmpty(attachments)) 'attachments=$attachments',
+      if (!code_utils.isStringEmpty(attachmentsCheck))
+        'attachments_check=$attachmentsCheck',
+    ];
+    return parts.join('&');
   }
 
   Future<String> _submitPostForm(String postData) async {
