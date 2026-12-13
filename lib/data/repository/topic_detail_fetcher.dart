@@ -56,10 +56,14 @@ class TopicDetailFetcher {
   }) {
     final baseQuery =
         'tid=$tid&page=$page${authorid == null ? '' : '&authorid=$authorid'}';
+    final cacheKey = authorid == null
+        ? 'tid:$tid'
+        : 'tid:$tid:author:$authorid';
     return _fetchWithFallback(
-      cacheKey: 'tid:$tid',
+      cacheKey: cacheKey,
       baseQuery: baseQuery,
       requestedPage: page,
+      authorid: authorid,
     );
   }
 
@@ -69,6 +73,7 @@ class TopicDetailFetcher {
       cacheKey: 'pid:$pid',
       baseQuery: 'pid=$pid',
       requestedPage: null,
+      authorid: null,
     );
   }
 
@@ -76,6 +81,7 @@ class TopicDetailFetcher {
     required String cacheKey,
     required String baseQuery,
     required int? requestedPage,
+    required int? authorid,
   }) async {
     final strategies = _buildStrategies(cacheKey);
     Object? firstError;
@@ -89,6 +95,7 @@ class TopicDetailFetcher {
           strategy: strategy,
           baseQuery: baseQuery,
           requestedPage: requestedPage,
+          authorid: authorid,
           forceCloseConnection: isRetry,
         );
         _recordPreferredStrategy(cacheKey, strategy);
@@ -163,6 +170,7 @@ class TopicDetailFetcher {
     required TopicFetchStrategy strategy,
     required String baseQuery,
     required int? requestedPage,
+    required int? authorid,
     required bool forceCloseConnection,
   }) async {
     final path = _buildPath(strategy, baseQuery);
@@ -174,7 +182,11 @@ class TopicDetailFetcher {
     if (strategy == TopicFetchStrategy.webHtml) {
       final response = await _dio.get<dynamic>(path, options: options);
       final html = response.data?.toString() ?? '';
-      return TopicWebHtmlParser.parse(html, requestedPage: requestedPage);
+      return TopicWebHtmlParser.parse(
+        html,
+        requestedPage: requestedPage,
+        authorid: authorid,
+      );
     }
 
     final response = await _dio.get<dynamic>(path, options: options);

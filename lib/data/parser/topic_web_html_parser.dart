@@ -41,9 +41,6 @@ class TopicWebHtmlParser {
   static final _currentFidPattern = RegExp(r'__CURRENT_FID\s*=\s*(-?\d+)');
   static final _currentTidPattern = RegExp(r'__CURRENT_TID\s*=\s*(\d+)');
   static final _currentPagePattern = RegExp(r'__CURRENT_PAGE\s*=\s*(\d+)');
-  static final _currentPagePostsPattern = RegExp(
-    r'__CURRENT_PAGE_POSTS\s*=\s*(\d+)',
-  );
   static final _pageObjectPattern = RegExp(r'var\s+__PAGE\s*=\s*\{');
   static final _setDefaultPattern = RegExp(
     r'commonui\.postArg\.setDefault\s*\(',
@@ -59,7 +56,11 @@ class TopicWebHtmlParser {
   ///
   /// - 若页面是 NGA 明确错误提示页，抛出 [TopicWebErrorException]。
   /// - 若页面缺少必要的帖子结构（如防爬跳转页或截断 HTML），抛出 [FormatException]。
-  static TopicDetailData parse(String html, {int? requestedPage}) {
+  static TopicDetailData parse(
+    String html, {
+    int? requestedPage,
+    int? authorid,
+  }) {
     final webError = _detectWebError(html);
     if (webError != null) {
       throw webError;
@@ -160,15 +161,14 @@ class TopicWebHtmlParser {
     }
 
     final firstReply = replyMap['0'];
-    final topicAuthorId = defaults?.authorId ?? firstReply?.authorId;
+    final mainPost = firstReply?.lou == 0 ? firstReply : null;
+    final topicAuthorId = defaults?.authorId ?? mainPost?.authorId;
     final topicAuthorName = topicAuthorId != null
         ? usersPayload.users['$topicAuthorId']?.username
         : null;
-    final subject = _extractTopicSubject(document, firstReply);
+    final subject = _extractTopicSubject(document, mainPost);
     final rowsPerPage =
-        (defaults?.rowsPerPage != null && defaults!.rowsPerPage! > 0)
-        ? defaults.rowsPerPage!
-        : (pageMeta.rowsPerPage != null && pageMeta.rowsPerPage! > 0)
+        (pageMeta.rowsPerPage != null && pageMeta.rowsPerPage! > 0)
         ? pageMeta.rowsPerPage!
         : 20;
     final totalRows = _resolveTotalRows(
@@ -176,6 +176,9 @@ class TopicWebHtmlParser {
       pageMeta: pageMeta,
       rowsPerPage: rowsPerPage,
       replyCount: replyMap.length,
+      requestedPage: requestedPage,
+      authorid: authorid,
+      pageOverflow: pageOverflow,
     );
 
     final topic = Topic(
@@ -254,7 +257,7 @@ class TopicWebHtmlParser {
     final fid = _firstInt(_currentFidPattern, html);
     final tid = _firstInt(_currentTidPattern, html);
     var page = _firstInt(_currentPagePattern, html);
-    var rowsPerPage = _firstInt(_currentPagePostsPattern, html);
+    int? rowsPerPage;
     int? totalPages;
 
     final pageMatch = _pageObjectPattern.firstMatch(html);
@@ -284,15 +287,16 @@ class TopicWebHtmlParser {
     final match = _setDefaultPattern.firstMatch(html);
     if (match == null) return null;
     final args = _extractCallArgs(html, match.start);
-    if (args == null || args.length < 7) return null;
+    if (args == null || args.length < 4) return null;
 
+    // 按 NGA js_read.js 签名固定位置取值：
+    // setDefault(fid, stid, tid, tAid, ..., tReplies[11], tLastTime[12], thisPagePosts[13])
     return _PostDefaults(
       fid: _parseJsInt(args[0]),
       tid: _parseJsInt(args[2]),
       authorId: _parseJsInt(args[3]),
-      replies: _parseJsInt(args[args.length - 3]),
-      lastPostTimestamp: _parseJsInt(args[args.length - 2]),
-      rowsPerPage: _parseJsInt(args[args.length - 1]),
+      replies: args.length > 11 ? _parseJsInt(args[11]) : null,
+      lastPostTimestamp: args.length > 12 ? _parseJsInt(args[12]) : null,
     );
   }
 
@@ -514,16 +518,58 @@ class TopicWebHtmlParser {
     required _PageMeta pageMeta,
     required int rowsPerPage,
     required int replyCount,
+    required int? requestedPage,
+    required int? authorid,
+    required bool pageOverflow,
   }) {
-    if (defaults?.replies != null && defaults!.replies! >= 0) {
-      // 单楼查看（read.php?pid=...）时 rowsPerPage 为 1，仅返回当前楼层
-      if (rowsPerPage == 1 && replyCount == 1) {
-        return 1;
-      }
-      return defaults.replies! + 1;
+    // 单楼查看（read.php?pid=...）仅返回当前楼层
+    if (requestedPage == null && replyCount == 1) {
+      return 1;
     }
-    if (pageMeta.totalPages != null && pageMeta.totalPages! > 0) {
-      return pageMeta.totalPages! * rowsPerPage;
+
+    final actualPage = pageMeta.page ?? requestedPage ?? 1;
+    final totalPages = pageMeta.totalPages;
+
+    if (authorid != null) {
+      // 只看他模式下 defaults.replies 仍是全帖总回复数，不能用于计算该作者的页数
+      if (totalPages != null && totalPages > 0) {
+        if (!pageOverflow && actualPage == totalPages && replyCount > 0) {
+          return (totalPages - 1) * rowsPerPage + replyCount;
+        }
+        return totalPages * rowsPerPage;
+      }
+      if (totalPages != null && totalPages <= 0) {
+        // 对齐 NGA commonui.pageBtn：max < 0 表示至少还有 -max 页，max == 0 表示可能有下一页
+        final estimatedPages = totalPages < 0
+            ? actualPage - totalPages
+            : (!pageOverflow && replyCount < rowsPerPage
+                  ? actualPage
+                  : actualPage + 1);
+        return estimatedPages * rowsPerPage;
+      }
+      if (!pageOverflow && replyCount > 0) {
+        return (actualPage > 1 ? (actualPage - 1) * rowsPerPage : 0) +
+            replyCount;
+      }
+      return actualPage > 0 ? actualPage * rowsPerPage : replyCount;
+    }
+
+    final defaultTotalRows =
+        (defaults?.replies != null && defaults!.replies! >= 0)
+        ? defaults.replies! + 1
+        : null;
+    if (totalPages != null && totalPages > 0) {
+      if (defaultTotalRows != null &&
+          (defaultTotalRows / rowsPerPage).ceil() == totalPages) {
+        return defaultTotalRows;
+      }
+      if (!pageOverflow && actualPage == totalPages && replyCount > 0) {
+        return (totalPages - 1) * rowsPerPage + replyCount;
+      }
+      return totalPages * rowsPerPage;
+    }
+    if (defaultTotalRows != null) {
+      return defaultTotalRows;
     }
     return replyCount;
   }
@@ -880,7 +926,6 @@ class _PostDefaults {
     this.authorId,
     this.replies,
     this.lastPostTimestamp,
-    this.rowsPerPage,
   });
 
   final int? fid;
@@ -888,7 +933,6 @@ class _PostDefaults {
   final int? authorId;
   final int? replies;
   final int? lastPostTimestamp;
-  final int? rowsPerPage;
 }
 
 class _PostProcMeta {

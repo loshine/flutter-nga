@@ -63,7 +63,7 @@ void main() {
         topicSinglePageProvider.overrideWith2(harness.createNotifier),
       ],
     );
-    const oldKey = (tid: 1);
+    const oldKey = (tid: 1, authorid: null);
     final oldProvider = topicDetailProvider(oldKey);
     final oldSubscription = container.listen(oldProvider, (_, _) {});
     addTearDown(() {
@@ -143,7 +143,7 @@ void main() {
       addTearDown(container.dispose);
       const requestKey = (tid: 2, page: 1, authorid: 3);
       const detail = TopicDetailPage(2, 10, authorid: 3);
-      final detailProvider = topicDetailProvider((tid: 2));
+      final detailProvider = topicDetailProvider((tid: 2, authorid: 3));
 
       Future<void> show(Widget page) => tester.pumpWidget(
         UncontrolledProviderScope(
@@ -228,7 +228,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    const detailKey = (tid: 2);
+    const detailKey = (tid: 2, authorid: null);
     final detail = container.listen(topicDetailProvider(detailKey), (_, _) {});
     addTearDown(detail.close);
     container
@@ -295,4 +295,76 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('切换到日间模式'), findsOneWidget);
   });
+
+  testWidgets(
+    'author-filtered view starts from page 1, keeps original subject, and does not overwrite full topic state',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      const fullKey = (tid: 2, authorid: null);
+      final fullSub = container.listen(topicDetailProvider(fullKey), (_, _) {});
+      final favSub = container.listen(topicFavouriteProvider(2), (_, _) {});
+      addTearDown(() {
+        fullSub.close();
+        favSub.close();
+        container.dispose();
+      });
+
+      container
+          .read(topicDetailProvider(fullKey).notifier)
+          .updateMetadata(
+            maxPage: 50,
+            maxFloor: 1000,
+            topic: const Topic(tid: 2, subject: '原帖标题'),
+          );
+      container.read(topicDetailProvider(fullKey).notifier).setCurrentPage(10);
+      container.read(topicFavouriteProvider(2).notifier).markKnownFavourited();
+
+      const authorRequestKey = (tid: 2, page: 1, authorid: 99);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(2, 10, subject: '原帖标题', authorid: 99),
+          ),
+        ),
+      );
+
+      // 只看他从第 1 页开始请求，不沿用全帖第 10/50 页，同时共享收藏状态
+      expect(find.text('1/1'), findsOneWidget);
+      expect(find.byTooltip('取消收藏'), findsOneWidget);
+      await harness.waitForRefreshStart(tester, authorRequestKey);
+
+      harness.requests[authorRequestKey]!.complete(
+        TopicSinglePageState(
+          maxPage: 2,
+          maxFloor: 23,
+          topic: const Topic(tid: 2, subject: '搜索指定用户的发帖'),
+          replyList: [
+            Reply.fromJson({
+              'tid': 2,
+              'pid': 10,
+              'lou': 5,
+              'postdate': '12:00',
+            }),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      // 只看他保留传入的原帖标题，且不覆盖全帖的第 10/50 页
+      expect(find.text('原帖标题'), findsOneWidget);
+      expect(find.text('搜索指定用户的发帖'), findsNothing);
+      expect(find.text('1/2'), findsOneWidget);
+      expect(container.read(topicDetailProvider(fullKey)).currentPage, 10);
+      expect(container.read(topicDetailProvider(fullKey)).maxPage, 50);
+    },
+  );
 }

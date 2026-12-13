@@ -161,5 +161,152 @@ void main() {
         throwsA(isA<FormatException>()),
       );
     });
+
+    test('uses __PAGE[3] as rowsPerPage instead of thisPagePosts on partial last page', () {
+      const html = r'''
+<html>
+<head><title>长帖标题 NGA玩家社区</title>
+<script>
+var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=1720,__CURRENT_PAGE_POSTS=13;
+var __PAGE = {0:'/read.php?tid=39760855',1:1720,2:1720,3:20};
+</script></head>
+<body>
+<script>
+commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
+commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,34392,1712200000,13);
+</script>
+<table><tr id='post1strow34380'><td id='postcontainer34380'>
+<span id='postdate34380' title='reply time'>2026-12-13 13:14</span>
+<h3 id='postsubject34380'>单楼小标题</h3>
+<span id='postcontent34380'>末页内容</span>
+</td></tr></table>
+<script>
+commonui.postArg.proc( 34380, $('postcontainer34380'),$('postsubject34380'),$('postcontent34380'),null,null,null,null, null,null,751489999,0, null,'10002',1712159653,'0,2,0','10', '','','','',null,0 );
+</script>
+</body></html>
+''';
+      final data = TopicWebHtmlParser.parse(html, requestedPage: 1720);
+      expect(data.replyPageRows, 20);
+      expect(data.rows, 34393);
+      expect(data.maxPage, 1720);
+      // 非 0 楼的回复小标题不覆盖主题标题
+      expect(data.topic.subject, '长帖标题');
+    });
+
+    test('does not misclassify a single-post last page as a pid-only view', () {
+      const html = r'''
+<html>
+<head><title>单条末页帖 NGA玩家社区</title>
+<script>
+var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=873,__CURRENT_PAGE_POSTS=1;
+var __PAGE = {0:'/read.php?tid=39760855',1:873,2:873,3:20};
+</script></head>
+<body>
+<script>
+commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
+commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,17440,1712200000,1);
+</script>
+<table><tr id='post1strow17440'><td id='postcontainer17440'>
+<span id='postdate17440' title='reply time'>2026-12-13 13:14</span>
+<h3 id='postsubject17440'></h3>
+<span id='postcontent17440'>末页唯一楼层</span>
+</td></tr></table>
+<script>
+commonui.postArg.proc( 17440, $('postcontainer17440'),$('postsubject17440'),$('postcontent17440'),null,null,null,null, null,null,751489998,0, null,'10002',1712159653,'0,1,0','10', '','','','',null,0 );
+</script>
+</body></html>
+''';
+      final normalLastPage = TopicWebHtmlParser.parse(html, requestedPage: 873);
+      expect(normalLastPage.replyPageRows, 20);
+      expect(normalLastPage.rows, 17441);
+      expect(normalLastPage.maxPage, 873);
+
+      // read.php?pid=... 单楼请求（requestedPage 为 null）仍只返回 1 页
+      final pidView = TopicWebHtmlParser.parse(html, requestedPage: null);
+      expect(pidView.rows, 1);
+      expect(pidView.maxPage, 1);
+    });
+
+    test('uses __PAGE totalPages for authorid filter instead of topic total replies', () {
+      const html = r'''
+<html>
+<head><title>搜索指定用户的发帖 NGA玩家社区</title>
+<script>
+var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=1,__CURRENT_PAGE_POSTS=3;
+var __PAGE = {0:'/read.php?tid=39760855&authorid=10002',1:1,2:1,3:20};
+</script></head>
+<body>
+<script>
+commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
+commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,34370,1712200000,3);
+</script>
+<table>
+  <tr id='post1strow5'><td id='postcontainer5'>
+    <span id='postdate5'>2026-12-13 10:00</span><h3 id='postsubject5'></h3>
+    <span id='postcontent5'>发言1</span>
+  </td></tr>
+  <tr id='post1strow12'><td id='postcontainer12'>
+    <span id='postdate12'>2026-12-13 11:00</span><h3 id='postsubject12'></h3>
+    <span id='postcontent12'>发言2</span>
+  </td></tr>
+  <tr id='post1strow99'><td id='postcontainer99'>
+    <span id='postdate99'>2026-12-13 12:00</span><h3 id='postsubject99'></h3>
+    <span id='postcontent99'>发言3</span>
+  </td></tr>
+</table>
+<script>
+commonui.postArg.proc( 5, $('postcontainer5'),$('postsubject5'),$('postcontent5'),null,null,null,null, null,null,701,0, null,'10002',1712159653,'0,0,0','10', '','','','',null,0 );
+commonui.postArg.proc( 12, $('postcontainer12'),$('postsubject12'),$('postcontent12'),null,null,null,null, null,null,702,0, null,'10002',1712159654,'0,0,0','10', '','','','',null,0 );
+commonui.postArg.proc( 99, $('postcontainer99'),$('postsubject99'),$('postcontent99'),null,null,null,null, null,null,703,0, null,'10002',1712159655,'0,0,0','10', '','','','',null,0 );
+</script>
+</body></html>
+''';
+      final page1 = TopicWebHtmlParser.parse(
+        html,
+        requestedPage: 1,
+        authorid: 10002,
+      );
+      expect(page1.replyPageRows, 20);
+      expect(page1.rows, 3);
+      expect(page1.maxPage, 1);
+      expect(page1.replyList.length, 3);
+      expect(page1.topic.replies, 34370);
+
+      final overflow = TopicWebHtmlParser.parse(
+        html,
+        requestedPage: 2,
+        authorid: 10002,
+      );
+      expect(overflow.replyList, isEmpty);
+      expect(overflow.maxPage, 1);
+    });
+
+    test('falls back to 20 rowsPerPage when __PAGE[3] is missing and tolerates trailing comma in setDefault', () {
+      const html = r'''
+<html>
+<head><title>边界测试 NGA玩家社区</title>
+<script>
+var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=2,__CURRENT_PAGE_POSTS=3;
+var __PAGE = {0:'/read.php?tid=39760855',1:2,2:2};
+</script></head>
+<body>
+<script>
+commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
+commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,22,1712200000,3,);
+</script>
+<table><tr id='post1strow20'><td id='postcontainer20'>
+<span id='postdate20'>2026-12-13 13:14</span><h3 id='postsubject20'></h3>
+<span id='postcontent20'>第20楼</span>
+</td></tr></table>
+<script>
+commonui.postArg.proc( 20, $('postcontainer20'),$('postsubject20'),$('postcontent20'),null,null,null,null, null,null,751489997,0, null,'10002',1712159653,'0,1,0','10', '','','','',null,0 );
+</script>
+</body></html>
+''';
+      final data = TopicWebHtmlParser.parse(html, requestedPage: 2);
+      expect(data.replyPageRows, 20);
+      expect(data.rows, 23);
+      expect(data.maxPage, 2);
+    });
   });
 }

@@ -63,15 +63,17 @@ class TopicDetailPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final providerKey = (tid: tid!);
+    final providerKey = (tid: tid!, authorid: authorid);
     final state = ref.watch(topicDetailProvider(providerKey));
     final notifier = ref.read(topicDetailProvider(providerKey).notifier);
+    final favouriteState = ref.watch(topicFavouriteProvider(tid!));
+    final favouriteNotifier = ref.read(topicFavouriteProvider(tid!).notifier);
 
     usePostFrameEffect(() {
       if (initiallyFavourited) {
-        notifier.markKnownFavourited();
+        favouriteNotifier.markKnownFavourited();
       }
-    }, [providerKey, initiallyFavourited]);
+    }, [tid, initiallyFavourited]);
 
     usePostFrameEffect(() {
       final detail = ref.read(topicDetailProvider(providerKey));
@@ -82,7 +84,7 @@ class TopicDetailPage extends HookConsumerWidget {
         topicSinglePageProvider((
           tid: providerKey.tid,
           page: detail.currentPage,
-          authorid: authorid,
+          authorid: providerKey.authorid,
         )),
       );
       if (cached.replyList.isEmpty) return;
@@ -91,14 +93,14 @@ class TopicDetailPage extends HookConsumerWidget {
         maxFloor: cached.maxFloor,
         topic: cached.topic,
       );
-    }, [providerKey, authorid]);
+    }, [providerKey]);
 
     final length = state.maxPage < 1 ? 1 : state.maxPage;
     final initialIndex = (state.currentPage - 1).clamp(0, length - 1);
     final tabController = useMaterialTabController(
       initialLength: length,
       initialIndex: initialIndex,
-      keys: [length],
+      keys: [providerKey, length],
     );
 
     // Only mount TopicSinglePage for pages the user has actually opened.
@@ -115,7 +117,7 @@ class TopicDetailPage extends HookConsumerWidget {
         visitedPages.value = valid;
       }
       return null;
-    }, [length]);
+    }, [providerKey, length]);
 
     useEffect(() {
       void listener() {
@@ -148,7 +150,9 @@ class TopicDetailPage extends HookConsumerWidget {
       for (var i = 0; i < length; i++)
         if (visitedPages.value.contains(i))
           TopicSinglePage(
-            key: ValueKey('topic-$tid-page-${i + 1}'),
+            key: ValueKey(
+              'topic-$tid-author-${authorid ?? 'all'}-page-${i + 1}',
+            ),
             tid: tid!,
             page: i + 1,
             authorid: authorid,
@@ -169,9 +173,19 @@ class TopicDetailPage extends HookConsumerWidget {
     final hasPrevious = state.currentPage > 1;
     final hasNext = state.currentPage < state.maxPage;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final favourited = state.favourite == FavouriteStatus.favourited;
+    final favourited = favouriteState.favourite == FavouriteStatus.favourited;
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
+
+    String? firstNonBlank(String? primary, String? fallback) {
+      if (primary != null && primary.trim().isNotEmpty) return primary;
+      if (fallback != null && fallback.trim().isNotEmpty) return fallback;
+      return null;
+    }
+
+    final displaySubject = authorid != null
+        ? firstNonBlank(subject, state.subject)
+        : firstNonBlank(state.subject, subject);
 
     void openPageSelector() {
       TopicPageSelectDialog.show(
@@ -187,7 +201,7 @@ class TopicDetailPage extends HookConsumerWidget {
     }
 
     void toggleFavourite() {
-      notifier
+      favouriteNotifier
           .toggleFavourite()
           .then((message) {
             AppHaptics.selectionChanged();
@@ -275,9 +289,7 @@ class TopicDetailPage extends HookConsumerWidget {
           autofocus: true,
           child: AppScaffold(
             embedded: embedded,
-            title: Text(
-              code_utils.unescapeHtml(state.subject ?? subject ?? ""),
-            ),
+            title: Text(code_utils.unescapeHtml(displaySubject ?? "")),
             actions: [
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -337,7 +349,9 @@ class TopicDetailPage extends HookConsumerWidget {
                   AppIcons.favorite(context, filled: favourited),
                   color: favourited ? colorScheme.primary : null,
                 ),
-                onPressed: state.favouriteBusy ? null : toggleFavourite,
+                onPressed: favouriteState.favouriteBusy
+                    ? null
+                    : toggleFavourite,
               ),
               IconButton(
                 tooltip: '回复',
@@ -406,7 +420,7 @@ class TopicDetailPage extends HookConsumerWidget {
               AppIcons.favorite(context, filled: true),
               color: Theme.of(context).colorScheme.primary,
             ),
-            onPressed: state.favouriteBusy ? null : toggleFavourite,
+            onPressed: favouriteState.favouriteBusy ? null : toggleFavourite,
           ),
           const SizedBox(width: 4),
           isApple
@@ -427,7 +441,7 @@ class TopicDetailPage extends HookConsumerWidget {
 
     return AppScaffold(
       embedded: embedded,
-      title: Text(code_utils.unescapeHtml(state.subject ?? subject ?? "")),
+      title: Text(code_utils.unescapeHtml(displaySubject ?? "")),
       actions: [
         moreActionWidget,
         if (embedded && onClose != null)

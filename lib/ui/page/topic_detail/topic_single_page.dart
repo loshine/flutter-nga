@@ -37,7 +37,7 @@ class TopicSinglePage extends HookConsumerWidget {
     final refreshController = useEasyRefreshController();
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
-    final detailProviderKey = (tid: tid);
+    final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
     final blockFilter = ref.watch(blockFilterProvider);
@@ -256,6 +256,7 @@ class TopicSinglePage extends HookConsumerWidget {
         blockMode: blockMode,
         commentBlockModes: commentBlockModes,
         isTopicAuthor: _isTopicAuthor(state, reply),
+        filterAuthorId: authorid,
       );
       replyWidgetCache[uniqueId] = cached;
       return cached;
