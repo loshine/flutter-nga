@@ -36,7 +36,7 @@ class TopicSinglePage extends HookConsumerWidget {
   /// 跳转原楼层回调，参数为楼层号（lou）
   final ValueChanged<int>? onJumpToFloor;
 
-  /// 跳转指定页码回调，参数为 1-based 页码（末页上拉刷新跨入下一页时触发）
+  /// 跳转指定页码回调，参数为 1-based 页码（非末页上拉翻页、末页上拉刷新跨入下一页时触发）
   final ValueChanged<int>? onJumpToPage;
 
   @override
@@ -53,7 +53,8 @@ class TopicSinglePage extends HookConsumerWidget {
     );
     final blockFilter = ref.watch(blockFilterProvider);
     final currentEditVersion = ref.read(topicReplyEditedTickProvider(tid));
-    final isLastPage = isAtLastPage && state.replyList.isNotEmpty;
+    final canPullUp =
+        state.replyList.isNotEmpty && (isAtLastPage || onJumpToPage != null);
     final isApple = context.isAppleStyle;
 
     // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
@@ -92,6 +93,12 @@ class TopicSinglePage extends HookConsumerWidget {
     }
 
     Future<void> handlePullUp() async {
+      // 非末页到达底部触发上拉加载更多时直接翻到下一页，无需重拉当前页。
+      if (!isAtLastPage) {
+        refreshController.finishLoad();
+        onJumpToPage?.call(page + 1);
+        return;
+      }
       final previousState = ref.read(topicSinglePageProvider(providerKey));
       final previousCount = previousState.replyList.length;
       final previousLastPid = previousState.replyList.isEmpty
@@ -145,22 +152,22 @@ class TopicSinglePage extends HookConsumerWidget {
       refreshOnStart:
           state.replyList.isEmpty ||
           state.syncedEditVersion < currentEditVersion,
-      // 关闭 infiniteOffset，避免末页滚到底部时自动循环触发刷新；仅在主动上拉松手时刷新。
+      // 关闭 infiniteOffset，避免滑到底部时自动翻页或循环刷新；仅在主动上拉松手时触发。
       footer: isApple
           ? const CupertinoFooter(infiniteOffset: null)
-          : const ClassicFooter(
+          : ClassicFooter(
               infiniteOffset: null,
-              dragText: '上拉刷新当前页',
-              armedText: '松开刷新',
-              readyText: '正在刷新...',
-              processingText: '正在刷新...',
-              processedText: '刷新完成',
+              dragText: isAtLastPage ? '上拉刷新当前页' : '上拉加载下一页',
+              armedText: isAtLastPage ? '松开刷新' : '松开加载下一页',
+              readyText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
+              processingText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
+              processedText: isAtLastPage ? '刷新完成' : '已跳转下一页',
               failedText: '刷新失败',
               noMoreText: '暂无新回复',
               showMessage: false,
             ),
       onRefresh: handlePullDown,
-      onLoad: isLastPage ? handlePullUp : null,
+      onLoad: canPullUp ? handlePullUp : null,
       child: ListStatusSwitcher(
         status: loadStatus,
         isEmpty: state.replyList.isEmpty,

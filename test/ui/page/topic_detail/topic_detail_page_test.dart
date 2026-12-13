@@ -937,8 +937,8 @@ void main() {
     },
   );
 
-  group('末页底部上拉刷新与可选左右滑动翻页', () {
-    testWidgets('仅末页挂载底部 onLoad 且关闭 infiniteOffset', (tester) async {
+  group('底部上拉翻页/刷新与可选左右滑动翻页', () {
+    testWidgets('非末页上拉加载更多直接翻到下一页，末页保持上拉刷新当前页', (tester) async {
       const page1Key = (tid: 2, page: 1, authorid: null);
       const page2Key = (tid: 2, page: 2, authorid: null);
       final harness = _TopicRequestHarness();
@@ -958,19 +958,34 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 当前在第 1 页（非末页），底部 onLoad 为 null。
+      // 第 1 页（非末页）挂载 onLoad，关闭 infiniteOffset，文案提示加载下一页。
       final page1Refresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
-      expect(page1Refresh.onLoad, isNull);
-      expect((page1Refresh.footer as ClassicFooter).infiniteOffset, isNull);
+      expect(page1Refresh.onLoad, isNotNull);
+      final page1Footer = page1Refresh.footer as ClassicFooter;
+      expect(page1Footer.infiniteOffset, isNull);
+      expect(page1Footer.dragText, '上拉加载下一页');
 
-      // 切到第 2 页（末页），底部 onLoad 生效。
-      await tester.tap(find.byTooltip('下一页'));
+      // 触发非末页上拉加载更多：不重拉第 1 页，直接翻到第 2 页。
+      await page1Refresh.onLoad!();
       await tester.pumpAndSettle();
 
+      expect(harness.refreshStarts[page1Key]!.isCompleted, isFalse);
+      expect(
+        container
+            .read(topicDetailProvider((tid: 2, authorid: null)))
+            .currentPage,
+        2,
+      );
+      expect(find.textContaining('第二页', findRichText: true), findsOneWidget);
+
+      // 第 2 页（末页）同样挂载 onLoad，文案提示刷新当前页。
       final page2Refresh = tester.widget<EasyRefresh>(
         find.byType(EasyRefresh).last,
       );
       expect(page2Refresh.onLoad, isNotNull);
+      final page2Footer = page2Refresh.footer as ClassicFooter;
+      expect(page2Footer.infiniteOffset, isNull);
+      expect(page2Footer.dragText, '上拉刷新当前页');
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('末页上拉刷新本页无新增但跨入下一页时自动跳转', (tester) async {
