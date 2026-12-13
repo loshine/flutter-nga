@@ -48,6 +48,18 @@ void main() {
     );
   });
 
+  test('dice blocks output official ROLL format', () {
+    expect(
+      ngaContentToPlainText(
+        '判定：[dice]3d1[/dice]结束',
+        authorId: 100,
+        tid: 200,
+        pid: 300,
+      ),
+      '判定：\nROLL : 3d1=d1(1)+d1(1)+d1(1)=3\n结束',
+    );
+  });
+
   test('empty content yields empty string', () {
     expect(ngaContentToPlainText(''), '');
     expect(ngaContentToPlainText(null), '');

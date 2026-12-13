@@ -76,7 +76,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 ### HTML 渲染（lib/ui/widget/）
 
 - `NgaHtmlContentWidget` / `NgaHtmlCommentWidget` 通过 `NgaHtml`（`nga_html_extensions.dart`）用 flutter_widget_from_html_core 渲染解析结果；样式全部写在 `customStylesBuilder`，颜色取 material_ui 主题，链接经 `onTapUrl` 交给 `Routes.onLinkTap()`。
-- 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`album`、`collapse`、`nga_headline`、`nga_crypt` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `_blockTags`。
+- 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `_blockTags`。
 - 为与旧版 flutter_html 外观一致：块元素后紧跟的第一个 `<br>` 不占行，单元格的 `width` 会被忽略，`buildAsync` 关闭。
 - 暂不升级 fwfh 0.18 beta（会识别 material_ui 主题）：它要求 `cupertino_ui <1.1.0`，与项目冲突。
 

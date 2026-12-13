@@ -32,9 +32,30 @@ class DiceContext {
     final seed = _nextSeed();
     return (seed * faces) ~/ 233280 + 1;
   }
+
+  /// 对齐官网 `ubbcode.collapse.load` 的 `__NUKE.inheritClone`：
+  /// 若外层已掷过骰子，沿用外层当前的 `_rndSeed` 起点；
+  /// 否则使用折叠块对应的 `seedOffset` 延迟初始化种子。
+  DiceContext forkForCollapse(int collapseSeedOffset) {
+    final child = DiceContext(
+      authorId: authorId,
+      topicId: topicId,
+      postId: postId,
+      seedOffset: collapseSeedOffset,
+    );
+    if (_rndSeed != null && _rndSeed != 0) {
+      child._rndSeed = _rndSeed;
+    }
+    return child;
+  }
 }
 
-typedef DiceResult = ({String original, String expanded, String total});
+typedef DiceResult = ({
+  String original,
+  String expanded,
+  String total,
+  bool isError,
+});
 
 class DiceRoller {
   static final _pattern = RegExp(
@@ -44,7 +65,12 @@ class DiceRoller {
 
   static DiceResult roll(String expression, DiceContext context) {
     if (expression.trim().isEmpty) {
-      return (original: expression, expanded: '', total: 'ERROR');
+      return (
+        original: expression,
+        expanded: '',
+        total: 'ERROR',
+        isError: true,
+      );
     }
     final working = '+$expression';
     final matches = _pattern.allMatches(working).toList();
@@ -74,7 +100,7 @@ class DiceRoller {
         } else {
           for (var i = 0; i < diceCount; i++) {
             final roll = context.nextRoll(faces);
-            output.write('+d$facesToken($roll)');
+            output.write('+d$faces($roll)');
             sum += roll;
           }
         }
@@ -89,6 +115,7 @@ class DiceRoller {
       original: expression,
       expanded: expanded,
       total: hasError ? 'ERROR' : '$sum',
+      isError: hasError,
     );
   }
 }

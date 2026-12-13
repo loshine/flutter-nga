@@ -96,6 +96,15 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
       buffer.write('[加密内容]');
       _newLine(buffer);
       return;
+    case 'nga_dice':
+      final original = element.attributes['original'] ?? '';
+      final expanded = element.attributes['expanded'] ?? '';
+      final total = element.attributes['total'] ?? '';
+      if (original.isEmpty && expanded.isEmpty && total.isEmpty) return;
+      _newLine(buffer);
+      buffer.write('ROLL : $original=$expanded=$total');
+      _newLine(buffer);
+      return;
     case 'td' || 'th':
       _write(element.nodes, buffer);
       buffer.write('\t');

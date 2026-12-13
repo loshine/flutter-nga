@@ -1498,8 +1498,18 @@ class _ContentParser implements Parser {
 enum _FlashMediaType { audio, video }
 
 class _DiceParser implements Parser {
+  /// 对齐官网 `js_bbscode_core.js`：只匹配数字、`d`/`D`、`+`、空白符。
   static final _diceRegex = RegExp(
-    r'\[dice\](.*?)\[/dice\]',
+    r'\[dice\]([\dd+\s]+?)\[/dice\]',
+    caseSensitive: false,
+  );
+  static final _diceCheckRegex = RegExp(r'\[dice\]', caseSensitive: false);
+  static final _collapseTagRegex = RegExp(
+    r'\[collapse(?:=[^\]]*)?\]|\[/collapse\]',
+    caseSensitive: false,
+  );
+  static final _codeBlockRegex = RegExp(
+    r'\[code(?:=[^\]]*)?\][\s\S]*?\[/code\]',
     caseSensitive: false,
   );
 
@@ -1512,13 +1522,109 @@ class _DiceParser implements Parser {
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
-    final context = DiceContext(authorId: authorId, topicId: tid, postId: pid);
-    return content.replaceAllMapped(_diceRegex, (m) {
+    if (!_diceCheckRegex.hasMatch(content)) return content;
+    return _parseSegment(
+      content,
+      DiceContext(authorId: authorId, topicId: tid, postId: pid),
+    );
+  }
+
+  /// 对齐官网：折叠块外部的 `[dice]` 先掷骰，每个顶层 `[collapse]` 通过
+  /// `forkForCollapse(index + 1)` 继承外层种子或以 `seedOffset = index + 1` 初始化。
+  String _parseSegment(String input, DiceContext context) {
+    if (!_diceCheckRegex.hasMatch(input)) return input;
+
+    final matches = _collapseTagRegex.allMatches(input).toList();
+    if (matches.isEmpty) {
+      return _replaceDice(input, context);
+    }
+
+    final outerBuffer = StringBuffer();
+    final blocks = <({String openTag, String body, String closeTag})>[];
+    var cursor = 0;
+    var depth = 0;
+    var blockStart = 0;
+    var bodyStart = 0;
+    var openTag = '';
+
+    for (final m in matches) {
+      final token = m.group(0)!;
+      final isClose = token.startsWith('[/');
+      if (!isClose) {
+        if (depth == 0) {
+          outerBuffer.write(input.substring(cursor, m.start));
+          blockStart = m.start;
+          bodyStart = m.end;
+          openTag = token;
+        }
+        depth++;
+      } else if (depth > 0) {
+        depth--;
+        if (depth == 0) {
+          final index = blocks.length;
+          blocks.add((
+            openTag: openTag,
+            body: input.substring(bodyStart, m.start),
+            closeTag: token,
+          ));
+          outerBuffer.write('\uE000NGA_COLLAPSE_DICE_$index\uE001');
+          cursor = m.end;
+        }
+      }
+    }
+
+    if (depth > 0) {
+      // 未闭合的折叠块不拆出，保持原样参与外层解析。
+      outerBuffer.write(input.substring(blockStart));
+    } else {
+      outerBuffer.write(input.substring(cursor));
+    }
+
+    var result = _replaceDice(outerBuffer.toString(), context);
+    for (var i = 0; i < blocks.length; i++) {
+      final block = blocks[i];
+      final parsedBody = _parseSegment(
+        block.body,
+        context.forkForCollapse(i + 1),
+      );
+      result = result.replaceFirst(
+        '\uE000NGA_COLLAPSE_DICE_$i\uE001',
+        '${block.openTag}$parsedBody${block.closeTag}',
+      );
+    }
+    return result;
+  }
+
+  String _replaceDice(String input, DiceContext context) {
+    final codeMatches = _codeBlockRegex.allMatches(input).toList();
+    if (codeMatches.isEmpty) {
+      return _replaceDiceInText(input, context);
+    }
+    final buffer = StringBuffer();
+    var cursor = 0;
+    for (final match in codeMatches) {
+      if (match.start > cursor) {
+        buffer.write(
+          _replaceDiceInText(input.substring(cursor, match.start), context),
+        );
+      }
+      buffer.write(match.group(0));
+      cursor = match.end;
+    }
+    if (cursor < input.length) {
+      buffer.write(_replaceDiceInText(input.substring(cursor), context));
+    }
+    return buffer.toString();
+  }
+
+  String _replaceDiceInText(String input, DiceContext context) {
+    return input.replaceAllMapped(_diceRegex, (m) {
       final expr = m.group(1) ?? '';
       final result = DiceRoller.roll(expr, context);
-      return "<span style='background-color:rgba(0,122,255,0.15);"
-          "font-family:monospace;padding:2px 6px;border-radius:4px;'>"
-          "&#x1F3B2; ${result.original} &#x2192; ${result.total}</span>";
+      return "<nga_dice original='${_escapeHtmlAttribute(result.original)}' "
+          "expanded='${_escapeHtmlAttribute(result.expanded)}' "
+          "total='${_escapeHtmlAttribute(result.total)}'"
+          "${result.isError ? " error='true'" : ''}></nga_dice>";
     });
   }
 }
