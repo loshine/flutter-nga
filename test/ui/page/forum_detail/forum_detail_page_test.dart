@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/child_forum.dart';
@@ -10,21 +14,28 @@ import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart'
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
+import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
+import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _ControllableForumDetailNotifier extends ForumDetailNotifier {
-  _ControllableForumDetailNotifier(super.key, this._onRefresh);
+  _ControllableForumDetailNotifier(super.key, this._onRefresh, {this.gate});
 
   final ForumDetailState Function(ForumDetailKey key) _onRefresh;
+  final Completer<void>? gate;
 
   @override
   ForumDetailState build() => ForumDetailState.initial();
 
   @override
   Future<ForumDetailState> refresh() async {
+    if (gate != null) {
+      await gate!.future;
+    }
     state = _onRefresh(key);
     return state;
   }
@@ -54,12 +65,31 @@ class _FakeInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
   InterfaceSettingsState build() => const InterfaceSettingsState();
 }
 
+class _FakeTopicSinglePageNotifier extends TopicSinglePageNotifier {
+  _FakeTopicSinglePageNotifier(super.arg);
+
+  @override
+  Future<TopicSinglePageState> refresh() =>
+      Completer<TopicSinglePageState>().future;
+}
+
 void main() {
   Future<ProviderContainer> pumpForumPage(
     WidgetTester tester, {
     required List<ChildForum> subForums,
+    int? topForumId,
     AppDesignStyle style = AppDesignStyle.material,
+    Size? surfaceSize,
+    void Function(Uri uri)? onOpenTopic,
+    Completer<void>? loadGate,
   }) async {
+    if (surfaceSize != null) {
+      tester.view.physicalSize = surfaceSize;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+    }
+
     final container = ProviderContainer(
       overrides: [
         forumDetailProvider.overrideWith2(
@@ -79,13 +109,19 @@ void main() {
                   lastPost: 1700000000,
                 ),
               ],
-              info: ForumInfo(fid: k.fid, subForums: subForums),
+              info: ForumInfo(
+                fid: k.fid,
+                topForumId: topForumId,
+                subForums: subForums,
+              ),
             ),
+            gate: loadGate,
           ),
         ),
         favouriteForumListProvider.overrideWith(
           _FakeFavouriteForumListNotifier.new,
         ),
+        topicSinglePageProvider.overrideWith2(_FakeTopicSinglePageNotifier.new),
         readTopicIdsProvider.overrideWith(_FakeReadTopicIdsNotifier.new),
         blocklistSettingsProvider.overrideWith(_FakeBlocklistNotifier.new),
         interfaceSettingsProvider.overrideWith(
@@ -95,21 +131,47 @@ void main() {
     );
     addTearDown(container.dispose);
 
+    const forumPage = ForumDetailPage(fid: -7955747, name: '晴风村', type: 0);
+    final Widget app;
+    if (onOpenTopic != null) {
+      final router = GoRouter(
+        initialLocation: Routes.FORUM_DETAIL,
+        routes: [
+          GoRoute(path: Routes.FORUM_DETAIL, builder: (_, _) => forumPage),
+          GoRoute(
+            path: Routes.TOPIC_DETAIL,
+            builder: (_, state) {
+              onOpenTopic(state.uri);
+              return const Scaffold(body: Text('已打开版头帖'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      app = MaterialApp.router(
+        theme: ThemeBuilder.buildLightTheme(Colors.brown),
+        routerConfig: router,
+      );
+    } else {
+      app = MaterialApp(
+        theme: ThemeBuilder.buildLightTheme(Colors.brown),
+        home: forumPage,
+      );
+    }
+
     await tester.pumpWidget(
       UncontrolledProviderScope(
+        key: ObjectKey(container),
         container: container,
         child: AppDesignStyleScope(
           style: style,
           nativeLiquidGlassSupported: false,
           macTitlebarInset: 0,
-          child: MaterialApp(
-            theme: ThemeBuilder.buildLightTheme(Colors.brown),
-            home: const ForumDetailPage(fid: -7955747, name: '晴风村', type: 0),
-          ),
+          child: app,
         ),
       ),
     );
-    await settleFrames(tester);
+    await settleFrames(tester, frames: loadGate == null ? 25 : 15);
     return container;
   }
 
@@ -192,5 +254,182 @@ void main() {
     await settleFrames(tester);
     expect(find.text('子版'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('无版头或 topForumId <= 0 时不展示「查看版头」入口', (tester) async {
+    for (final style in [AppDesignStyle.material, AppDesignStyle.apple]) {
+      for (final invalidId in [null, 0, -1]) {
+        await pumpForumPage(
+          tester,
+          subForums: const [],
+          topForumId: invalidId,
+          style: style,
+          surfaceSize: const Size(390, 844),
+        );
+        expect(find.byTooltip('查看版头'), findsNothing);
+        if (style == AppDesignStyle.material) {
+          // Material 手机端无版头时直接显示收藏与搜索，不显示更多菜单
+          expect(find.byTooltip('更多'), findsNothing);
+          expect(find.byTooltip('收藏版块'), findsOneWidget);
+          expect(find.byTooltip('搜索本版'), findsOneWidget);
+        } else {
+          // Apple 手机端发帖占 1 位，更多菜单内不含「查看版头」
+          await tester.tap(find.byTooltip('更多'));
+          await settleFrames(tester);
+          expect(find.text('查看版头'), findsNothing);
+          expect(find.text('搜索本版'), findsOneWidget);
+          expect(find.text('收藏版块'), findsOneWidget);
+          await tester.tap(find.text('取消'));
+          await settleFrames(tester);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets('手机状态有版头时右上角限制最多 2 个图标，通过「更多」菜单打开版头帖', (tester) async {
+    Uri? openedUri;
+    await pumpForumPage(
+      tester,
+      subForums: const [],
+      topForumId: 23905315,
+      style: AppDesignStyle.material,
+      surfaceSize: const Size(390, 844),
+      onOpenTopic: (uri) => openedUri = uri,
+    );
+    // Material 手机端：搜索 + 更多（2 个图标）
+    expect(find.byTooltip('搜索本版'), findsOneWidget);
+    expect(find.byTooltip('更多'), findsOneWidget);
+    expect(find.byTooltip('查看版头'), findsNothing);
+    expect(find.byTooltip('收藏版块'), findsNothing);
+
+    await tester.tap(find.byTooltip('更多'));
+    await settleFrames(tester);
+    expect(find.text('查看版头'), findsOneWidget);
+    expect(find.text('收藏版块'), findsOneWidget);
+
+    await tester.tap(find.text('查看版头'));
+    await settleFrames(tester);
+    expect(find.text('已打开版头帖'), findsOneWidget);
+    expect(openedUri?.path, Routes.TOPIC_DETAIL);
+    expect(openedUri?.queryParameters['tid'], '23905315');
+    expect(openedUri?.queryParameters['fid'], '-7955747');
+
+    openedUri = null;
+    await pumpForumPage(
+      tester,
+      subForums: const [],
+      topForumId: 23905315,
+      style: AppDesignStyle.apple,
+      surfaceSize: const Size(390, 844),
+      onOpenTopic: (uri) => openedUri = uri,
+    );
+    // Apple 手机端：更多 + 发帖（2 个图标）
+    expect(find.byTooltip('更多'), findsOneWidget);
+    expect(find.byTooltip('发帖'), findsOneWidget);
+    expect(find.byTooltip('搜索本版'), findsNothing);
+    expect(find.byTooltip('查看版头'), findsNothing);
+
+    await tester.tap(find.byTooltip('更多'));
+    await settleFrames(tester);
+    expect(find.text('搜索本版'), findsOneWidget);
+    expect(find.text('查看版头'), findsOneWidget);
+    expect(find.text('收藏版块'), findsOneWidget);
+
+    await tester.tap(find.text('查看版头'));
+    await settleFrames(tester);
+    expect(find.text('已打开版头帖'), findsOneWidget);
+    expect(openedUri?.queryParameters['tid'], '23905315');
+    expect(openedUri?.queryParameters['fid'], '-7955747');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('平板单栏与双栏大屏直接平铺「查看版头」图标，双栏点击在右侧面板打开', (tester) async {
+    Uri? openedUri;
+    // 宽度 700（平板单栏，非手机 compact）：平铺展示图标
+    await pumpForumPage(
+      tester,
+      subForums: const [],
+      topForumId: 23905315,
+      style: AppDesignStyle.apple,
+      surfaceSize: const Size(700, 900),
+      onOpenTopic: (uri) => openedUri = uri,
+    );
+    expect(find.byTooltip('查看版头'), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.pin), findsOneWidget);
+    expect(find.byTooltip('更多'), findsNothing);
+
+    await tester.tap(find.byTooltip('查看版头'));
+    await settleFrames(tester);
+    expect(openedUri?.queryParameters['tid'], '23905315');
+
+    // 宽度 1200（大屏双栏）：点击直接在右侧面板打开
+    await pumpForumPage(
+      tester,
+      subForums: const [],
+      topForumId: 23905315,
+      surfaceSize: const Size(1200, 800),
+    );
+    expect(find.byTooltip('查看版头'), findsOneWidget);
+    expect(find.byIcon(Icons.push_pin_outlined), findsOneWidget);
+    expect(find.byType(TopicDetailPage), findsNothing);
+
+    await tester.tap(find.byTooltip('查看版头'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(TopicDetailPage), findsOneWidget);
+    final detail = tester.widget<TopicDetailPage>(find.byType(TopicDetailPage));
+    expect(detail.embedded, isTrue);
+    expect(detail.tid, 23905315);
+    expect(detail.fid, -7955747);
+
+    // 关闭右侧版头面板，清理未完成的刷新定时器并恢复空态
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byType(TopicDetailPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('未加载数据时隐藏右上角 actions，数据返回后以淡入动画显现', (tester) async {
+    for (final style in [AppDesignStyle.material, AppDesignStyle.apple]) {
+      final gate = Completer<void>();
+      await pumpForumPage(
+        tester,
+        subForums: const [],
+        topForumId: 23905315,
+        style: style,
+        surfaceSize: const Size(390, 844),
+        loadGate: gate,
+      );
+
+      final beforeOpacity = tester.widget<AnimatedOpacity>(
+        find.byKey(const ValueKey('forum_actions_opacity')),
+      );
+      expect(beforeOpacity.opacity, 0.0);
+      expect(find.byTooltip('搜索本版'), findsNothing);
+      expect(find.byTooltip('收藏版块'), findsNothing);
+      expect(find.byTooltip('查看版头'), findsNothing);
+      expect(find.byTooltip('更多'), findsNothing);
+      if (style == AppDesignStyle.apple) {
+        expect(find.byTooltip('发帖'), findsNothing);
+      }
+
+      gate.complete();
+      await settleFrames(tester);
+
+      final afterOpacity = tester.widget<AnimatedOpacity>(
+        find.byKey(const ValueKey('forum_actions_opacity')),
+      );
+      expect(afterOpacity.opacity, 1.0);
+      expect(find.byTooltip('更多'), findsOneWidget);
+      if (style == AppDesignStyle.material) {
+        expect(find.byTooltip('搜索本版'), findsOneWidget);
+      } else {
+        expect(find.byTooltip('发帖'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    }
   });
 }

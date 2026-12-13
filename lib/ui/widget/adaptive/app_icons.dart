@@ -237,6 +237,9 @@ abstract final class AppIcons {
   static IconData copy(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.doc_on_doc : Icons.copy_outlined;
 
+  static IconData pin(BuildContext context) =>
+      context.isAppleStyle ? CupertinoIcons.pin : Icons.push_pin_outlined;
+
   /// 将通用组件传入的 Material [IconData] 自动映射为 Apple 风格图标。
   static IconData resolve(BuildContext context, IconData icon) {
     if (!context.isAppleStyle) return icon;

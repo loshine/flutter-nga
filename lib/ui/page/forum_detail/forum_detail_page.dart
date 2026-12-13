@@ -3,12 +3,16 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/child_forum.dart';
+import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/providers/forum/favourite_forum_list_provider.dart';
+import 'package:flutter_nga/providers/forum/favourite_forum_provider.dart';
 import 'package:flutter_nga/providers/forum/forum_detail_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_favourite_button_widet.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -17,6 +21,8 @@ import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/haptics.dart';
+import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/hooks/material_tab_controller_hook.dart';
@@ -128,6 +134,11 @@ class ForumDetailPage extends HookConsumerWidget {
       canLoadMore: state.enablePullUp,
     );
 
+    final rawTopTopicId = state.info?.topForumId;
+    final topTopicId = rawTopTopicId != null && rawTopTopicId > 0
+        ? rawTopTopicId
+        : null;
+
     void selectTopic(Topic topic) {
       final tid = topic.tid;
       if (tid == null) return;
@@ -139,7 +150,106 @@ class ForumDetailPage extends HookConsumerWidget {
       );
     }
 
+    void openTopTopic(int tid, {required bool isTwoPane}) {
+      final targetFid = state.info?.fid ?? (type == 1 ? null : fid);
+      if (isTwoPane) {
+        selectedTopic.value = (
+          tid: tid,
+          fid: targetFid,
+          subject: null,
+          authorid: null,
+        );
+        return;
+      }
+      Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
+        'tid': '$tid',
+        if (targetFid != null) 'fid': '$targetFid',
+      });
+    }
+
     final isApple = context.isAppleStyle;
+    final isCompact = WindowSizeClass.of(context).isCompact;
+    final hasLoadedData = state.info != null;
+
+    void openSearch() {
+      Routes.navigateTo(context, "${Routes.SEARCH}?fid=$fid");
+    }
+
+    Future<void> openPublish() async {
+      final published = await Routes.navigateTo(
+        context,
+        "${Routes.TOPIC_PUBLISH}?fid=$fid",
+      );
+      if (published == true && context.mounted) {
+        refreshController.callRefreshImmediately();
+      }
+    }
+
+    Widget buildApplePublishButton() => IconButton(
+      key: const ValueKey('forum_publish_fab'),
+      tooltip: '发帖',
+      color: Theme.of(context).colorScheme.primary,
+      icon: Icon(AppIcons.edit(context)),
+      onPressed: openPublish,
+    );
+
+    List<Widget> buildActionWidgets(bool isTwoPane) {
+      if (isCompact) {
+        // 手机状态下右上角最多保留 2 个图标：
+        // - Apple 风格：发帖占 1 位，其余收入「更多」菜单；
+        // - Material 风格：无版头时为「收藏 + 搜索」，有版头时为「搜索 + 更多」。
+        if (isApple) {
+          return [
+            _ForumOverflowMenuButton(
+              fid: fid,
+              name: name,
+              type: type,
+              topTopicId: topTopicId,
+              includeSearch: true,
+              onSearch: openSearch,
+              onOpenTopTopic: topTopicId != null
+                  ? () => openTopTopic(topTopicId, isTwoPane: isTwoPane)
+                  : null,
+            ),
+            buildApplePublishButton(),
+          ];
+        }
+        if (topTopicId != null) {
+          return [
+            IconButton(
+              tooltip: '搜索本版',
+              icon: Icon(AppIcons.search(context)),
+              onPressed: openSearch,
+            ),
+            _ForumOverflowMenuButton(
+              fid: fid,
+              name: name,
+              type: type,
+              topTopicId: topTopicId,
+              includeSearch: false,
+              onSearch: openSearch,
+              onOpenTopTopic: () =>
+                  openTopTopic(topTopicId, isTwoPane: isTwoPane),
+            ),
+          ];
+        }
+      }
+      return [
+        if (topTopicId != null)
+          IconButton(
+            tooltip: '查看版头',
+            icon: Icon(AppIcons.pin(context)),
+            onPressed: () => openTopTopic(topTopicId, isTwoPane: isTwoPane),
+          ),
+        ForumFavouriteButtonWidget(fid: fid, name: name, type: type),
+        IconButton(
+          tooltip: '搜索本版',
+          icon: Icon(AppIcons.search(context)),
+          onPressed: openSearch,
+        ),
+        if (isApple) buildApplePublishButton(),
+      ];
+    }
 
     return MasterDetailLayout(
       masterBuilder: (context, isTwoPane) => AppScaffold(
@@ -175,12 +285,18 @@ class ForumDetailPage extends HookConsumerWidget {
                 tabAlignment: TabAlignment.start,
               ),
         actions: [
-          ForumFavouriteButtonWidget(fid: fid, name: name, type: type),
-          IconButton(
-            tooltip: '搜索本版',
-            icon: Icon(AppIcons.search(context)),
-            onPressed: () =>
-                Routes.navigateTo(context, "${Routes.SEARCH}?fid=$fid"),
+          AnimatedOpacity(
+            key: const ValueKey('forum_actions_opacity'),
+            opacity: hasLoadedData ? 1.0 : 0.0,
+            duration: Motion.resolveDuration(context, Motion.fadeIn.duration),
+            curve: Motion.fadeIn.curve,
+            child: hasLoadedData
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: context.isMacDesktopAppleStyle ? 2 : 0,
+                    children: buildActionWidgets(isTwoPane),
+                  )
+                : const SizedBox.shrink(),
           ),
         ],
         body: TabBarView(
@@ -256,28 +372,95 @@ class ForumDetailPage extends HookConsumerWidget {
               ),
           ],
         ),
-        primaryAction: AppPrimaryAction(
-          key: const ValueKey('forum_publish_fab'),
-          tooltip: '发帖',
-          visible: isApple || (fabScroll.visible && mainPage),
-          icon: const Icon(Icons.edit),
-          appleIcon: Icon(AppIcons.edit(context)),
-          onPressed: () async {
-            final published = await Routes.navigateTo(
-              context,
-              "${Routes.TOPIC_PUBLISH}?fid=$fid",
-            );
-            if (published == true && context.mounted) {
-              refreshController.callRefreshImmediately();
-            }
-          },
-        ),
+        primaryAction: isApple
+            ? null
+            : AppPrimaryAction(
+                key: const ValueKey('forum_publish_fab'),
+                tooltip: '发帖',
+                visible: fabScroll.visible && mainPage,
+                icon: const Icon(Icons.edit),
+                onPressed: openPublish,
+              ),
       ),
       detailBuilder: (context) => TopicDetailPane(
         selected: selectedTopic.value,
         emptySubtitle: name?.isNotEmpty == true ? '当前版块：$name' : null,
         onClose: () => selectedTopic.value = null,
       ),
+    );
+  }
+}
+
+enum _ForumMenuAction { search, topTopic, toggleFavourite }
+
+/// 手机状态下收拢版块顶栏溢出动作的「更多」菜单，独立订阅收藏状态避免整页重建。
+class _ForumOverflowMenuButton extends HookConsumerWidget {
+  const _ForumOverflowMenuButton({
+    required this.fid,
+    required this.name,
+    required this.type,
+    required this.topTopicId,
+    required this.includeSearch,
+    required this.onSearch,
+    this.onOpenTopTopic,
+  });
+
+  final int fid;
+  final String? name;
+  final int? type;
+  final int? topTopicId;
+  final bool includeSearch;
+  final VoidCallback onSearch;
+  final VoidCallback? onOpenTopTopic;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final forum = Forum(fid, name ?? '', type: type ?? 0);
+    usePostFrameEffect(() {
+      ref.read(favouriteForumListProvider.notifier).ensureLoaded();
+    }, [fid, name, type]);
+
+    final isFavourite = ref.watch(favouriteForumProvider(forum.identity));
+    final isBusy = ref.watch(favouriteForumBusyProvider(forum.identity));
+    final notifier = ref.read(favouriteForumListProvider.notifier);
+
+    return AppMoreMenuButton<_ForumMenuAction>(
+      tooltip: '更多',
+      actions: [
+        if (includeSearch)
+          AppMenuAction(
+            value: _ForumMenuAction.search,
+            label: '搜索本版',
+            icon: AppIcons.search(context),
+          ),
+        if (topTopicId != null)
+          AppMenuAction(
+            value: _ForumMenuAction.topTopic,
+            label: '查看版头',
+            icon: AppIcons.pin(context),
+          ),
+        AppMenuAction(
+          value: _ForumMenuAction.toggleFavourite,
+          label: isFavourite ? '取消收藏版块' : '收藏版块',
+          icon: AppIcons.star(context, filled: isFavourite),
+        ),
+      ],
+      onSelected: (action) async {
+        switch (action) {
+          case _ForumMenuAction.search:
+            onSearch();
+          case _ForumMenuAction.topTopic:
+            onOpenTopTopic?.call();
+          case _ForumMenuAction.toggleFavourite:
+            if (isBusy) return;
+            try {
+              await notifier.toggle(forum);
+              AppHaptics.selectionChanged();
+            } catch (error) {
+              AppToast.error(error);
+            }
+        }
+      },
     );
   }
 }
