@@ -20,9 +20,6 @@ class TopicHistoryListState {
 
   bool get isEmpty => dateTopicHistoryMap.isEmpty;
 
-  bool containsTid(int tid) =>
-      dateTopicHistoryMap.values.any((items) => items.any((h) => h.tid == tid));
-
   TopicHistoryListState({
     this.page = 1,
     this.enablePullUp = false,
@@ -66,20 +63,29 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
 
   int get _offset => state.page * 20;
 
+  void _appendHistories(
+    Map<String, List<TopicHistory>> map,
+    List<TopicHistory> histories, {
+    Set<int>? seenIds,
+  }) {
+    for (final history in histories) {
+      final id = history.id;
+      if (seenIds != null && id != null && !seenIds.add(id)) {
+        continue;
+      }
+      final date = DateTime.fromMillisecondsSinceEpoch(history.time!);
+      final dateString = _formatter.format(date);
+      map.putIfAbsent(dateString, () => []).add(history);
+    }
+  }
+
   Future<TopicHistoryListState> refresh() async {
     await commitAllDeletions();
     List<TopicHistory> histories = await ref
         .read(topicRepositoryProvider)
         .getTopicHistories(_limit, 0);
-    Map<String, List<TopicHistory>> map = {};
-    for (var history in histories) {
-      final date = DateTime.fromMillisecondsSinceEpoch(history.time!);
-      String dateString = _formatter.format(date);
-      if (!map.containsKey(dateString)) {
-        map[dateString] = [];
-      }
-      map[dateString]!.add(history);
-    }
+    final map = <String, List<TopicHistory>>{};
+    _appendHistories(map, histories);
     state = TopicHistoryListState(
       page: 1,
       enablePullUp: histories.length == _limit,
@@ -92,14 +98,23 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
     List<TopicHistory> histories = await ref
         .read(topicRepositoryProvider)
         .getTopicHistories(_limit, _offset);
-    Map<String, List<TopicHistory>> map = Map.from(state.dateTopicHistoryMap);
-    for (var history in histories) {
-      final date = DateTime.fromMicrosecondsSinceEpoch(history.time!);
-      String dateString = _formatter.format(date);
-      if (!map.containsKey(dateString)) {
-        map[dateString] = [];
-      }
-      map[dateString]!.add(history);
+    if (histories.isEmpty) {
+      state = state.copyWith(page: state.page + 1, enablePullUp: false);
+      return state;
+    }
+    final seenIds = <int>{
+      ..._pending.keys,
+      for (final items in state.dateTopicHistoryMap.values)
+        for (final item in items) ?item.id,
+    };
+    final incoming = <String, List<TopicHistory>>{};
+    _appendHistories(incoming, histories, seenIds: seenIds);
+    final map = Map<String, List<TopicHistory>>.of(state.dateTopicHistoryMap);
+    for (final entry in incoming.entries) {
+      final existing = map[entry.key];
+      map[entry.key] = existing == null
+          ? entry.value
+          : [...existing, ...entry.value];
     }
     state = TopicHistoryListState(
       page: state.page + 1,

@@ -57,7 +57,7 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
           cache: 'gradle'
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.11.10"
       - run: flutter --version
@@ -139,7 +139,7 @@ jobs:
       RELEASE_TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.11.10"
       - run: flutter --version
@@ -186,7 +186,7 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
           cache: 'gradle'
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.11.10"
       - run: flutter pub get
@@ -224,7 +224,7 @@ jobs:
             os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.11.10"
       - name: Install Linux build dependencies
@@ -278,7 +278,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.11.10"
       - run: flutter pub get
@@ -293,7 +293,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.11.10"
       - run: flutter pub get

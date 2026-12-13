@@ -32,9 +32,15 @@ class TopicHistoryListPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
-    final selectedTopic = useState<SelectedTopic?>(null);
+    final selectedHistory = useState<({int? id, SelectedTopic topic})?>(null);
     final historyState = ref.watch(topicHistoryListProvider);
     final notifier = ref.read(topicHistoryListProvider.notifier);
+
+    ref.listen(topicHistoryListProvider, (_, next) {
+      if (next.isEmpty) {
+        selectedHistory.value = null;
+      }
+    });
 
     Future<void> onRefresh() async {
       try {
@@ -76,8 +82,8 @@ class TopicHistoryListPage extends HookConsumerWidget {
     void remove(BuildContext hostContext, TopicHistory history) {
       final id = history.id;
       if (id == null) return;
-      if (selectedTopic.value?.tid == history.tid) {
-        selectedTopic.value = null;
+      if (selectedHistory.value?.id == id) {
+        selectedHistory.value = null;
       }
       notifier.removeLocally(history);
       showUndo(
@@ -89,11 +95,14 @@ class TopicHistoryListPage extends HookConsumerWidget {
     }
 
     void selectHistory(TopicHistory history) {
-      selectedTopic.value = (
-        tid: history.tid,
-        fid: history.fid,
-        subject: history.subject,
-        authorid: null,
+      selectedHistory.value = (
+        id: history.id,
+        topic: (
+          tid: history.tid,
+          fid: history.fid,
+          subject: history.subject,
+          authorid: null,
+        ),
       );
     }
 
@@ -113,7 +122,6 @@ class TopicHistoryListPage extends HookConsumerWidget {
                     paneContext,
                     notifier,
                     refreshController,
-                    onCleaned: () => selectedTopic.value = null,
                   ),
           ),
         ],
@@ -125,21 +133,16 @@ class TopicHistoryListPage extends HookConsumerWidget {
             paneContext,
             historyState,
             (history) => remove(paneContext, history),
-            selectedTid: isTwoPane ? selectedTopic.value?.tid : null,
+            selectedHistoryId: isTwoPane ? selectedHistory.value?.id : null,
             onSelect: isTwoPane ? selectHistory : null,
           ),
         ),
       ),
       detailBuilder: (context) {
-        final current = selectedTopic.value;
-        final activeSelected =
-            current != null && historyState.containsTid(current.tid)
-            ? current
-            : null;
         return TopicDetailPane(
-          selected: activeSelected,
+          selected: selectedHistory.value?.topic,
           emptySubtitle: '从左侧历史记录选择一篇帖子继续阅读',
-          onClose: () => selectedTopic.value = null,
+          onClose: () => selectedHistory.value = null,
         );
       },
     );
@@ -149,7 +152,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
     BuildContext context,
     dynamic itemData,
     ValueChanged<TopicHistory> onRemove, {
-    int? selectedTid,
+    int? selectedHistoryId,
     ValueChanged<TopicHistory>? onSelect,
   }) {
     if (itemData is TopicHistory) {
@@ -167,7 +170,8 @@ class TopicHistoryListPage extends HookConsumerWidget {
         ],
         builder: (context, showMenu, menuButton) => TopicHistoryListItemWidget(
           topicHistory: itemData,
-          selected: selectedTid != null && selectedTid == itemData.tid,
+          selected:
+              selectedHistoryId != null && selectedHistoryId == itemData.id,
           onTap: onSelect != null ? () => onSelect(itemData) : null,
           onLongPress: showMenu,
           trailing: menuButton,
@@ -191,9 +195,8 @@ class TopicHistoryListPage extends HookConsumerWidget {
   void _showCleanDialog(
     BuildContext context,
     TopicHistoryListNotifier notifier,
-    EasyRefreshController refreshController, {
-    VoidCallback? onCleaned,
-  }) {
+    EasyRefreshController refreshController,
+  ) {
     showDialog(
       context: context,
       builder: (_) => M3ConfirmDialog(
@@ -204,7 +207,6 @@ class TopicHistoryListPage extends HookConsumerWidget {
         onConfirm: () {
           notifier
               .clean()
-              .then((_) => onCleaned?.call())
               .catchError((err) {
                 AppToast.error(err);
                 return 0;
@@ -221,7 +223,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
     BuildContext context,
     TopicHistoryListState historyState,
     ValueChanged<TopicHistory> onRemove, {
-    int? selectedTid,
+    int? selectedHistoryId,
     ValueChanged<TopicHistory>? onSelect,
   }) {
     if (!historyState.isEmpty) {
@@ -233,7 +235,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
             context,
             historyState.list[position],
             onRemove,
-            selectedTid: selectedTid,
+            selectedHistoryId: selectedHistoryId,
             onSelect: onSelect,
           ),
         ),
