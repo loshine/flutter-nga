@@ -70,6 +70,7 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                   availableWidth: constraints.maxWidth,
                   isWide: isWide,
                   useAppleCards: useAppleCards,
+                  textScaler: MediaQuery.textScalerOf(context),
                 ),
                 itemCount: forums.length,
                 itemBuilder: (_, index) => ForumGridItemWidget(

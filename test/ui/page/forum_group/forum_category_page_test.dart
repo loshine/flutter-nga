@@ -104,4 +104,64 @@ void main() {
       expect(fourthTop, greaterThan(firstTop));
     });
   }
+
+  testWidgets('long forum names wrap up to 2 lines without misaligning icons', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(411, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await pumpPage(
+      tester,
+      const ForumCategory('trad', '传统游戏', [
+        ForumGroup('传统游戏', [
+          Forum(1, '漩涡书院'),
+          Forum(2, '英雄联盟 Let\'s Gank'),
+          Forum(3, '消费电子 IT新闻'),
+        ]),
+      ]),
+    );
+
+    final longText = tester.widget<Text>(find.text('英雄联盟 Let\'s Gank'));
+    expect(longText.maxLines, 2);
+
+    // 同行短名称与两行长名称的版块名顶边（及上方图标）保持水平对齐。
+    final shortTop = tester.getTopLeft(find.text('漩涡书院')).dy;
+    final longTop = tester.getTopLeft(find.text('英雄联盟 Let\'s Gank')).dy;
+    expect(longTop, equals(shortTop));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('large system text scale does not overflow 2-line forum names', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(411, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: const Scaffold(
+              body: ForumCategoryPage(
+                category: ForumCategory('trad', '传统游戏', [
+                  ForumGroup('传统游戏', [
+                    Forum(1, '一只IT喵的自我修养'),
+                    Forum(2, '英雄联盟 Let\'s Gank'),
+                    Forum(3, '消费电子 IT新闻'),
+                  ]),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  });
 }

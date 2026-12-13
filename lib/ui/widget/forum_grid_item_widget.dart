@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,20 +13,35 @@ import 'package:flutter_nga/utils/route.dart';
 const double kForumGridMobileBreakpoint = 480.0;
 
 /// 为版块网格（收藏版块 / 分类版块）构造统一的列数与尺寸代理。
+///
+/// 会结合系统文字缩放（[textScaler]）为两行版块名预留足够垂直空间，避免
+/// 大字号或中英文混排时出现底部溢出。
 SliverGridDelegate buildForumGridDelegate({
   required double availableWidth,
   required bool isWide,
   required bool useAppleCards,
+  TextScaler textScaler = TextScaler.noScaling,
 }) {
+  final fontSize = useAppleCards ? 12.0 : 13.0;
+  final scaledTwoLineHeight = (textScaler.scale(fontSize) * 1.35 * 2)
+      .ceilToDouble();
+  final baseHeight = useAppleCards ? 108.0 : (isWide ? 116.0 : 114.0);
+  // 顶部留白 + 图标高度 + 间距 + 底部安全余量
+  final chromeHeight = useAppleCards ? 74.0 : 80.0;
+  final mainAxisExtent = math.max(
+    baseHeight,
+    chromeHeight + scaledTwoLineHeight,
+  );
+
   if (availableWidth < kForumGridMobileBreakpoint) {
-    return const SliverGridDelegateWithFixedCrossAxisCount(
+    return SliverGridDelegateWithFixedCrossAxisCount(
       crossAxisCount: 3,
-      mainAxisExtent: 108,
+      mainAxisExtent: mainAxisExtent,
     );
   }
   return SliverGridDelegateWithMaxCrossAxisExtent(
     maxCrossAxisExtent: useAppleCards ? 156 : 136,
-    mainAxisExtent: useAppleCards ? 104 : (isWide ? 112 : 108),
+    mainAxisExtent: mainAxisExtent,
     crossAxisSpacing: useAppleCards ? 12 : 0,
     mainAxisSpacing: useAppleCards ? 12 : 0,
   );
@@ -65,8 +82,9 @@ class ForumGridItemWidget extends StatelessWidget {
     }
 
     final content = Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisAlignment: MainAxisAlignment.start,
       children: [
+        SizedBox(height: isAppleCard ? 12 : 14),
         Container(
           width: isAppleCard ? 42 : 48,
           height: isAppleCard ? 42 : 48,
@@ -91,19 +109,23 @@ class ForumGridItemWidget extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Text(
-            forum.name,
-            style: (isAppleCard ? textTheme.bodySmall : textTheme.titleSmall)
-                ?.copyWith(
-                  color: colorScheme.onSurface,
-                  fontWeight: isAppleCard ? FontWeight.w500 : null,
-                ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
+        const SizedBox(height: 6),
+        Flexible(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text(
+              forum.name,
+              style: (isAppleCard ? textTheme.bodySmall : textTheme.bodyMedium)
+                  ?.copyWith(
+                    fontSize: isAppleCard ? 12 : 13,
+                    height: 1.25,
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w500,
+                  ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+            ),
           ),
         ),
       ],

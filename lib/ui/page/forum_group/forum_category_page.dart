@@ -71,6 +71,7 @@ class ForumCategoryPage extends HookConsumerWidget {
           availableWidth: constraints.maxWidth,
           isWide: isWide,
           useAppleCards: useAppleCards,
+          textScaler: MediaQuery.textScalerOf(context),
         );
 
         return RefreshIndicator.adaptive(
