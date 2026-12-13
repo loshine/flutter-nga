@@ -62,6 +62,23 @@ class TopicSinglePage extends HookConsumerWidget {
       try {
         while (true) {
           final startEditVersion = ref.read(topicReplyEditedTickProvider(tid));
+          final startPublishedVersion = ref.read(
+            topicReplyPublishedTickProvider(tid),
+          );
+          bool hasPendingUpdate() {
+            if (ref.read(topicReplyEditedTickProvider(tid)) >
+                startEditVersion) {
+              return true;
+            }
+            if (ref.read(topicReplyPublishedTickProvider(tid)) >
+                startPublishedVersion) {
+              final detail = ref.read(topicDetailProvider(detailProviderKey));
+              return page == detail.currentPage &&
+                  detail.currentPage >= detail.maxPage;
+            }
+            return false;
+          }
+
           try {
             final next = await notifier.refresh();
             if (!context.mounted) return;
@@ -76,15 +93,14 @@ class TopicSinglePage extends HookConsumerWidget {
             }
           } catch (err) {
             if (!context.mounted) return;
-            final hasNewerEdit =
-                ref.read(topicReplyEditedTickProvider(tid)) > startEditVersion;
+            final hasNewerUpdate = hasPendingUpdate();
             if (pendingFinishEasyRefresh.value) {
               pendingFinishEasyRefresh.value = false;
               refreshController.finishRefresh(
-                hasNewerEdit ? IndicatorResult.success : IndicatorResult.fail,
+                hasNewerUpdate ? IndicatorResult.success : IndicatorResult.fail,
               );
             }
-            if (hasNewerEdit) continue;
+            if (hasNewerUpdate) continue;
             final hasData = ref
                 .read(topicSinglePageProvider(providerKey))
                 .replyList
@@ -92,7 +108,7 @@ class TopicSinglePage extends HookConsumerWidget {
             if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
             break;
           }
-          if (ref.read(topicReplyEditedTickProvider(tid)) <= startEditVersion) {
+          if (!hasPendingUpdate()) {
             break;
           }
         }
@@ -105,7 +121,8 @@ class TopicSinglePage extends HookConsumerWidget {
       if (previous != null && next != previous) {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
         if (page == detail.currentPage &&
-            detail.currentPage >= detail.maxPage) {
+            detail.currentPage >= detail.maxPage &&
+            !refreshing.value) {
           refreshController.callRefreshImmediately();
         }
       }

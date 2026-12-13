@@ -621,4 +621,65 @@ void main() {
     expect(find.byType(PublishPage), findsNothing);
     await _cleanUpToasts(tester);
   });
+
+  testWidgets('主楼显式回复（action=reply, pid=null）预取服务端定向回复头', (tester) async {
+    var prepared = false;
+    final repo = _FakePublishRepository(
+      onPrepare: (action, fid, tid, pid) async {
+        prepared = true;
+        expect(action, PostAction.reply);
+        expect(tid, 100);
+        expect(pid, isNull);
+        return const PostDraft(
+          fid: 7,
+          content:
+              '[b]Reply to [tid=100]Topic[/tid] Post by [uid=1]楼主[/uid][/b]\n',
+        );
+      },
+    );
+
+    await _openPublishPage(
+      tester,
+      tid: 100,
+      fid: 7,
+      action: PostAction.reply,
+      repository: repo,
+    );
+
+    expect(prepared, isTrue);
+    final field = tester.widget<TextField>(_contentField);
+    expect(field.controller?.text, contains('[tid=100]Topic[/tid]'));
+    await _cleanUpToasts(tester);
+  });
+
+  testWidgets('非法路由 pid 或缺失 tid 的编辑/引用路由拒绝预取与提交', (tester) async {
+    var called = false;
+    final repo = _FakePublishRepository(
+      onPrepare: (_, _, _, _) async {
+        called = true;
+        return const PostDraft();
+      },
+    );
+
+    final publishRoute = buildRoutes().firstWhere(
+      (r) => r.path == Routes.TOPIC_PUBLISH,
+    );
+    final router = GoRouter(
+      initialLocation:
+          '${Routes.TOPIC_PUBLISH}?action=modify&tid=100&pid=invalid',
+      routes: [publishRoute],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(called, isFalse);
+    expect(find.text('目标帖子参数无效，请返回重试'), findsOneWidget);
+  });
 }

@@ -857,6 +857,79 @@ void main() {
       expect(controller.headerState?.mode, IndicatorMode.inactive);
     },
   );
+
+  testWidgets(
+    'published tick arriving during an in-flight silent edit refresh on last page queues a follow-up refresh',
+    (tester) async {
+      final firstCompleter = Completer<TopicSinglePageState>();
+      final secondCompleter = Completer<TopicSinglePageState>();
+      final firstStarted = Completer<void>();
+      final secondStarted = Completer<void>();
+      var callCount = 0;
+
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(
+            (key) => _QueuedTopicSinglePageNotifier(key, () {
+              callCount++;
+              if (callCount == 1) {
+                firstStarted.complete();
+                return firstCompleter.future;
+              }
+              secondStarted.complete();
+              return secondCompleter.future;
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 1, maxFloor: 5, content: '初始正文');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 末页先触发静默编辑刷新
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      for (var i = 0; i < 50 && !firstStarted.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(firstStarted.isCompleted, isTrue);
+
+      // 静默刷新在途期间又发表了新回复
+      container
+          .read(topicReplyPublishedTickProvider(2).notifier)
+          .notifyPublished();
+      await tester.pump();
+
+      firstCompleter.complete(
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '编辑后尚未含新回复'),
+      );
+      for (var i = 0; i < 50 && !secondStarted.isCompleted; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(secondStarted.isCompleted, isTrue);
+      expect(callCount, 2);
+
+      secondCompleter.complete(
+        _cachedPageState(maxPage: 1, maxFloor: 6, content: '补刷后包含新回复'),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('补刷后包含新回复', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 class _QueuedTopicSinglePageNotifier extends TopicSinglePageNotifier {
