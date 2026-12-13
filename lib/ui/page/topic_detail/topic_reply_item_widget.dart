@@ -7,11 +7,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
+import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_comment_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -35,6 +37,7 @@ import 'package:flutter_nga/utils/route.dart';
 enum ReplyMenuAction {
   quote('引用'),
   reply('回复'),
+  edit('编辑'),
   onlyAuthor('只看他'),
   copyContent('复制内容'),
   copyLink('复制楼层链接'),
@@ -102,9 +105,20 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       (widget.user?.username ?? '').startsWith('#anony_') ||
       (widget.user?.uid ?? 0) <= 0;
 
+  /// 当前楼层是否属于已登录用户本人（评论占位楼层与匿名楼层不支持编辑）。
+  bool get _canEdit {
+    if (_isAnonymous || widget.commentSource != null) return false;
+    if (widget.reply.tid == null) return false;
+    final currentUid = ref.read(currentLoginUidProvider).asData?.value;
+    return currentUid != null &&
+        currentUid > 0 &&
+        widget.reply.authorId == currentUid;
+  }
+
   List<ReplyMenuAction> get _actions => [
     ReplyMenuAction.quote,
     ReplyMenuAction.reply,
+    if (_canEdit) ReplyMenuAction.edit,
     if (widget.reply.authorId != null &&
         widget.reply.authorId != widget.filterAuthorId)
       ReplyMenuAction.onlyAuthor,
@@ -120,6 +134,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     IconData iconFor(ReplyMenuAction a) => switch (a) {
       ReplyMenuAction.quote => CupertinoIcons.quote_bubble,
       ReplyMenuAction.reply => CupertinoIcons.reply,
+      ReplyMenuAction.edit => CupertinoIcons.pencil,
       ReplyMenuAction.onlyAuthor => CupertinoIcons.person_crop_circle,
       ReplyMenuAction.copyContent => CupertinoIcons.doc_on_doc,
       ReplyMenuAction.copyLink => CupertinoIcons.link,
@@ -145,6 +160,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
 
   @override
   Widget build(BuildContext context) {
+    // 监听当前登录账号变化，确保切换账号后及时更新楼层「编辑」菜单可见性。
+    ref.watch(currentLoginUidProvider);
     // 评论楼层使用真实评论内容渲染
     final contentReply = widget.commentSource ?? widget.reply;
     final colorScheme = Theme.of(context).colorScheme;
@@ -616,17 +633,26 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     }
   }
 
-  Future<void> _openReplyEditor(String initialContent) async {
+  Future<void> _openPostEditor(PostAction action) async {
     final replyTid = widget.reply.tid;
+    if (replyTid == null) return;
+    final replyFid = widget.reply.fid;
+    final replyPid = widget.reply.pid;
     final published = await Routes.navigateTo(
       context,
-      "${Routes.TOPIC_PUBLISH}?tid=$replyTid&fid=${widget.reply.fid}",
-      extra: initialContent,
+      Routes.TOPIC_PUBLISH,
+      queryParams: {
+        'action': action.value,
+        'tid': '$replyTid',
+        if (replyFid != null && replyFid != 0) 'fid': '$replyFid',
+        if (replyPid != null && replyPid > 0) 'pid': '$replyPid',
+      },
     );
-    if (published == true && mounted && replyTid != null) {
-      ref
-          .read(topicReplyPublishedTickProvider(replyTid).notifier)
-          .notifyPublished();
+    if (published == true && mounted) {
+      final tickProvider = action == PostAction.modify
+          ? topicReplyEditedTickProvider(replyTid)
+          : topicReplyPublishedTickProvider(replyTid);
+      ref.read(tickProvider.notifier).notifyPublished();
     }
   }
 
@@ -634,13 +660,11 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     final displayName = name_utils.getShowName(widget.user!.username ?? '');
     switch (action) {
       case ReplyMenuAction.quote:
-        String quoteContent =
-            "[quote][pid=${widget.reply.pid},${widget.reply.tid},1]Reply[/pid] [b]Post by [uid=${widget.user!.uid}]$displayName[/uid] (${widget.reply.postDate}):[/b]\n\n${widget.reply.quoteContent}[/quote]";
-        _openReplyEditor(quoteContent);
+        _openPostEditor(PostAction.quote);
       case ReplyMenuAction.reply:
-        String replyContent =
-            "[b]Reply to [pid=${widget.reply.pid},${widget.reply.tid},1]Reply[/pid] Post by [uid=${widget.user!.uid}]$displayName[/uid] (${widget.reply.postDate})[/b]";
-        _openReplyEditor(replyContent);
+        _openPostEditor(PostAction.reply);
+      case ReplyMenuAction.edit:
+        _openPostEditor(PostAction.modify);
       case ReplyMenuAction.onlyAuthor:
         final tid = widget.reply.tid;
         final targetAuthorId = widget.reply.authorId;

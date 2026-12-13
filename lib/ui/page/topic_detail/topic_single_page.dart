@@ -52,6 +52,15 @@ class TopicSinglePage extends HookConsumerWidget {
       }
     });
 
+    ref.listen<int>(topicReplyEditedTickProvider(tid), (previous, next) {
+      if (previous != null && next != previous) {
+        final detail = ref.read(topicDetailProvider(detailProviderKey));
+        if (page == detail.currentPage) {
+          refreshController.callRefreshImmediately();
+        }
+      }
+    });
+
     Future<void> onRefresh() async {
       replyWidgetCache.value.clear();
       final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);

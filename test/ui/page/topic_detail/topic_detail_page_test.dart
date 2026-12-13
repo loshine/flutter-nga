@@ -512,4 +512,50 @@ void main() {
       expect(find.text('1/1'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'editing a reply on a non-last page refreshes the current page immediately',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 3, maxFloor: 60);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1/3'), findsOneWidget);
+
+      // 非末页收到普通回帖通知不刷新第 1 页
+      final page1Notifier = container.read(
+        topicSinglePageProvider(page1Key).notifier,
+      ) as _PendingTopicSinglePageNotifier;
+      container
+          .read(topicReplyPublishedTickProvider(2).notifier)
+          .notifyPublished();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(harness.refreshStarts[page1Key]!.isCompleted, isFalse);
+      expect(page1Notifier.refreshCount, 0);
+
+      // 非末页收到编辑通知立即刷新当前页
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      await tester.pump(const Duration(milliseconds: 50));
+      await harness.waitForRefreshStart(tester, page1Key);
+      expect(page1Notifier.refreshCount, 1);
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
+        _cachedPageState(maxPage: 3, maxFloor: 60),
+      );
+    },
+  );
 }

@@ -210,6 +210,27 @@ void main() {
     expect(container.read(tickB), 0);
   });
 
+  test('topicReplyEditedTickProvider broadcasts per tid independently from published tick', () {
+    final container = ProviderContainer();
+    final editA = topicReplyEditedTickProvider(42);
+    final editB = topicReplyEditedTickProvider(99);
+    final pubA = topicReplyPublishedTickProvider(42);
+    final subEditA = container.listen(editA, (_, _) {});
+    final subEditB = container.listen(editB, (_, _) {});
+    final subPubA = container.listen(pubA, (_, _) {});
+    addTearDown(() {
+      subEditA.close();
+      subEditB.close();
+      subPubA.close();
+      container.dispose();
+    });
+
+    container.read(editA.notifier).notifyPublished();
+    expect(container.read(editA), 1);
+    expect(container.read(editB), 0);
+    expect(container.read(pubA), 0);
+  });
+
   test('markKnownFavourited initializes unknown state without overriding manual toggle', () async {
     final repository = _FakeFavouriteRepository();
     final container = ProviderContainer(

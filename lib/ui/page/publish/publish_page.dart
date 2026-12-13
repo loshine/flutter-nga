@@ -1,14 +1,19 @@
 import 'package:community_material_icon/community_material_icon.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:dio/dio.dart';
+import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/forum_tag_dialog.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/attachment_widget.dart';
@@ -23,17 +28,21 @@ import 'package:flutter_nga/utils/motion.dart';
 
 enum _BottomPanel { emoticon, font, attachment }
 
-class PublishPage extends HookWidget {
+class PublishPage extends HookConsumerWidget {
   const PublishPage({
     super.key,
     this.tid,
     this.fid,
+    this.pid,
+    this.action,
     this.content,
     this.asDialog = false,
   });
 
   final int? tid;
   final int? fid;
+  final int? pid;
+  final PostAction? action;
   final String? content;
 
   /// 桌面端是否以居中模态弹窗形式展示（不占满全屏、不预留红绿灯安全区、顶栏展示关闭按钮）
@@ -46,14 +55,27 @@ class PublishPage extends HookWidget {
   static const double _contentMaxWidth = 720;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final effectiveAction =
+        action ?? (tid != null ? PostAction.reply : PostAction.newTopic);
+    final isModify = effectiveAction == PostAction.modify;
+    final needsPrepare =
+        content == null &&
+        tid != null &&
+        (effectiveAction == PostAction.quote ||
+            effectiveAction == PostAction.modify ||
+            (effectiveAction == PostAction.reply && pid != null && pid! > 0));
+
     final subjectController = useTextEditingController();
     final contentController = useTextEditingController(text: content ?? "");
     final isAnonymous = useState(false);
     final openPanel = useState<_BottomPanel?>(null);
     final selectedTags = useState(<String>[]);
     final tagList = useRef(<TopicTag>[]);
-    final selection = useRef((start: 0, end: 0));
+    final selection = useRef((
+      start: (content ?? '').length,
+      end: (content ?? '').length,
+    ));
     final attachments = useRef(StringBuffer());
     final attachmentsCheck = useRef(StringBuffer());
     final wasKeyboardVisible = useRef(false);
@@ -61,18 +83,70 @@ class PublishPage extends HookWidget {
     final pageRoute = ModalRoute.of(context);
     final hasAttachments = useState(false);
 
-    // 标题、标签、附件有内容，或正文与带入的初始内容（引用 / 回复）不同，
-    // 视为有未提交的编辑，返回前需要确认。
-    final initialContent = content ?? "";
+    final preparing = useState(needsPrepare);
+    final prepareError = useState<Object?>(null);
+    final prepareAttempt = useState(0);
+    final resolvedFid = useState<int?>(fid);
+    final prefetchedAuth = useState<String?>(null);
+    final modifyAppend = useState(false);
+    final initialSubject = useState('');
+    final initialContent = useState(content ?? '');
+
+    useEffect(() {
+      if (!needsPrepare) return null;
+      var cancelled = false;
+      preparing.value = true;
+      prepareError.value = null;
+      ref
+          .read(topicRepositoryProvider)
+          .preparePost(action: effectiveAction, fid: fid, tid: tid, pid: pid)
+          .then((draft) {
+            if (cancelled) return;
+            resolvedFid.value = draft.fid ?? fid;
+            prefetchedAuth.value = draft.auth;
+            modifyAppend.value = draft.modifyAppend;
+            initialSubject.value = draft.subject;
+            initialContent.value = draft.content;
+            subjectController.text = draft.subject;
+            contentController.value = TextEditingValue(
+              text: draft.content,
+              selection: TextSelection.collapsed(offset: draft.content.length),
+            );
+            selection.value = (
+              start: draft.content.length,
+              end: draft.content.length,
+            );
+            preparing.value = false;
+          })
+          .catchError((Object err) {
+            if (cancelled) return;
+            prepareError.value = err;
+            preparing.value = false;
+          });
+      return () {
+        cancelled = true;
+      };
+    }, [needsPrepare, effectiveAction, fid, tid, pid, prepareAttempt.value]);
+
+    // 标题、标签、附件或正文相对初始内容发生实质改动时，返回前需要确认。
     final textEdited = useListenableSelector(
       Listenable.merge([subjectController, contentController]),
-      () =>
-          subjectController.text.trim().isNotEmpty ||
-          (contentController.text != initialContent &&
-              contentController.text.trim().isNotEmpty),
+      () {
+        final subjectChanged =
+            subjectController.text != initialSubject.value &&
+            (initialSubject.value.isNotEmpty ||
+                subjectController.text.trim().isNotEmpty);
+        final contentChanged =
+            contentController.text != initialContent.value &&
+            (initialContent.value.isNotEmpty ||
+                contentController.text.trim().isNotEmpty);
+        return subjectChanged || contentChanged;
+      },
     );
     final hasEdits =
-        textEdited || selectedTags.value.isNotEmpty || hasAttachments.value;
+        !preparing.value &&
+        prepareError.value == null &&
+        (textEdited || selectedTags.value.isNotEmpty || hasAttachments.value);
 
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     final isWide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
@@ -151,12 +225,16 @@ class PublishPage extends HookWidget {
       hasAttachments.value = true;
     }
 
+    final effectiveFid = resolvedFid.value ?? fid;
+
     Widget panelChild(_BottomPanel panel) => switch (panel) {
       _BottomPanel.emoticon => EmoticonGroupTabsWidget(callback: inputCallback),
       _BottomPanel.font => FontStyleWidget(callback: inputCallback),
       _BottomPanel.attachment => AttachmentWidget(
         tid: tid,
-        fid: fid,
+        fid: effectiveFid,
+        action: effectiveAction,
+        initialAuthCode: prefetchedAuth.value,
         callback: inputCallback,
         attachmentCallback: attachmentCallback,
       ),
@@ -185,9 +263,10 @@ class PublishPage extends HookWidget {
     }
 
     void showTagDialog() {
+      if (effectiveFid == null) return;
       ForumTagDialog.show(
         context,
-        fid: fid!,
+        fid: effectiveFid,
         tagList: tagList.value,
         onSelected: (tag) {
           if (!selectedTags.value.contains(tag)) {
@@ -199,30 +278,61 @@ class PublishPage extends HookWidget {
     }
 
     Future<void> publish() async {
-      if (submitting.value) return;
+      if (submitting.value || preparing.value || prepareError.value != null) {
+        return;
+      }
       final body = contentController.text;
-      final len = body.codeUnits.length;
-      if (len < 6 || len > 65530) {
+      final subject = subjectController.text;
+      final contentNotModify =
+          isModify && !modifyAppend.value && body == initialContent.value;
+      final subjectNotModify = isModify && subject == initialSubject.value;
+      final gbkLength = const GbkCodec(allowMalformed: true)
+          .encode(body)
+          .length;
+      final allowShortBodyForSubjectOnlyEdit =
+          isModify &&
+          !modifyAppend.value &&
+          contentNotModify &&
+          !subjectNotModify;
+      if (!allowShortBodyForSubjectOnlyEdit &&
+          (gbkLength < 6 || gbkLength > 65530)) {
         AppToast.warning("内容过短或过长(6~65530 byte)");
         return;
       }
       submitting.value = true;
       try {
+        final repository = ref.read(topicRepositoryProvider);
         final String message;
-        if (tid != null) {
-          message = await Data().topicRepository.createReply(
+        if (isModify) {
+          if (tid == null) return;
+          message = await repository.modifyPost(
+            tid: tid!,
+            fid: effectiveFid,
+            pid: pid,
+            subject: subject,
+            content: body,
+            attachments: attachments.value.toString(),
+            attachmentsCheck: attachmentsCheck.value.toString(),
+            modifyAppend: modifyAppend.value,
+            contentNotModify: contentNotModify,
+            subjectNotModify: subjectNotModify,
+          );
+        } else if (tid != null) {
+          message = await repository.createReply(
             tid,
-            fid,
-            subjectController.text,
+            effectiveFid,
+            subject,
             body,
             isAnonymous.value,
             attachments.value.toString(),
             attachmentsCheck.value.toString(),
+            pid: pid,
+            action: effectiveAction,
           );
-        } else if (fid != null) {
-          message = await Data().topicRepository.createTopic(
-            fid,
-            subjectController.text,
+        } else if (effectiveFid != null) {
+          message = await repository.createTopic(
+            effectiveFid,
+            subject,
             body,
             isAnonymous.value,
             attachments.value.toString(),
@@ -270,6 +380,239 @@ class PublishPage extends HookWidget {
         ? colorScheme.surfaceContainerLow
         : colorScheme.surfaceContainer;
 
+    final pageTitle = switch (effectiveAction) {
+      PostAction.newTopic => '发帖',
+      PostAction.reply => '回帖',
+      PostAction.quote => '引用回复',
+      PostAction.modify => '编辑',
+    };
+    final canSubmit =
+        !submitting.value && !preparing.value && prepareError.value == null;
+
+    Widget buildEditorBody() {
+      if (preparing.value) {
+        return const Center(child: AppActivityIndicator());
+      }
+      if (prepareError.value != null) {
+        final err = prepareError.value;
+        final errorText = err is DioException && err.error != null
+            ? err.error.toString()
+            : err.toString();
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  errorText,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: colorScheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.tonal(
+                  onPressed: () => prepareAttempt.value++,
+                  child: const Text('重试'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return Column(
+        children: [
+          if (isModify && modifyAppend.value)
+            ReadableWidth(
+              maxWidth: _contentMaxWidth,
+              child: Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '帖子已超过修改时限，提交的内容将追加至原帖末尾',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: colorScheme.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: ReadableWidth(
+              maxWidth: _contentMaxWidth,
+              child: isApple
+                  ? _buildAppleEditor(
+                      context,
+                      subjectController: subjectController,
+                      contentController: contentController,
+                      selectedTags: selectedTags,
+                      onShowTags: effectiveFid != null ? showTagDialog : null,
+                    )
+                  : _buildMaterialEditor(
+                      subjectController: subjectController,
+                      contentController: contentController,
+                      selectedTags: selectedTags,
+                      onShowTags: effectiveFid != null ? showTagDialog : null,
+                    ),
+            ),
+          ),
+          AnimatedSize(
+            duration: Motion.resolveDuration(context, Motion.durationMedium2),
+            curve: Motion.emphasized,
+            alignment: Alignment.topCenter,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: double.infinity,
+                  height:
+                      (isApple && asDialog ? 44.0 : kToolbarHeight) +
+                      (panelOpen ? 0 : bottomPadding),
+                  padding: EdgeInsets.only(
+                    bottom: panelOpen ? 0 : bottomPadding,
+                  ),
+                  decoration: BoxDecoration(
+                    color: toolbarBg,
+                    border: isApple
+                        ? Border(
+                            top: BorderSide(
+                              color: colorScheme.outlineVariant,
+                              width: 0.5,
+                            ),
+                          )
+                        : null,
+                  ),
+                  child: ReadableWidth(
+                    maxWidth: _contentMaxWidth,
+                    alignment: Alignment.center,
+                    child: isApple
+                        ? _buildAppleToolbar(
+                            context,
+                            asDialog: asDialog,
+                            isMacOS: isMacOS,
+                            showAnonymous: !isModify,
+                            isAnonymous: isAnonymous.value,
+                            openPanel: openPanel.value,
+                            onToggleAnonymous: () {
+                              AppToast.info(
+                                isAnonymous.value ? "关闭匿名" : "开启匿名",
+                              );
+                              isAnonymous.value = !isAnonymous.value;
+                            },
+                            onOpenPanel: openPanelAction,
+                          )
+                        : Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              asDialog ? 0 : 8,
+                              0,
+                              asDialog ? 0 : 12,
+                              0,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: asDialog
+                                  ? MainAxisAlignment.spaceEvenly
+                                  : MainAxisAlignment.start,
+                              children: [
+                                if (!isModify)
+                                  IconButton(
+                                    tooltip: isAnonymous.value
+                                        ? '关闭匿名'
+                                        : '开启匿名',
+                                    isSelected: isAnonymous.value,
+                                    icon: const Icon(
+                                      CommunityMaterialIcons.incognito_off,
+                                    ),
+                                    selectedIcon: const Icon(
+                                      CommunityMaterialIcons.incognito,
+                                    ),
+                                    onPressed: () {
+                                      AppToast.info(
+                                        isAnonymous.value ? "关闭匿名" : "开启匿名",
+                                      );
+                                      isAnonymous.value = !isAnonymous.value;
+                                    },
+                                  ),
+                                IconButton(
+                                  tooltip: '表情',
+                                  isSelected:
+                                      openPanel.value == _BottomPanel.emoticon,
+                                  icon: const Icon(
+                                    CommunityMaterialIcons.emoticon,
+                                  ),
+                                  onPressed: () => openPanelAction(
+                                    _BottomPanel.emoticon,
+                                    '表情',
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '格式',
+                                  isSelected:
+                                      openPanel.value == _BottomPanel.font,
+                                  icon: const Icon(
+                                    CommunityMaterialIcons.format_text,
+                                  ),
+                                  onPressed: () =>
+                                      openPanelAction(_BottomPanel.font, '格式'),
+                                ),
+                                IconButton(
+                                  tooltip: '附件',
+                                  isSelected:
+                                      openPanel.value ==
+                                      _BottomPanel.attachment,
+                                  icon: const Icon(
+                                    CommunityMaterialIcons.attachment,
+                                  ),
+                                  onPressed: () => openPanelAction(
+                                    _BottomPanel.attachment,
+                                    '附件',
+                                  ),
+                                ),
+                                if (!asDialog) ...[
+                                  const Spacer(),
+                                  IconButton.filled(
+                                    tooltip: '发送',
+                                    onPressed: canSubmit ? publish : null,
+                                    icon: submitting.value
+                                        ? const SizedBox.square(
+                                            dimension: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(Icons.send, size: 20),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                  ),
+                ),
+                Container(
+                  width: double.infinity,
+                  color: toolbarBg,
+                  height: panelOpen
+                      ? Dimen.bottomPanelHeight + bottomPadding
+                      : 0,
+                  padding: EdgeInsets.only(
+                    bottom: panelOpen ? bottomPadding : 0,
+                  ),
+                  child: panelOpen ? panelChild(openPanel.value!) : null,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
     return PopScope(
       // 提交中不允许返回：请求结束后会自动关闭页面或恢复编辑。
       canPop: !submitting.value && !panelOpen && !hasEdits,
@@ -303,13 +646,13 @@ class PublishPage extends HookWidget {
                         child: const Text('取消'),
                       )
                     : null),
-          title: Text(tid != null ? "回帖" : "发帖"),
+          title: Text(pageTitle),
           actions: [
             if (asDialog && !isApple)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: FilledButton.icon(
-                  onPressed: submitting.value ? null : publish,
+                  onPressed: canSubmit ? publish : null,
                   icon: submitting.value
                       ? const SizedBox.square(
                           dimension: 16,
@@ -320,186 +663,12 @@ class PublishPage extends HookWidget {
                 ),
               ),
           ],
-          body: Column(
-            children: [
-              Expanded(
-                child: ReadableWidth(
-                  maxWidth: _contentMaxWidth,
-                  child: isApple
-                      ? _buildAppleEditor(
-                          context,
-                          subjectController: subjectController,
-                          contentController: contentController,
-                          selectedTags: selectedTags,
-                          onShowTags: fid != null ? showTagDialog : null,
-                        )
-                      : _buildMaterialEditor(
-                          subjectController: subjectController,
-                          contentController: contentController,
-                          selectedTags: selectedTags,
-                          onShowTags: fid != null ? showTagDialog : null,
-                        ),
-                ),
-              ),
-              AnimatedSize(
-                duration: Motion.resolveDuration(
-                  context,
-                  Motion.durationMedium2,
-                ),
-                curve: Motion.emphasized,
-                alignment: Alignment.topCenter,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      height:
-                          (isApple && asDialog ? 44.0 : kToolbarHeight) +
-                          (panelOpen ? 0 : bottomPadding),
-                      padding: EdgeInsets.only(
-                        bottom: panelOpen ? 0 : bottomPadding,
-                      ),
-                      decoration: BoxDecoration(
-                        color: toolbarBg,
-                        border: isApple
-                            ? Border(
-                                top: BorderSide(
-                                  color: colorScheme.outlineVariant,
-                                  width: 0.5,
-                                ),
-                              )
-                            : null,
-                      ),
-                      child: ReadableWidth(
-                        maxWidth: _contentMaxWidth,
-                        alignment: Alignment.center,
-                        child: isApple
-                            ? _buildAppleToolbar(
-                                context,
-                                asDialog: asDialog,
-                                isMacOS: isMacOS,
-                                isAnonymous: isAnonymous.value,
-                                openPanel: openPanel.value,
-                                onToggleAnonymous: () {
-                                  AppToast.info(
-                                    isAnonymous.value ? "关闭匿名" : "开启匿名",
-                                  );
-                                  isAnonymous.value = !isAnonymous.value;
-                                },
-                                onOpenPanel: openPanelAction,
-                              )
-                            : Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  asDialog ? 0 : 8,
-                                  0,
-                                  asDialog ? 0 : 12,
-                                  0,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: asDialog
-                                      ? MainAxisAlignment.spaceEvenly
-                                      : MainAxisAlignment.start,
-                                  children: [
-                                    IconButton(
-                                      tooltip: isAnonymous.value
-                                          ? '关闭匿名'
-                                          : '开启匿名',
-                                      isSelected: isAnonymous.value,
-                                      icon: const Icon(
-                                        CommunityMaterialIcons.incognito_off,
-                                      ),
-                                      selectedIcon: const Icon(
-                                        CommunityMaterialIcons.incognito,
-                                      ),
-                                      onPressed: () {
-                                        AppToast.info(
-                                          isAnonymous.value ? "关闭匿名" : "开启匿名",
-                                        );
-                                        isAnonymous.value = !isAnonymous.value;
-                                      },
-                                    ),
-                                    IconButton(
-                                      tooltip: '表情',
-                                      isSelected:
-                                          openPanel.value ==
-                                          _BottomPanel.emoticon,
-                                      icon: const Icon(
-                                        CommunityMaterialIcons.emoticon,
-                                      ),
-                                      onPressed: () => openPanelAction(
-                                        _BottomPanel.emoticon,
-                                        '表情',
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: '格式',
-                                      isSelected:
-                                          openPanel.value == _BottomPanel.font,
-                                      icon: const Icon(
-                                        CommunityMaterialIcons.format_text,
-                                      ),
-                                      onPressed: () => openPanelAction(
-                                        _BottomPanel.font,
-                                        '格式',
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: '附件',
-                                      isSelected:
-                                          openPanel.value ==
-                                          _BottomPanel.attachment,
-                                      icon: const Icon(
-                                        CommunityMaterialIcons.attachment,
-                                      ),
-                                      onPressed: () => openPanelAction(
-                                        _BottomPanel.attachment,
-                                        '附件',
-                                      ),
-                                    ),
-                                    if (!asDialog) ...[
-                                      const Spacer(),
-                                      IconButton.filled(
-                                        tooltip: '发送',
-                                        onPressed: submitting.value
-                                            ? null
-                                            : publish,
-                                        icon: submitting.value
-                                            ? const SizedBox.square(
-                                                dimension: 18,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                    ),
-                                              )
-                                            : const Icon(Icons.send, size: 20),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                      ),
-                    ),
-                    Container(
-                      width: double.infinity,
-                      color: toolbarBg,
-                      height: panelOpen
-                          ? Dimen.bottomPanelHeight + bottomPadding
-                          : 0,
-                      padding: EdgeInsets.only(
-                        bottom: panelOpen ? bottomPadding : 0,
-                      ),
-                      child: panelOpen ? panelChild(openPanel.value!) : null,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          body: buildEditorBody(),
           primaryAction: isApple
               ? AppPrimaryAction(
                   tooltip: '发送',
                   loading: submitting.value,
-                  onPressed: publish,
+                  onPressed: canSubmit ? publish : null,
                   icon: const Icon(Icons.send),
                   appleIcon: Icon(AppIcons.send(context)),
                   appleLabel: '发送',
@@ -709,6 +878,7 @@ class PublishPage extends HookWidget {
     BuildContext context, {
     required bool asDialog,
     required bool isMacOS,
+    required bool showAnonymous,
     required bool isAnonymous,
     required _BottomPanel? openPanel,
     required VoidCallback onToggleAnonymous,
@@ -739,14 +909,15 @@ class PublishPage extends HookWidget {
       return Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          toolButton(
-            tooltip: isAnonymous ? '关闭匿名' : '开启匿名',
-            icon: isAnonymous
-                ? CupertinoIcons.eye_slash_fill
-                : CupertinoIcons.eye_slash,
-            selected: isAnonymous,
-            onPressed: onToggleAnonymous,
-          ),
+          if (showAnonymous)
+            toolButton(
+              tooltip: isAnonymous ? '关闭匿名' : '开启匿名',
+              icon: isAnonymous
+                  ? CupertinoIcons.eye_slash_fill
+                  : CupertinoIcons.eye_slash,
+              selected: isAnonymous,
+              onPressed: onToggleAnonymous,
+            ),
           toolButton(
             tooltip: '表情',
             icon: CupertinoIcons.smiley,
@@ -791,52 +962,56 @@ class PublishPage extends HookWidget {
             selected: openPanel == _BottomPanel.attachment,
             onPressed: () => onOpenPanel(_BottomPanel.attachment, '附件'),
           ),
-          const SizedBox(width: 6),
-          Tooltip(
-            message: isAnonymous ? '关闭匿名' : '开启匿名',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: onToggleAnonymous,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: isAnonymous
-                      ? colorScheme.primary.withValues(alpha: 0.14)
-                      : colorScheme.onSurfaceVariant.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isAnonymous
-                          ? CupertinoIcons.eye_slash_fill
-                          : CupertinoIcons.eye_slash,
-                      size: 13,
-                      color: isAnonymous ? colorScheme.primary : inactiveColor,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '匿名',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: isAnonymous
-                            ? FontWeight.w600
-                            : FontWeight.w400,
+          if (showAnonymous) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: isAnonymous ? '关闭匿名' : '开启匿名',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: onToggleAnonymous,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isAnonymous
+                        ? colorScheme.primary.withValues(alpha: 0.14)
+                        : colorScheme.onSurfaceVariant.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isAnonymous
+                            ? CupertinoIcons.eye_slash_fill
+                            : CupertinoIcons.eye_slash,
+                        size: 13,
                         color: isAnonymous
                             ? colorScheme.primary
                             : inactiveColor,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Text(
+                        '匿名',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: isAnonymous
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: isAnonymous
+                              ? colorScheme.primary
+                              : inactiveColor,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
           const Spacer(),
           Text(
             isMacOS ? '⌘↵ 发送' : 'Ctrl+Enter 发送',

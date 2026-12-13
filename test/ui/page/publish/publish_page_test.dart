@@ -1,24 +1,148 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
+import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/repository/topic_repository.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/publish/publish_page.dart';
 import 'package:flutter_nga/utils/route.dart';
 
-Future<void> _openPublishPage(WidgetTester tester, {String? content}) async {
+class _FakePublishRepository implements TopicRepository {
+  _FakePublishRepository({this.onPrepare, this.onReply, this.onModify});
+
+  Future<PostDraft> Function(PostAction action, int? fid, int? tid, int? pid)?
+  onPrepare;
+  Future<String> Function({
+    int? tid,
+    int? fid,
+    int? pid,
+    PostAction action,
+    required String subject,
+    required String content,
+    required bool isAnonymous,
+  })?
+  onReply;
+  Future<String> Function({
+    required int tid,
+    int? fid,
+    int? pid,
+    required String subject,
+    required String content,
+    required bool modifyAppend,
+    required bool contentNotModify,
+    required bool subjectNotModify,
+  })?
+  onModify;
+
+  @override
+  Future<PostDraft> preparePost({
+    required PostAction action,
+    int? fid,
+    int? tid,
+    int? pid,
+  }) {
+    return onPrepare!(action, fid, tid, pid);
+  }
+
+  @override
+  Future<String> createReply(
+    int? tid,
+    int? fid,
+    String subject,
+    String content,
+    bool isAnonymous,
+    String attachments,
+    String attachmentsCheck, {
+    int? pid,
+    PostAction action = PostAction.reply,
+  }) {
+    return onReply!(
+      tid: tid,
+      fid: fid,
+      pid: pid,
+      action: action,
+      subject: subject,
+      content: content,
+      isAnonymous: isAnonymous,
+    );
+  }
+
+  @override
+  Future<String> modifyPost({
+    required int tid,
+    int? fid,
+    int? pid,
+    required String subject,
+    required String content,
+    String attachments = '',
+    String attachmentsCheck = '',
+    bool modifyAppend = false,
+    bool contentNotModify = false,
+    bool subjectNotModify = false,
+  }) {
+    return onModify!(
+      tid: tid,
+      fid: fid,
+      pid: pid,
+      subject: subject,
+      content: content,
+      modifyAppend: modifyAppend,
+      contentNotModify: contentNotModify,
+      subjectNotModify: subjectNotModify,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<void> _cleanUpToasts(WidgetTester tester) async {
+  toastification.dismissAll(delayForAnimation: false);
+  await tester.pump(const Duration(milliseconds: 700));
+  toastification.managers.clear();
+  await tester.pumpWidget(const SizedBox.shrink());
+}
+
+Future<void> _openPublishPage(
+  WidgetTester tester, {
+  int? tid = 1,
+  int? fid = 2,
+  int? pid,
+  PostAction? action,
+  String? content,
+  TopicRepository? repository,
+}) async {
   await tester.pumpWidget(
-    MaterialApp(
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => PublishPage(tid: 1, fid: 2, content: content),
+    ProviderScope(
+      overrides: [
+        if (repository != null)
+          topicRepositoryProvider.overrideWithValue(repository),
+      ],
+      child: ToastificationWrapper(
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<Object?>(
+                    builder: (_) => PublishPage(
+                      tid: tid,
+                      fid: fid,
+                      pid: pid,
+                      action: action,
+                      content: content,
+                    ),
+                  ),
+                ),
+                child: const Text('打开'),
               ),
             ),
-            child: const Text('打开'),
           ),
         ),
       ),
@@ -115,11 +239,13 @@ void main() {
     addTearDown(router.dispose);
 
     await tester.pumpWidget(
-      AppDesignStyleScope(
-        style: AppDesignStyle.apple,
-        nativeLiquidGlassSupported: false,
-        macTitlebarInset: 52,
-        child: MaterialApp.router(routerConfig: router),
+      ProviderScope(
+        child: AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 52,
+          child: MaterialApp.router(routerConfig: router),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -177,5 +303,209 @@ void main() {
       }
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('引用模式从服务端预取真实换行内容，提交不带 <br/> 且传递 pid 与 action=quote', (
+    tester,
+  ) async {
+    String? submittedContent;
+    int? submittedPid;
+    PostAction? submittedAction;
+
+    final repo = _FakePublishRepository(
+      onPrepare: (action, fid, tid, pid) async {
+        expect(action, PostAction.quote);
+        expect(tid, 100);
+        expect(pid, 888);
+        return const PostDraft(
+          fid: -7,
+          auth: 'quote_auth',
+          content: '[quote]第一行\n第二行[/quote]\n',
+        );
+      },
+      onReply:
+          ({
+            tid,
+            fid,
+            pid,
+            action = PostAction.reply,
+            required subject,
+            required content,
+            required isAnonymous,
+          }) async {
+            submittedContent = content;
+            submittedPid = pid;
+            submittedAction = action;
+            return '发贴完毕 ...';
+          },
+    );
+
+    await _openPublishPage(
+      tester,
+      tid: 100,
+      fid: -7,
+      pid: 888,
+      action: PostAction.quote,
+      repository: repo,
+    );
+
+    expect(find.text('引用回复'), findsOneWidget);
+    final field = tester.widget<TextField>(_contentField);
+    expect(field.controller?.text, '[quote]第一行\n第二行[/quote]\n');
+    expect(field.controller?.text, isNot(contains('<br/>')));
+
+    await tester.enterText(_contentField, '[quote]第一行\n第二行[/quote]\n同意楼主观点');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+
+    expect(submittedAction, PostAction.quote);
+    expect(submittedPid, 888);
+    expect(submittedContent, '[quote]第一行\n第二行[/quote]\n同意楼主观点');
+    expect(find.byType(PublishPage), findsNothing);
+    await _cleanUpToasts(tester);
+  });
+
+  testWidgets('编辑模式回填标题与正文、隐藏匿名、未改动直接返回，修改后走 modifyPost', (tester) async {
+    bool? capturedSubjectNotModify;
+    bool? capturedContentNotModify;
+    String? capturedContent;
+
+    final repo = _FakePublishRepository(
+      onPrepare: (action, fid, tid, pid) async {
+        expect(action, PostAction.modify);
+        return const PostDraft(
+          fid: 7,
+          subject: '原有标题',
+          content: '原正文内容',
+          auth: 'modify_auth',
+        );
+      },
+      onModify:
+          ({
+            required tid,
+            fid,
+            pid,
+            required subject,
+            required content,
+            required modifyAppend,
+            required contentNotModify,
+            required subjectNotModify,
+          }) async {
+            capturedSubjectNotModify = subjectNotModify;
+            capturedContentNotModify = contentNotModify;
+            capturedContent = content;
+            return '修改完毕 ...';
+          },
+    );
+
+    await _openPublishPage(
+      tester,
+      tid: 100,
+      fid: 7,
+      pid: 888,
+      action: PostAction.modify,
+      repository: repo,
+    );
+
+    expect(find.text('编辑'), findsOneWidget);
+    expect(find.byTooltip('开启匿名'), findsNothing);
+    expect(find.text('原有标题'), findsOneWidget);
+    expect(find.text('原正文内容'), findsOneWidget);
+
+    // 自带标题且未做任何修改时返回不弹放弃编辑确认框
+    await _tapBack(tester);
+    expect(find.text('放弃编辑？'), findsNothing);
+    expect(find.byType(PublishPage), findsNothing);
+
+    // 重新进入并修改为 3 个中文字符（6 GBK bytes）提交
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_contentField, '谢谢楼');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+
+    expect(capturedContent, '谢谢楼');
+    expect(capturedSubjectNotModify, isTrue);
+    expect(capturedContentNotModify, isFalse);
+    expect(find.byType(PublishPage), findsNothing);
+    await _cleanUpToasts(tester);
+  });
+
+  testWidgets('超时追加编辑展示提示并在提交时携带 modifyAppend=true', (tester) async {
+    bool? capturedModifyAppend;
+    final repo = _FakePublishRepository(
+      onPrepare: (action, fid, tid, pid) async =>
+          const PostDraft(fid: 7, content: '', modifyAppend: true),
+      onModify:
+          ({
+            required tid,
+            fid,
+            pid,
+            required subject,
+            required content,
+            required modifyAppend,
+            required contentNotModify,
+            required subjectNotModify,
+          }) async {
+            capturedModifyAppend = modifyAppend;
+            return '修改完毕 ...';
+          },
+    );
+
+    await _openPublishPage(
+      tester,
+      tid: 100,
+      fid: 7,
+      pid: 888,
+      action: PostAction.modify,
+      repository: repo,
+    );
+
+    expect(find.textContaining('超过修改时限'), findsOneWidget);
+    await tester.enterText(_contentField, '补充说明内容');
+    await tester.pump();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+
+    expect(capturedModifyAppend, isTrue);
+    expect(find.byType(PublishPage), findsNothing);
+    await _cleanUpToasts(tester);
+  });
+
+  testWidgets('预取失败显示错误与重试按钮，重试成功后正常编辑', (tester) async {
+    var attempts = 0;
+    final repo = _FakePublishRepository(
+      onPrepare: (action, fid, tid, pid) async {
+        attempts++;
+        if (attempts == 1) {
+          throw DioException(
+            requestOptions: RequestOptions(path: 'post.php'),
+            error: '帖子已锁定',
+          );
+        }
+        return const PostDraft(fid: 7, content: '恢复后的正文');
+      },
+    );
+
+    await _openPublishPage(
+      tester,
+      tid: 100,
+      fid: 7,
+      pid: 888,
+      action: PostAction.modify,
+      repository: repo,
+    );
+
+    expect(find.text('帖子已锁定'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+
+    expect(attempts, 2);
+    expect(find.text('恢复后的正文'), findsOneWidget);
+    await _cleanUpToasts(tester);
   });
 }
