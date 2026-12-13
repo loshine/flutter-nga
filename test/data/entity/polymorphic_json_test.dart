@@ -454,6 +454,29 @@ void main() {
         throwsFormatException,
       );
       expect(TopicListData.fromJson({'__ROWS': 0}, 1).topicList, isEmpty);
+      expect(TopicListData.fromJson({'__ROWS': 0}, 1).maxPage, 1);
+
+      // 主题列表分页应使用 __T__ROWS_PAGE (35) 而非 __R__ROWS_PAGE (20)，且对 0 安全回退
+      final pagedList = TopicListData.fromJson({
+        '__ROWS': 180,
+        '__T__ROWS_PAGE': 35,
+        '__R__ROWS_PAGE': 20,
+      }, 1);
+      expect(pagedList.maxPage, 6);
+      final singlePageList = TopicListData.fromJson({
+        '__ROWS': 25,
+        '__T__ROWS_PAGE': 35,
+        '__R__ROWS_PAGE': 20,
+      }, 1);
+      expect(singlePageList.maxPage, 1);
+      final zeroPageSizeList = TopicListData.fromJson({
+        '__ROWS': 70,
+        '__T__ROWS_PAGE': 0,
+        '__R__ROWS_PAGE': 0,
+      }, 1);
+      expect(zeroPageSizeList.topicRows, 35);
+      expect(zeroPageSizeList.rRows, 20);
+      expect(zeroPageSizeList.maxPage, 2);
 
       // P1-7 & M2: 跳过缺少 tid 的条目、补全 __F.fid，且缺 type 生成的 TopicHistory 掩码不抛空指针
       final list = TopicListData.fromJson({
