@@ -41,7 +41,6 @@ class TopicSinglePage extends HookConsumerWidget {
     final replyWidgetCache = useRef(<String, Widget>{});
     final cachedReplyList = useRef<List<Reply>?>(null);
     final refreshing = useRef(false);
-    final pendingEditRefresh = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
@@ -55,47 +54,47 @@ class TopicSinglePage extends HookConsumerWidget {
     }
 
     Future<void> reloadData({required bool fromEasyRefresh}) async {
+      if (refreshing.value) return;
       refreshing.value = true;
+      var finishEasyRefresh = fromEasyRefresh;
       final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
       try {
         while (true) {
-          pendingEditRefresh.value = false;
-          replyWidgetCache.value.clear();
-          final next = await notifier.refresh();
-          if (!context.mounted) return;
+          final startEditVersion = ref.read(topicReplyEditedTickProvider(tid));
+          try {
+            final next = await notifier.refresh();
+            if (!context.mounted) return;
 
-          ref
-              .read(topicDetailProvider(detailProviderKey).notifier)
-              .syncFromPage(page, next);
-          loadStatus.succeed();
-          if (!pendingEditRefresh.value) break;
-        }
-        if (fromEasyRefresh) {
-          refreshController.finishRefresh();
-        }
-      } catch (err) {
-        if (!context.mounted) return;
-
-        if (pendingEditRefresh.value) {
-          pendingEditRefresh.value = false;
-          if (fromEasyRefresh) {
-            refreshController.finishRefresh();
-          }
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) {
-              unawaited(reloadData(fromEasyRefresh: false));
+            ref
+                .read(topicDetailProvider(detailProviderKey).notifier)
+                .syncFromPage(page, next);
+            loadStatus.succeed();
+            if (finishEasyRefresh) {
+              refreshController.finishRefresh();
+              finishEasyRefresh = false;
             }
-          });
-          return;
+          } catch (err) {
+            if (!context.mounted) return;
+            final hasNewerEdit =
+                ref.read(topicReplyEditedTickProvider(tid)) > startEditVersion;
+            if (finishEasyRefresh) {
+              refreshController.finishRefresh(
+                hasNewerEdit ? IndicatorResult.success : IndicatorResult.fail,
+              );
+              finishEasyRefresh = false;
+            }
+            if (hasNewerEdit) continue;
+            final hasData = ref
+                .read(topicSinglePageProvider(providerKey))
+                .replyList
+                .isNotEmpty;
+            if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
+            break;
+          }
+          if (ref.read(topicReplyEditedTickProvider(tid)) <= startEditVersion) {
+            break;
+          }
         }
-        if (fromEasyRefresh) {
-          refreshController.finishRefresh(IndicatorResult.fail);
-        }
-        final hasData = ref
-            .read(topicSinglePageProvider(providerKey))
-            .replyList
-            .isNotEmpty;
-        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       } finally {
         refreshing.value = false;
       }
@@ -114,13 +113,9 @@ class TopicSinglePage extends HookConsumerWidget {
     ref.listen<int>(topicReplyEditedTickProvider(tid), (previous, next) {
       if (previous != null && next != previous) {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
-        if (page == detail.currentPage) {
-          if (refreshing.value) {
-            pendingEditRefresh.value = true;
-          } else {
-            // 编辑后静默原地刷新，保留当前阅读滚动位置，避免 EasyRefresh 跳回顶部。
-            unawaited(reloadData(fromEasyRefresh: false));
-          }
+        if (page == detail.currentPage && !refreshing.value) {
+          // 编辑后静默原地刷新，保留当前阅读滚动位置，避免 EasyRefresh 跳回顶部。
+          unawaited(reloadData(fromEasyRefresh: false));
         }
       }
     });

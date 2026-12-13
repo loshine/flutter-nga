@@ -40,7 +40,6 @@ class _Harness {
   String? clipboard;
   Uri? lastRoute;
   Object? lastExtra;
-  ProviderContainer? container;
 
   Future<void> pump({
     String content = '正文',
@@ -55,7 +54,6 @@ class _Harness {
     int lou = 3,
     int? currentLoginUid,
     Reply? commentSource,
-    bool popPublishWithResult = false,
   }) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -76,18 +74,7 @@ class _Harness {
     Widget capture(BuildContext context, GoRouterState state) {
       lastRoute = state.uri;
       lastExtra = state.extra;
-      return Scaffold(
-        body: Column(
-          children: [
-            const Text('目标页'),
-            if (popPublishWithResult)
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('完成返回'),
-              ),
-          ],
-        ),
-      );
+      return const Scaffold(body: Text('目标页'));
     }
 
     final router = GoRouter(
@@ -128,16 +115,12 @@ class _Harness {
           GoRoute(path: path, builder: capture),
       ],
     );
-    container = ProviderContainer(
-      overrides: [
-        blocklistSettingsProvider.overrideWith(() => notifier),
-        currentLoginUidProvider.overrideWith((_) async => currentLoginUid),
-      ],
-    );
-    addTearDown(container!.dispose);
     await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container!,
+      ProviderScope(
+        overrides: [
+          blocklistSettingsProvider.overrideWith(() => notifier),
+          currentLoginUidProvider.overrideWith((_) async => currentLoginUid),
+        ],
         child: ToastificationWrapper(
           child: MaterialApp.router(routerConfig: router),
         ),

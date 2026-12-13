@@ -1,7 +1,5 @@
 import 'package:community_material_icon/community_material_icon.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
-import 'package:dio/dio.dart';
-import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -10,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
-import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
@@ -26,6 +23,7 @@ import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/error_utils.dart';
 import 'package:flutter_nga/utils/motion.dart';
 
 enum _BottomPanel { emoticon, font, attachment }
@@ -58,8 +56,7 @@ class PublishPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final effectiveAction =
-        action ?? (tid != null ? PostAction.reply : PostAction.newTopic);
+    final effectiveAction = PostAction.resolve(action, tid: tid);
     final isModify = effectiveAction == PostAction.modify;
     final needsPrepare =
         content == null &&
@@ -88,11 +85,16 @@ class PublishPage extends HookConsumerWidget {
     final preparing = useState(needsPrepare);
     final prepareError = useState<Object?>(null);
     final prepareAttempt = useState(0);
-    final resolvedFid = useState<int?>(fid);
-    final prefetchedAuth = useState<String?>(null);
-    final modifyAppend = useState(false);
-    final initialSubject = useState('');
-    final initialContent = useState(content ?? '');
+    final preparedDraft = useState<PostDraft?>(null);
+
+    final draft = preparedDraft.value;
+    final effectiveFid = draft?.fid ?? fid;
+    final prefetchedAuth = draft?.auth;
+    final modifyAppend = draft?.modifyAppend ?? false;
+    final initialSubject = draft?.subject ?? '';
+    final initialContent = draft == null
+        ? (content ?? '')
+        : (draft.modifyAppend ? '' : draft.content);
 
     useEffect(() {
       if (!needsPrepare) return null;
@@ -102,16 +104,12 @@ class PublishPage extends HookConsumerWidget {
       ref
           .read(topicRepositoryProvider)
           .preparePost(action: effectiveAction, fid: fid, tid: tid, pid: pid)
-          .then((draft) {
+          .then((fetched) {
             if (cancelled) return;
-            resolvedFid.value = draft.fid ?? fid;
-            prefetchedAuth.value = draft.auth;
-            modifyAppend.value = draft.modifyAppend;
+            preparedDraft.value = fetched;
             // 追加模式下提交内容会附加到原帖末尾，编辑框正文必须初始化为空，避免重复提交原帖内容。
-            final editableContent = draft.modifyAppend ? '' : draft.content;
-            initialSubject.value = draft.subject;
-            initialContent.value = editableContent;
-            subjectController.text = draft.subject;
+            final editableContent = fetched.modifyAppend ? '' : fetched.content;
+            subjectController.text = fetched.subject;
             contentController.value = TextEditingValue(
               text: editableContent,
               selection: TextSelection.collapsed(
@@ -135,19 +133,14 @@ class PublishPage extends HookConsumerWidget {
     }, [needsPrepare, effectiveAction, fid, tid, pid, prepareAttempt.value]);
 
     // 标题、标签、附件或正文相对初始内容发生实质改动时，返回前需要确认。
+    bool fieldChanged(String current, String initial) =>
+        current != initial && (initial.isNotEmpty || current.trim().isNotEmpty);
+
     final textEdited = useListenableSelector(
       Listenable.merge([subjectController, contentController]),
-      () {
-        final subjectChanged =
-            subjectController.text != initialSubject.value &&
-            (initialSubject.value.isNotEmpty ||
-                subjectController.text.trim().isNotEmpty);
-        final contentChanged =
-            contentController.text != initialContent.value &&
-            (initialContent.value.isNotEmpty ||
-                contentController.text.trim().isNotEmpty);
-        return subjectChanged || contentChanged;
-      },
+      () =>
+          fieldChanged(subjectController.text, initialSubject) ||
+          fieldChanged(contentController.text, initialContent),
     );
     final hasEdits =
         !preparing.value &&
@@ -231,8 +224,6 @@ class PublishPage extends HookConsumerWidget {
       hasAttachments.value = true;
     }
 
-    final effectiveFid = resolvedFid.value ?? fid;
-
     Widget panelChild(_BottomPanel panel) => switch (panel) {
       _BottomPanel.emoticon => EmoticonGroupTabsWidget(callback: inputCallback),
       _BottomPanel.font => FontStyleWidget(callback: inputCallback),
@@ -241,7 +232,7 @@ class PublishPage extends HookConsumerWidget {
         fid: effectiveFid,
         pid: pid,
         action: effectiveAction,
-        initialAuthCode: prefetchedAuth.value,
+        initialAuthCode: prefetchedAuth,
         callback: inputCallback,
         attachmentCallback: attachmentCallback,
       ),
@@ -284,27 +275,24 @@ class PublishPage extends HookConsumerWidget {
       );
     }
 
+    final canSubmit =
+        !submitting.value && !preparing.value && prepareError.value == null;
+
     Future<void> publish() async {
-      if (submitting.value || preparing.value || prepareError.value != null) {
-        return;
-      }
+      if (!canSubmit) return;
       final body = contentController.text;
       final subject = subjectController.text;
       final contentNotModify =
-          isModify && !modifyAppend.value && body == initialContent.value;
-      final subjectNotModify = isModify && subject == initialSubject.value;
-      final gbkLength = const GbkCodec(allowMalformed: true)
-          .encode(TopicDataRepository.encodeForGbkSubmit(body))
-          .length;
+          isModify && !modifyAppend && body == initialContent;
+      final subjectNotModify = isModify && subject == initialSubject;
       final allowShortBodyForSubjectOnlyEdit =
-          isModify &&
-          !modifyAppend.value &&
-          contentNotModify &&
-          !subjectNotModify;
-      if (!allowShortBodyForSubjectOnlyEdit &&
-          (gbkLength < 6 || gbkLength > 65530)) {
-        AppToast.warning("内容过短或过长(6~65530 byte)");
-        return;
+          contentNotModify && !subjectNotModify;
+      if (!allowShortBodyForSubjectOnlyEdit) {
+        final gbkLength = code_utils.gbkSubmitByteLength(body);
+        if (gbkLength < 6 || gbkLength > 65530) {
+          AppToast.warning("内容过短或过长(6~65530 byte)");
+          return;
+        }
       }
       submitting.value = true;
       try {
@@ -320,7 +308,7 @@ class PublishPage extends HookConsumerWidget {
             content: body,
             attachments: attachments.value.toString(),
             attachmentsCheck: attachmentsCheck.value.toString(),
-            modifyAppend: modifyAppend.value,
+            modifyAppend: modifyAppend,
             contentNotModify: contentNotModify,
             subjectNotModify: subjectNotModify,
           );
@@ -399,18 +387,17 @@ class PublishPage extends HookConsumerWidget {
       PostAction.quote => '引用回复',
       PostAction.modify => '编辑',
     };
-    final canSubmit =
-        !submitting.value && !preparing.value && prepareError.value == null;
+    final onShowTags = !isModify && effectiveFid != null ? showTagDialog : null;
+    void toggleAnonymous() {
+      AppToast.info(isAnonymous.value ? "关闭匿名" : "开启匿名");
+      isAnonymous.value = !isAnonymous.value;
+    }
 
     Widget buildEditorBody() {
       if (preparing.value) {
         return const Center(child: AppActivityIndicator());
       }
       if (prepareError.value != null) {
-        final err = prepareError.value;
-        final errorText = err is DioException && err.error != null
-            ? err.error.toString()
-            : err.toString();
         return Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -418,7 +405,7 @@ class PublishPage extends HookConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  errorText,
+                  errorMessage(prepareError.value, fallback: '加载失败'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: colorScheme.onSurfaceVariant),
                 ),
@@ -433,12 +420,10 @@ class PublishPage extends HookConsumerWidget {
         );
       }
 
-      final contentHint = isModify && modifyAppend.value
-          ? '输入要追加至原帖末尾的内容'
-          : '回复内容';
+      final contentHint = isModify && modifyAppend ? '输入要追加至原帖末尾的内容' : '回复内容';
       return Column(
         children: [
-          if (isModify && modifyAppend.value && !keyboardVisible)
+          if (isModify && modifyAppend && !keyboardVisible)
             ReadableWidth(
               maxWidth: _contentMaxWidth,
               child: Container(
@@ -471,18 +456,14 @@ class PublishPage extends HookConsumerWidget {
                       contentController: contentController,
                       contentHint: contentHint,
                       selectedTags: selectedTags,
-                      onShowTags: !isModify && effectiveFid != null
-                          ? showTagDialog
-                          : null,
+                      onShowTags: onShowTags,
                     )
                   : _buildMaterialEditor(
                       subjectController: subjectController,
                       contentController: contentController,
                       contentHint: contentHint,
                       selectedTags: selectedTags,
-                      onShowTags: !isModify && effectiveFid != null
-                          ? showTagDialog
-                          : null,
+                      onShowTags: onShowTags,
                     ),
             ),
           ),
@@ -523,12 +504,7 @@ class PublishPage extends HookConsumerWidget {
                             showAnonymous: !isModify,
                             isAnonymous: isAnonymous.value,
                             openPanel: openPanel.value,
-                            onToggleAnonymous: () {
-                              AppToast.info(
-                                isAnonymous.value ? "关闭匿名" : "开启匿名",
-                              );
-                              isAnonymous.value = !isAnonymous.value;
-                            },
+                            onToggleAnonymous: toggleAnonymous,
                             onOpenPanel: openPanelAction,
                           )
                         : Padding(
@@ -555,12 +531,7 @@ class PublishPage extends HookConsumerWidget {
                                     selectedIcon: const Icon(
                                       CommunityMaterialIcons.incognito,
                                     ),
-                                    onPressed: () {
-                                      AppToast.info(
-                                        isAnonymous.value ? "关闭匿名" : "开启匿名",
-                                      );
-                                      isAnonymous.value = !isAnonymous.value;
-                                    },
+                                    onPressed: toggleAnonymous,
                                   ),
                                 IconButton(
                                   tooltip: '表情',

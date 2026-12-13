@@ -105,6 +105,9 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
         key.page,
         key.authorid,
       );
+      if (seq != _requestSeq || editVersion < state.syncedEditVersion) {
+        return state;
+      }
 
       List<Reply> replyList = [];
       for (var reply in data.replyList.values) {

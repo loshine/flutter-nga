@@ -115,12 +115,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
 
   int? get _effectiveFid => widget.reply.fid ?? widget.topicFid;
 
-  /// 明确识别为主楼：全帖 0 楼可省略 pid，但「只看他」视图首条普通回复也可能为 0 楼，
-  /// 必须存在明确的 `pid == 0` 才视为主楼。
   bool get _isMainFloor =>
-      widget.reply.lou == 0 &&
-      (widget.reply.pid == 0 ||
-          (widget.reply.pid == null && widget.filterAuthorId == null));
+      widget.reply.isMainFloor(authorFiltered: widget.filterAuthorId != null);
 
   /// 是否有可用于编辑/引用的明确楼层目标（主楼或正数 pid），防止缺 pid 的普通楼层误改主楼。
   bool get _hasExplicitPostTarget =>
@@ -186,8 +182,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
 
   @override
   Widget build(BuildContext context) {
-    // 监听当前登录账号变化，确保切换账号后及时更新楼层「编辑」菜单可见性。
-    ref.watch(currentLoginUidProvider);
+    // 保持对当前登录 UID 的订阅（切账号自动刷新），但不触发楼层整棵子树重建。
+    ref.listen<AsyncValue<int?>>(currentLoginUidProvider, (_, _) {});
     // 评论楼层使用真实评论内容渲染
     final contentReply = widget.commentSource ?? widget.reply;
     final colorScheme = Theme.of(context).colorScheme;
@@ -684,7 +680,6 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   }
 
   void _onMenuSelected(ReplyMenuAction action) {
-    final displayName = name_utils.getShowName(widget.user!.username ?? '');
     switch (action) {
       case ReplyMenuAction.quote:
         _openPostEditor(PostAction.quote);
@@ -721,7 +716,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           queryParams: {'uid': '${widget.user!.uid}'},
         );
       case ReplyMenuAction.blockUser:
-        _confirmBlockUser(displayName);
+        _confirmBlockUser(name_utils.getShowName(widget.user!.username ?? ''));
     }
   }
 

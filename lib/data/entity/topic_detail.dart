@@ -301,6 +301,11 @@ class Reply {
   bool get isCommentPlaceholder =>
       content.isEmpty && (subject ?? '').contains('发表了一条评论');
 
+  /// 是否明确为主楼：全帖 0 楼可省略 `pid`，但「只看他」视图首条普通回复也可能为 0 楼，
+  /// 必须存在明确的 `pid == 0` 才视为主楼。
+  bool isMainFloor({bool authorFiltered = false}) =>
+      lou == 0 && (pid == 0 || (pid == null && !authorFiltered));
+
   void merge(Reply comment) {
     content = comment.content;
     alterInfo = comment.alterInfo;

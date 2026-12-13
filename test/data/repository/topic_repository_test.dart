@@ -214,9 +214,60 @@ void main() {
       expect(capturedData, contains('tid=100'));
       expect(capturedData, isNot(contains('pid=')));
     });
+
+    test('modifyPost 提交新输入的 Emoji 会自动转为数字实体，不产生 GBK 乱码', () async {
+      responseHtml = '<html><head><title>修改完毕 ...</title></head><body><!--msginfostart-->修改完毕 ...<!--msginfoend--></body></html>';
+      final repo = TopicDataRepository(database, dio);
+
+      await repo.modifyPost(
+        tid: 100,
+        fid: -7,
+        pid: 888,
+        subject: '标题😀',
+        content: '原帖保留&#128512;加上新😀',
+      );
+
+      expect(capturedData, contains('%26%23128512%3B'));
+      expect(capturedData, isNot(contains('%F6')));
+    });
   });
 
   group('TopicDataRepository.preparePost / decodeEditorText', () {
+    Future<
+      ({
+        TopicDataRepository repo,
+        RequestOptions? Function() lastRequest,
+        void Function(Map<String, dynamic>) setResponseData,
+      })
+    >
+    createPrepareRepo(String dbTag, Map<String, dynamic> initialData) async {
+      final database = await databaseFactoryMemory.openDatabase(
+        '$dbTag-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+      var responseData = initialData;
+      RequestOptions? capturedRequest;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              capturedRequest = options;
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  data: responseData,
+                ),
+              );
+            },
+          ),
+        );
+      return (
+        repo: TopicDataRepository(database, dio),
+        lastRequest: () => capturedRequest,
+        setResponseData: (Map<String, dynamic> next) => responseData = next,
+      );
+    }
+
     test('decodeEditorText 单层解码安全实体、保留非 GBK 数字实体与真实换行且不替换字面 <br/>', () {
       expect(
         TopicDataRepository.decodeEditorText(
@@ -245,80 +296,30 @@ void main() {
       );
     });
 
-    test('modifyPost 提交新输入的 Emoji 会自动转为数字实体，不产生 GBK 乱码', () async {
-      final database = await databaseFactoryMemory.openDatabase(
-        'topic-emoji-modify-${DateTime.now().microsecondsSinceEpoch}.db',
-      );
-      addTearDown(database.close);
-
-      String? capturedData;
-      final dio = Dio()
-        ..interceptors.add(
-          InterceptorsWrapper(
-            onRequest: (options, handler) {
-              capturedData = options.data?.toString();
-              handler.resolve(
-                Response<String>(
-                  requestOptions: options,
-                  data: '<html><head><title>修改完毕 ...</title></head><body><!--msginfostart-->修改完毕 ...<!--msginfoend--></body></html>',
-                ),
-              );
-            },
-          ),
-        );
-      final repo = TopicDataRepository(database, dio);
-
-      await repo.modifyPost(
-        tid: 100,
-        fid: -7,
-        pid: 888,
-        subject: '标题😀',
-        content: '原帖保留&#128512;加上新😀',
-      );
-
-      expect(capturedData, contains('%26%23128512%3B'));
-      expect(capturedData, isNot(contains('%F6')));
-    });
-
     test('preparePost 拒绝缺失或非法的正文并忽略非字符串 auth，追加模式允许空正文', () async {
-      final database = await databaseFactoryMemory.openDatabase(
-        'topic-prepare-invalid-${DateTime.now().microsecondsSinceEpoch}.db',
-      );
-      addTearDown(database.close);
-
-      Map<String, dynamic> mockData = {};
-      final dio = Dio()
-        ..interceptors.add(
-          InterceptorsWrapper(
-            onRequest: (options, handler) {
-              handler.resolve(
-                Response<Map<String, dynamic>>(
-                  requestOptions: options,
-                  data: mockData,
-                ),
-              );
-            },
-          ),
-        );
-      final repo = TopicDataRepository(database, dio);
+      final harness = await createPrepareRepo('topic-prepare-invalid', {});
 
       // 仅含 auth 的残缺响应在非追加修改下必须报错，避免打开空白框覆盖原帖
-      mockData = {'auth': 'only_auth'};
+      harness.setResponseData({'auth': 'only_auth'});
       await expectLater(
-        repo.preparePost(action: PostAction.modify, tid: 100, pid: 2),
+        harness.repo.preparePost(action: PostAction.modify, tid: 100, pid: 2),
         throwsFormatException,
       );
 
       // content: false 必须报错，不能转成字面量 "false"
-      mockData = {'auth': 'ok', 'content': false};
+      harness.setResponseData({'auth': 'ok', 'content': false});
       await expectLater(
-        repo.preparePost(action: PostAction.quote, tid: 100, pid: 2),
+        harness.repo.preparePost(action: PostAction.quote, tid: 100, pid: 2),
         throwsFormatException,
       );
 
       // 追加模式允许空正文，且 auth: false 被视为无凭证 null
-      mockData = {'auth': false, 'modify_append': 1, 'subject': false};
-      final appendDraft = await repo.preparePost(
+      harness.setResponseData({
+        'auth': false,
+        'modify_append': 1,
+        'subject': false,
+      });
+      final appendDraft = await harness.repo.preparePost(
         action: PostAction.modify,
         tid: 100,
         pid: 2,
@@ -347,42 +348,22 @@ void main() {
     });
 
     test('preparePost 引用模式请求 post.php 并返回真实换行与 auth', () async {
-      final database = await databaseFactoryMemory.openDatabase(
-        'topic-prepare-quote-${DateTime.now().microsecondsSinceEpoch}.db',
-      );
-      addTearDown(database.close);
+      final harness = await createPrepareRepo('topic-prepare-quote', {
+        'fid': -7,
+        'auth': 'auth_token_123',
+        'subject': '',
+        'content': '[quote][pid=888,100,1]Reply[/pid]\r\n\r\n第一行&nbsp;第二行\r\n第三行[/quote]\r\n',
+      });
 
-      RequestOptions? capturedRequest;
-      final dio = Dio()
-        ..interceptors.add(
-          InterceptorsWrapper(
-            onRequest: (options, handler) {
-              capturedRequest = options;
-              handler.resolve(
-                Response<Map<String, dynamic>>(
-                  requestOptions: options,
-                  data: {
-                    'fid': -7,
-                    'auth': 'auth_token_123',
-                    'subject': '',
-                    'content': '[quote][pid=888,100,1]Reply[/pid]\r\n\r\n第一行&nbsp;第二行\r\n第三行[/quote]\r\n',
-                  },
-                ),
-              );
-            },
-          ),
-        );
-      final repo = TopicDataRepository(database, dio);
-
-      final draft = await repo.preparePost(
+      final draft = await harness.repo.preparePost(
         action: PostAction.quote,
         fid: -7,
         tid: 100,
         pid: 888,
       );
 
-      expect(capturedRequest?.path, 'post.php');
-      expect(capturedRequest?.queryParameters, {
+      expect(harness.lastRequest()?.path, 'post.php');
+      expect(harness.lastRequest()?.queryParameters, {
         '__output': '8',
         'action': 'quote',
         'fid': '-7',
@@ -400,41 +381,21 @@ void main() {
     });
 
     test('preparePost 编辑主楼（pid=0）省略 pid 并解析 subject 与 modify_append', () async {
-      final database = await databaseFactoryMemory.openDatabase(
-        'topic-prepare-modify-${DateTime.now().microsecondsSinceEpoch}.db',
-      );
-      addTearDown(database.close);
+      final harness = await createPrepareRepo('topic-prepare-modify', {
+        'fid': 335,
+        'auth': 'edit_auth',
+        'subject': '主楼&amp;标题',
+        'content': '原正文第一行\n原正文第二行   ',
+        'modify_append': 1,
+      });
 
-      RequestOptions? capturedRequest;
-      final dio = Dio()
-        ..interceptors.add(
-          InterceptorsWrapper(
-            onRequest: (options, handler) {
-              capturedRequest = options;
-              handler.resolve(
-                Response<Map<String, dynamic>>(
-                  requestOptions: options,
-                  data: {
-                    'fid': 335,
-                    'auth': 'edit_auth',
-                    'subject': '主楼&amp;标题',
-                    'content': '原正文第一行\n原正文第二行   ',
-                    'modify_append': 1,
-                  },
-                ),
-              );
-            },
-          ),
-        );
-      final repo = TopicDataRepository(database, dio);
-
-      final draft = await repo.preparePost(
+      final draft = await harness.repo.preparePost(
         action: PostAction.modify,
         tid: 200,
         pid: 0,
       );
 
-      expect(capturedRequest?.queryParameters, {
+      expect(harness.lastRequest()?.queryParameters, {
         '__output': '8',
         'action': 'modify',
         'tid': '200',
@@ -447,33 +408,15 @@ void main() {
     });
 
     test('getAuthCode 携带 pid 时正确透传给 post.php', () async {
-      final database = await databaseFactoryMemory.openDatabase(
-        'topic-auth-pid-${DateTime.now().microsecondsSinceEpoch}.db',
-      );
-      addTearDown(database.close);
+      final harness = await createPrepareRepo('topic-auth-pid', {
+        'auth': 'pid_auth_token',
+      });
 
-      RequestOptions? capturedRequest;
-      final dio = Dio()
-        ..interceptors.add(
-          InterceptorsWrapper(
-            onRequest: (options, handler) {
-              capturedRequest = options;
-              handler.resolve(
-                Response<Map<String, dynamic>>(
-                  requestOptions: options,
-                  data: {'auth': 'pid_auth_token'},
-                ),
-              );
-            },
-          ),
-        );
-      final repo = TopicDataRepository(database, dio);
-
-      final auth = await repo.getAuthCode(-7, 200, 'modify', pid: 888);
+      final auth = await harness.repo.getAuthCode(-7, 200, 'modify', pid: 888);
 
       expect(auth, 'pid_auth_token');
-      expect(capturedRequest?.path, 'post.php');
-      expect(capturedRequest?.queryParameters, {
+      expect(harness.lastRequest()?.path, 'post.php');
+      expect(harness.lastRequest()?.queryParameters, {
         '__output': '8',
         'action': 'modify',
         'fid': '-7',

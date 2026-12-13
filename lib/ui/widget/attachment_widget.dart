@@ -73,9 +73,7 @@ class _AttachmentState extends State<AttachmentWidget> {
       setState(() => _imageFileList.add(image));
       try {
         final topicRepository = Data().topicRepository;
-        final uploadAction =
-            widget.action ??
-            (widget.tid == null ? PostAction.newTopic : PostAction.reply);
+        final uploadAction = PostAction.resolve(widget.action, tid: widget.tid);
         _authCode ??= widget.initialAuthCode;
         _authCode ??= await topicRepository.getAuthCode(
           widget.fid,

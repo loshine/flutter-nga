@@ -1,5 +1,4 @@
 import 'package:dio/dio.dart';
-import 'package:fast_gbk/fast_gbk.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart';
 import 'package:sembast/sembast.dart';
@@ -303,6 +302,25 @@ class TopicDataRepository implements TopicRepository {
     }
   }
 
+  Future<Map<String, dynamic>?> _fetchPostPageData({
+    required String action,
+    int? fid,
+    int? tid,
+    int? pid,
+  }) async {
+    final response = await _dio.get<Map<String, dynamic>>(
+      'post.php',
+      queryParameters: <String, dynamic>{
+        '__output': '8',
+        'action': action,
+        if (fid != null && fid != 0) 'fid': '$fid',
+        if (tid != null && tid != 0) 'tid': '$tid',
+        if (pid != null && pid != 0) 'pid': '$pid',
+      },
+    );
+    return response.data;
+  }
+
   @override
   Future<String?> getAuthCode(
     int? fid,
@@ -310,74 +328,52 @@ class TopicDataRepository implements TopicRepository {
     String action, {
     int? pid,
   }) async {
-    try {
-      final queryParameters = <String, dynamic>{
-        '__output': '8',
-        'action': action,
-        if (fid != null && fid != 0) 'fid': '$fid',
-        if (tid != null && tid != 0) 'tid': '$tid',
-        if (pid != null && pid != 0) 'pid': '$pid',
-      };
-      Response<Map<String, dynamic>> response = await _dio.get(
-        'post.php',
-        queryParameters: queryParameters,
-      );
-      final raw = response.data?["auth"];
-      if (raw is! String || raw.trim().isEmpty) {
-        throw FormatException('获取上传凭证格式异常: ${raw.runtimeType}');
-      }
-      return raw;
-    } catch (err) {
-      rethrow;
+    final data = await _fetchPostPageData(
+      action: action,
+      fid: fid,
+      tid: tid,
+      pid: pid,
+    );
+    final raw = data?['auth'];
+    if (raw is! String || raw.trim().isEmpty) {
+      throw FormatException('获取上传凭证格式异常: ${raw.runtimeType}');
     }
+    return raw;
   }
 
-  static const _gbk = GbkCodec(allowMalformed: true);
+  static final _editorEntityRegex = RegExp(
+    r'\r\n?|&(?:[nN][bB][sS][pP]|lt|gt|quot|#39|#92|#36|amp);',
+  );
 
   /// 对齐 NGA 网页版 `ubbcode.unSecureText(txt)`（不替换 `<br/>`）：
-  /// 仅单层解码安全 HTML 实体并规范换行，保留 `&#128512;` 等非 GBK 数字实体，
+  /// 单遍解码安全 HTML 实体并规范换行，保留 `&#128512;` 等非 GBK 数字实体，
   /// 避免编辑/引用回填后提交 GBK 编码时破坏原帖中的 Emoji 或生僻字符。
   @visibleForTesting
   static String decodeEditorText(String? raw) {
     if (raw == null || raw.isEmpty) return '';
-    return raw
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\r', '\n')
-        .replaceAll(RegExp(r'&nbsp;', caseSensitive: false), ' ')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'")
-        .replaceAll('&#92;', r'\')
-        .replaceAll('&#36;', r'$')
-        .replaceAll('&amp;', '&');
+    return raw.replaceAllMapped(_editorEntityRegex, (match) {
+      final token = match.group(0)!;
+      if (token.startsWith('\r')) return '\n';
+      return switch (token) {
+        '&lt;' => '<',
+        '&gt;' => '>',
+        '&quot;' => '"',
+        '&#39;' => "'",
+        '&#92;' => r'\',
+        '&#36;' => r'$',
+        '&amp;' => '&',
+        _ => ' ', // 大小写不敏感的 &nbsp;
+      };
+    });
   }
 
-  static bool _isLosslessGbk(String text) =>
-      _gbk.decode(_gbk.encode(text)) == text;
-
-  /// 将 GBK 无法无损编码的字符（如新输入的 Emoji）转为十进制数字实体，
-  /// 避免 `code_utils.urlEncode()`（基于 `fast_gbk`）将其破坏为乱码。
-  static String encodeForGbkSubmit(String text) {
-    if (text.isEmpty || _isLosslessGbk(text)) return text;
-    final buffer = StringBuffer();
-    for (final rune in text.runes) {
-      if (rune <= 0x7F) {
-        buffer.writeCharCode(rune);
-        continue;
-      }
-      final char = String.fromCharCode(rune);
-      if (_isLosslessGbk(char)) {
-        buffer.write(char);
-      } else {
-        buffer.write('&#$rune;');
-      }
-    }
-    return buffer.toString();
-  }
+  /// 委托 [code_utils.encodeForGbkSubmit]，供测试与仓库提交表单复用。
+  @visibleForTesting
+  static String encodeForGbkSubmit(String text) =>
+      code_utils.encodeForGbkSubmit(text);
 
   static bool _isTruthyFlag(dynamic raw) {
-    if (raw == null || raw == false || raw == 0) return false;
+    if (raw == null) return false;
     if (raw is bool) return raw;
     if (raw is num) return raw != 0;
     final text = raw.toString().trim().toLowerCase();
@@ -398,18 +394,12 @@ class TopicDataRepository implements TopicRepository {
     int? tid,
     int? pid,
   }) async {
-    final queryParameters = <String, dynamic>{
-      '__output': '8',
-      'action': action.value,
-      if (fid != null && fid != 0) 'fid': '$fid',
-      if (tid != null && tid != 0) 'tid': '$tid',
-      if (pid != null && pid != 0) 'pid': '$pid',
-    };
-    final Response<Map<String, dynamic>> response = await _dio.get(
-      'post.php',
-      queryParameters: queryParameters,
+    final data = await _fetchPostPageData(
+      action: action.value,
+      fid: fid,
+      tid: tid,
+      pid: pid,
     );
-    final data = response.data;
     if (data == null) {
       throw const FormatException('获取编辑内容响应为空');
     }

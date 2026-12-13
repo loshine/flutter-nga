@@ -16,6 +16,10 @@ enum PostAction {
     }
     return null;
   }
+
+  /// 未显式指定操作类型时，按是否存在 `tid` 推导为回帖或发新帖。
+  static PostAction resolve(PostAction? action, {int? tid}) =>
+      action ?? (tid != null ? PostAction.reply : PostAction.newTopic);
 }
 
 /// `GET post.php?__output=8&action=...` 返回的编辑器初始数据。

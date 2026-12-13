@@ -133,9 +133,16 @@ class NgaContentParser {
   }) {
     if (content == null || content.isEmpty) return '';
 
-    final quoteSuffix = (quoteBodyByPid == null || quoteBodyByPid.isEmpty)
-        ? ''
-        : '__q${quoteBodyByPid.length}_${quoteBodyByPid.entries.fold<int>(0, (a, e) => a ^ Object.hash(e.key, e.value))}';
+    var quoteSuffix = '';
+    if (quoteBodyByPid != null &&
+        quoteBodyByPid.isNotEmpty &&
+        (content.contains('Reply to') || content.contains('&#'))) {
+      var digest = 0;
+      quoteBodyByPid.forEach((key, value) {
+        digest ^= Object.hash(key, value);
+      });
+      quoteSuffix = '__q${quoteBodyByPid.length}_$digest';
+    }
     final cacheKey = authorId != null
         ? '__dice_${authorId}_${tid}_${pid}_$postDateTimestamp${quoteSuffix}__$content'
         : '__postdate_$postDateTimestamp${quoteSuffix}__$content';

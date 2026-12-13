@@ -181,6 +181,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     required int maxPage,
     required int maxFloor,
     required Topic? topic,
+    String? fallbackSubject,
   }) {
     final safeMaxPage = maxPage < 1 ? 1 : maxPage;
     var safeCurrentPage = state.currentPage;
@@ -194,6 +195,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
       maxFloor: maxFloor,
       currentPage: safeCurrentPage,
       topic: topic,
+      fallbackSubject: fallbackSubject,
     );
   }
 
@@ -212,15 +214,12 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
             .clampMaxPage(pageState.maxPage);
       }
     }
-    final firstReply = pageState.replyList.isNotEmpty
-        ? pageState.replyList.first
-        : null;
     final hasMainPost =
         page == 1 &&
-        firstReply != null &&
-        firstReply.lou == 0 &&
-        (firstReply.pid == 0 ||
-            (key.authorid == null && firstReply.pid == null));
+        pageState.replyList.isNotEmpty &&
+        pageState.replyList.first.isMainFloor(
+          authorFiltered: key.authorid != null,
+        );
     final refreshedMainSubject = hasMainPost
         ? code_utils.firstNonBlank(pageState.topic?.subject, null)
         : null;
@@ -228,11 +227,8 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
       maxPage: pageState.maxPage,
       maxFloor: pageState.maxFloor,
       topic: pageState.topic,
+      fallbackSubject: refreshedMainSubject,
     );
-    if (refreshedMainSubject != null &&
-        refreshedMainSubject != state.fallbackSubject) {
-      state = state.copyWith(fallbackSubject: refreshedMainSubject);
-    }
   }
 
   /// 详情状态释放重进或切到已缓存页时，从当前页正文缓存恢复/合并分页元数据。
