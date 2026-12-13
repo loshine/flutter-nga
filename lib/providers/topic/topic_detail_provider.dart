@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
+import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 
 typedef TopicDetailKey = ({int tid, int? authorid});
 
@@ -103,27 +105,53 @@ class TopicDetailState {
   final int maxPage;
   final int maxFloor;
   final Topic? topic;
+  final String? fallbackSubject;
+  final bool preferFallbackSubject;
 
   const TopicDetailState({
     this.currentPage = 1,
     this.maxPage = 1,
     this.maxFloor = 1,
     this.topic,
+    this.fallbackSubject,
+    this.preferFallbackSubject = false,
   });
 
   String? get subject => topic?.subject;
+
+  /// 当前视图最终展示的帖子标题：只看他优先保留原帖路由标题，全帖优先使用接口标题。
+  String? get displaySubject => resolveDisplaySubject(
+    preferFallback: preferFallbackSubject,
+    routeSubject: fallbackSubject,
+    stateSubject: subject,
+  );
+
+  static String? resolveDisplaySubject({
+    required bool preferFallback,
+    required String? routeSubject,
+    required String? stateSubject,
+  }) {
+    return preferFallback
+        ? code_utils.firstNonBlank(routeSubject, stateSubject)
+        : code_utils.firstNonBlank(stateSubject, routeSubject);
+  }
 
   TopicDetailState copyWith({
     int? currentPage,
     int? maxPage,
     int? maxFloor,
     Topic? topic,
+    String? fallbackSubject,
+    bool? preferFallbackSubject,
   }) {
     return TopicDetailState(
       currentPage: currentPage ?? this.currentPage,
       maxPage: maxPage ?? this.maxPage,
       maxFloor: maxFloor ?? this.maxFloor,
       topic: topic ?? this.topic,
+      fallbackSubject: fallbackSubject ?? this.fallbackSubject,
+      preferFallbackSubject:
+          preferFallbackSubject ?? this.preferFallbackSubject,
     );
   }
 }
@@ -134,7 +162,14 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
   final TopicDetailKey key;
 
   @override
-  TopicDetailState build() => const TopicDetailState();
+  TopicDetailState build() =>
+      TopicDetailState(preferFallbackSubject: key.authorid != null);
+
+  void setFallbackSubject(String? subject) {
+    final normalized = code_utils.firstNonBlank(subject, null);
+    if (normalized == null || normalized == state.fallbackSubject) return;
+    state = state.copyWith(fallbackSubject: normalized);
+  }
 
   void updateMetadata({
     required int maxPage,
@@ -154,6 +189,51 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
       currentPage: safeCurrentPage,
       topic: topic,
     );
+  }
+
+  /// 同步单页刷新结果到详情元数据；若越界回退到更小末页，收敛已缓存页的 `maxPage`。
+  void syncFromPage(int page, TopicSinglePageState pageState) {
+    if (pageState.replyList.isEmpty && pageState.maxPage < page) {
+      for (final cachedPage in {1, pageState.maxPage}) {
+        ref
+            .read(
+              topicSinglePageProvider((
+                tid: key.tid,
+                page: cachedPage,
+                authorid: key.authorid,
+              )).notifier,
+            )
+            .clampMaxPage(pageState.maxPage);
+      }
+    }
+    updateMetadata(
+      maxPage: pageState.maxPage,
+      maxFloor: pageState.maxFloor,
+      topic: pageState.topic,
+    );
+  }
+
+  /// 详情状态释放重进或切到已缓存页时，从当前页正文缓存恢复/合并分页元数据。
+  void restoreFromCachedPage() {
+    final cached = ref.read(
+      topicSinglePageProvider((
+        tid: key.tid,
+        page: state.currentPage,
+        authorid: key.authorid,
+      )),
+    );
+    if (cached.replyList.isEmpty) return;
+    if (state.topic == null || cached.maxPage > state.maxPage) {
+      updateMetadata(
+        maxPage: cached.maxPage > state.maxPage
+            ? cached.maxPage
+            : state.maxPage,
+        maxFloor: cached.maxFloor > state.maxFloor
+            ? cached.maxFloor
+            : state.maxFloor,
+        topic: state.topic ?? cached.topic,
+      );
+    }
   }
 
   void setCurrentPage(int currentPage) {

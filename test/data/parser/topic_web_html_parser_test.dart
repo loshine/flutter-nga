@@ -74,6 +74,54 @@ commonui.postArg.proc( 1, $('postcontainer1'),$('postsubject1'),$('postcontent1'
 </html>
 ''';
 
+String _buildTopicHtml({
+  required String title,
+  required int currentPage,
+  int? pagePosts,
+  required String pageObject,
+  String? setDefaultCall,
+  required List<({int floor, int pid, String subject, String content})> posts,
+}) {
+  final rowsBuffer = StringBuffer();
+  final procsBuffer = StringBuffer();
+  for (final post in posts) {
+    final f = post.floor;
+    rowsBuffer.writeln(
+      "  <tr id='post1strow$f'><td id='postcontainer$f'>"
+      "<span id='postdate$f' title='reply time'>2026-12-13 13:14</span>"
+      "<h3 id='postsubject$f'>${post.subject}</h3>"
+      "<span id='postcontent$f'>${post.content}</span>"
+      '</td></tr>',
+    );
+    procsBuffer.writeln(
+      "commonui.postArg.proc( $f, \$('postcontainer$f'),\$('postsubject$f'),"
+      "\$('postcontent$f'),null,null,null,null, null,null,${post.pid},0, "
+      "null,'10002',1712159653,'0,1,0','10', '','','','',null,0 );",
+    );
+  }
+  final pagePostsDecl = pagePosts == null
+      ? ''
+      : ',__CURRENT_PAGE_POSTS=$pagePosts';
+  final defaultsLine = setDefaultCall == null ? '' : '$setDefaultCall\n';
+  return '''
+<html>
+<head><title>$title NGA玩家社区</title>
+<script>
+var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=$currentPage$pagePostsDecl;
+var __PAGE = $pageObject;
+</script></head>
+<body>
+<script>
+commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
+$defaultsLine</script>
+<table>
+$rowsBuffer</table>
+<script>
+$procsBuffer</script>
+</body></html>
+''';
+}
+
 void main() {
   group('TopicWebHtmlParser', () {
     test('parses topic metadata, replies, users, attachments, comments, and hot replies', () {
@@ -163,28 +211,16 @@ void main() {
     });
 
     test('uses __PAGE[3] as rowsPerPage instead of thisPagePosts on partial last page', () {
-      const html = r'''
-<html>
-<head><title>长帖标题 NGA玩家社区</title>
-<script>
-var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=1720,__CURRENT_PAGE_POSTS=13;
-var __PAGE = {0:'/read.php?tid=39760855',1:1720,2:1720,3:20};
-</script></head>
-<body>
-<script>
-commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
-commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,34392,1712200000,13);
-</script>
-<table><tr id='post1strow34380'><td id='postcontainer34380'>
-<span id='postdate34380' title='reply time'>2026-12-13 13:14</span>
-<h3 id='postsubject34380'>单楼小标题</h3>
-<span id='postcontent34380'>末页内容</span>
-</td></tr></table>
-<script>
-commonui.postArg.proc( 34380, $('postcontainer34380'),$('postsubject34380'),$('postcontent34380'),null,null,null,null, null,null,751489999,0, null,'10002',1712159653,'0,2,0','10', '','','','',null,0 );
-</script>
-</body></html>
-''';
+      final html = _buildTopicHtml(
+        title: '长帖标题',
+        currentPage: 1720,
+        pagePosts: 13,
+        pageObject: "{0:'/read.php?tid=39760855',1:1720,2:1720,3:20}",
+        setDefaultCall: 'commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,34392,1712200000,13);',
+        posts: const [
+          (floor: 34380, pid: 751489999, subject: '单楼小标题', content: '末页内容'),
+        ],
+      );
       final data = TopicWebHtmlParser.parse(html, requestedPage: 1720);
       expect(data.replyPageRows, 20);
       expect(data.rows, 34393);
@@ -194,28 +230,16 @@ commonui.postArg.proc( 34380, $('postcontainer34380'),$('postsubject34380'),$('p
     });
 
     test('does not misclassify a single-post last page as a pid-only view', () {
-      const html = r'''
-<html>
-<head><title>单条末页帖 NGA玩家社区</title>
-<script>
-var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=873,__CURRENT_PAGE_POSTS=1;
-var __PAGE = {0:'/read.php?tid=39760855',1:873,2:873,3:20};
-</script></head>
-<body>
-<script>
-commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
-commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,17440,1712200000,1);
-</script>
-<table><tr id='post1strow17440'><td id='postcontainer17440'>
-<span id='postdate17440' title='reply time'>2026-12-13 13:14</span>
-<h3 id='postsubject17440'></h3>
-<span id='postcontent17440'>末页唯一楼层</span>
-</td></tr></table>
-<script>
-commonui.postArg.proc( 17440, $('postcontainer17440'),$('postsubject17440'),$('postcontent17440'),null,null,null,null, null,null,751489998,0, null,'10002',1712159653,'0,1,0','10', '','','','',null,0 );
-</script>
-</body></html>
-''';
+      final html = _buildTopicHtml(
+        title: '单条末页帖',
+        currentPage: 873,
+        pagePosts: 1,
+        pageObject: "{0:'/read.php?tid=39760855',1:873,2:873,3:20}",
+        setDefaultCall: 'commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,17440,1712200000,1);',
+        posts: const [
+          (floor: 17440, pid: 751489998, subject: '', content: '末页唯一楼层'),
+        ],
+      );
       final normalLastPage = TopicWebHtmlParser.parse(html, requestedPage: 873);
       expect(normalLastPage.replyPageRows, 20);
       expect(normalLastPage.rows, 17441);
@@ -228,39 +252,18 @@ commonui.postArg.proc( 17440, $('postcontainer17440'),$('postsubject17440'),$('p
     });
 
     test('uses __PAGE totalPages for authorid filter instead of topic total replies', () {
-      const html = r'''
-<html>
-<head><title>搜索指定用户的发帖 NGA玩家社区</title>
-<script>
-var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=1,__CURRENT_PAGE_POSTS=3;
-var __PAGE = {0:'/read.php?tid=39760855&authorid=10002',1:1,2:1,3:20};
-</script></head>
-<body>
-<script>
-commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
-commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,34370,1712200000,3);
-</script>
-<table>
-  <tr id='post1strow5'><td id='postcontainer5'>
-    <span id='postdate5'>2026-12-13 10:00</span><h3 id='postsubject5'></h3>
-    <span id='postcontent5'>发言1</span>
-  </td></tr>
-  <tr id='post1strow12'><td id='postcontainer12'>
-    <span id='postdate12'>2026-12-13 11:00</span><h3 id='postsubject12'></h3>
-    <span id='postcontent12'>发言2</span>
-  </td></tr>
-  <tr id='post1strow99'><td id='postcontainer99'>
-    <span id='postdate99'>2026-12-13 12:00</span><h3 id='postsubject99'></h3>
-    <span id='postcontent99'>发言3</span>
-  </td></tr>
-</table>
-<script>
-commonui.postArg.proc( 5, $('postcontainer5'),$('postsubject5'),$('postcontent5'),null,null,null,null, null,null,701,0, null,'10002',1712159653,'0,0,0','10', '','','','',null,0 );
-commonui.postArg.proc( 12, $('postcontainer12'),$('postsubject12'),$('postcontent12'),null,null,null,null, null,null,702,0, null,'10002',1712159654,'0,0,0','10', '','','','',null,0 );
-commonui.postArg.proc( 99, $('postcontainer99'),$('postsubject99'),$('postcontent99'),null,null,null,null, null,null,703,0, null,'10002',1712159655,'0,0,0','10', '','','','',null,0 );
-</script>
-</body></html>
-''';
+      final html = _buildTopicHtml(
+        title: '搜索指定用户的发帖',
+        currentPage: 1,
+        pagePosts: 3,
+        pageObject: "{0:'/read.php?tid=39760855&authorid=10002',1:1,2:1,3:20}",
+        setDefaultCall: 'commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,34370,1712200000,3);',
+        posts: const [
+          (floor: 5, pid: 701, subject: '', content: '发言1'),
+          (floor: 12, pid: 702, subject: '', content: '发言2'),
+          (floor: 99, pid: 703, subject: '', content: '发言3'),
+        ],
+      );
       final page1 = TopicWebHtmlParser.parse(
         html,
         requestedPage: 1,
@@ -282,27 +285,16 @@ commonui.postArg.proc( 99, $('postcontainer99'),$('postsubject99'),$('postconten
     });
 
     test('falls back to 20 rowsPerPage when __PAGE[3] is missing and tolerates trailing comma in setDefault', () {
-      const html = r'''
-<html>
-<head><title>边界测试 NGA玩家社区</title>
-<script>
-var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=2,__CURRENT_PAGE_POSTS=3;
-var __PAGE = {0:'/read.php?tid=39760855',1:2,2:2};
-</script></head>
-<body>
-<script>
-commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
-commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,22,1712200000,3,);
-</script>
-<table><tr id='post1strow20'><td id='postcontainer20'>
-<span id='postdate20'>2026-12-13 13:14</span><h3 id='postsubject20'></h3>
-<span id='postcontent20'>第20楼</span>
-</td></tr></table>
-<script>
-commonui.postArg.proc( 20, $('postcontainer20'),$('postsubject20'),$('postcontent20'),null,null,null,null, null,null,751489997,0, null,'10002',1712159653,'0,1,0','10', '','','','',null,0 );
-</script>
-</body></html>
-''';
+      final html = _buildTopicHtml(
+        title: '边界测试',
+        currentPage: 2,
+        pagePosts: 3,
+        pageObject: "{0:'/read.php?tid=39760855',1:2,2:2}",
+        setDefaultCall: 'commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,22,1712200000,3,);',
+        posts: const [
+          (floor: 20, pid: 751489997, subject: '', content: '第20楼'),
+        ],
+      );
       final data = TopicWebHtmlParser.parse(html, requestedPage: 2);
       expect(data.replyPageRows, 20);
       expect(data.rows, 23);
@@ -310,34 +302,17 @@ commonui.postArg.proc( 20, $('postcontainer20'),$('postsubject20'),$('postconten
     });
 
     test('converges author overflow to actualPage and probes next page when totalPages is missing on full page', () {
-      const zeroTotalHtml = r'''
-<html>
-<head><title>搜索指定用户的发帖 NGA玩家社区</title>
-<script>
-var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=1,__CURRENT_PAGE_POSTS=2;
-var __PAGE = {0:'/read.php?tid=39760855&authorid=10002',1:0,2:1,3:2};
-</script></head>
-<body>
-<script>
-commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});
-commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,5000,1712200000,2);
-</script>
-<table>
-  <tr id='post1strow0'><td id='postcontainer0'>
-    <span id='postdate0'>2026-12-13 10:00</span><h3 id='postsubject0'>回复自带小标题</h3>
-    <span id='postcontent0'>发言1</span>
-  </td></tr>
-  <tr id='post1strow1'><td id='postcontainer1'>
-    <span id='postdate1'>2026-12-13 11:00</span><h3 id='postsubject1'></h3>
-    <span id='postcontent1'>发言2</span>
-  </td></tr>
-</table>
-<script>
-commonui.postArg.proc( 0, $('postcontainer0'),$('postsubject0'),$('postcontent0'),null,null,null,null, null,null,701,0, null,'10002',1712159653,'0,0,0','10', '','','','',null,0 );
-commonui.postArg.proc( 1, $('postcontainer1'),$('postsubject1'),$('postcontent1'),null,null,null,null, null,null,702,0, null,'10002',1712159654,'0,0,0','10', '','','','',null,0 );
-</script>
-</body></html>
-''';
+      final zeroTotalHtml = _buildTopicHtml(
+        title: '搜索指定用户的发帖',
+        currentPage: 1,
+        pagePosts: 2,
+        pageObject: "{0:'/read.php?tid=39760855&authorid=10002',1:0,2:1,3:2}",
+        setDefaultCall: 'commonui.postArg.setDefault(784,0,39760855,65240442,0,"","",",","",null,0,5000,1712200000,2);',
+        posts: const [
+          (floor: 0, pid: 701, subject: '回复自带小标题', content: '发言1'),
+          (floor: 1, pid: 702, subject: '', content: '发言2'),
+        ],
+      );
       // 满页且 __PAGE[1] == 0：允许探测下一页；非主楼（pid != 0）即使 lou == 0 也不覆盖标题
       final fullPage = TopicWebHtmlParser.parse(
         zeroTotalHtml,
@@ -357,48 +332,33 @@ commonui.postArg.proc( 1, $('postcontainer1'),$('postsubject1'),$('postcontent1'
       expect(overflow.maxPage, 1);
 
       // 缺少 __PAGE[1] 但本页已满：同样保留下一页入口
-      final missingTotalHtml = zeroTotalHtml.replaceFirst(
-        '1:0,2:1,3:2',
-        '2:1,3:2',
-      );
       final missingTotalFull = TopicWebHtmlParser.parse(
-        missingTotalHtml,
+        zeroTotalHtml.replaceFirst('1:0,2:1,3:2', '2:1,3:2'),
         requestedPage: 1,
         authorid: 10002,
       );
       expect(missingTotalFull.maxPage, 2);
 
       // __PAGE[1] < 0（对齐 commonui.pageBtn：至少还有 -max 页）
-      final negativeTotalHtml = zeroTotalHtml
-          .replaceFirst('__CURRENT_PAGE=1', '__CURRENT_PAGE=3')
-          .replaceFirst('1:0,2:1,3:2', '1:-2,2:3,3:2');
       final negativeTotal = TopicWebHtmlParser.parse(
-        negativeTotalHtml,
+        zeroTotalHtml
+            .replaceFirst('__CURRENT_PAGE=1', '__CURRENT_PAGE=3')
+            .replaceFirst('1:0,2:1,3:2', '1:-2,2:3,3:2'),
         requestedPage: 3,
         authorid: 10002,
       );
       expect(negativeTotal.maxPage, 5);
 
       // 普通全帖同时缺少 setDefault 回复总数与有效 __PAGE[1] 时，第 2 页不会倒退成 1 页
-      const noDefaultsPage2Html = r'''
-<html>
-<head><title>缺少元数据的第2页 NGA玩家社区</title>
-<script>
-var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=2;
-var __PAGE = {0:'/read.php?tid=39760855',1:0,2:2,3:2};
-</script></head>
-<body>
-<script>commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});</script>
-<table>
-  <tr id='post1strow2'><td id='postcontainer2'><span id='postdate2'>2026-12-13</span><h3 id='postsubject2'></h3><span id='postcontent2'>第3条</span></td></tr>
-  <tr id='post1strow3'><td id='postcontainer3'><span id='postdate3'>2026-12-13</span><h3 id='postsubject3'></h3><span id='postcontent3'>第4条</span></td></tr>
-</table>
-<script>
-commonui.postArg.proc( 2, $('postcontainer2'),$('postsubject2'),$('postcontent2'),null,null,null,null, null,null,701,0, null,'10002',1712159653,'0,0,0','10', '','','','',null,0 );
-commonui.postArg.proc( 3, $('postcontainer3'),$('postsubject3'),$('postcontent3'),null,null,null,null, null,null,702,0, null,'10002',1712159654,'0,0,0','10', '','','','',null,0 );
-</script>
-</body></html>
-''';
+      final noDefaultsPage2Html = _buildTopicHtml(
+        title: '缺少元数据的第2页',
+        currentPage: 2,
+        pageObject: "{0:'/read.php?tid=39760855',1:0,2:2,3:2}",
+        posts: const [
+          (floor: 2, pid: 701, subject: '', content: '第3条'),
+          (floor: 3, pid: 702, subject: '', content: '第4条'),
+        ],
+      );
       final fullUnknownTotal = TopicWebHtmlParser.parse(
         noDefaultsPage2Html,
         requestedPage: 2,

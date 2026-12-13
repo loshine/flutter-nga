@@ -51,6 +51,39 @@ class _TopicRequestHarness {
       reason: 'Initial refresh did not start.',
     );
   }
+
+  ProviderContainer createContainer() => ProviderContainer(
+    overrides: [topicSinglePageProvider.overrideWith2(createNotifier)],
+  );
+
+  Future<void> completeAndSettle(
+    WidgetTester tester,
+    TopicSinglePageKey key,
+    TopicSinglePageState result,
+  ) async {
+    requests[key]!.complete(result);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+  }
+}
+
+TopicSinglePageState _cachedPageState({
+  required int maxPage,
+  int maxFloor = 40,
+  String subject = '原帖标题',
+  int pid = 1,
+  int lou = 0,
+}) {
+  return TopicSinglePageState(
+    maxPage: maxPage,
+    maxFloor: maxFloor,
+    topic: Topic(tid: 2, subject: subject),
+    replyList: [
+      Reply.fromJson({'tid': 2, 'pid': pid, 'lou': lou, 'postdate': '12:00'}),
+    ],
+  );
 }
 
 void main() {
@@ -300,11 +333,7 @@ void main() {
     'author-filtered view starts from page 1, keeps original subject, and does not overwrite full topic state',
     (tester) async {
       final harness = _TopicRequestHarness();
-      final container = ProviderContainer(
-        overrides: [
-          topicSinglePageProvider.overrideWith2(harness.createNotifier),
-        ],
-      );
+      final container = harness.createContainer();
       const fullKey = (tid: 2, authorid: null);
       final fullSub = container.listen(topicDetailProvider(fullKey), (_, _) {});
       final favSub = container.listen(topicFavouriteProvider(2), (_, _) {});
@@ -339,25 +368,17 @@ void main() {
       expect(find.byTooltip('取消收藏'), findsOneWidget);
       await harness.waitForRefreshStart(tester, authorRequestKey);
 
-      harness.requests[authorRequestKey]!.complete(
-        TopicSinglePageState(
+      await harness.completeAndSettle(
+        tester,
+        authorRequestKey,
+        _cachedPageState(
           maxPage: 2,
           maxFloor: 23,
-          topic: const Topic(tid: 2, subject: '搜索指定用户的发帖'),
-          replyList: [
-            Reply.fromJson({
-              'tid': 2,
-              'pid': 10,
-              'lou': 5,
-              'postdate': '12:00',
-            }),
-          ],
+          subject: '搜索指定用户的发帖',
+          pid: 10,
+          lou: 5,
         ),
       );
-      await tester.pump();
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
 
       // 只看他保留传入的原帖标题，且不覆盖全帖的第 10/50 页
       expect(find.text('原帖标题'), findsOneWidget);
@@ -372,35 +393,15 @@ void main() {
     'reopening cached pages restores higher maxPage when navigating to later cached page',
     (tester) async {
       final harness = _TopicRequestHarness();
-      final container = ProviderContainer(
-        overrides: [
-          topicSinglePageProvider.overrideWith2(harness.createNotifier),
-        ],
-      );
+      final container = harness.createContainer();
       addTearDown(container.dispose);
 
       const page1Key = (tid: 2, page: 1, authorid: 99);
       const page2Key = (tid: 2, page: 2, authorid: 99);
-      container
-          .read(topicSinglePageProvider(page1Key).notifier)
-          .state = TopicSinglePageState(
-        maxPage: 2,
-        maxFloor: 40,
-        topic: const Topic(tid: 2, subject: '原帖标题'),
-        replyList: [
-          Reply.fromJson({'tid': 2, 'pid': 1, 'lou': 0, 'postdate': '12:00'}),
-        ],
-      );
-      container
-          .read(topicSinglePageProvider(page2Key).notifier)
-          .state = TopicSinglePageState(
-        maxPage: 3,
-        maxFloor: 60,
-        topic: const Topic(tid: 2, subject: '原帖标题'),
-        replyList: [
-          Reply.fromJson({'tid': 2, 'pid': 2, 'lou': 20, 'postdate': '12:01'}),
-        ],
-      );
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 2, maxFloor: 40);
+      container.read(topicSinglePageProvider(page2Key).notifier).state =
+          _cachedPageState(maxPage: 3, maxFloor: 60, pid: 2, lou: 20);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -431,25 +432,13 @@ void main() {
     'fast maxPage growth during page transition animation keeps user on target page',
     (tester) async {
       final harness = _TopicRequestHarness();
-      final container = ProviderContainer(
-        overrides: [
-          topicSinglePageProvider.overrideWith2(harness.createNotifier),
-        ],
-      );
+      final container = harness.createContainer();
       addTearDown(container.dispose);
 
       const page1Key = (tid: 2, page: 1, authorid: 99);
       const page2Key = (tid: 2, page: 2, authorid: 99);
-      container
-          .read(topicSinglePageProvider(page1Key).notifier)
-          .state = TopicSinglePageState(
-        maxPage: 2,
-        maxFloor: 40,
-        topic: const Topic(tid: 2, subject: '原帖标题'),
-        replyList: [
-          Reply.fromJson({'tid': 2, 'pid': 1, 'lou': 0, 'postdate': '12:00'}),
-        ],
-      );
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 2, maxFloor: 40);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -467,24 +456,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await harness.waitForRefreshStart(tester, page2Key);
 
-      harness.requests[page2Key]!.complete(
-        TopicSinglePageState(
-          maxPage: 3,
-          maxFloor: 60,
-          topic: const Topic(tid: 2, subject: '原帖标题'),
-          replyList: [
-            Reply.fromJson({
-              'tid': 2,
-              'pid': 2,
-              'lou': 20,
-              'postdate': '12:01',
-            }),
-          ],
-        ),
+      await harness.completeAndSettle(
+        tester,
+        page2Key,
+        _cachedPageState(maxPage: 3, maxFloor: 60, pid: 2, lou: 20),
       );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
 
       expect(find.text('2/3'), findsOneWidget);
     },
@@ -494,25 +470,13 @@ void main() {
     'overflow response clamps cached page 1 maxPage so reopening stays at 1/1',
     (tester) async {
       final harness = _TopicRequestHarness();
-      final container = ProviderContainer(
-        overrides: [
-          topicSinglePageProvider.overrideWith2(harness.createNotifier),
-        ],
-      );
+      final container = harness.createContainer();
       addTearDown(container.dispose);
 
       const page1Key = (tid: 2, page: 1, authorid: 99);
       const page2Key = (tid: 2, page: 2, authorid: 99);
-      container
-          .read(topicSinglePageProvider(page1Key).notifier)
-          .state = TopicSinglePageState(
-        maxPage: 2,
-        maxFloor: 40,
-        topic: const Topic(tid: 2, subject: '原帖标题'),
-        replyList: [
-          Reply.fromJson({'tid': 2, 'pid': 1, 'lou': 0, 'postdate': '12:00'}),
-        ],
-      );
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 2, maxFloor: 40);
 
       Future<void> show(Widget page) => tester.pumpWidget(
         UncontrolledProviderScope(
@@ -528,7 +492,9 @@ void main() {
       await tester.tap(find.byTooltip('下一页'));
       await tester.pump(const Duration(milliseconds: 50));
       await harness.waitForRefreshStart(tester, page2Key);
-      harness.requests[page2Key]!.complete(
+      await harness.completeAndSettle(
+        tester,
+        page2Key,
         const TopicSinglePageState(
           maxPage: 1,
           maxFloor: 20,
@@ -536,9 +502,6 @@ void main() {
           replyList: [],
         ),
       );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
       expect(find.text('1/1'), findsOneWidget);
 
       // 退出并重进，应继续保持收敛后的 1/1

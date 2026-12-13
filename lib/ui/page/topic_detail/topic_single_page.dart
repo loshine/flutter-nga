@@ -22,16 +22,12 @@ class TopicSinglePage extends HookConsumerWidget {
     required this.tid,
     required this.page,
     this.authorid,
-    this.topicSubject,
     this.onJumpToFloor,
   });
 
   final int tid;
   final int page;
   final int? authorid;
-
-  /// 当前详情页展示的帖子标题，用于「只看他」跳转时保留原帖标题
-  final String? topicSubject;
 
   /// 跳转原楼层回调，参数为楼层号（lou）
   final ValueChanged<int>? onJumpToFloor;
@@ -41,8 +37,6 @@ class TopicSinglePage extends HookConsumerWidget {
     final refreshController = useEasyRefreshController();
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
-    final topicSubjectRef = useRef(topicSubject);
-    topicSubjectRef.value = topicSubject;
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
@@ -65,37 +59,9 @@ class TopicSinglePage extends HookConsumerWidget {
         final next = await notifier.refresh();
         if (!context.mounted) return;
 
-        // 越界请求被服务端回退到更小末页时，同步收敛已缓存页的 maxPage，避免退出重进后恢复过期推测上限。
-        if (next.replyList.isEmpty && next.maxPage < page) {
-          ref
-              .read(
-                topicSinglePageProvider((
-                  tid: tid,
-                  page: next.maxPage,
-                  authorid: authorid,
-                )).notifier,
-              )
-              .clampMaxPage(next.maxPage);
-          if (next.maxPage != 1) {
-            ref
-                .read(
-                  topicSinglePageProvider((
-                    tid: tid,
-                    page: 1,
-                    authorid: authorid,
-                  )).notifier,
-                )
-                .clampMaxPage(next.maxPage);
-          }
-        }
-
         ref
             .read(topicDetailProvider(detailProviderKey).notifier)
-            .updateMetadata(
-              maxPage: next.maxPage,
-              maxFloor: next.maxFloor,
-              topic: next.topic,
-            );
+            .syncFromPage(page, next);
         loadStatus.succeed();
         refreshController.finishRefresh();
       } catch (err) {
@@ -130,7 +96,6 @@ class TopicSinglePage extends HookConsumerWidget {
               state,
               blockFilter,
               replyWidgetCache.value,
-              () => topicSubjectRef.value,
             ),
           ),
         ),
@@ -144,7 +109,6 @@ class TopicSinglePage extends HookConsumerWidget {
     TopicSinglePageState state,
     BlockFilter blockFilter,
     Map<String, Widget> replyWidgetCache,
-    String? Function() resolveTopicSubject,
   ) {
     final reply = state.replyList[position];
     final quoteBodyByPid = _quoteBodyCacheFor(state);
@@ -161,38 +125,29 @@ class TopicSinglePage extends HookConsumerWidget {
               )
               .toList()
         : const <Reply>[];
-    if (hotReplies.isNotEmpty) {
-      // 楼主下方展示热点回复区块
-      return Column(
-        children: [
-          _buildReplyWidget(
-            context,
-            reply,
-            state,
-            blockFilter,
-            quoteBodyByPid,
-            replyWidgetCache,
-            resolveTopicSubject,
-          ),
-          HotRepliesSection(
-            replies: hotReplies,
-            userList: state.userList,
-            onJumpToFloor: onJumpToFloor,
-            quoteBodyByPid: quoteBodyByPid,
-          ),
-        ],
-      );
-    } else {
-      return _buildReplyWidget(
-        context,
-        reply,
-        state,
-        blockFilter,
-        quoteBodyByPid,
-        replyWidgetCache,
-        resolveTopicSubject,
-      );
+    final replyWidget = _buildReplyWidget(
+      context,
+      reply,
+      state,
+      blockFilter,
+      quoteBodyByPid,
+      replyWidgetCache,
+    );
+    if (hotReplies.isEmpty) {
+      return replyWidget;
     }
+    // 楼主下方展示热点回复区块
+    return Column(
+      children: [
+        replyWidget,
+        HotRepliesSection(
+          replies: hotReplies,
+          userList: state.userList,
+          onJumpToFloor: onJumpToFloor,
+          quoteBodyByPid: quoteBodyByPid,
+        ),
+      ],
+    );
   }
 
   /// 同页（含热评）楼层正文缓存，Reply to 补原文
@@ -210,7 +165,6 @@ class TopicSinglePage extends HookConsumerWidget {
     BlockFilter blockFilter,
     Map<int, String> quoteBodyByPid,
     Map<String, Widget> replyWidgetCache,
-    String? Function() resolveTopicSubject,
   ) {
     final user = _findUser(state, reply.authorId) ?? User();
     // 评论占位楼层（无正文、标题为系统文案）按 pid 找回真实评论
@@ -288,7 +242,6 @@ class TopicSinglePage extends HookConsumerWidget {
         commentBlockModes: commentBlockModes,
         isTopicAuthor: _isTopicAuthor(state, reply),
         filterAuthorId: authorid,
-        resolveTopicSubject: resolveTopicSubject,
       );
       replyWidgetCache[uniqueId] = cached;
       return cached;

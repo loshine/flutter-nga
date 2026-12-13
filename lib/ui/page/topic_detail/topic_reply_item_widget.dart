@@ -71,9 +71,6 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
   /// 当前帖子详情页的作者筛选条件（非 null 表示正在「只看他」视图中）
   final int? filterAuthorId;
 
-  /// 读取当前详情页最终展示的帖子标题（含列表路由兜底），供「只看他」透传
-  final String? Function()? resolveTopicSubject;
-
   const TopicReplyItemWidget({
     super.key,
     required this.reply,
@@ -87,7 +84,6 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
     this.commentBlockModes,
     this.isTopicAuthor = false,
     this.filterAuthorId,
-    this.resolveTopicSubject,
   });
 
   @override
@@ -649,22 +645,16 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         final tid = widget.reply.tid;
         final targetAuthorId = widget.reply.authorId;
         if (tid == null || targetAuthorId == null) return;
-        final resolvedSubject = widget.resolveTopicSubject?.call();
-        final providerSubject = ref
+        final topicSubject = ref
             .read(
               topicDetailProvider((tid: tid, authorid: widget.filterAuthorId)),
             )
-            .subject;
-        final topicSubject =
-            (resolvedSubject != null && resolvedSubject.trim().isNotEmpty)
-            ? resolvedSubject
-            : providerSubject;
+            .displaySubject;
         Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
           'tid': '$tid',
           if (widget.reply.fid != null) 'fid': '${widget.reply.fid}',
           'authorid': '$targetAuthorId',
-          if (topicSubject != null && topicSubject.trim().isNotEmpty)
-            'subject': topicSubject,
+          'subject': ?topicSubject,
         });
       case ReplyMenuAction.copyContent:
         _copyContent();
