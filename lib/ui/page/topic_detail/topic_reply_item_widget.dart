@@ -267,26 +267,29 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          IconButton(
-                                            tooltip: '引用',
-                                            icon: const Icon(
-                                              CupertinoIcons.quote_bubble,
-                                              size: 15,
+                                          if (_effectiveTid != null &&
+                                              _hasExplicitPostTarget)
+                                            IconButton(
+                                              tooltip: '引用',
+                                              icon: const Icon(
+                                                CupertinoIcons.quote_bubble,
+                                                size: 15,
+                                              ),
+                                              onPressed: () => _onMenuSelected(
+                                                ReplyMenuAction.quote,
+                                              ),
                                             ),
-                                            onPressed: () => _onMenuSelected(
-                                              ReplyMenuAction.quote,
+                                          if (_effectiveTid != null)
+                                            IconButton(
+                                              tooltip: '回复',
+                                              icon: const Icon(
+                                                CupertinoIcons.reply,
+                                                size: 15,
+                                              ),
+                                              onPressed: () => _onMenuSelected(
+                                                ReplyMenuAction.reply,
+                                              ),
                                             ),
-                                          ),
-                                          IconButton(
-                                            tooltip: '回复',
-                                            icon: const Icon(
-                                              CupertinoIcons.reply,
-                                              size: 15,
-                                            ),
-                                            onPressed: () => _onMenuSelected(
-                                              ReplyMenuAction.reply,
-                                            ),
-                                          ),
                                         ],
                                       ),
                                     ),
@@ -668,7 +671,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     }
     final replyFid = _effectiveFid;
     final replyPid = widget.reply.pid;
-    final published = await Routes.navigateTo(
+    await Routes.navigateTo(
       context,
       Routes.TOPIC_PUBLISH,
       queryParams: {
@@ -678,12 +681,6 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         if (replyPid != null && replyPid > 0) 'pid': '$replyPid',
       },
     );
-    if (published == true && mounted) {
-      final tickProvider = action == PostAction.modify
-          ? topicReplyEditedTickProvider(replyTid)
-          : topicReplyPublishedTickProvider(replyTid);
-      ref.read(tickProvider.notifier).notifyPublished();
-    }
   }
 
   void _onMenuSelected(ReplyMenuAction action) {

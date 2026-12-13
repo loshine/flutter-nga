@@ -83,6 +83,7 @@ typedef TopicSinglePageKey = ({int tid, int page, int? authorid});
 class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
   TopicSinglePageNotifier(this.key);
   final TopicSinglePageKey key;
+  int _requestSeq = 0;
 
   @override
   TopicSinglePageState build() => TopicSinglePageState.initial();
@@ -95,6 +96,7 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
   }
 
   Future<TopicSinglePageState> refresh() async {
+    final seq = ++_requestSeq;
     try {
       final editVersion = ref.read(topicReplyEditedTickProvider(key.tid));
       final repository = ref.read(topicRepositoryProvider);
@@ -129,6 +131,11 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
           // 热评加载失败时降级为不显示热评区，不阻塞主列表
           hotReplyList = [];
         }
+      }
+
+      // 丢弃已被更新请求或更高编辑版本取代的过期响应，避免旧数据回退覆盖编辑结果。
+      if (seq != _requestSeq || editVersion < state.syncedEditVersion) {
+        return state;
       }
 
       state = TopicSinglePageState(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -52,6 +54,53 @@ class TopicSinglePage extends HookConsumerWidget {
       cachedReplyList.value = state.replyList;
     }
 
+    Future<void> reloadData({required bool fromEasyRefresh}) async {
+      refreshing.value = true;
+      final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
+      try {
+        while (true) {
+          pendingEditRefresh.value = false;
+          replyWidgetCache.value.clear();
+          final next = await notifier.refresh();
+          if (!context.mounted) return;
+
+          ref
+              .read(topicDetailProvider(detailProviderKey).notifier)
+              .syncFromPage(page, next);
+          loadStatus.succeed();
+          if (!pendingEditRefresh.value) break;
+        }
+        if (fromEasyRefresh) {
+          refreshController.finishRefresh();
+        }
+      } catch (err) {
+        if (!context.mounted) return;
+
+        if (pendingEditRefresh.value) {
+          pendingEditRefresh.value = false;
+          if (fromEasyRefresh) {
+            refreshController.finishRefresh();
+          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) {
+              unawaited(reloadData(fromEasyRefresh: false));
+            }
+          });
+          return;
+        }
+        if (fromEasyRefresh) {
+          refreshController.finishRefresh(IndicatorResult.fail);
+        }
+        final hasData = ref
+            .read(topicSinglePageProvider(providerKey))
+            .replyList
+            .isNotEmpty;
+        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
+      } finally {
+        refreshing.value = false;
+      }
+    }
+
     ref.listen<int>(topicReplyPublishedTickProvider(tid), (previous, next) {
       if (previous != null && next != previous) {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
@@ -69,59 +118,19 @@ class TopicSinglePage extends HookConsumerWidget {
           if (refreshing.value) {
             pendingEditRefresh.value = true;
           } else {
-            refreshController.callRefreshImmediately(force: true);
+            // 编辑后静默原地刷新，保留当前阅读滚动位置，避免 EasyRefresh 跳回顶部。
+            unawaited(reloadData(fromEasyRefresh: false));
           }
         }
       }
     });
-
-    Future<void> onRefresh() async {
-      refreshing.value = true;
-      final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
-      try {
-        while (true) {
-          pendingEditRefresh.value = false;
-          replyWidgetCache.value.clear();
-          final next = await notifier.refresh();
-          if (!context.mounted) return;
-
-          ref
-              .read(topicDetailProvider(detailProviderKey).notifier)
-              .syncFromPage(page, next);
-          loadStatus.succeed();
-          if (!pendingEditRefresh.value) break;
-        }
-        refreshController.finishRefresh();
-      } catch (err) {
-        if (!context.mounted) return;
-
-        if (pendingEditRefresh.value) {
-          pendingEditRefresh.value = false;
-          refreshController.finishRefresh();
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) {
-              refreshController.callRefreshImmediately(force: true);
-            }
-          });
-          return;
-        }
-        refreshController.finishRefresh(IndicatorResult.fail);
-        final hasData = ref
-            .read(topicSinglePageProvider(providerKey))
-            .replyList
-            .isNotEmpty;
-        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
-      } finally {
-        refreshing.value = false;
-      }
-    }
 
     return EasyRefresh(
       controller: refreshController,
       refreshOnStart:
           state.replyList.isEmpty ||
           state.syncedEditVersion < currentEditVersion,
-      onRefresh: onRefresh,
+      onRefresh: () => reloadData(fromEasyRefresh: true),
       child: ListStatusSwitcher(
         status: loadStatus,
         isEmpty: state.replyList.isEmpty,
@@ -169,6 +178,7 @@ class TopicSinglePage extends HookConsumerWidget {
         : const <Reply>[];
     final replyWidget = _buildReplyWidget(
       context,
+      position,
       reply,
       state,
       blockFilter,
@@ -202,6 +212,7 @@ class TopicSinglePage extends HookConsumerWidget {
 
   Widget _buildReplyWidget(
     BuildContext context,
+    int position,
     Reply reply,
     TopicSinglePageState state,
     BlockFilter blockFilter,
@@ -233,7 +244,10 @@ class TopicSinglePage extends HookConsumerWidget {
       blockMode,
       ...commentBlockModes,
     ].map((mode) => mode?.index ?? '-').join();
-    final uniqueId = "${reply.pid}_${reply.tid}_${reply.fid}_$blockKey";
+    final floorIdentity = reply.pid != null
+        ? '${reply.pid}'
+        : 'pos_${position}_lou_${reply.lou}';
+    final uniqueId = "${floorIdentity}_${reply.tid}_${reply.fid}_$blockKey";
     var cached = replyWidgetCache[uniqueId];
     if (cached != null) {
       return cached;

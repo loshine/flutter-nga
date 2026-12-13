@@ -212,11 +212,27 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
             .clampMaxPage(pageState.maxPage);
       }
     }
+    final firstReply = pageState.replyList.isNotEmpty
+        ? pageState.replyList.first
+        : null;
+    final hasMainPost =
+        page == 1 &&
+        firstReply != null &&
+        firstReply.lou == 0 &&
+        (firstReply.pid == 0 ||
+            (key.authorid == null && firstReply.pid == null));
+    final refreshedMainSubject = hasMainPost
+        ? code_utils.firstNonBlank(pageState.topic?.subject, null)
+        : null;
     updateMetadata(
       maxPage: pageState.maxPage,
       maxFloor: pageState.maxFloor,
       topic: pageState.topic,
     );
+    if (refreshedMainSubject != null &&
+        refreshedMainSubject != state.fallbackSubject) {
+      state = state.copyWith(fallbackSubject: refreshedMainSubject);
+    }
   }
 
   /// 详情状态释放重进或切到已缓存页时，从当前页正文缓存恢复/合并分页元数据。

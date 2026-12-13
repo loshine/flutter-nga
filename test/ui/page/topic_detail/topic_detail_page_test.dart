@@ -679,6 +679,140 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'floors missing pid do not collide in widget cache and author view syncs edited main title',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      const authorPage1Key = (tid: 2, page: 1, authorid: 123);
+      container
+          .read(topicSinglePageProvider(authorPage1Key).notifier)
+          .state = TopicSinglePageState(
+        maxPage: 1,
+        maxFloor: 2,
+        topic: const Topic(tid: 2, subject: '旧主楼标题'),
+        replyList: [
+          Reply.fromJson({
+            'tid': 2,
+            'fid': 10,
+            'lou': 0,
+            'content': '主楼独立正文',
+            'postdate': '12:00',
+          }),
+          Reply.fromJson({
+            'tid': 2,
+            'fid': 10,
+            'lou': 1,
+            'content': '普通回复独立正文',
+            'postdate': '12:01',
+          }),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(2, 10, subject: '旧主楼标题', authorid: 123),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 两个缺 pid 楼层各自展示正确正文，不串用主楼缓存
+      expect(find.textContaining('主楼独立正文', findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining('普通回复独立正文', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('旧主楼标题'), findsOneWidget);
+
+      // 在含明确主楼（pid == 0）的「只看他」视图完成主楼编辑后，顶部标题应同步更新
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      await harness.waitForRefreshStart(tester, authorPage1Key);
+      await harness.completeAndSettle(
+        tester,
+        authorPage1Key,
+        _cachedPageState(
+          maxPage: 1,
+          maxFloor: 2,
+          subject: '修改后的新主楼标题',
+          content: '主楼最新正文',
+          pid: 0,
+          lou: 0,
+        ),
+      );
+      expect(find.text('修改后的新主楼标题'), findsOneWidget);
+    },
+  );
+
+  testWidgets('silent edit refresh preserves scroll offset on current page', (
+    tester,
+  ) async {
+    final harness = _TopicRequestHarness();
+    final container = harness.createContainer();
+    addTearDown(container.dispose);
+
+    const page1Key = (tid: 2, page: 1, authorid: null);
+    List<Reply> buildFloors(String suffix) => [
+      for (var i = 0; i < 15; i++)
+        Reply.fromJson({
+          'tid': 2,
+          'fid': 10,
+          'pid': i,
+          'lou': i,
+          'content': '第 $i 楼正文内容 $suffix\n第二行\n第三行\n第四行',
+          'postdate': '12:00',
+        }),
+    ];
+
+    container
+        .read(topicSinglePageProvider(page1Key).notifier)
+        .state = TopicSinglePageState(
+      maxPage: 1,
+      maxFloor: 15,
+      topic: const Topic(tid: 2, subject: '长页帖子'),
+      replyList: buildFloors('旧版'),
+    );
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: TopicDetailPage(2, 10)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    scrollable.position.jumpTo(600);
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(400));
+
+    container.read(topicReplyEditedTickProvider(2).notifier).notifyPublished();
+    await harness.waitForRefreshStart(tester, page1Key);
+    await harness.completeAndSettle(
+      tester,
+      page1Key,
+      TopicSinglePageState(
+        maxPage: 1,
+        maxFloor: 15,
+        topic: const Topic(tid: 2, subject: '长页帖子'),
+        replyList: buildFloors('新版'),
+      ),
+    );
+
+    expect(scrollable.position.pixels, greaterThan(400));
+  });
 }
 
 class _QueuedTopicSinglePageNotifier extends TopicSinglePageNotifier {

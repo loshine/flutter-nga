@@ -13,6 +13,7 @@ import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/forum_tag_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -348,6 +349,12 @@ class PublishPage extends HookConsumerWidget {
           return;
         }
         AppToast.success(message);
+        if (tid != null) {
+          final tickProvider = isModify
+              ? topicReplyEditedTickProvider(tid!)
+              : topicReplyPublishedTickProvider(tid!);
+          ref.read(tickProvider.notifier).notifyPublished();
+        }
         // 提交期间可能打开了标签、面板等对话框，先关掉它们再关闭编辑页，
         // 避免只关掉对话框、内容留在页面上被再次提交。
         if (context.mounted) {
@@ -426,9 +433,12 @@ class PublishPage extends HookConsumerWidget {
         );
       }
 
+      final contentHint = isModify && modifyAppend.value
+          ? '输入要追加至原帖末尾的内容'
+          : '回复内容';
       return Column(
         children: [
-          if (isModify && modifyAppend.value)
+          if (isModify && modifyAppend.value && !keyboardVisible)
             ReadableWidth(
               maxWidth: _contentMaxWidth,
               child: Container(
@@ -459,6 +469,7 @@ class PublishPage extends HookConsumerWidget {
                       context,
                       subjectController: subjectController,
                       contentController: contentController,
+                      contentHint: contentHint,
                       selectedTags: selectedTags,
                       onShowTags: !isModify && effectiveFid != null
                           ? showTagDialog
@@ -467,6 +478,7 @@ class PublishPage extends HookConsumerWidget {
                   : _buildMaterialEditor(
                       subjectController: subjectController,
                       contentController: contentController,
+                      contentHint: contentHint,
                       selectedTags: selectedTags,
                       onShowTags: !isModify && effectiveFid != null
                           ? showTagDialog
@@ -694,6 +706,7 @@ class PublishPage extends HookConsumerWidget {
     BuildContext context, {
     required TextEditingController subjectController,
     required TextEditingController contentController,
+    required String contentHint,
     required ValueNotifier<List<String>> selectedTags,
     required VoidCallback? onShowTags,
   }) {
@@ -805,7 +818,7 @@ class PublishPage extends HookConsumerWidget {
                 color: colorScheme.onSurface,
               ),
               decoration: InputDecoration(
-                hintText: '回复内容',
+                hintText: contentHint,
                 hintStyle: TextStyle(fontSize: 14.5, color: hintColor),
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -825,6 +838,7 @@ class PublishPage extends HookConsumerWidget {
   Widget _buildMaterialEditor({
     required TextEditingController subjectController,
     required TextEditingController contentController,
+    required String contentHint,
     required ValueNotifier<List<String>> selectedTags,
     required VoidCallback? onShowTags,
   }) {
@@ -871,8 +885,8 @@ class PublishPage extends HookConsumerWidget {
               expands: true,
               textAlignVertical: TextAlignVertical.top,
               controller: contentController,
-              decoration: const InputDecoration(
-                labelText: "回复内容",
+              decoration: InputDecoration(
+                labelText: contentHint,
                 alignLabelWithHint: true,
               ),
               keyboardType: TextInputType.multiline,

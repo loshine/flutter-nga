@@ -10,6 +10,7 @@ import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/publish/publish_page.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -109,7 +110,7 @@ Future<void> _cleanUpToasts(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
 }
 
-Future<void> _openPublishPage(
+Future<ProviderContainer> _openPublishPage(
   WidgetTester tester, {
   int? tid = 1,
   int? fid = 2,
@@ -118,12 +119,16 @@ Future<void> _openPublishPage(
   String? content,
   TopicRepository? repository,
 }) async {
+  final container = ProviderContainer(
+    overrides: [
+      if (repository != null)
+        topicRepositoryProvider.overrideWithValue(repository),
+    ],
+  );
+  addTearDown(container.dispose);
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        if (repository != null)
-          topicRepositoryProvider.overrideWithValue(repository),
-      ],
+    UncontrolledProviderScope(
+      container: container,
       child: ToastificationWrapper(
         child: MaterialApp(
           home: Builder(
@@ -151,6 +156,7 @@ Future<void> _openPublishPage(
   await tester.tap(find.text('打开'));
   await tester.pumpAndSettle();
   expect(find.byType(PublishPage), findsOneWidget);
+  return container;
 }
 
 Future<void> _tapBack(WidgetTester tester) async {
@@ -399,7 +405,7 @@ void main() {
           },
     );
 
-    await _openPublishPage(
+    final container = await _openPublishPage(
       tester,
       tid: 100,
       fid: 7,
@@ -407,6 +413,18 @@ void main() {
       action: PostAction.modify,
       repository: repo,
     );
+    final editSub = container.listen(
+      topicReplyEditedTickProvider(100),
+      (_, _) {},
+    );
+    final pubSub = container.listen(
+      topicReplyPublishedTickProvider(100),
+      (_, _) {},
+    );
+    addTearDown(() {
+      editSub.close();
+      pubSub.close();
+    });
 
     expect(find.text('编辑'), findsOneWidget);
     expect(find.byTooltip('开启匿名'), findsNothing);
@@ -430,11 +448,15 @@ void main() {
     expect(capturedContent, '谢谢楼');
     expect(capturedSubjectNotModify, isTrue);
     expect(capturedContentNotModify, isFalse);
+    expect(container.read(topicReplyEditedTickProvider(100)), 1);
+    expect(container.read(topicReplyPublishedTickProvider(100)), 0);
     expect(find.byType(PublishPage), findsNothing);
     await _cleanUpToasts(tester);
   });
 
-  testWidgets('超时追加编辑展示提示、不预填原正文并在提交时携带 modifyAppend=true', (tester) async {
+  testWidgets('超时追加编辑展示提示、不预填原正文、小屏键盘弹出无溢出且提交携带 modifyAppend=true', (
+    tester,
+  ) async {
     bool? capturedModifyAppend;
     String? capturedContent;
     final repo = _FakePublishRepository(
@@ -461,6 +483,11 @@ void main() {
           },
     );
 
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
+    addTearDown(tester.view.reset);
+
     await _openPublishPage(
       tester,
       tid: 100,
@@ -470,11 +497,19 @@ void main() {
       repository: repo,
     );
 
+    final appendField = find.widgetWithText(TextField, '输入要追加至原帖末尾的内容');
     expect(find.textContaining('超过修改时限'), findsOneWidget);
-    final field = tester.widget<TextField>(_contentField);
+    final field = tester.widget<TextField>(appendField);
     expect(field.controller?.text, isEmpty);
 
-    await tester.enterText(_contentField, '补充说明内容');
+    // 模拟小屏弹出 300px 键盘：提示条自动收起，正文输入框保留可见高度且无溢出
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('超过修改时限'), findsNothing);
+    expect(tester.getSize(appendField).height, greaterThan(0));
+    expect(tester.takeException(), isNull);
+
+    await tester.enterText(appendField, '补充说明内容');
     await tester.pump();
     await tester.tap(find.byTooltip('发送'));
     await tester.pumpAndSettle();

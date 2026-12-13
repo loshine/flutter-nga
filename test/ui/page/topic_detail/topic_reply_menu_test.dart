@@ -8,7 +8,6 @@ import 'package:toastification/toastification.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
-import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
@@ -272,26 +271,10 @@ void main() {
     });
 
     testWidgets(
-      'shows edit only for own non-comment floor and triggers edit tick',
+      'shows edit only for own non-comment floor and routes to modify',
       (tester) async {
         final h = _Harness(tester);
-        await h.pump(
-          pid: 456,
-          currentLoginUid: 123,
-          popPublishWithResult: true,
-        );
-        final editSub = h.container!.listen(
-          topicReplyEditedTickProvider(1),
-          (_, _) {},
-        );
-        final pubSub = h.container!.listen(
-          topicReplyPublishedTickProvider(1),
-          (_, _) {},
-        );
-        addTearDown(() {
-          editSub.close();
-          pubSub.close();
-        });
+        await h.pump(pid: 456, currentLoginUid: 123);
 
         await h.selectMenu('编辑');
         expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
@@ -301,11 +284,6 @@ void main() {
           'fid': '7',
           'pid': '456',
         });
-
-        await tester.tap(find.text('完成返回'));
-        await tester.pumpAndSettle();
-        expect(h.container!.read(topicReplyEditedTickProvider(1)), 1);
-        expect(h.container!.read(topicReplyPublishedTickProvider(1)), 0);
         await h.cleanUp();
       },
     );
