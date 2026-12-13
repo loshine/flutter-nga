@@ -375,6 +375,23 @@ void main() {
   });
 
   group('unquoted JSON keys compatibility (Issue #70)', () {
+    final testUser = CacheUser('42', 'cid', 'nick', true);
+
+    ({Dio dio, RecordingHttpClientAdapter adapter}) createTestDio(
+      String payload, {
+      int statusCode = 200,
+      CacheUser? user,
+    }) {
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromBytes(gbk.encode(payload), statusCode),
+      );
+      final dio = Dio()
+        ..options.baseUrl = 'https://bbs.nga.cn/'
+        ..httpClientAdapter = adapter;
+      NgaDioConfigurator(() async => user, enableLogging: false).configure(dio);
+      return (dio: dio, adapter: adapter);
+    }
+
     test('fixUnquotedJsonKeys quotes numeric and identifier keys only outside strings', () {
       const clean = '{"data":{"5":"会议时间,10:30 讨论 {a:1}"}}';
       expect(identical(code_utils.fixUnquotedJsonKeys(clean), clean), isTrue);
@@ -389,19 +406,9 @@ void main() {
     test('parses noti get_all with unquoted numeric/identifier keys, control chars, and preserves title text in a single HTTP request', () async {
       const rawPayload =
           '{"data":{"0":{"0":[{0:1,1:42,2:"回复者",5:"会议时间,10:30\t讨论 {a:1}\n带引号 \\"ok\\" 与 \\\\\\"raw\\\\\\",k:9",6:10001,7:20002,8:0,9:1774012796,10:2}],unread:1}},"time":1774012796}';
-      final adapter = RecordingHttpClientAdapter(
-        (_) => ResponseBody.fromBytes(gbk.encode(rawPayload), 200),
-      );
-      final dio = Dio()
-        ..options.baseUrl = 'https://bbs.nga.cn/'
-        ..httpClientAdapter = adapter;
-      NgaDioConfigurator(
-        () async => CacheUser('42', 'cid', 'nick', true),
-        enableLogging: false,
-      ).configure(dio);
+      final (:dio, :adapter) = createTestDio(rawPayload, user: testUser);
 
-      final repo = MessageDataRepository(dio);
-      final listData = await repo.getNotificationList();
+      final listData = await MessageDataRepository(dio).getNotificationList();
 
       expect(adapter.requests, hasLength(1));
       expect(listData.unread, 1);
@@ -419,16 +426,7 @@ void main() {
     test('parses standard JSON noti response whose title contains {a:1} and ,10:30 without corruption', () async {
       const rawPayload =
           '{"data":{"0":{"0":[{"0":1,"1":42,"2":"作者","5":"今天讨论 {a:1},10:30","6":10001,"9":1774012796}],"unread":1}}}';
-      final adapter = RecordingHttpClientAdapter(
-        (_) => ResponseBody.fromBytes(gbk.encode(rawPayload), 200),
-      );
-      final dio = Dio()
-        ..options.baseUrl = 'https://bbs.nga.cn/'
-        ..httpClientAdapter = adapter;
-      NgaDioConfigurator(
-        () async => CacheUser('42', 'cid', 'nick', true),
-        enableLogging: false,
-      ).configure(dio);
+      final (:dio, :adapter) = createTestDio(rawPayload, user: testUser);
 
       final listData = await MessageDataRepository(dio).getNotificationList();
       expect(adapter.requests, hasLength(1));
@@ -436,20 +434,11 @@ void main() {
     });
 
     test('supports unquoted numeric keys on non-noti endpoints and HTML/JS wrapped responses', () async {
-      final adapter = RecordingHttpClientAdapter(
-        (_) => ResponseBody.fromBytes(
-          gbk.encode(
-            "<html><head><meta http-equiv='Content-Type' content='text/html; charset=GBK'></head><body><script>"
-            'window.script_muti_get_var_store={"data":{1:"233",2:"ok"}}'
-            '</script></body></html>',
-          ),
-          200,
-        ),
+      final (:dio, :adapter) = createTestDio(
+        "<html><head><meta http-equiv='Content-Type' content='text/html; charset=GBK'></head><body><script>"
+        'window.script_muti_get_var_store={"data":{1:"233",2:"ok"}}'
+        '</script></body></html>',
       );
-      final dio = Dio()
-        ..options.baseUrl = 'https://bbs.nga.cn/'
-        ..httpClientAdapter = adapter;
-      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
 
       final res = await dio.get<Map<String, dynamic>>(
         'nuke.php?__output=8&__lib=other&__act=test',
@@ -459,17 +448,8 @@ void main() {
     });
 
     test('keeps parseFailure for unsupported syntax such as single quotes or trailing commas', () async {
-      Future<void> expectParseFailure(String payload) async {
-        final dio = Dio()
-          ..options.baseUrl = 'https://bbs.nga.cn/'
-          ..httpClientAdapter = RecordingHttpClientAdapter(
-            (_) => ResponseBody.fromBytes(gbk.encode(payload), 200),
-          );
-        NgaDioConfigurator(
-          () async => CacheUser('42', 'cid', 'nick', true),
-          enableLogging: false,
-        ).configure(dio);
-
+      for (final payload in ["{'data':{'0':1}}", '{"data":{"0":[{0:1,}],}}']) {
+        final (:dio, adapter: _) = createTestDio(payload, user: testUser);
         await expectLater(
           () => dio.get<Map<String, dynamic>>(
             'nuke.php?__output=8&__lib=noti&__act=get_all&time_limit=1',
@@ -477,26 +457,15 @@ void main() {
           throwsA(predicate<Object>(NgaDioConfigurator.isParseFailure)),
         );
       }
-
-      await expectParseFailure("{'data':{'0':1}}");
-      await expectParseFailure('{"data":{"0":[{0:1,}],}}');
     });
 
     test(
       'decodes unquoted keys in HTTP error responses as explicit serverError',
       () async {
-        final dio = Dio()
-          ..options.baseUrl = 'https://bbs.nga.cn/'
-          ..httpClientAdapter = RecordingHttpClientAdapter(
-            (_) => ResponseBody.fromBytes(
-              gbk.encode('{error:{0:"你必须先登录论坛"}}'),
-              403,
-            ),
-          );
-        NgaDioConfigurator(
-          () async => null,
-          enableLogging: false,
-        ).configure(dio);
+        final (:dio, adapter: _) = createTestDio(
+          '{error:{0:"你必须先登录论坛"}}',
+          statusCode: 403,
+        );
 
         await expectLater(
           () => dio.get<Map<String, dynamic>>(

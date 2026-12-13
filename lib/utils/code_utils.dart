@@ -211,26 +211,23 @@ bool _isIdentifierPart(int code) =>
 String fixUnquotedJsonKeys(String input) {
   StringBuffer? buffer;
   var lastCopyIndex = 0;
-  var inString = false;
-  var escaped = false;
   var expectKey = false;
 
   for (var i = 0; i < input.length; i++) {
     final code = input.codeUnitAt(i);
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (code == 0x5C) {
-        escaped = true;
-      } else if (code == 0x22) {
-        inString = false;
-      }
-      continue;
-    }
-
     if (code == 0x22) {
-      inString = true;
       expectKey = false;
+      i++;
+      while (i < input.length) {
+        final c = input.codeUnitAt(i);
+        if (c == 0x5C) {
+          i += 2;
+        } else if (c == 0x22) {
+          break;
+        } else {
+          i++;
+        }
+      }
       continue;
     }
     if (code == 0x7B || code == 0x2C) {
@@ -238,49 +235,45 @@ String fixUnquotedJsonKeys(String input) {
       expectKey = true;
       continue;
     }
-    if (_isJsonWhitespace(code)) {
+    if (_isJsonWhitespace(code) || !expectKey) {
+      continue;
+    }
+    expectKey = false;
+
+    final isKeyCont = _isAsciiDigit(code)
+        ? _isAsciiDigit
+        : _isIdentifierStart(code)
+        ? _isIdentifierPart
+        : null;
+    if (isKeyCont == null) {
       continue;
     }
 
-    if (expectKey) {
-      var keyEnd = i;
-      if (_isAsciiDigit(code)) {
-        keyEnd++;
-        while (keyEnd < input.length &&
-            _isAsciiDigit(input.codeUnitAt(keyEnd))) {
-          keyEnd++;
-        }
-      } else if (_isIdentifierStart(code)) {
-        keyEnd++;
-        while (keyEnd < input.length &&
-            _isIdentifierPart(input.codeUnitAt(keyEnd))) {
-          keyEnd++;
-        }
-      }
-
-      if (keyEnd > i) {
-        var colonIndex = keyEnd;
-        while (colonIndex < input.length &&
-            _isJsonWhitespace(input.codeUnitAt(colonIndex))) {
-          colonIndex++;
-        }
-        if (colonIndex < input.length && input.codeUnitAt(colonIndex) == 0x3A) {
-          final out = buffer ??= StringBuffer();
-          if (i > lastCopyIndex) {
-            out.write(input.substring(lastCopyIndex, i));
-          }
-          out
-            ..write('"')
-            ..write(input.substring(i, keyEnd))
-            ..write('"');
-          lastCopyIndex = keyEnd;
-          i = colonIndex;
-        } else {
-          i = keyEnd - 1;
-        }
-      }
-      expectKey = false;
+    var keyEnd = i + 1;
+    while (keyEnd < input.length && isKeyCont(input.codeUnitAt(keyEnd))) {
+      keyEnd++;
     }
+
+    var colonIndex = keyEnd;
+    while (colonIndex < input.length &&
+        _isJsonWhitespace(input.codeUnitAt(colonIndex))) {
+      colonIndex++;
+    }
+    if (colonIndex >= input.length || input.codeUnitAt(colonIndex) != 0x3A) {
+      i = keyEnd - 1;
+      continue;
+    }
+
+    final out = buffer ??= StringBuffer();
+    if (i > lastCopyIndex) {
+      out.write(input.substring(lastCopyIndex, i));
+    }
+    out
+      ..write('"')
+      ..write(input.substring(i, keyEnd))
+      ..write('"');
+    lastCopyIndex = keyEnd;
+    i = colonIndex;
   }
 
   final out = buffer;

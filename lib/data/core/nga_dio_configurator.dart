@@ -155,35 +155,28 @@ class NgaDioConfigurator {
       return;
     }
     response.headers.set('Content-Type', "application/json; charset=GBK");
-    final responseBody = _formatResponseBody(response);
-    final expectsJson = _expectsJsonResponse(
-      response.requestOptions,
-      responseBody,
-    );
-    final map = _tryDecodeMap(
-      responseBody,
-      allowUnquotedKeyFallback: expectsJson,
-    );
-    if (map == null) {
-      if (expectsJson) {
-        final hasLoginCookie =
-            response.requestOptions.headers['Cookie'] != null;
-        final isTruncated = _looksLikeTruncatedJson(responseBody);
-        final message = isTruncated && !hasLoginCookie
-            ? "未登录时服务端返回数据不完整，请登录后重试"
-            : "服务端返回数据解析失败，请稍后重试";
-        handler.reject(
-          NgaDioException(
-            requestOptions: response.requestOptions,
-            response: response,
-            error: message,
-            kind: NgaDioErrorKind.parseFailure,
-          ),
-        );
-        return;
-      }
-      response.data = responseBody;
+    final (:body, :expectsJson) = _formatResponseBody(response);
+    if (!expectsJson) {
+      response.data = body;
       handler.next(response);
+      return;
+    }
+
+    final map = _tryDecodeMap(body);
+    if (map == null) {
+      final hasLoginCookie = response.requestOptions.headers['Cookie'] != null;
+      final isTruncated = _looksLikeTruncatedJson(body);
+      final message = isTruncated && !hasLoginCookie
+          ? "未登录时服务端返回数据不完整，请登录后重试"
+          : "服务端返回数据解析失败，请稍后重试";
+      handler.reject(
+        NgaDioException(
+          requestOptions: response.requestOptions,
+          response: response,
+          error: message,
+          kind: NgaDioErrorKind.parseFailure,
+        ),
+      );
       return;
     }
 
@@ -220,14 +213,8 @@ class NgaDioConfigurator {
       return;
     }
 
-    final responseBody = _formatResponseBody(e.response!);
-    final map = _tryDecodeMap(
-      responseBody,
-      allowUnquotedKeyFallback: _expectsJsonResponse(
-        e.requestOptions,
-        responseBody,
-      ),
-    );
+    final (:body, :expectsJson) = _formatResponseBody(e.response!);
+    final map = expectsJson ? _tryDecodeMap(body) : null;
     if (map == null) {
       handler.next(e);
       return;
@@ -266,39 +253,47 @@ class NgaDioConfigurator {
     return trimmed.startsWith('{') && !trimmed.endsWith('}');
   }
 
-  Map<String, dynamic>? _asStringKeyMap(Object? decoded) {
+  bool _looksLikeJsonObject(String responseBody) {
+    var start = 0;
+    while (start < responseBody.length &&
+        responseBody.codeUnitAt(start) <= 0x20) {
+      start++;
+    }
+    if (start >= responseBody.length ||
+        responseBody.codeUnitAt(start) != 0x7B) {
+      return false;
+    }
+    var end = responseBody.length - 1;
+    while (end > start && responseBody.codeUnitAt(end) <= 0x20) {
+      end--;
+    }
+    return responseBody.codeUnitAt(end) == 0x7D;
+  }
+
+  Map<String, dynamic>? _decodeJsonMap(String source) {
+    final decoded = json.decode(source);
     if (decoded is Map<String, dynamic>) return decoded;
     if (decoded is Map) return Map<String, dynamic>.from(decoded);
     return null;
   }
 
-  Map<String, dynamic>? _tryDecodeMap(
-    String responseBody, {
-    required bool allowUnquotedKeyFallback,
-  }) {
+  Map<String, dynamic>? _tryDecodeMap(String responseBody) {
     try {
-      return _asStringKeyMap(json.decode(responseBody));
-    } on FormatException catch (err) {
-      if (allowUnquotedKeyFallback) {
+      try {
+        return _decodeJsonMap(responseBody);
+      } on FormatException {
+        if (!_looksLikeJsonObject(responseBody)) rethrow;
         final fixed = code_utils.fixUnquotedJsonKeys(responseBody);
-        if (fixed != responseBody) {
-          try {
-            return _asStringKeyMap(json.decode(fixed));
-          } catch (retryErr) {
-            debugPrint(retryErr.toString());
-            return null;
-          }
-        }
+        if (fixed == responseBody) rethrow;
+        return _decodeJsonMap(fixed);
       }
-      debugPrint(err.toString());
-      return null;
     } catch (err) {
       debugPrint(err.toString());
       return null;
     }
   }
 
-  String _formatResponseBody(Response response) {
+  ({String body, bool expectsJson}) _formatResponseBody(Response response) {
     final bytes = response.data as List<int>;
     var responseBody = _gbk.decode(bytes);
     responseBody = responseBody
@@ -308,12 +303,14 @@ class NgaDioConfigurator {
         )
         .replaceAll("</script></body></html>", "")
         .replaceAll("window.script_muti_get_var_store=", "");
-    if (_expectsJsonResponse(response.requestOptions, responseBody)) {
-      responseBody = code_utils.sanitizeJsonControlChars(responseBody);
-    } else {
-      responseBody = code_utils.stripLow(responseBody);
-    }
-    return responseBody;
+    final expectsJson = _expectsJsonResponse(
+      response.requestOptions,
+      responseBody,
+    );
+    responseBody = expectsJson
+        ? code_utils.sanitizeJsonControlChars(responseBody)
+        : code_utils.stripLow(responseBody);
+    return (body: responseBody, expectsJson: expectsJson);
   }
 
   DioException? _preHandleServerError(
