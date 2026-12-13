@@ -91,6 +91,114 @@ void main() {
     });
   });
 
+  group('nga_dice', () {
+    testWidgets('renders official ROLL format in a block card', (tester) async {
+      await _pumpHtml(
+        tester,
+        NgaContentParser.parse(
+          '前文[dice]3d1+5[/dice]后文',
+          authorId: 100,
+          tid: 200,
+          pid: 300,
+        ),
+      );
+
+      expect(find.byIcon(Icons.casino_outlined), findsOneWidget);
+      expect(_richText('ROLL : 3d1+5=d1(1)+d1(1)+d1(1)+5=8'), findsOneWidget);
+      expect(_styleOf(tester, 'ROLL : 3d1+5')?.fontWeight, FontWeight.w600);
+      expect(_styleOf(tester, '8')?.fontWeight, FontWeight.w700);
+      expect(_styleOf(tester, '8')?.color, _theme.colorScheme.primary);
+      expect(_richText('前文'), findsOneWidget);
+      expect(_richText('后文'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('renders error styling for out-of-limit roll', (tester) async {
+      await _pumpHtml(
+        tester,
+        NgaContentParser.parse(
+          '[dice]11d6[/dice]',
+          authorId: 100,
+          tid: 200,
+          pid: 300,
+        ),
+      );
+
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+      expect(_richText('ROLL : 11d6=OUT OF LIMIT=ERROR'), findsOneWidget);
+      expect(_styleOf(tester, 'OUT OF LIMIT')?.color, _theme.colorScheme.error);
+      expect(_styleOf(tester, 'ERROR')?.color, _theme.colorScheme.error);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shrink-wraps short rolls and wraps long rolls', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 600,
+                child: NgaHtml(
+                  NgaContentParser.parse(
+                    '[dice]d100[/dice][dice]10d100+10d1000[/dice]',
+                    authorId: 100,
+                    tid: 200,
+                    pid: 300,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final cardFinder = find.descendant(
+        of: find.byType(NgaHtml),
+        matching: find.byType(Material),
+      );
+      expect(cardFinder, findsNWidgets(2));
+      final shortSize = tester.getSize(cardFinder.first);
+      final longSize = tester.getSize(cardFinder.last);
+      expect(shortSize.width, lessThan(400));
+      expect(longSize.width, closeTo(600, 1));
+      expect(longSize.height, greaterThan(shortSize.height));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('inherits textStyle fontSize and textDecoration', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          home: Scaffold(
+            body: NgaHtml(
+              NgaContentParser.parse(
+                '[dice]2d1[/dice]',
+                authorId: 100,
+                tid: 200,
+                pid: 300,
+              ),
+              textStyle: const TextStyle(
+                fontSize: 20,
+                decoration: TextDecoration.lineThrough,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final style = _styleOf(tester, 'ROLL : 2d1');
+      expect(style?.fontSize, 20);
+      expect(style?.decoration, TextDecoration.lineThrough);
+    });
+  });
+
   group('album', () {
     testWidgets('wraps images in a titled card', (tester) async {
       await _pumpHtml(
@@ -373,6 +481,7 @@ void main() {
 
     for (final block in [
       '[quote]q[/quote]',
+      "<nga_dice original='d1' expanded='d1(1)' total='1'></nga_dice>",
       '======',
       '[collapse=t]q[/collapse]',
       '[album=t]q[/album]',

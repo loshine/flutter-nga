@@ -13,7 +13,7 @@ import 'package:flutter_nga/utils/route.dart';
 /// NGA 帖子 / 评论通用的 HTML 渲染入口。
 ///
 /// 负责把 `NgaContentParser` 的输出交给 flutter_widget_from_html_core：
-/// - 自定义标签（`nga_quote` / `album` / `collapse` / `nga_headline` /
+/// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
 ///   `nga_crypt` / `nga_dict` / `nga_emoticon`）
 ///   由 [NgaHtmlWidgetFactory] 与 [_buildCustomWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
@@ -236,6 +236,7 @@ class RenderEmoticonBaseline extends RenderProxyBox {
 /// 注册 NGA 自定义块级标签，并把图片加载 / 失败占位换成 material_ui 组件。
 class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _quoteOp;
+  BuildOp? _diceOp;
   BuildOp? _albumOp;
   BuildOp? _collapseOp;
   BuildOp? _headlineOp;
@@ -264,6 +265,20 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               attributes: _attributesOf(tree),
               body: placeholder.isEmpty ? null : placeholder,
             ),
+          ),
+        );
+      case 'nga_dice':
+        tree.register(
+          _diceOp ??= BuildOp(
+            debugLabel: 'nga_dice',
+            onRenderBlock: (tree, _) {
+              final resolvers = tree.inheritanceResolvers;
+              return _NgaDiceCard(
+                attributes: _attributesOf(tree),
+                textStyleOf: (context) =>
+                    _unscaledTextStyle(resolvers.resolve(context)),
+              );
+            },
           ),
         );
       case 'album':
@@ -370,6 +385,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     'main',
     'nav',
     'nga_crypt',
+    'nga_dice',
     'nga_headline',
     'nga_quote',
     'ol',
@@ -854,5 +870,156 @@ class _NgaQuoteBar extends StatelessWidget {
     } else if (tid != null && tid.isNotEmpty) {
       Routes.onLinkTap(context, 'read.php?tid=$tid');
     }
+  }
+}
+
+/// 骰子卡片：`<nga_dice original expanded total error></nga_dice>`
+///
+/// 采用与 [_NgaQuoteBar] 一致的块级卡片视觉风格，宽度随内容自适应（长展开时
+/// 撑满行宽并自动折行），按 NGA 官方格式 `ROLL : <原式>=<逐项展开>=<总和>`
+/// 展示每颗骰子的独立点数与最终结果。
+class _NgaDiceCard extends StatelessWidget {
+  static final _expandedTokenRegex = RegExp(
+    r'(d\d+)\((\d+)\)|(OUT OF LIMIT|INVALID)',
+    caseSensitive: false,
+  );
+
+  final Map<String, String> attributes;
+  final TextStyle Function(BuildContext context)? textStyleOf;
+
+  const _NgaDiceCard({required this.attributes, this.textStyleOf});
+
+  @override
+  Widget build(BuildContext context) {
+    final original = attributes['original'] ?? '';
+    final expanded = attributes['expanded'] ?? '';
+    final total = attributes['total'] ?? '';
+    final isError = attributes['error'] == 'true' || total == 'ERROR';
+
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final inherited = textStyleOf?.call(context);
+    final fontSize =
+        inherited?.fontSize ?? theme.textTheme.bodyMedium?.fontSize ?? 14;
+    final lineHeight = inherited?.height ?? 1.4;
+    final iconSize = (fontSize * 1.15).clamp(16.0, 24.0);
+    final iconTopPadding = ((fontSize * lineHeight - iconSize) / 2).clamp(
+      0.0,
+      double.infinity,
+    );
+
+    final baseStyle = (theme.textTheme.bodyMedium ?? const TextStyle())
+        .copyWith(
+          fontSize: fontSize,
+          height: lineHeight,
+          decoration: inherited?.decoration,
+          color: isError
+              ? colorScheme.onErrorContainer
+              : colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        );
+    final labelStyle = baseStyle.copyWith(
+      fontWeight: FontWeight.w600,
+      color: isError ? colorScheme.onErrorContainer : colorScheme.onSurface,
+    );
+    final rollValueStyle = baseStyle.copyWith(
+      fontWeight: FontWeight.w600,
+      color: colorScheme.onSurface,
+    );
+    final errorTokenStyle = baseStyle.copyWith(
+      fontWeight: FontWeight.w600,
+      color: colorScheme.error,
+    );
+    final totalStyle = baseStyle.copyWith(
+      fontWeight: FontWeight.w700,
+      color: isError ? colorScheme.error : colorScheme.primary,
+    );
+
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Material(
+          color: isError
+              ? colorScheme.errorContainer.withValues(alpha: 0.45)
+              : colorScheme.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(
+              color: isError
+                  ? colorScheme.error.withValues(alpha: 0.45)
+                  : colorScheme.outlineVariant.withValues(alpha: 0.55),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(top: iconTopPadding),
+                  child: Icon(
+                    isError ? Icons.error_outline : Icons.casino_outlined,
+                    size: iconSize,
+                    color: isError ? colorScheme.error : colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text.rich(
+                    TextSpan(
+                      style: baseStyle,
+                      children: [
+                        TextSpan(text: 'ROLL : $original', style: labelStyle),
+                        const TextSpan(text: '='),
+                        ..._buildExpandedSpans(
+                          expanded,
+                          rollValueStyle: rollValueStyle,
+                          errorTokenStyle: errorTokenStyle,
+                        ),
+                        const TextSpan(text: '='),
+                        TextSpan(text: total, style: totalStyle),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static List<InlineSpan> _buildExpandedSpans(
+    String expanded, {
+    required TextStyle rollValueStyle,
+    required TextStyle errorTokenStyle,
+  }) {
+    if (expanded.isEmpty) return const [];
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in _expandedTokenRegex.allMatches(expanded)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(text: expanded.substring(cursor, match.start)));
+      }
+      final dicePrefix = match.group(1);
+      final rollValue = match.group(2);
+      final errorToken = match.group(3);
+      if (dicePrefix != null && rollValue != null) {
+        spans.add(TextSpan(text: '$dicePrefix('));
+        spans.add(TextSpan(text: rollValue, style: rollValueStyle));
+        spans.add(const TextSpan(text: ')'));
+      } else if (errorToken != null) {
+        spans.add(TextSpan(text: errorToken, style: errorTokenStyle));
+      }
+      cursor = match.end;
+    }
+    if (cursor < expanded.length) {
+      spans.add(TextSpan(text: expanded.substring(cursor)));
+    }
+    return spans;
   }
 }
