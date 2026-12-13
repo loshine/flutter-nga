@@ -208,17 +208,9 @@ List<GoRoute> buildRoutes() {
       path: Routes.TOPIC_PUBLISH,
       name: Routes.TOPIC_PUBLISH,
       pageBuilder: (context, state) {
-        final rawTid = state.uri.queryParameters["tid"];
-        final rawFid = state.uri.queryParameters["fid"];
-        final hasPidParam = state.uri.queryParameters.containsKey("pid");
-        final rawPid = state.uri.queryParameters["pid"];
-        final tid = int.tryParse(rawTid ?? "");
-        final fid = int.tryParse(rawFid ?? "");
-        // 明确传入（含空值）但无法解析为非负整数的 pid 标记为 -1，避免静默降级为主楼。
-        final parsedPid = !hasPidParam
-            ? null
-            : (int.tryParse(rawPid ?? "") ?? -1);
-        final pid = parsedPid != null && parsedPid < 0 ? -1 : parsedPid;
+        final tid = int.tryParse(state.uri.queryParameters["tid"] ?? "");
+        final fid = int.tryParse(state.uri.queryParameters["fid"] ?? "");
+        final pid = int.tryParse(state.uri.queryParameters["pid"] ?? "");
         final action = PostAction.tryParse(state.uri.queryParameters["action"]);
         final content = state.extra as String?;
         return _AdaptiveModalPage<Object?>(

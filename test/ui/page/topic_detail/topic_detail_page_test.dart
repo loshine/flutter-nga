@@ -616,7 +616,7 @@ void main() {
   );
 
   testWidgets(
-    'edit tick arriving during an in-flight refresh queues a follow-up refresh',
+    'edit tick arriving during an in-flight refresh triggers a follow-up refresh',
     (tester) async {
       final firstCompleter = Completer<TopicSinglePageState>();
       final secondCompleter = Completer<TopicSinglePageState>();
@@ -861,7 +861,7 @@ void main() {
   );
 
   testWidgets(
-    'published tick arriving during an in-flight silent edit refresh on last page queues a follow-up refresh',
+    'published tick arriving during an in-flight silent edit refresh on last page triggers a follow-up refresh',
     (tester) async {
       final firstCompleter = Completer<TopicSinglePageState>();
       final secondCompleter = Completer<TopicSinglePageState>();
@@ -925,6 +925,7 @@ void main() {
         _cachedPageState(maxPage: 1, maxFloor: 6, content: '补刷后包含新回复'),
       );
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('补刷后包含新回复', findRichText: true),

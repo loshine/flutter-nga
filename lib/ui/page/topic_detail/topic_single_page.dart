@@ -40,8 +40,6 @@ class TopicSinglePage extends HookConsumerWidget {
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
     final cachedReplyList = useRef<List<Reply>?>(null);
-    final refreshing = useRef(false);
-    final pendingFinishEasyRefresh = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
@@ -55,65 +53,26 @@ class TopicSinglePage extends HookConsumerWidget {
     }
 
     Future<void> reloadData({required bool fromEasyRefresh}) async {
-      if (fromEasyRefresh) pendingFinishEasyRefresh.value = true;
-      if (refreshing.value) return;
-      refreshing.value = true;
       final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
       try {
-        while (true) {
-          final startEditVersion = ref.read(topicReplyEditedTickProvider(tid));
-          final startPublishedVersion = ref.read(
-            topicReplyPublishedTickProvider(tid),
-          );
-          bool hasPendingUpdate() {
-            if (ref.read(topicReplyEditedTickProvider(tid)) >
-                startEditVersion) {
-              return true;
-            }
-            if (ref.read(topicReplyPublishedTickProvider(tid)) >
-                startPublishedVersion) {
-              final detail = ref.read(topicDetailProvider(detailProviderKey));
-              return page == detail.currentPage &&
-                  detail.currentPage >= detail.maxPage;
-            }
-            return false;
-          }
+        final next = await notifier.refresh();
+        if (!context.mounted) return;
 
-          try {
-            final next = await notifier.refresh();
-            if (!context.mounted) return;
-
-            ref
-                .read(topicDetailProvider(detailProviderKey).notifier)
-                .syncFromPage(page, next);
-            loadStatus.succeed();
-            if (pendingFinishEasyRefresh.value) {
-              pendingFinishEasyRefresh.value = false;
-              refreshController.finishRefresh();
-            }
-          } catch (err) {
-            if (!context.mounted) return;
-            final hasNewerUpdate = hasPendingUpdate();
-            if (pendingFinishEasyRefresh.value) {
-              pendingFinishEasyRefresh.value = false;
-              refreshController.finishRefresh(
-                hasNewerUpdate ? IndicatorResult.success : IndicatorResult.fail,
-              );
-            }
-            if (hasNewerUpdate) continue;
-            final hasData = ref
-                .read(topicSinglePageProvider(providerKey))
-                .replyList
-                .isNotEmpty;
-            if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
-            break;
-          }
-          if (!hasPendingUpdate()) {
-            break;
-          }
+        ref
+            .read(topicDetailProvider(detailProviderKey).notifier)
+            .syncFromPage(page, next);
+        loadStatus.succeed();
+        if (fromEasyRefresh) refreshController.finishRefresh();
+      } catch (err) {
+        if (!context.mounted) return;
+        if (fromEasyRefresh) {
+          refreshController.finishRefresh(IndicatorResult.fail);
         }
-      } finally {
-        refreshing.value = false;
+        final hasData = ref
+            .read(topicSinglePageProvider(providerKey))
+            .replyList
+            .isNotEmpty;
+        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       }
     }
 
@@ -121,8 +80,7 @@ class TopicSinglePage extends HookConsumerWidget {
       if (previous != null && next != previous) {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
         if (page == detail.currentPage &&
-            detail.currentPage >= detail.maxPage &&
-            !refreshing.value) {
+            detail.currentPage >= detail.maxPage) {
           refreshController.callRefreshImmediately();
         }
       }
@@ -131,7 +89,7 @@ class TopicSinglePage extends HookConsumerWidget {
     ref.listen<int>(topicReplyEditedTickProvider(tid), (previous, next) {
       if (previous != null && next != previous) {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
-        if (page == detail.currentPage && !refreshing.value) {
+        if (page == detail.currentPage) {
           // 编辑后静默原地刷新，保留当前阅读滚动位置，避免 EasyRefresh 跳回顶部。
           unawaited(reloadData(fromEasyRefresh: false));
         }

@@ -58,11 +58,7 @@ class PublishPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final effectiveAction = PostAction.resolve(action, tid: tid);
     final isModify = effectiveAction == PostAction.modify;
-    final hasInvalidTarget =
-        (pid != null && pid! < 0) ||
-        (effectiveAction != PostAction.newTopic && (tid == null || tid! <= 0));
     final needsPrepare =
-        !hasInvalidTarget &&
         content == null &&
         tid != null &&
         (effectiveAction == PostAction.quote ||
@@ -280,17 +276,11 @@ class PublishPage extends HookConsumerWidget {
     }
 
     final canSubmit =
-        !hasInvalidTarget &&
-        !submitting.value &&
-        !preparing.value &&
-        prepareError.value == null;
+        !submitting.value && !preparing.value && prepareError.value == null;
 
     Future<void> publish() async {
       // 实时读取 submitting/preparing，防止同一帧内连续触发两次提交绕过构建期快照。
-      if (hasInvalidTarget ||
-          submitting.value ||
-          preparing.value ||
-          prepareError.value != null) {
+      if (submitting.value || preparing.value || prepareError.value != null) {
         return;
       }
       final body = contentController.text;
@@ -409,18 +399,6 @@ class PublishPage extends HookConsumerWidget {
     }
 
     Widget buildEditorBody() {
-      if (hasInvalidTarget) {
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              '目标帖子参数无效，请返回重试',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: colorScheme.onSurfaceVariant),
-            ),
-          ),
-        );
-      }
       if (preparing.value) {
         return const Center(child: AppActivityIndicator());
       }
