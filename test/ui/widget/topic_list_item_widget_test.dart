@@ -24,15 +24,6 @@ const _anonymousReplier = '#anony_1234567890abcdef1234567890abcdef';
 const _samplePostDateSec = 1765400000;
 const _sampleLastPostSec = 1765548000;
 
-class _FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
-  _FixedInterfaceSettingsNotifier(this._initial);
-
-  final InterfaceSettingsState _initial;
-
-  @override
-  InterfaceSettingsState build() => _initial;
-}
-
 Future<void> _pumpTopicItem(
   WidgetTester tester, {
   TopicCardMetaLayout layout = TopicCardMetaLayout.defaultTwoLine,
@@ -51,7 +42,7 @@ Future<void> _pumpTopicItem(
       key: UniqueKey(),
       overrides: [
         interfaceSettingsProvider.overrideWith(
-          () => _FixedInterfaceSettingsNotifier(
+          () => FixedInterfaceSettingsNotifier(
             InterfaceSettingsState(
               topicCardMetaLayout: layout,
               titleSizeMultiple: titleScale,
@@ -569,8 +560,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 滚动到底部显示「帖子列表卡片」分组
-      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      // 滚动显示「帖子列表卡片」分组
+      await tester.scrollUntilVisible(find.text('元信息右侧'), 200);
       await tester.pumpAndSettle();
 
       expect(find.text('元信息左侧'), findsOneWidget);
@@ -579,9 +570,11 @@ void main() {
       expect(find.text('恢复默认布局'), findsNothing);
 
       // 切换到三行
+      await tester.ensureVisible(find.text('三行'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('三行'));
       await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.scrollUntilVisible(find.text('恢复默认布局'), 120);
       await tester.pumpAndSettle();
 
       expect(find.text('第 2 行左侧'), findsOneWidget);
@@ -589,6 +582,8 @@ void main() {
       expect(find.text('恢复默认布局'), findsOneWidget);
 
       // 打开「第 3 行左侧」编辑器（初始为 [最新回复人]），依次添加发帖时间、回复数至 3 个上限
+      await tester.ensureVisible(find.text('第 3 行左侧'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('第 3 行左侧'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ActionChip, '发帖时间'));
@@ -615,7 +610,11 @@ void main() {
       expect(find.text('发帖时间 · 最新回复人'), findsOneWidget);
 
       // 点击恢复默认布局回到两行
+      await tester.ensureVisible(find.text('恢复默认布局'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('恢复默认布局'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('元信息左侧'), -120);
       await tester.pumpAndSettle();
       expect(find.text('元信息左侧'), findsOneWidget);
       expect(find.text('恢复默认布局'), findsNothing);

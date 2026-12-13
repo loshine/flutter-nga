@@ -14,6 +14,7 @@ import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/time_display.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -59,9 +60,14 @@ class TopicListItemWidget extends ConsumerWidget {
       return _buildCollapsedCard(context, colorScheme);
     }
 
-    final (titleSizeMultiple, lineHeight, metaLayout) = ref.watch(
+    final (titleSizeMultiple, lineHeight, metaLayout, timeConfig) = ref.watch(
       interfaceSettingsProvider.select(
-        (s) => (s.titleSizeMultiple, s.lineHeight, s.topicCardMetaLayout),
+        (s) => (
+          s.titleSizeMultiple,
+          s.lineHeight,
+          s.topicCardMetaLayout,
+          s.timeDisplayConfig,
+        ),
       ),
     );
     final textTheme = theme.textTheme;
@@ -82,6 +88,7 @@ class TopicListItemWidget extends ConsumerWidget {
         titleSizeMultiple: titleSizeMultiple,
         lineHeight: lineHeight,
         metaLayout: metaLayout,
+        timeConfig: timeConfig,
         colorScheme: colorScheme,
         textTheme: textTheme,
         isRead: isRead,
@@ -141,6 +148,7 @@ class TopicListItemWidget extends ConsumerWidget {
                         TopicMetaRows(
                           topic: topic,
                           layout: metaLayout,
+                          timeConfig: timeConfig,
                           colorScheme: colorScheme,
                           textTheme: textTheme,
                           blockMode: blockMode,
@@ -203,6 +211,7 @@ class TopicListItemWidget extends ConsumerWidget {
     required double titleSizeMultiple,
     required CustomLineHeight lineHeight,
     required TopicCardMetaLayout metaLayout,
+    required TimeDisplayConfig timeConfig,
     required ColorScheme colorScheme,
     required TextTheme textTheme,
     required bool isRead,
@@ -278,6 +287,7 @@ class TopicListItemWidget extends ConsumerWidget {
               TopicMetaRows(
                 topic: topic,
                 layout: metaLayout,
+                timeConfig: timeConfig,
                 colorScheme: colorScheme,
                 textTheme: textTheme,
                 isApple: true,

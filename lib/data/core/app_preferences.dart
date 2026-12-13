@@ -23,6 +23,11 @@ abstract final class PrefsKeys {
   static const uiTitleSizeMultiple = 'ui_titleSizeMultiple';
   static const uiLineHeight = 'ui_lineHeight';
   static const uiTopicCardMetaLayout = 'ui_topicCardMetaLayout';
+  static const uiSwipePageTurnEnabled = 'ui_swipePageTurnEnabled';
+  static const uiReplyBottomActionsEnabled = 'ui_replyBottomActionsEnabled';
+  static const uiTimeDisplayMode = 'ui_timeDisplayMode';
+  static const uiTimeDisplayPattern = 'ui_timeDisplayPattern';
+  static const uiTimeShowCurrentYear = 'ui_timeShowCurrentYear';
 
   // BlocklistSettingsNotifier
   static const blocklistClientBlockEnabled = 'blocklist_clientBlockEnabled';
@@ -42,6 +47,11 @@ abstract final class PrefsKeys {
     uiTitleSizeMultiple,
     uiLineHeight,
     uiTopicCardMetaLayout,
+    uiSwipePageTurnEnabled,
+    uiReplyBottomActionsEnabled,
+    uiTimeDisplayMode,
+    uiTimeDisplayPattern,
+    uiTimeShowCurrentYear,
     blocklistClientBlockEnabled,
     blocklistListBlockEnabled,
     blocklistDetailsBlockEnabled,

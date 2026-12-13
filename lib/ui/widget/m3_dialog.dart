@@ -3,6 +3,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
@@ -120,6 +121,156 @@ Future<T?> showM3SelectionSheet<T>({
       ),
     ),
   );
+}
+
+/// 配合 [showM3SelectionSheet] 使用的单选面板骨架：含自适应标题、可滚动选项列表与关闭按钮。
+class M3SelectionSheet extends StatelessWidget {
+  const M3SelectionSheet({
+    super.key,
+    required this.title,
+    required this.children,
+    this.closeLabel = '关闭',
+  });
+
+  final String title;
+  final List<Widget> children;
+  final String closeLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(
+              title,
+              textAlign: isApple ? TextAlign.center : TextAlign.start,
+              style: (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
+                  ?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: isApple ? FontWeight.w600 : null,
+                  ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: children),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(closeLabel),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// [M3SelectionSheet] 中的标准单选项：支持可选副标题与 Apple / Material You 选中高亮。
+class M3SelectionOptionTile extends StatelessWidget {
+  const M3SelectionOptionTile({
+    super.key,
+    required this.title,
+    this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Material(
+        color: selected
+            ? (isApple
+                  ? colorScheme.primary.withValues(alpha: 0.12)
+                  : colorScheme.secondaryContainer)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(Dimen.radiusM),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: textTheme.bodyLarge?.copyWith(
+                          fontSize: isApple ? 15 : null,
+                          fontWeight: isApple && selected
+                              ? FontWeight.w600
+                              : null,
+                          color: selected
+                              ? (isApple
+                                    ? colorScheme.primary
+                                    : colorScheme.onSecondaryContainer)
+                              : colorScheme.onSurface,
+                        ),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: selected && !isApple
+                                ? colorScheme.onSecondaryContainer.withValues(
+                                    alpha: 0.8,
+                                  )
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (selected)
+                  Icon(
+                    AppIcons.check(context),
+                    size: isApple ? 18 : 24,
+                    color: isApple
+                        ? colorScheme.primary
+                        : colorScheme.onSecondaryContainer,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 平台自适应基础 Dialog：Material You 使用 M3 圆角卡片，Apple 风格使用 Liquid Glass 弹窗。

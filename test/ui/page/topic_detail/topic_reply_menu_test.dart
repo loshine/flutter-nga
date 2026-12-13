@@ -8,10 +8,15 @@ import 'package:toastification/toastification.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
+import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/time_display.dart';
+
+import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
   final added = <String>[];
@@ -54,6 +59,8 @@ class _Harness {
     int lou = 3,
     int? currentLoginUid,
     Reply? commentSource,
+    bool replyBottomActionsEnabled = true,
+    TimeDisplayConfig timeDisplayConfig = TimeDisplayConfig.defaults,
   }) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
@@ -120,6 +127,14 @@ class _Harness {
         overrides: [
           blocklistSettingsProvider.overrideWith(() => notifier),
           currentLoginUidProvider.overrideWith((_) async => currentLoginUid),
+          interfaceSettingsProvider.overrideWith(
+            () => FixedInterfaceSettingsNotifier(
+              InterfaceSettingsState(
+                replyBottomActionsEnabled: replyBottomActionsEnabled,
+                timeDisplayConfig: timeDisplayConfig,
+              ),
+            ),
+          ),
         ],
         child: ToastificationWrapper(
           child: MaterialApp.router(routerConfig: router),
@@ -152,7 +167,7 @@ void main() {
     await h.pump();
     final size = tester.getSize(
       find.ancestor(
-        of: find.byIcon(Icons.more_vert),
+        of: find.byIcon(Icons.more_horiz),
         matching: find.byType(IconButton),
       ),
     );
@@ -404,16 +419,49 @@ void main() {
   });
 
   group('selectable content keeps tap gestures', () {
-    testWidgets('long press shows the selection toolbar', (tester) async {
-      final h = _Harness(tester);
-      await h.pump(content: '一段可以选择复制的正文内容');
-      expect(find.byType(SelectionArea), findsOneWidget);
+    testWidgets(
+      'long press shows the selection toolbar with 引用回复 and opens publish page',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(
+          content: '一段可以选择复制的正文内容',
+          tid: 88,
+          fid: -7,
+          pid: 456,
+          lou: 3,
+        );
+        expect(find.byType(SelectionArea), findsOneWidget);
 
-      await tester.longPress(find.textContaining('一段可以选择', findRichText: true));
-      await tester.pumpAndSettle();
-      expect(find.text('Copy'), findsOneWidget);
-      await h.cleanUp();
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+        await tester.longPress(
+          find.textContaining('一段可以选择', findRichText: true),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Copy'), findsOneWidget);
+        expect(find.text('引用回复'), findsOneWidget);
+
+        await tester.tap(find.text('引用回复'));
+        await tester.pumpAndSettle();
+
+        expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
+        expect(h.lastRoute?.queryParameters, {
+          'action': 'quote',
+          'tid': '88',
+          'fid': '-7',
+          'pid': '456',
+        });
+        final extra = h.lastExtra as String?;
+        expect(extra, isNotNull);
+        expect(
+          extra,
+          startsWith(
+            '[quote][pid=456,88,1]Reply[/pid] [b]Post by [uid=123]测试用户[/uid] (2026-07-26 12:00):[/b]\n\n',
+          ),
+        );
+        expect(extra, endsWith('[/quote]\n'));
+        await h.cleanUp();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
 
     testWidgets('links still navigate', (tester) async {
       final h = _Harness(tester);
@@ -450,5 +498,126 @@ void main() {
       expect(find.textContaining('点击收起'), findsOneWidget);
       await h.cleanUp();
     });
+  });
+
+  group('floor bottom actions and classic layout toggle', () {
+    testWidgets(
+      'default layout puts postDate in header and consolidates reply/more in bottom bar',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(tid: 88, fid: -7, pid: 456, lou: 3);
+
+        final expectedDate = formatReplyPostDate(
+          fallbackText: '2026-07-26 12:00',
+        );
+        final nameY = tester.getCenter(find.byType(UsernameText)).dy;
+        final dateY = tester.getCenter(find.text(expectedDate)).dy;
+        final likeY = tester.getCenter(find.byTooltip('点赞')).dy;
+        final moreY = tester.getCenter(find.byTooltip('楼层操作')).dy;
+        expect((dateY - nameY).abs(), lessThan(6));
+        expect(likeY, greaterThan(dateY));
+        expect((moreY - likeY).abs(), lessThan(6));
+
+        // 顶部不再重复显示菜单按钮，全楼仅底栏一个「楼层操作」。
+        expect(find.byTooltip('楼层操作'), findsOneWidget);
+        expect(find.byIcon(Icons.more_vert), findsNothing);
+        expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+        expect(find.byTooltip('回复此楼'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('回复此楼'));
+        await tester.pumpAndSettle();
+        expect(h.lastRoute?.path, Routes.TOPIC_PUBLISH);
+        expect(h.lastRoute?.queryParameters, {
+          'action': 'reply',
+          'tid': '88',
+          'fid': '-7',
+          'pid': '456',
+        });
+        await h.cleanUp();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets('classic layout restores top menu button and bottom postDate', (
+      tester,
+    ) async {
+      final h = _Harness(tester);
+      await h.pump(replyBottomActionsEnabled: false);
+
+      final expectedDate = formatReplyPostDate(
+        fallbackText: '2026-07-26 12:00',
+      );
+      final nameY = tester.getCenter(find.byType(UsernameText)).dy;
+      final likeY = tester.getCenter(find.byTooltip('点赞')).dy;
+      final dateY = tester.getCenter(find.text(expectedDate)).dy;
+      final moreY = tester.getCenter(find.byTooltip('楼层操作')).dy;
+      expect((dateY - likeY).abs(), lessThan(6));
+      expect((moreY - nameY).abs(), lessThan(8));
+      expect(find.byIcon(Icons.more_vert), findsOneWidget);
+      expect(find.byIcon(Icons.more_horiz), findsNothing);
+      expect(find.byTooltip('回复此楼'), findsNothing);
+      await h.cleanUp();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('reply postDate respects timeDisplayConfig settings', (
+      tester,
+    ) async {
+      final h = _Harness(tester);
+      await h.pump(
+        timeDisplayConfig: const TimeDisplayConfig(
+          mode: TimeDisplayMode.absolute,
+          pattern: TimeDisplayPattern.dateTimeSlash,
+          showCurrentYear: true,
+        ),
+      );
+      expect(find.text('2026/07/26 12:00'), findsOneWidget);
+      await h.cleanUp();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    test(
+      'buildPartialQuoteUbb formats reply, main floor, and anonymous author',
+      () {
+        final replyQuote = buildPartialQuoteUbb(
+          selectedText: '  选中片段  ',
+          tid: 100,
+          pid: 200,
+          isMainFloor: false,
+          uid: 300,
+          username: '导游',
+          postDate: '2026-12-13 21:45',
+        );
+        expect(
+          replyQuote,
+          '[quote][pid=200,100,1]Reply[/pid] [b]Post by [uid=300]导游[/uid] (2026-12-13 21:45):[/b]\n\n选中片段[/quote]\n',
+        );
+        expect(NgaContentParser.parse(replyQuote), contains('<nga_quote'));
+
+        final mainQuote = buildPartialQuoteUbb(
+          selectedText: '主楼节选',
+          tid: 100,
+          pid: 0,
+          isMainFloor: true,
+          uid: 300,
+          username: '楼主',
+          postDate: '2026-12-13 21:45',
+        );
+        expect(
+          mainQuote,
+          '[quote][tid=100]Topic[/tid] [b]Post by [uid=300]楼主[/uid] (2026-12-13 21:45):[/b]\n\n主楼节选[/quote]\n',
+        );
+
+        final anonyQuote = buildPartialQuoteUbb(
+          selectedText: '匿名片段',
+          tid: 100,
+          pid: 201,
+          isMainFloor: false,
+          uid: -1,
+          username: '#anony_0123456789abcdef0123456789abcdef',
+          postDate: '2026-12-13 21:45',
+        );
+        expect(anonyQuote, isNot(contains('[uid=')));
+        expect(anonyQuote, isNot(contains('#anony_')));
+      },
+    );
   });
 }

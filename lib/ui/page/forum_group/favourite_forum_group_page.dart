@@ -66,13 +66,11 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                   math.max(baseHorizontal, mediaPadding.right),
                   mediaPadding.bottom + (context.isAppleStyle ? 16 : 88),
                 ),
-                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: useAppleCards
-                      ? 156
-                      : (isWide ? 136 : 120),
-                  mainAxisExtent: useAppleCards ? 104 : (isWide ? 112 : 108),
-                  crossAxisSpacing: useAppleCards ? 12 : 0,
-                  mainAxisSpacing: useAppleCards ? 12 : 0,
+                gridDelegate: buildForumGridDelegate(
+                  availableWidth: constraints.maxWidth,
+                  isWide: isWide,
+                  useAppleCards: useAppleCards,
+                  textScaler: MediaQuery.textScalerOf(context),
                 ),
                 itemCount: forums.length,
                 itemBuilder: (_, index) => ForumGridItemWidget(

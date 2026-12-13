@@ -44,7 +44,7 @@ class CustomTimeMessages implements LookupMessages {
   String aboutAYear(int year) => '1年';
 
   @override
-  String years(int years) => 'years年';
+  String years(int years) => '$years年';
 
   @override
   String wordSeparator() => '';

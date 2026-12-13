@@ -6,6 +6,7 @@ import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -19,6 +20,7 @@ import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/time_display.dart';
 
 class ReplyDetailDialog extends HookConsumerWidget {
   final int? pid;
@@ -174,17 +176,17 @@ class ReplyDetailDialog extends HookConsumerWidget {
   }
 }
 
-class _ReplyWidget extends StatefulWidget {
+class _ReplyWidget extends ConsumerStatefulWidget {
   final Reply reply;
   final User user;
 
   const _ReplyWidget({required this.reply, required this.user});
 
   @override
-  _ReplyWidgetState createState() => _ReplyWidgetState();
+  ConsumerState<_ReplyWidget> createState() => _ReplyWidgetState();
 }
 
-class _ReplyWidgetState extends State<_ReplyWidget> {
+class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
   bool _reacting = false;
 
   @override
@@ -192,6 +194,14 @@ class _ReplyWidgetState extends State<_ReplyWidget> {
     final colorScheme = Theme.of(context).colorScheme;
     final isApple = context.isAppleStyle;
     final isMac = context.isMacDesktopAppleStyle;
+    final timeConfig = ref.watch(
+      interfaceSettingsProvider.select((s) => s.timeDisplayConfig),
+    );
+    final postDateText = formatReplyPostDate(
+      timestampSeconds: widget.reply.postDateTimestamp,
+      fallbackText: widget.reply.postDate,
+      config: timeConfig,
+    );
     final thumbBg = colorScheme.surfaceContainerHigh;
     final thumbFgActive = colorScheme.primary;
     final thumbFgInactive = colorScheme.onSurfaceVariant;
@@ -330,7 +340,7 @@ class _ReplyWidgetState extends State<_ReplyWidget> {
               ),
               const Spacer(),
               Text(
-                widget.reply.postDate ?? "",
+                postDateText,
                 style: TextStyle(
                   fontSize: Dimen.bodySmall,
                   color: Theme.of(context).textTheme.bodyMedium?.color,

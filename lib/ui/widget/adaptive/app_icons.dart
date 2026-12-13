@@ -160,6 +160,24 @@ abstract final class AppIcons {
       ? CupertinoIcons.chat_bubble
       : Icons.chat_bubble_outline;
 
+  static IconData thumbUp(BuildContext context, {bool filled = false}) {
+    if (context.isAppleStyle) {
+      return filled
+          ? CupertinoIcons.hand_thumbsup_fill
+          : CupertinoIcons.hand_thumbsup;
+    }
+    return filled ? Icons.thumb_up : Icons.thumb_up_outlined;
+  }
+
+  static IconData thumbDown(BuildContext context, {bool filled = false}) {
+    if (context.isAppleStyle) {
+      return filled
+          ? CupertinoIcons.hand_thumbsdown_fill
+          : CupertinoIcons.hand_thumbsdown;
+    }
+    return filled ? Icons.thumb_down : Icons.thumb_down_outlined;
+  }
+
   static IconData autoBrightness(BuildContext context) => context.isAppleStyle
       ? CupertinoIcons.circle_lefthalf_fill
       : Icons.brightness_auto;
