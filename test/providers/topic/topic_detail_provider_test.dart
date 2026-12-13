@@ -31,8 +31,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [topicRepositoryProvider.overrideWithValue(repository)],
     );
-    const key = (tid: 9);
-    final provider = topicDetailProvider(key);
+    final provider = topicFavouriteProvider(9);
     final subscription = container.listen(provider, (_, _) {});
     addTearDown(() {
       subscription.close();
@@ -54,8 +53,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [topicRepositoryProvider.overrideWithValue(repository)],
     );
-    const key = (tid: 9);
-    final provider = topicDetailProvider(key);
+    final provider = topicFavouriteProvider(9);
     final subscription = container.listen(provider, (_, _) {});
     addTearDown(() {
       subscription.close();
@@ -71,8 +69,8 @@ void main() {
 
   test('different topics keep independent detail state', () {
     final container = ProviderContainer();
-    const topicAKey = (tid: 1);
-    const topicBKey = (tid: 2);
+    const topicAKey = (tid: 1, authorid: null);
+    const topicBKey = (tid: 2, authorid: null);
     final topicA = topicDetailProvider(topicAKey);
     final topicB = topicDetailProvider(topicBKey);
     final topicASubscription = container.listen(topicA, (_, _) {});
@@ -98,9 +96,49 @@ void main() {
     expect(topicBState.subject, isNull);
   });
 
+  test('same topic isolates full view and author-filtered view pagination', () {
+    final container = ProviderContainer();
+    const fullKey = (tid: 1, authorid: null);
+    const authorKey = (tid: 1, authorid: 999);
+    final fullProvider = topicDetailProvider(fullKey);
+    final authorProvider = topicDetailProvider(authorKey);
+    final fullSub = container.listen(fullProvider, (_, _) {});
+    final authorSub = container.listen(authorProvider, (_, _) {});
+    addTearDown(() {
+      fullSub.close();
+      authorSub.close();
+      container.dispose();
+    });
+
+    container
+        .read(fullProvider.notifier)
+        .updateMetadata(
+          maxPage: 50,
+          maxFloor: 1000,
+          topic: const Topic(tid: 1, subject: '全帖标题'),
+        );
+    container.read(fullProvider.notifier).setCurrentPage(10);
+
+    // 只看他从第 1 页开始，不继承全帖第 10/50 页
+    expect(container.read(authorProvider).currentPage, 1);
+    expect(container.read(authorProvider).maxPage, 1);
+
+    // 只看他更新分页不覆盖全帖状态
+    container
+        .read(authorProvider.notifier)
+        .updateMetadata(
+          maxPage: 2,
+          maxFloor: 25,
+          topic: const Topic(tid: 1, subject: '全帖标题'),
+        );
+    expect(container.read(authorProvider).maxPage, 2);
+    expect(container.read(fullProvider).currentPage, 10);
+    expect(container.read(fullProvider).maxPage, 50);
+  });
+
   test('metadata update clamps the current page atomically', () {
     final container = ProviderContainer();
-    const key = (tid: 1);
+    const key = (tid: 1, authorid: null);
     final provider = topicDetailProvider(key);
     final subscription = container.listen(provider, (_, _) {});
     addTearDown(() {
@@ -131,7 +169,7 @@ void main() {
   test('detail state resets after its last listener is removed', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    const key = (tid: 1);
+    const key = (tid: 1, authorid: null);
     final provider = topicDetailProvider(key);
     final subscription = container.listen(provider, (_, _) {});
 
@@ -153,32 +191,23 @@ void main() {
     expect(state.subject, isNull);
   });
 
-  test('notifyReplyPublished only ticks when on the latest page', () {
+  test('topicReplyPublishedTickProvider broadcasts per tid without coupling to authorid', () {
     final container = ProviderContainer();
-    const key = (tid: 42);
-    final provider = topicDetailProvider(key);
-    final subscription = container.listen(provider, (_, _) {});
+    final tickA = topicReplyPublishedTickProvider(42);
+    final tickB = topicReplyPublishedTickProvider(99);
+    final subA = container.listen(tickA, (_, _) {});
+    final subB = container.listen(tickB, (_, _) {});
     addTearDown(() {
-      subscription.close();
+      subA.close();
+      subB.close();
       container.dispose();
     });
 
-    final notifier = container.read(provider.notifier);
-    notifier.updateMetadata(maxPage: 3, maxFloor: 50, topic: null);
-
-    // 不在最后一页时不触发刷新
-    notifier.setCurrentPage(1);
-    notifier.notifyReplyPublished();
-    expect(container.read(provider).latestPageRefreshTick, 0);
-
-    notifier.setCurrentPage(2);
-    notifier.notifyReplyPublished();
-    expect(container.read(provider).latestPageRefreshTick, 0);
-
-    // 处于最后一页时递增刷新信号
-    notifier.setCurrentPage(3);
-    notifier.notifyReplyPublished();
-    expect(container.read(provider).latestPageRefreshTick, 1);
+    expect(container.read(tickA), 0);
+    expect(container.read(tickB), 0);
+    container.read(tickA.notifier).notifyPublished();
+    expect(container.read(tickA), 1);
+    expect(container.read(tickB), 0);
   });
 
   test('markKnownFavourited initializes unknown state without overriding manual toggle', () async {
@@ -186,8 +215,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [topicRepositoryProvider.overrideWithValue(repository)],
     );
-    const key = (tid: 88);
-    final provider = topicDetailProvider(key);
+    final provider = topicFavouriteProvider(88);
     final subscription = container.listen(provider, (_, _) {});
     addTearDown(() {
       subscription.close();
@@ -215,9 +243,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [topicRepositoryProvider.overrideWithValue(repository)],
       );
-      const key = (tid: 88);
-      final detailProvider = topicDetailProvider(key);
-      final detailSub = container.listen(detailProvider, (_, _) {});
+      final favouriteProvider = topicFavouriteProvider(88);
+      final detailSub = container.listen(favouriteProvider, (_, _) {});
       final listSub = container.listen(favouriteTopicListProvider, (_, _) {});
       addTearDown(() {
         detailSub.close();
@@ -234,7 +261,7 @@ void main() {
         ],
       );
 
-      final notifier = container.read(detailProvider.notifier);
+      final notifier = container.read(favouriteProvider.notifier);
       notifier.markKnownFavourited();
       await notifier.toggleFavourite();
 

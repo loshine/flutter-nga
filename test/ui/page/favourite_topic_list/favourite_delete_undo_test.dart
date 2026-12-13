@@ -46,10 +46,12 @@ class _FakeRepository implements TopicRepository {
   Completer<void>? deleteGate;
   final events = <String>[];
 
+  int rows = 3;
+
   @override
   Future<TopicListData> getFavouriteTopicList(int page) async {
     events.add('list $page');
-    return _data(pages[page] ?? const []);
+    return _data(pages[page] ?? const [], rows: rows);
   }
 
   @override
@@ -295,6 +297,46 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         await settleFrames(tester);
         expect(repository.deletes, ['1@1', '2@1']);
+      },
+    );
+
+    testWidgets(
+      'reaches the final page when total rows span 3 pages at 35 topics per page',
+      (tester) async {
+        final repository = _FakeRepository()
+          ..rows = 80
+          ..pages[1] = [for (var i = 1; i <= 35; i++) _topic(i, page: 1)]
+          ..pages[2] = [for (var i = 36; i <= 70; i++) _topic(i, page: 2)]
+          ..pages[3] = [for (var i = 71; i <= 80; i++) _topic(i, page: 3)];
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+            child: const ToastificationWrapper(
+              child: MaterialApp(home: FavouriteTopicListPage()),
+            ),
+          ),
+        );
+        await settleFrames(tester);
+        expect(repository.events, ['list 1']);
+
+        // 上拉触发第 2 页加载，不应提前返回 noMore
+        Future<void> scrollToBottomAndLoad() async {
+          final scrollable = find.byType(Scrollable).first;
+          for (var i = 0; i < 6; i++) {
+            await tester.drag(scrollable, const Offset(0, -1500));
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          await tester.drag(scrollable, const Offset(0, -300));
+          await settleFrames(tester, frames: 20);
+        }
+
+        await scrollToBottomAndLoad();
+        expect(repository.events, contains('list 2'));
+
+        // 继续上拉应能顺利加载第 3 页（末页）
+        await scrollToBottomAndLoad();
+        expect(repository.events, contains('list 3'));
       },
     );
   });

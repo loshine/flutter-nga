@@ -68,6 +68,9 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
   /// 是否为楼主发的楼层，用户名旁显示「楼主」标记
   final bool isTopicAuthor;
 
+  /// 当前帖子详情页的作者筛选条件（非 null 表示正在「只看他」视图中）
+  final int? filterAuthorId;
+
   const TopicReplyItemWidget({
     super.key,
     required this.reply,
@@ -80,6 +83,7 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
     this.blockMode,
     this.commentBlockModes,
     this.isTopicAuthor = false,
+    this.filterAuthorId,
   });
 
   @override
@@ -101,7 +105,9 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   List<ReplyMenuAction> get _actions => [
     ReplyMenuAction.quote,
     ReplyMenuAction.reply,
-    ReplyMenuAction.onlyAuthor,
+    if (widget.reply.authorId != null &&
+        widget.reply.authorId != widget.filterAuthorId)
+      ReplyMenuAction.onlyAuthor,
     ReplyMenuAction.copyContent,
     ReplyMenuAction.copyLink,
     if (!_isAnonymous) ...[ReplyMenuAction.viewUser, ReplyMenuAction.blockUser],
@@ -619,8 +625,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     );
     if (published == true && mounted && replyTid != null) {
       ref
-          .read(topicDetailProvider((tid: replyTid)).notifier)
-          .notifyReplyPublished();
+          .read(topicReplyPublishedTickProvider(replyTid).notifier)
+          .notifyPublished();
     }
   }
 
@@ -636,10 +642,20 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
             "[b]Reply to [pid=${widget.reply.pid},${widget.reply.tid},1]Reply[/pid] Post by [uid=${widget.user!.uid}]$displayName[/uid] (${widget.reply.postDate})[/b]";
         _openReplyEditor(replyContent);
       case ReplyMenuAction.onlyAuthor:
-        Routes.navigateTo(
-          context,
-          "${Routes.TOPIC_DETAIL}?tid=${widget.reply.tid}&fid=${widget.reply.fid}&authorid=${widget.reply.authorId}",
-        );
+        final tid = widget.reply.tid;
+        final targetAuthorId = widget.reply.authorId;
+        if (tid == null || targetAuthorId == null) return;
+        final topicSubject = ref
+            .read(
+              topicDetailProvider((tid: tid, authorid: widget.filterAuthorId)),
+            )
+            .displaySubject;
+        Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
+          'tid': '$tid',
+          if (widget.reply.fid != null) 'fid': '${widget.reply.fid}',
+          'authorid': '$targetAuthorId',
+          'subject': ?topicSubject,
+        });
       case ReplyMenuAction.copyContent:
         _copyContent();
       case ReplyMenuAction.copyLink:

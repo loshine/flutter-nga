@@ -8,7 +8,6 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
-import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_single_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
@@ -63,42 +62,30 @@ class TopicDetailPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final providerKey = (tid: tid!);
+    final providerKey = (tid: tid!, authorid: authorid);
     final state = ref.watch(topicDetailProvider(providerKey));
     final notifier = ref.read(topicDetailProvider(providerKey).notifier);
 
     usePostFrameEffect(() {
       if (initiallyFavourited) {
-        notifier.markKnownFavourited();
+        ref.read(topicFavouriteProvider(tid!).notifier).markKnownFavourited();
       }
-    }, [providerKey, initiallyFavourited]);
+    }, [tid, initiallyFavourited]);
 
     usePostFrameEffect(() {
-      final detail = ref.read(topicDetailProvider(providerKey));
-      if (detail.topic != null) return;
+      notifier.setFallbackSubject(subject);
+    }, [providerKey, subject]);
 
-      // 详情状态会随页面释放，正文缓存则可能在重进时跳过首次刷新。
-      final cached = ref.read(
-        topicSinglePageProvider((
-          tid: providerKey.tid,
-          page: detail.currentPage,
-          authorid: authorid,
-        )),
-      );
-      if (cached.replyList.isEmpty) return;
-      notifier.updateMetadata(
-        maxPage: cached.maxPage,
-        maxFloor: cached.maxFloor,
-        topic: cached.topic,
-      );
-    }, [providerKey, authorid]);
+    usePostFrameEffect(() {
+      notifier.restoreFromCachedPage();
+    }, [providerKey, state.currentPage]);
 
     final length = state.maxPage < 1 ? 1 : state.maxPage;
     final initialIndex = (state.currentPage - 1).clamp(0, length - 1);
     final tabController = useMaterialTabController(
       initialLength: length,
       initialIndex: initialIndex,
-      keys: [length],
+      keys: [providerKey, length],
     );
 
     // Only mount TopicSinglePage for pages the user has actually opened.
@@ -115,7 +102,7 @@ class TopicDetailPage extends HookConsumerWidget {
         visitedPages.value = valid;
       }
       return null;
-    }, [length]);
+    }, [providerKey, length]);
 
     useEffect(() {
       void listener() {
@@ -131,24 +118,38 @@ class TopicDetailPage extends HookConsumerWidget {
       return () => tabController.removeListener(listener);
     }, [tabController]);
 
+    final displaySubject = TopicDetailState.resolveDisplaySubject(
+      preferFallback: authorid != null,
+      routeSubject: subject ?? state.fallbackSubject,
+      stateSubject: state.subject,
+    );
+
+    void goToPage(int target) {
+      if (target < 0 || target >= tabController.length) return;
+      if (!visitedPages.value.contains(target)) {
+        visitedPages.value = {...visitedPages.value, target};
+      }
+      // 立即同步目标页码，避免 300ms 动画期间 maxPage 扩页重建 TabController 时弹回旧页。
+      notifier.setCurrentPage(target + 1);
+      tabController.animateTo(target);
+    }
+
     void jumpToFloor(int lou) {
       if (lou <= 0) return;
       final target = (lou / 20 - 1)
           .ceil()
           .clamp(0, tabController.length - 1)
           .toInt();
-      // Ensure the target page is built before animating to it.
-      if (!visitedPages.value.contains(target)) {
-        visitedPages.value = {...visitedPages.value, target};
-      }
-      tabController.animateTo(target);
+      goToPage(target);
     }
 
     final widgets = <Widget>[
       for (var i = 0; i < length; i++)
         if (visitedPages.value.contains(i))
           TopicSinglePage(
-            key: ValueKey('topic-$tid-page-${i + 1}'),
+            key: ValueKey(
+              'topic-$tid-author-${authorid ?? 'all'}-page-${i + 1}',
+            ),
             tid: tid!,
             page: i + 1,
             authorid: authorid,
@@ -158,18 +159,9 @@ class TopicDetailPage extends HookConsumerWidget {
           const SizedBox.shrink(),
     ];
 
-    void goToPage(int target) {
-      if (target < 0 || target >= tabController.length) return;
-      if (!visitedPages.value.contains(target)) {
-        visitedPages.value = {...visitedPages.value, target};
-      }
-      tabController.animateTo(target);
-    }
-
     final hasPrevious = state.currentPage > 1;
     final hasNext = state.currentPage < state.maxPage;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final favourited = state.favourite == FavouriteStatus.favourited;
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
 
@@ -178,24 +170,15 @@ class TopicDetailPage extends HookConsumerWidget {
         context,
         currentPage: state.currentPage,
         maxPage: state.maxPage,
-        maxFloor: state.maxFloor,
+        maxFloor: authorid == null ? state.maxFloor : null,
         pageSelectedCallback: (isPage, target) {
-          final index = isPage ? target - 1 : (target / 20 - 1).ceil();
-          goToPage(index.clamp(0, tabController.length - 1).toInt());
+          if (isPage) {
+            goToPage((target - 1).clamp(0, tabController.length - 1).toInt());
+          } else {
+            jumpToFloor(target);
+          }
         },
       );
-    }
-
-    void toggleFavourite() {
-      notifier
-          .toggleFavourite()
-          .then((message) {
-            AppHaptics.selectionChanged();
-            if (message != null) AppToast.success(message);
-          })
-          .catchError((e) {
-            AppToast.error(e);
-          });
     }
 
     Future<void> openReply() async {
@@ -205,7 +188,9 @@ class TopicDetailPage extends HookConsumerWidget {
         "${Routes.TOPIC_PUBLISH}?tid=$tid&fid=${fid ?? state.topic!.fid}",
       );
       if (published == true && context.mounted) {
-        notifier.notifyReplyPublished();
+        ref
+            .read(topicReplyPublishedTickProvider(tid!).notifier)
+            .notifyPublished();
       }
     }
 
@@ -275,9 +260,7 @@ class TopicDetailPage extends HookConsumerWidget {
           autofocus: true,
           child: AppScaffold(
             embedded: embedded,
-            title: Text(
-              code_utils.unescapeHtml(state.subject ?? subject ?? ""),
-            ),
+            title: Text(code_utils.unescapeHtml(displaySubject ?? "")),
             actions: [
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -331,14 +314,7 @@ class TopicDetailPage extends HookConsumerWidget {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: favourited ? '取消收藏' : '收藏',
-                icon: Icon(
-                  AppIcons.favorite(context, filled: favourited),
-                  color: favourited ? colorScheme.primary : null,
-                ),
-                onPressed: state.favouriteBusy ? null : toggleFavourite,
-              ),
+              _TopicFavouriteButton(tid: tid!, isMacDesktop: true),
               IconButton(
                 tooltip: '回复',
                 color: colorScheme.primary,
@@ -398,16 +374,7 @@ class TopicDetailPage extends HookConsumerWidget {
             onPressed: hasNext ? () => goToPage(tabController.index + 1) : null,
           ),
           const Spacer(flex: 1),
-          IconButton(
-            tooltip: favourited ? '取消收藏' : '收藏',
-            isSelected: favourited,
-            icon: Icon(AppIcons.favorite(context)),
-            selectedIcon: Icon(
-              AppIcons.favorite(context, filled: true),
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            onPressed: state.favouriteBusy ? null : toggleFavourite,
-          ),
+          _TopicFavouriteButton(tid: tid!, isMacDesktop: false),
           const SizedBox(width: 4),
           isApple
               ? IconButton(
@@ -427,7 +394,7 @@ class TopicDetailPage extends HookConsumerWidget {
 
     return AppScaffold(
       embedded: embedded,
-      title: Text(code_utils.unescapeHtml(state.subject ?? subject ?? "")),
+      title: Text(code_utils.unescapeHtml(displaySubject ?? "")),
       actions: [
         moreActionWidget,
         if (embedded && onClose != null)
@@ -488,5 +455,55 @@ class TopicDetailPage extends HookConsumerWidget {
           if (!opened) AppToast.error('无法打开浏览器');
         }, onError: (Object e) => AppToast.error('无法打开浏览器'));
     }
+  }
+}
+
+/// 独立订阅 [topicFavouriteProvider] 的收藏按钮，避免点击收藏触发整页重建。
+class _TopicFavouriteButton extends ConsumerWidget {
+  const _TopicFavouriteButton({required this.tid, required this.isMacDesktop});
+
+  final int tid;
+  final bool isMacDesktop;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final favouriteState = ref.watch(topicFavouriteProvider(tid));
+    final favourited = favouriteState.favourite == FavouriteStatus.favourited;
+    final primaryColor = Theme.of(context).colorScheme.primary;
+
+    void onPressed() {
+      ref
+          .read(topicFavouriteProvider(tid).notifier)
+          .toggleFavourite()
+          .then((message) {
+            AppHaptics.selectionChanged();
+            if (message != null) AppToast.success(message);
+          })
+          .catchError((e) {
+            AppToast.error(e);
+          });
+    }
+
+    if (isMacDesktop) {
+      return IconButton(
+        tooltip: favourited ? '取消收藏' : '收藏',
+        icon: Icon(
+          AppIcons.favorite(context, filled: favourited),
+          color: favourited ? primaryColor : null,
+        ),
+        onPressed: favouriteState.favouriteBusy ? null : onPressed,
+      );
+    }
+
+    return IconButton(
+      tooltip: favourited ? '取消收藏' : '收藏',
+      isSelected: favourited,
+      icon: Icon(AppIcons.favorite(context)),
+      selectedIcon: Icon(
+        AppIcons.favorite(context, filled: true),
+        color: primaryColor,
+      ),
+      onPressed: favouriteState.favouriteBusy ? null : onPressed,
+    );
   }
 }

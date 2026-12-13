@@ -3,55 +3,155 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
+import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 
-typedef TopicDetailKey = ({int tid});
+typedef TopicDetailKey = ({int tid, int? authorid});
 
 /// 帖子收藏状态。帖子详情接口不返回是否已收藏，进入页面时为 [unknown]。
 enum FavouriteStatus { unknown, favourited, notFavourited }
+
+class TopicFavouriteState {
+  final FavouriteStatus favourite;
+
+  /// 收藏 / 取消收藏请求进行中
+  final bool favouriteBusy;
+
+  const TopicFavouriteState({
+    this.favourite = FavouriteStatus.unknown,
+    this.favouriteBusy = false,
+  });
+
+  TopicFavouriteState copyWith({
+    FavouriteStatus? favourite,
+    bool? favouriteBusy,
+  }) {
+    return TopicFavouriteState(
+      favourite: favourite ?? this.favourite,
+      favouriteBusy: favouriteBusy ?? this.favouriteBusy,
+    );
+  }
+}
+
+/// 按 `tid` 共享的帖子收藏状态，确保全帖与「只看他」视图实时同步。
+class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
+  TopicFavouriteNotifier(this.tid);
+
+  final int tid;
+
+  @override
+  TopicFavouriteState build() => const TopicFavouriteState();
+
+  /// 从收藏列表等已知来源进入时，将初始未知状态标记为已收藏（不覆盖本页手动取消后的状态）。
+  void markKnownFavourited() {
+    if (state.favourite == FavouriteStatus.unknown) {
+      state = state.copyWith(favourite: FavouriteStatus.favourited);
+    }
+  }
+
+  /// 已收藏时取消收藏，否则（含状态未知）加入收藏，返回服务端提示。
+  ///
+  /// 请求进行中再次调用返回 null，不重复提交。
+  Future<String?> toggleFavourite() async {
+    if (state.favouriteBusy) return null;
+    final remove = state.favourite == FavouriteStatus.favourited;
+    state = state.copyWith(favouriteBusy: true);
+    try {
+      final repository = ref.read(topicRepositoryProvider);
+      // 网页版删除收藏也带列表页码（默认 1），详情页没有页码，按 1 提交。
+      final message = remove
+          ? await repository.deleteFavouriteTopic(tid, 1)
+          : await repository.addFavouriteTopic(tid);
+      if (!ref.mounted) return message;
+      state = state.copyWith(
+        favourite: remove
+            ? FavouriteStatus.notFavourited
+            : FavouriteStatus.favourited,
+        favouriteBusy: false,
+      );
+      if (remove) {
+        ref.read(favouriteTopicListProvider.notifier).removeConfirmedByTid(tid);
+      }
+      return message;
+    } catch (err) {
+      if (ref.mounted) state = state.copyWith(favouriteBusy: false);
+      rethrow;
+    }
+  }
+}
+
+final topicFavouriteProvider = NotifierProvider.autoDispose
+    .family<TopicFavouriteNotifier, TopicFavouriteState, int>(
+      TopicFavouriteNotifier.new,
+    );
+
+/// 按 `tid` 共享的回帖成功计数，供同一帖子的全帖与「只看他」视图直接监听。
+class TopicReplyPublishedNotifier extends Notifier<int> {
+  TopicReplyPublishedNotifier(int _);
+
+  @override
+  int build() => 0;
+
+  void notifyPublished() => state++;
+}
+
+final topicReplyPublishedTickProvider = NotifierProvider.autoDispose
+    .family<TopicReplyPublishedNotifier, int, int>(
+      TopicReplyPublishedNotifier.new,
+    );
 
 class TopicDetailState {
   final int currentPage;
   final int maxPage;
   final int maxFloor;
   final Topic? topic;
-  final FavouriteStatus favourite;
-
-  /// 收藏 / 取消收藏请求进行中
-  final bool favouriteBusy;
-
-  /// 回帖成功且处于最后一页时递增，通知当前页自动刷新
-  final int latestPageRefreshTick;
+  final String? fallbackSubject;
+  final bool preferFallbackSubject;
 
   const TopicDetailState({
     this.currentPage = 1,
     this.maxPage = 1,
     this.maxFloor = 1,
     this.topic,
-    this.favourite = FavouriteStatus.unknown,
-    this.favouriteBusy = false,
-    this.latestPageRefreshTick = 0,
+    this.fallbackSubject,
+    this.preferFallbackSubject = false,
   });
 
   String? get subject => topic?.subject;
+
+  /// 当前视图最终展示的帖子标题：只看他优先保留原帖路由标题，全帖优先使用接口标题。
+  String? get displaySubject => resolveDisplaySubject(
+    preferFallback: preferFallbackSubject,
+    routeSubject: fallbackSubject,
+    stateSubject: subject,
+  );
+
+  static String? resolveDisplaySubject({
+    required bool preferFallback,
+    required String? routeSubject,
+    required String? stateSubject,
+  }) {
+    return preferFallback
+        ? code_utils.firstNonBlank(routeSubject, stateSubject)
+        : code_utils.firstNonBlank(stateSubject, routeSubject);
+  }
 
   TopicDetailState copyWith({
     int? currentPage,
     int? maxPage,
     int? maxFloor,
     Topic? topic,
-    FavouriteStatus? favourite,
-    bool? favouriteBusy,
-    int? latestPageRefreshTick,
+    String? fallbackSubject,
+    bool? preferFallbackSubject,
   }) {
     return TopicDetailState(
       currentPage: currentPage ?? this.currentPage,
       maxPage: maxPage ?? this.maxPage,
       maxFloor: maxFloor ?? this.maxFloor,
       topic: topic ?? this.topic,
-      favourite: favourite ?? this.favourite,
-      favouriteBusy: favouriteBusy ?? this.favouriteBusy,
-      latestPageRefreshTick:
-          latestPageRefreshTick ?? this.latestPageRefreshTick,
+      fallbackSubject: fallbackSubject ?? this.fallbackSubject,
+      preferFallbackSubject:
+          preferFallbackSubject ?? this.preferFallbackSubject,
     );
   }
 }
@@ -62,7 +162,14 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
   final TopicDetailKey key;
 
   @override
-  TopicDetailState build() => const TopicDetailState();
+  TopicDetailState build() =>
+      TopicDetailState(preferFallbackSubject: key.authorid != null);
+
+  void setFallbackSubject(String? subject) {
+    final normalized = code_utils.firstNonBlank(subject, null);
+    if (normalized == null || normalized == state.fallbackSubject) return;
+    state = state.copyWith(fallbackSubject: normalized);
+  }
 
   void updateMetadata({
     required int maxPage,
@@ -84,61 +191,59 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     );
   }
 
+  /// 同步单页刷新结果到详情元数据；若越界回退到更小末页，收敛已缓存页的 `maxPage`。
+  void syncFromPage(int page, TopicSinglePageState pageState) {
+    if (pageState.replyList.isEmpty && pageState.maxPage < page) {
+      for (final cachedPage in {1, pageState.maxPage}) {
+        ref
+            .read(
+              topicSinglePageProvider((
+                tid: key.tid,
+                page: cachedPage,
+                authorid: key.authorid,
+              )).notifier,
+            )
+            .clampMaxPage(pageState.maxPage);
+      }
+    }
+    updateMetadata(
+      maxPage: pageState.maxPage,
+      maxFloor: pageState.maxFloor,
+      topic: pageState.topic,
+    );
+  }
+
+  /// 详情状态释放重进或切到已缓存页时，从当前页正文缓存恢复/合并分页元数据。
+  void restoreFromCachedPage() {
+    final cached = ref.read(
+      topicSinglePageProvider((
+        tid: key.tid,
+        page: state.currentPage,
+        authorid: key.authorid,
+      )),
+    );
+    if (cached.replyList.isEmpty) return;
+    if (state.topic == null || cached.maxPage > state.maxPage) {
+      updateMetadata(
+        maxPage: cached.maxPage > state.maxPage
+            ? cached.maxPage
+            : state.maxPage,
+        maxFloor: cached.maxFloor > state.maxFloor
+            ? cached.maxFloor
+            : state.maxFloor,
+        topic: state.topic ?? cached.topic,
+      );
+    }
+  }
+
   void setCurrentPage(int currentPage) {
     final maxPage = state.maxPage < 1 ? 1 : state.maxPage;
     var safeCurrentPage = currentPage < 1 ? 1 : currentPage;
     if (safeCurrentPage > maxPage) {
       safeCurrentPage = maxPage;
     }
+    if (state.currentPage == safeCurrentPage) return;
     state = state.copyWith(currentPage: safeCurrentPage);
-  }
-
-  /// 从收藏列表等已知来源进入时，将初始未知状态标记为已收藏（不覆盖本页手动取消后的状态）。
-  void markKnownFavourited() {
-    if (state.favourite == FavouriteStatus.unknown) {
-      state = state.copyWith(favourite: FavouriteStatus.favourited);
-    }
-  }
-
-  /// 回帖成功后调用：仅当当前正处于最后一页（最新一页）时触发该页自动刷新。
-  void notifyReplyPublished() {
-    if (state.currentPage >= state.maxPage) {
-      state = state.copyWith(
-        latestPageRefreshTick: state.latestPageRefreshTick + 1,
-      );
-    }
-  }
-
-  /// 已收藏时取消收藏，否则（含状态未知）加入收藏，返回服务端提示。
-  ///
-  /// 请求进行中再次调用返回 null，不重复提交。
-  Future<String?> toggleFavourite() async {
-    if (state.favouriteBusy) return null;
-    final remove = state.favourite == FavouriteStatus.favourited;
-    state = state.copyWith(favouriteBusy: true);
-    try {
-      final repository = ref.read(topicRepositoryProvider);
-      // 网页版删除收藏也带列表页码（默认 1），详情页没有页码，按 1 提交。
-      final message = remove
-          ? await repository.deleteFavouriteTopic(key.tid, 1)
-          : await repository.addFavouriteTopic(key.tid);
-      if (!ref.mounted) return message;
-      state = state.copyWith(
-        favourite: remove
-            ? FavouriteStatus.notFavourited
-            : FavouriteStatus.favourited,
-        favouriteBusy: false,
-      );
-      if (remove) {
-        ref
-            .read(favouriteTopicListProvider.notifier)
-            .removeConfirmedByTid(key.tid);
-      }
-      return message;
-    } catch (err) {
-      if (ref.mounted) state = state.copyWith(favouriteBusy: false);
-      rethrow;
-    }
   }
 }
 

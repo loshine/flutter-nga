@@ -20,6 +20,13 @@ bool isStringEmpty(String? content) {
   return content == null || content.isEmpty;
 }
 
+/// 返回 [primary] 与 [fallback] 中第一个非空白字符串；均为空白时返回 null。
+String? firstNonBlank(String? primary, String? fallback) {
+  if (primary != null && primary.trim().isNotEmpty) return primary;
+  if (fallback != null && fallback.trim().isNotEmpty) return fallback;
+  return null;
+}
+
 /// 格式化大小
 String formatSize(int size) {
   //如果字节数少于1024，则直接以B为单位，否则先除于1024，后3位因太少无意义

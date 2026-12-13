@@ -37,24 +37,20 @@ class TopicSinglePage extends HookConsumerWidget {
     final refreshController = useEasyRefreshController();
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
-    final detailProviderKey = (tid: tid);
+    final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
     final blockFilter = ref.watch(blockFilterProvider);
 
-    ref.listen<int>(
-      topicDetailProvider(detailProviderKey)
-          .select((s) => s.latestPageRefreshTick),
-      (previous, next) {
-        if (previous != null && next != previous) {
-          final detail = ref.read(topicDetailProvider(detailProviderKey));
-          if (page == detail.currentPage &&
-              detail.currentPage >= detail.maxPage) {
-            refreshController.callRefreshImmediately();
-          }
+    ref.listen<int>(topicReplyPublishedTickProvider(tid), (previous, next) {
+      if (previous != null && next != previous) {
+        final detail = ref.read(topicDetailProvider(detailProviderKey));
+        if (page == detail.currentPage &&
+            detail.currentPage >= detail.maxPage) {
+          refreshController.callRefreshImmediately();
         }
-      },
-    );
+      }
+    });
 
     Future<void> onRefresh() async {
       replyWidgetCache.value.clear();
@@ -65,11 +61,7 @@ class TopicSinglePage extends HookConsumerWidget {
 
         ref
             .read(topicDetailProvider(detailProviderKey).notifier)
-            .updateMetadata(
-              maxPage: next.maxPage,
-              maxFloor: next.maxFloor,
-              topic: next.topic,
-            );
+            .syncFromPage(page, next);
         loadStatus.succeed();
         refreshController.finishRefresh();
       } catch (err) {
@@ -133,36 +125,29 @@ class TopicSinglePage extends HookConsumerWidget {
               )
               .toList()
         : const <Reply>[];
-    if (hotReplies.isNotEmpty) {
-      // 楼主下方展示热点回复区块
-      return Column(
-        children: [
-          _buildReplyWidget(
-            context,
-            reply,
-            state,
-            blockFilter,
-            quoteBodyByPid,
-            replyWidgetCache,
-          ),
-          HotRepliesSection(
-            replies: hotReplies,
-            userList: state.userList,
-            onJumpToFloor: onJumpToFloor,
-            quoteBodyByPid: quoteBodyByPid,
-          ),
-        ],
-      );
-    } else {
-      return _buildReplyWidget(
-        context,
-        reply,
-        state,
-        blockFilter,
-        quoteBodyByPid,
-        replyWidgetCache,
-      );
+    final replyWidget = _buildReplyWidget(
+      context,
+      reply,
+      state,
+      blockFilter,
+      quoteBodyByPid,
+      replyWidgetCache,
+    );
+    if (hotReplies.isEmpty) {
+      return replyWidget;
     }
+    // 楼主下方展示热点回复区块
+    return Column(
+      children: [
+        replyWidget,
+        HotRepliesSection(
+          replies: hotReplies,
+          userList: state.userList,
+          onJumpToFloor: onJumpToFloor,
+          quoteBodyByPid: quoteBodyByPid,
+        ),
+      ],
+    );
   }
 
   /// 同页（含热评）楼层正文缓存，Reply to 补原文
@@ -256,6 +241,7 @@ class TopicSinglePage extends HookConsumerWidget {
         blockMode: blockMode,
         commentBlockModes: commentBlockModes,
         isTopicAuthor: _isTopicAuthor(state, reply),
+        filterAuthorId: authorid,
       );
       replyWidgetCache[uniqueId] = cached;
       return cached;

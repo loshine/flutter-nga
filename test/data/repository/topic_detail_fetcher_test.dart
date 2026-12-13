@@ -325,5 +325,64 @@ void main() {
         expect(adapter.requests[1].headers['Connection'], 'close');
       }
     });
+
+    test('passes authorid to HTML fallback and isolates strategy cache per authorid', () async {
+      const authorHtml = r'''
+<html>
+<head><title>搜索指定用户的发帖 NGA玩家社区</title>
+<script>
+var __CURRENT_FID=7,__CURRENT_TID=42,__CURRENT_PAGE=1,__CURRENT_PAGE_POSTS=1;
+var __PAGE = {0:'/read.php?tid=42&authorid=99',1:1,2:1,3:20};
+</script></head>
+<body>
+<script>
+commonui.userInfo.setAll({"99":{"uid":99,"username":"作者99"}});
+commonui.postArg.setDefault(7,0,42,1,0,"","",",","",null,0,5000,1700000000,1);
+</script>
+<table><tr id='post1strow10'><td id='postcontainer10'>
+<span id='postdate10'>2026-01-01 00:00</span><h3 id='postsubject10'></h3>
+<span id='postcontent10'>作者发言</span>
+</td></tr></table>
+<script>
+commonui.postArg.proc( 10, $('postcontainer10'),$('postsubject10'),$('postcontent10'),null,null,null,null, null,null,5001,0, null,'99',1700000000,'0,0,0','10', '','','','',null,0 );
+</script>
+</body></html>
+''';
+      final adapter = RecordingHttpClientAdapter((options) {
+        final uri = options.uri.toString();
+        if (uri.contains('authorid=99')) {
+          if (uri.contains('__output=') || uri.contains('lite=js')) {
+            return ResponseBody.fromString('{"data":{"truncated', 200);
+          }
+          return ResponseBody.fromBytes(gbk.encode(authorHtml), 200);
+        }
+        return ResponseBody.fromBytes(gbk.encode(_validOutput8Json()), 200);
+      });
+      final dio = _createDio(
+        adapter,
+        user: CacheUser('1', 'cid', 'tester', true),
+      );
+      final fetcher = TopicDetailFetcher(dio, resetConnection: (_) {});
+
+      final filtered = await fetcher.fetchTopicDetail(
+        tid: 42,
+        page: 1,
+        authorid: 99,
+      );
+      expect(filtered.maxPage, 1);
+      expect(filtered.rows, 1);
+      expect(
+        fetcher.cachedStrategyFor('tid:42:author:99'),
+        TopicFetchStrategy.webHtml,
+      );
+      expect(fetcher.cachedStrategyFor('tid:42'), isNull);
+
+      // 普通全帖不受作者筛选策略缓存影响，仍直接走默认 __output=8
+      final countBefore = adapter.requests.length;
+      final full = await fetcher.fetchTopicDetail(tid: 42, page: 1);
+      expect(full.topic.subject, '测试标题');
+      expect(adapter.requests.length, countBefore + 1);
+      expect(adapter.requests.last.uri.toString(), contains('__output=8'));
+    });
   });
 }

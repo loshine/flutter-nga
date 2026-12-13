@@ -48,21 +48,25 @@ class TopicListData {
       topicJson["page"] = page;
       tempMap[entry.key] = Topic.fromJson(topicJson);
     }
+    final parsedTopicRows = asJsonInt(map["__T__ROWS_PAGE"]);
+    final parsedRRows = asJsonInt(map["__R__ROWS_PAGE"]);
     return TopicListData(
       global: map["__GLOBAL"],
       forum: forum,
       rows: asJsonInt(map["__ROWS"]),
       topicList: tempMap,
       currentRows: asJsonInt(map["__T__ROWS"]) ?? tempMap.length,
-      topicRows: asJsonInt(map["__T__ROWS_PAGE"]) ?? 35,
-      rRows: asJsonInt(map["__R__ROWS_PAGE"]) ?? 20,
+      topicRows: (parsedTopicRows != null && parsedTopicRows > 0)
+          ? parsedTopicRows
+          : 35,
+      rRows: (parsedRRows != null && parsedRRows > 0) ? parsedRRows : 20,
     );
   }
 
   int get maxPage {
     final total = rows;
-    if (total == null || rRows <= 0) return 1;
-    return total ~/ rRows + (total % rRows != 0 ? 1 : 0);
+    if (total == null || total <= 0 || topicRows <= 0) return 1;
+    return total ~/ topicRows + (total % topicRows != 0 ? 1 : 0);
   }
 }
 

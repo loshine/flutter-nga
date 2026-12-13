@@ -13,14 +13,14 @@ typedef PageSelectedCallback = Function(bool, int);
 class TopicPageSelectDialog extends StatefulWidget {
   final int currentPage;
   final int maxPage;
-  final int maxFloor;
+  final int? maxFloor;
   final PageSelectedCallback? pageSelectedCallback;
   final bool embedded;
 
   const TopicPageSelectDialog({
     super.key,
     required this.maxPage,
-    required this.maxFloor,
+    this.maxFloor,
     required this.currentPage,
     this.pageSelectedCallback,
     this.embedded = false,
@@ -30,7 +30,7 @@ class TopicPageSelectDialog extends StatefulWidget {
     BuildContext context, {
     required int currentPage,
     required int maxPage,
-    required int maxFloor,
+    int? maxFloor,
     PageSelectedCallback? pageSelectedCallback,
   }) {
     return showM3SelectionSheet<void>(
@@ -54,8 +54,10 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
   late TextEditingController _inputController;
   bool _isPage = true;
 
+  bool get _canJumpFloor => widget.maxFloor != null;
+
   int get _maxVal {
-    final raw = _isPage ? widget.maxPage : widget.maxFloor;
+    final raw = _isPage ? widget.maxPage : (widget.maxFloor ?? 1);
     return raw < 1 ? 1 : raw;
   }
 
@@ -187,29 +189,31 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
                   ? (double newValue) => _setValue(newValue.round())
                   : null,
             ),
-            const SizedBox(height: 12),
-            Center(
-              child: AppSegmentedControl<bool>(
-                expand: false,
-                segments: [
-                  AppSegment<bool>(
-                    value: true,
-                    label: '页码',
-                    icon: AppIcons.resolve(context, Icons.pages),
-                  ),
-                  AppSegment<bool>(
-                    value: false,
-                    label: '楼层',
-                    icon: AppIcons.resolve(context, Icons.layers),
-                  ),
-                ],
-                selected: _isPage,
-                onChanged: (bool nextIsPage) {
-                  _isPage = nextIsPage;
-                  _setValue(_isPage ? widget.currentPage : 1);
-                },
+            if (_canJumpFloor) ...[
+              const SizedBox(height: 12),
+              Center(
+                child: AppSegmentedControl<bool>(
+                  expand: false,
+                  segments: [
+                    AppSegment<bool>(
+                      value: true,
+                      label: '页码',
+                      icon: AppIcons.resolve(context, Icons.pages),
+                    ),
+                    AppSegment<bool>(
+                      value: false,
+                      label: '楼层',
+                      icon: AppIcons.resolve(context, Icons.layers),
+                    ),
+                  ],
+                  selected: _isPage,
+                  onChanged: (bool nextIsPage) {
+                    _isPage = nextIsPage;
+                    _setValue(_isPage ? widget.currentPage : 1);
+                  },
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: 20),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
