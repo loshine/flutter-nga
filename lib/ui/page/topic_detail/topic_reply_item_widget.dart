@@ -137,8 +137,10 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   }
 
   List<ReplyMenuAction> get _actions => [
-    if (_effectiveTid != null && _hasExplicitPostTarget) ReplyMenuAction.quote,
-    if (_effectiveTid != null) ReplyMenuAction.reply,
+    if (_effectiveTid != null && _hasExplicitPostTarget) ...[
+      ReplyMenuAction.quote,
+      ReplyMenuAction.reply,
+    ],
     if (_canEdit) ReplyMenuAction.edit,
     if (_effectiveTid != null &&
         widget.reply.authorId != null &&
@@ -264,7 +266,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           if (_effectiveTid != null &&
-                                              _hasExplicitPostTarget)
+                                              _hasExplicitPostTarget) ...[
                                             IconButton(
                                               tooltip: '引用',
                                               icon: const Icon(
@@ -275,7 +277,6 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                                 ReplyMenuAction.quote,
                                               ),
                                             ),
-                                          if (_effectiveTid != null)
                                             IconButton(
                                               tooltip: '回复',
                                               icon: const Icon(
@@ -286,6 +287,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                                 ReplyMenuAction.reply,
                                               ),
                                             ),
+                                          ],
                                         ],
                                       ),
                                     ),
@@ -660,11 +662,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
 
   Future<void> _openPostEditor(PostAction action) async {
     final replyTid = _effectiveTid;
-    if (replyTid == null) return;
-    if ((action == PostAction.modify || action == PostAction.quote) &&
-        !_hasExplicitPostTarget) {
-      return;
-    }
+    if (replyTid == null || !_hasExplicitPostTarget) return;
     final replyFid = _effectiveFid;
     final replyPid = widget.reply.pid;
     await Routes.navigateTo(

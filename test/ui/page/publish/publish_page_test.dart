@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -580,6 +582,42 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(capturedContent, '😀');
+    expect(find.byType(PublishPage), findsNothing);
+    await _cleanUpToasts(tester);
+  });
+
+  testWidgets('同一帧连续点击两次发送不会重复提交', (tester) async {
+    var submitCalls = 0;
+    final completer = Completer<String>();
+    final repo = _FakePublishRepository(
+      onReply:
+          ({
+            tid,
+            fid,
+            pid,
+            action = PostAction.reply,
+            required subject,
+            required content,
+            required isAnonymous,
+          }) {
+            submitCalls++;
+            return completer.future;
+          },
+    );
+
+    await _openPublishPage(tester, tid: 100, fid: 7, repository: repo);
+    await tester.enterText(_contentField, '防重复提交正文测试');
+    await tester.pump();
+
+    final sendButton = find.byTooltip('发送');
+    await tester.tap(sendButton);
+    await tester.tap(sendButton);
+    await tester.pump();
+
+    expect(submitCalls, 1);
+
+    completer.complete('发贴完毕 ...');
+    await tester.pumpAndSettle();
     expect(find.byType(PublishPage), findsNothing);
     await _cleanUpToasts(tester);
   });

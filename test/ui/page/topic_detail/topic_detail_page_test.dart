@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -813,6 +814,49 @@ void main() {
 
     expect(scrollable.position.pixels, greaterThan(400));
   });
+
+  testWidgets(
+    'pull-to-refresh overlapping a silent edit refresh finishes EasyRefresh cleanly',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      container.read(topicSinglePageProvider(page1Key).notifier).state =
+          _cachedPageState(maxPage: 1, maxFloor: 5, content: '旧正文');
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 先触发静默编辑刷新（保持在途）
+      container
+          .read(topicReplyEditedTickProvider(2).notifier)
+          .notifyPublished();
+      await harness.waitForRefreshStart(tester, page1Key);
+
+      // 静默刷新未完成时手动触发 EasyRefresh 下拉刷新
+      final easyRefresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
+      final controller = easyRefresh.controller!;
+      unawaited(controller.callRefresh(duration: null));
+      await tester.pump();
+
+      // 完成在途的静默刷新后，EasyRefresh 应被正常 finishRefresh，收起后回到 inactive
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
+        _cachedPageState(maxPage: 1, maxFloor: 5, content: '最新正文'),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(controller.headerState?.mode, IndicatorMode.inactive);
+    },
+  );
 }
 
 class _QueuedTopicSinglePageNotifier extends TopicSinglePageNotifier {

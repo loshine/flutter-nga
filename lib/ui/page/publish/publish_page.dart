@@ -279,7 +279,10 @@ class PublishPage extends HookConsumerWidget {
         !submitting.value && !preparing.value && prepareError.value == null;
 
     Future<void> publish() async {
-      if (!canSubmit) return;
+      // 实时读取 submitting/preparing，防止同一帧内连续触发两次提交绕过构建期快照。
+      if (submitting.value || preparing.value || prepareError.value != null) {
+        return;
+      }
       final body = contentController.text;
       final subject = subjectController.text;
       final contentNotModify =

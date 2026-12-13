@@ -328,6 +328,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('编辑'), findsNothing);
         expect(find.text('引用'), findsNothing);
+        expect(find.text('回复'), findsNothing);
         await tester.tapAt(Offset.zero);
         await tester.pumpAndSettle();
         await h.cleanUp();
@@ -369,6 +370,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('编辑'), findsNothing);
         expect(find.text('引用'), findsNothing);
+        expect(find.text('回复'), findsNothing);
         await tester.tapAt(Offset.zero);
         await tester.pumpAndSettle();
         await h.cleanUp();

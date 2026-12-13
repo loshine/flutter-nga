@@ -41,6 +41,7 @@ class TopicSinglePage extends HookConsumerWidget {
     final replyWidgetCache = useRef(<String, Widget>{});
     final cachedReplyList = useRef<List<Reply>?>(null);
     final refreshing = useRef(false);
+    final pendingFinishEasyRefresh = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
@@ -54,9 +55,9 @@ class TopicSinglePage extends HookConsumerWidget {
     }
 
     Future<void> reloadData({required bool fromEasyRefresh}) async {
+      if (fromEasyRefresh) pendingFinishEasyRefresh.value = true;
       if (refreshing.value) return;
       refreshing.value = true;
-      var finishEasyRefresh = fromEasyRefresh;
       final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
       try {
         while (true) {
@@ -69,19 +70,19 @@ class TopicSinglePage extends HookConsumerWidget {
                 .read(topicDetailProvider(detailProviderKey).notifier)
                 .syncFromPage(page, next);
             loadStatus.succeed();
-            if (finishEasyRefresh) {
+            if (pendingFinishEasyRefresh.value) {
+              pendingFinishEasyRefresh.value = false;
               refreshController.finishRefresh();
-              finishEasyRefresh = false;
             }
           } catch (err) {
             if (!context.mounted) return;
             final hasNewerEdit =
                 ref.read(topicReplyEditedTickProvider(tid)) > startEditVersion;
-            if (finishEasyRefresh) {
+            if (pendingFinishEasyRefresh.value) {
+              pendingFinishEasyRefresh.value = false;
               refreshController.finishRefresh(
                 hasNewerEdit ? IndicatorResult.success : IndicatorResult.fail,
               );
-              finishEasyRefresh = false;
             }
             if (hasNewerEdit) continue;
             final hasData = ref
