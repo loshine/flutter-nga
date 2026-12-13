@@ -525,59 +525,54 @@ class TopicWebHtmlParser {
     required int? authorid,
     required bool pageOverflow,
   }) {
-    // 单楼查看（read.php?pid=...）仅返回当前楼层
+    // 1. 单楼查看（read.php?pid=...）仅返回当前楼层
     if (requestedPage == null && replyCount == 1) {
       return 1;
     }
 
-    final actualPage = pageMeta.page ?? requestedPage ?? 1;
+    final rawActualPage = pageMeta.page ?? requestedPage ?? 1;
+    final actualPage = rawActualPage > 0 ? rawActualPage : 1;
     final totalPages = pageMeta.totalPages;
-
-    if (authorid != null) {
-      // 只看他模式下 defaults.replies 仍是全帖总回复数，不能用于计算该作者的页数
-      if (totalPages != null && totalPages > 0) {
-        if (!pageOverflow && actualPage == totalPages && replyCount > 0) {
-          return (totalPages - 1) * rowsPerPage + replyCount;
-        }
-        return totalPages * rowsPerPage;
-      }
-      // 服务端已明确回退到更小页码（越界），直接收敛到 actualPage，不再推测后续空白页
-      if (pageOverflow) {
-        return (actualPage > 0 ? actualPage : 1) * rowsPerPage;
-      }
-      if (totalPages != null && totalPages < 0) {
-        // 对齐 NGA commonui.pageBtn：max < 0 表示至少还有 -max 页
-        return (actualPage - totalPages) * rowsPerPage;
-      }
-      // totalPages == 0 或缺失时：若本页已满，保留下一页探测入口；否则当前页即末页
-      if (replyCount >= rowsPerPage) {
-        return (actualPage + 1) * rowsPerPage;
-      }
-      if (replyCount > 0) {
-        return (actualPage > 1 ? (actualPage - 1) * rowsPerPage : 0) +
-            replyCount;
-      }
-      return (actualPage > 0 ? actualPage : 1) * rowsPerPage;
-    }
-
     final defaultTotalRows =
-        (defaults?.replies != null && defaults!.replies! >= 0)
+        (authorid == null &&
+            defaults?.replies != null &&
+            defaults!.replies! >= 0)
         ? defaults.replies! + 1
         : null;
+
+    // 2. 服务端已明确回退到更小页码（越界），收敛到服务端实际末页，不保留空白页
+    if (pageOverflow) {
+      if (totalPages != null && totalPages > 0) {
+        return totalPages * rowsPerPage;
+      }
+      return actualPage * rowsPerPage;
+    }
+
+    // 3. 服务端给出了明确正数总页数（全帖且与 replies+1 一致时保留精确总楼层）
     if (totalPages != null && totalPages > 0) {
       if (defaultTotalRows != null &&
           (defaultTotalRows / rowsPerPage).ceil() == totalPages) {
         return defaultTotalRows;
       }
-      if (!pageOverflow && actualPage == totalPages && replyCount > 0) {
+      if (actualPage == totalPages) {
         return (totalPages - 1) * rowsPerPage + replyCount;
       }
       return totalPages * rowsPerPage;
     }
+
+    // 4. 全帖缺少有效总页数但已知精确回复数
     if (defaultTotalRows != null) {
       return defaultTotalRows;
     }
-    return replyCount;
+
+    // 5. 总页数未知（__PAGE[1] <= 0 或缺失）：对齐 NGA commonui.pageBtn 约定
+    if (totalPages != null && totalPages < 0) {
+      return (actualPage - totalPages) * rowsPerPage;
+    }
+    if (replyCount >= rowsPerPage) {
+      return (actualPage + 1) * rowsPerPage;
+    }
+    return (actualPage - 1) * rowsPerPage + replyCount;
   }
 
   static String _normalizePostHtml(String innerHtml) {

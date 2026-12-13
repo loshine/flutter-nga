@@ -100,4 +100,32 @@ void main() {
     expect(find.byType(CupertinoSlider), findsOneWidget);
     expect(find.byType(CupertinoSlidingSegmentedControl<bool>), findsOneWidget);
   });
+
+  testWidgets('maxFloor 为 null 时隐藏楼层切换并仅支持页码跳转', (tester) async {
+    (bool, int)? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeBuilder.buildLightTheme(Colors.brown),
+        home: Scaffold(
+          body: TopicPageSelectDialog(
+            currentPage: 1,
+            maxPage: 5,
+            maxFloor: null,
+            pageSelectedCallback: (isPage, target) {
+              result = (isPage, target);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('楼层'), findsNothing);
+    expect(find.text('页码'), findsNothing);
+    await tester.tap(find.byTooltip('增加'));
+    await tester.pump();
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    expect(result, (true, 2));
+  });
 }

@@ -191,60 +191,23 @@ void main() {
     expect(state.subject, isNull);
   });
 
-  test('notifyReplyPublished only ticks when on the latest page', () {
+  test('topicReplyPublishedTickProvider broadcasts per tid without coupling to authorid', () {
     final container = ProviderContainer();
-    const key = (tid: 42, authorid: null);
-    final provider = topicDetailProvider(key);
-    final subscription = container.listen(provider, (_, _) {});
+    final tickA = topicReplyPublishedTickProvider(42);
+    final tickB = topicReplyPublishedTickProvider(99);
+    final subA = container.listen(tickA, (_, _) {});
+    final subB = container.listen(tickB, (_, _) {});
     addTearDown(() {
-      subscription.close();
+      subA.close();
+      subB.close();
       container.dispose();
     });
 
-    final notifier = container.read(provider.notifier);
-    notifier.updateMetadata(maxPage: 3, maxFloor: 50, topic: null);
-
-    // 不在最后一页时不触发刷新
-    notifier.setCurrentPage(1);
-    notifier.notifyReplyPublished();
-    expect(container.read(provider).latestPageRefreshTick, 0);
-
-    notifier.setCurrentPage(2);
-    notifier.notifyReplyPublished();
-    expect(container.read(provider).latestPageRefreshTick, 0);
-
-    // 处于最后一页时递增刷新信号
-    notifier.setCurrentPage(3);
-    notifier.notifyReplyPublished();
-    expect(container.read(provider).latestPageRefreshTick, 1);
-  });
-
-  test('notifyReplyPublished in author view also notifies full view when on latest page', () {
-    final container = ProviderContainer();
-    const fullKey = (tid: 42, authorid: null);
-    const authorKey = (tid: 42, authorid: 99);
-    final fullProvider = topicDetailProvider(fullKey);
-    final authorProvider = topicDetailProvider(authorKey);
-    final authorSub = container.listen(authorProvider, (_, _) {});
-    addTearDown(() {
-      authorSub.close();
-      container.dispose();
-    });
-
-    // 全帖未挂载时，只看他发帖不会影响未挂载的全帖状态；挂载且处于末页时同步刷新
-    container.read(authorProvider.notifier).notifyReplyPublished();
-    expect(container.read(authorProvider).latestPageRefreshTick, 1);
-
-    final fullSub = container.listen(fullProvider, (_, _) {});
-    addTearDown(fullSub.close);
-    expect(container.read(fullProvider).latestPageRefreshTick, 0);
-    container
-        .read(fullProvider.notifier)
-        .updateMetadata(maxPage: 3, maxFloor: 50, topic: null);
-    container.read(fullProvider.notifier).setCurrentPage(3);
-
-    container.read(authorProvider.notifier).notifyReplyPublished();
-    expect(container.read(fullProvider).latestPageRefreshTick, 1);
+    expect(container.read(tickA), 0);
+    expect(container.read(tickB), 0);
+    container.read(tickA.notifier).notifyPublished();
+    expect(container.read(tickA), 1);
+    expect(container.read(tickB), 0);
   });
 
   test('markKnownFavourited initializes unknown state without overriding manual toggle', () async {

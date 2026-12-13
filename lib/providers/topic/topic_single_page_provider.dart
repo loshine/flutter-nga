@@ -81,6 +81,13 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
   @override
   TopicSinglePageState build() => TopicSinglePageState.initial();
 
+  /// 越界请求确认真实末页后，收敛已缓存页的 `maxPage`，避免重进时恢复过期的推测上限。
+  void clampMaxPage(int maxPage) {
+    final safeMaxPage = maxPage < 1 ? 1 : maxPage;
+    if (state.replyList.isEmpty || state.maxPage <= safeMaxPage) return;
+    state = state.copyWith(maxPage: safeMaxPage);
+  }
+
   Future<TopicSinglePageState> refresh() async {
     try {
       final repository = ref.read(topicRepositoryProvider);

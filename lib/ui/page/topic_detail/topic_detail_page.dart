@@ -87,15 +87,15 @@ class TopicDetailPage extends HookConsumerWidget {
         )),
       );
       if (cached.replyList.isEmpty) return;
-      if (detail.topic == null ||
-          (!detail.hasFreshMetadata && cached.maxPage > detail.maxPage)) {
+      if (detail.topic == null || cached.maxPage > detail.maxPage) {
         notifier.updateMetadata(
-          maxPage: cached.maxPage,
+          maxPage: cached.maxPage > detail.maxPage
+              ? cached.maxPage
+              : detail.maxPage,
           maxFloor: cached.maxFloor > detail.maxFloor
               ? cached.maxFloor
               : detail.maxFloor,
           topic: detail.topic ?? cached.topic,
-          fromCache: true,
         );
       }
     }, [providerKey, state.currentPage]);
@@ -138,17 +138,33 @@ class TopicDetailPage extends HookConsumerWidget {
       return () => tabController.removeListener(listener);
     }, [tabController]);
 
+    String? firstNonBlank(String? primary, String? fallback) {
+      if (primary != null && primary.trim().isNotEmpty) return primary;
+      if (fallback != null && fallback.trim().isNotEmpty) return fallback;
+      return null;
+    }
+
+    final displaySubject = authorid != null
+        ? firstNonBlank(subject, state.subject)
+        : firstNonBlank(state.subject, subject);
+
+    void goToPage(int target) {
+      if (target < 0 || target >= tabController.length) return;
+      if (!visitedPages.value.contains(target)) {
+        visitedPages.value = {...visitedPages.value, target};
+      }
+      // 立即同步目标页码，避免 300ms 动画期间 maxPage 扩页重建 TabController 时弹回旧页。
+      notifier.setCurrentPage(target + 1);
+      tabController.animateTo(target);
+    }
+
     void jumpToFloor(int lou) {
       if (lou <= 0) return;
       final target = (lou / 20 - 1)
           .ceil()
           .clamp(0, tabController.length - 1)
           .toInt();
-      // Ensure the target page is built before animating to it.
-      if (!visitedPages.value.contains(target)) {
-        visitedPages.value = {...visitedPages.value, target};
-      }
-      tabController.animateTo(target);
+      goToPage(target);
     }
 
     final widgets = <Widget>[
@@ -161,19 +177,12 @@ class TopicDetailPage extends HookConsumerWidget {
             tid: tid!,
             page: i + 1,
             authorid: authorid,
+            topicSubject: displaySubject,
             onJumpToFloor: jumpToFloor,
           )
         else
           const SizedBox.shrink(),
     ];
-
-    void goToPage(int target) {
-      if (target < 0 || target >= tabController.length) return;
-      if (!visitedPages.value.contains(target)) {
-        visitedPages.value = {...visitedPages.value, target};
-      }
-      tabController.animateTo(target);
-    }
 
     final hasPrevious = state.currentPage > 1;
     final hasNext = state.currentPage < state.maxPage;
@@ -182,22 +191,12 @@ class TopicDetailPage extends HookConsumerWidget {
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
 
-    String? firstNonBlank(String? primary, String? fallback) {
-      if (primary != null && primary.trim().isNotEmpty) return primary;
-      if (fallback != null && fallback.trim().isNotEmpty) return fallback;
-      return null;
-    }
-
-    final displaySubject = authorid != null
-        ? firstNonBlank(subject, state.subject)
-        : firstNonBlank(state.subject, subject);
-
     void openPageSelector() {
       TopicPageSelectDialog.show(
         context,
         currentPage: state.currentPage,
         maxPage: state.maxPage,
-        maxFloor: state.maxFloor,
+        maxFloor: authorid == null ? state.maxFloor : null,
         pageSelectedCallback: (isPage, target) {
           final index = isPage ? target - 1 : (target / 20 - 1).ceil();
           goToPage(index.clamp(0, tabController.length - 1).toInt());
@@ -224,7 +223,9 @@ class TopicDetailPage extends HookConsumerWidget {
         "${Routes.TOPIC_PUBLISH}?tid=$tid&fid=${fid ?? state.topic!.fid}",
       );
       if (published == true && context.mounted) {
-        notifier.notifyReplyPublished();
+        ref
+            .read(topicReplyPublishedTickProvider(tid!).notifier)
+            .notifyPublished();
       }
     }
 

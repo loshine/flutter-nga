@@ -367,6 +367,43 @@ commonui.postArg.proc( 1, $('postcontainer1'),$('postsubject1'),$('postcontent1'
         authorid: 10002,
       );
       expect(missingTotalFull.maxPage, 2);
+
+      // __PAGE[1] < 0（对齐 commonui.pageBtn：至少还有 -max 页）
+      final negativeTotalHtml = zeroTotalHtml
+          .replaceFirst('__CURRENT_PAGE=1', '__CURRENT_PAGE=3')
+          .replaceFirst('1:0,2:1,3:2', '1:-2,2:3,3:2');
+      final negativeTotal = TopicWebHtmlParser.parse(
+        negativeTotalHtml,
+        requestedPage: 3,
+        authorid: 10002,
+      );
+      expect(negativeTotal.maxPage, 5);
+
+      // 普通全帖同时缺少 setDefault 回复总数与有效 __PAGE[1] 时，第 2 页不会倒退成 1 页
+      const noDefaultsPage2Html = r'''
+<html>
+<head><title>缺少元数据的第2页 NGA玩家社区</title>
+<script>
+var __CURRENT_FID=784,__CURRENT_TID=39760855,__CURRENT_PAGE=2;
+var __PAGE = {0:'/read.php?tid=39760855',1:0,2:2,3:2};
+</script></head>
+<body>
+<script>commonui.userInfo.setAll({"10002":{"uid":10002,"username":"回复者"}});</script>
+<table>
+  <tr id='post1strow2'><td id='postcontainer2'><span id='postdate2'>2026-12-13</span><h3 id='postsubject2'></h3><span id='postcontent2'>第3条</span></td></tr>
+  <tr id='post1strow3'><td id='postcontainer3'><span id='postdate3'>2026-12-13</span><h3 id='postsubject3'></h3><span id='postcontent3'>第4条</span></td></tr>
+</table>
+<script>
+commonui.postArg.proc( 2, $('postcontainer2'),$('postsubject2'),$('postcontent2'),null,null,null,null, null,null,701,0, null,'10002',1712159653,'0,0,0','10', '','','','',null,0 );
+commonui.postArg.proc( 3, $('postcontainer3'),$('postsubject3'),$('postcontent3'),null,null,null,null, null,null,702,0, null,'10002',1712159654,'0,0,0','10', '','','','',null,0 );
+</script>
+</body></html>
+''';
+      final fullUnknownTotal = TopicWebHtmlParser.parse(
+        noDefaultsPage2Html,
+        requestedPage: 2,
+      );
+      expect(fullUnknownTotal.maxPage, 3);
     });
   });
 }

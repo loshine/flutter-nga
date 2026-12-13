@@ -417,6 +417,136 @@ void main() {
       await tester.tap(find.byTooltip('下一页'));
       await tester.pumpAndSettle();
       expect(find.text('2/3'), findsOneWidget);
+
+      // 只看他打开页码跳转弹窗时不展示「楼层」切换
+      await tester.tap(find.text('2/3'));
+      await tester.pumpAndSettle();
+      expect(find.text('楼层'), findsNothing);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'fast maxPage growth during page transition animation keeps user on target page',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: 99);
+      const page2Key = (tid: 2, page: 2, authorid: 99);
+      container
+          .read(topicSinglePageProvider(page1Key).notifier)
+          .state = TopicSinglePageState(
+        maxPage: 2,
+        maxFloor: 40,
+        topic: const Topic(tid: 2, subject: '原帖标题'),
+        replyList: [
+          Reply.fromJson({'tid': 2, 'pid': 1, 'lou': 0, 'postdate': '12:00'}),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(2, 10, subject: '原帖标题', authorid: 99),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1/2'), findsOneWidget);
+
+      // 点击下一页并在 300ms 动画完成前立刻返回 maxPage=3，应留在第 2 页而非弹回第 1 页
+      await tester.tap(find.byTooltip('下一页'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await harness.waitForRefreshStart(tester, page2Key);
+
+      harness.requests[page2Key]!.complete(
+        TopicSinglePageState(
+          maxPage: 3,
+          maxFloor: 60,
+          topic: const Topic(tid: 2, subject: '原帖标题'),
+          replyList: [
+            Reply.fromJson({
+              'tid': 2,
+              'pid': 2,
+              'lou': 20,
+              'postdate': '12:01',
+            }),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2/3'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'overflow response clamps cached page 1 maxPage so reopening stays at 1/1',
+    (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: 99);
+      const page2Key = (tid: 2, page: 2, authorid: 99);
+      container
+          .read(topicSinglePageProvider(page1Key).notifier)
+          .state = TopicSinglePageState(
+        maxPage: 2,
+        maxFloor: 40,
+        topic: const Topic(tid: 2, subject: '原帖标题'),
+        replyList: [
+          Reply.fromJson({'tid': 2, 'pid': 1, 'lou': 0, 'postdate': '12:00'}),
+        ],
+      );
+
+      Future<void> show(Widget page) => tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(home: page),
+        ),
+      );
+
+      await show(const TopicDetailPage(2, 10, subject: '原帖标题', authorid: 99));
+      await tester.pumpAndSettle();
+      expect(find.text('1/2'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('下一页'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await harness.waitForRefreshStart(tester, page2Key);
+      harness.requests[page2Key]!.complete(
+        const TopicSinglePageState(
+          maxPage: 1,
+          maxFloor: 20,
+          topic: Topic(tid: 2, subject: '原帖标题'),
+          replyList: [],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
+
+      // 退出并重进，应继续保持收敛后的 1/1
+      await show(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await show(const TopicDetailPage(2, 10, subject: '原帖标题', authorid: 99));
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
     },
   );
 }
