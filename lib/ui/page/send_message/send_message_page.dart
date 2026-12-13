@@ -36,10 +36,18 @@ String? validateMessage({
 class SendMessagePage extends HookConsumerWidget {
   final int? mid;
 
+  /// 新建短消息时的预填收信人（UID 或用户名），与网页版 `#to=<uid>` 一致。
+  final String? initialTo;
+
   /// 是否以桌面居中模态弹窗形态呈现（取消多余顶部安全区并在导航栏左侧显示关闭按钮）。
   final bool asDialog;
 
-  const SendMessagePage({super.key, this.mid, this.asDialog = false});
+  const SendMessagePage({
+    super.key,
+    this.mid,
+    this.initialTo,
+    this.asDialog = false,
+  });
 
   bool get isNew => mid == null || mid == 0;
 
@@ -50,8 +58,9 @@ class SendMessagePage extends HookConsumerWidget {
     useListenable(subjectController);
     useListenable(contentController);
     final sending = useState(false);
-    final state = ref.watch(sendMessageProvider(mid));
-    final notifier = ref.read(sendMessageProvider(mid).notifier);
+    final providerKey = (mid: mid, initialTo: initialTo);
+    final state = ref.watch(sendMessageProvider(providerKey));
+    final notifier = ref.read(sendMessageProvider(providerKey).notifier);
     final colorScheme = Theme.of(context).colorScheme;
     final isApple = context.isAppleStyle;
     final isMacOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
@@ -59,7 +68,7 @@ class SendMessagePage extends HookConsumerWidget {
     final hasEdits =
         subjectController.text.trim().isNotEmpty ||
         contentController.text.trim().isNotEmpty ||
-        (isNew && state.contacts.isNotEmpty);
+        (isNew && state.hasContactsChanged);
 
     Future<void> send() async {
       if (sending.value) return;

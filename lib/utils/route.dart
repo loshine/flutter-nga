@@ -351,11 +351,13 @@ List<GoRoute> buildRoutes() {
       name: Routes.SEND_MESSAGE,
       pageBuilder: (context, state) {
         final mid = int.tryParse(state.uri.queryParameters["mid"] ?? "") ?? 0;
+        final to = state.uri.queryParameters["to"];
         return _AdaptiveModalPage<Object?>(
           key: state.pageKey,
           maxWidth: 620,
           maxHeight: 560,
-          builder: (asDialog) => SendMessagePage(mid: mid, asDialog: asDialog),
+          builder: (asDialog) =>
+              SendMessagePage(mid: mid, initialTo: to, asDialog: asDialog),
         );
       },
     ),
