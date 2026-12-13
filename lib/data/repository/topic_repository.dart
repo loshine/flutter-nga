@@ -521,8 +521,6 @@ class TopicDataRepository implements TopicRepository {
           historyDate.day + 1,
         ).millisecondsSinceEpoch;
         final finder = Finder(
-          limit: 1,
-          offset: 0,
           filter: Filter.and([
             Filter.equals('tid', history.tid),
             Filter.greaterThanOrEquals('time', dayStart),
@@ -530,14 +528,11 @@ class TopicDataRepository implements TopicRepository {
           ]),
           sortOrders: [SortOrder('time', false)],
         );
-        final record = await _store.findFirst(txn, finder: finder);
-        if (record != null) {
-          history.id = record.key;
-          return _store.update(
-            txn,
-            history.toJson(),
-            finder: Finder(filter: Filter.byKey(record.key)),
-          );
+        final existingKey = await _store.findKey(txn, finder: finder);
+        if (existingKey != null) {
+          history.id = existingKey;
+          await _store.record(existingKey).update(txn, history.toJson());
+          return 1;
         }
       }
       return _store.add(txn, history.toJson());

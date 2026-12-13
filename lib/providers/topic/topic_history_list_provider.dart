@@ -20,12 +20,6 @@ class TopicHistoryListState {
 
   bool get isEmpty => dateTopicHistoryMap.isEmpty;
 
-  bool containsId(int id) =>
-      dateTopicHistoryMap.values.any((items) => items.any((h) => h.id == id));
-
-  bool containsTid(int tid) =>
-      dateTopicHistoryMap.values.any((items) => items.any((h) => h.tid == tid));
-
   TopicHistoryListState({
     this.page = 1,
     this.enablePullUp = false,
@@ -104,17 +98,24 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
     List<TopicHistory> histories = await ref
         .read(topicRepositoryProvider)
         .getTopicHistories(_limit, _offset);
-    final seenIds = <int>{..._pending.keys};
-    final map = <String, List<TopicHistory>>{};
-    for (final entry in state.dateTopicHistoryMap.entries) {
-      map[entry.key] = [...entry.value];
-      for (final item in entry.value) {
-        if (item.id != null) {
-          seenIds.add(item.id!);
-        }
-      }
+    if (histories.isEmpty) {
+      state = state.copyWith(page: state.page + 1, enablePullUp: false);
+      return state;
     }
-    _appendHistories(map, histories, seenIds: seenIds);
+    final seenIds = <int>{
+      ..._pending.keys,
+      for (final items in state.dateTopicHistoryMap.values)
+        for (final item in items) ?item.id,
+    };
+    final incoming = <String, List<TopicHistory>>{};
+    _appendHistories(incoming, histories, seenIds: seenIds);
+    final map = Map<String, List<TopicHistory>>.of(state.dateTopicHistoryMap);
+    for (final entry in incoming.entries) {
+      final existing = map[entry.key];
+      map[entry.key] = existing == null
+          ? entry.value
+          : [...existing, ...entry.value];
+    }
     state = TopicHistoryListState(
       page: state.page + 1,
       enablePullUp: histories.length == _limit,

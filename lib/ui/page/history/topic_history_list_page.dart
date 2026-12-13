@@ -82,11 +82,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
     void remove(BuildContext hostContext, TopicHistory history) {
       final id = history.id;
       if (id == null) return;
-      final current = selectedHistory.value;
-      if (current != null &&
-          (current.id != null
-              ? current.id == id
-              : current.topic.tid == history.tid)) {
+      if (selectedHistory.value?.id == id) {
         selectedHistory.value = null;
       }
       notifier.removeLocally(history);
@@ -126,7 +122,6 @@ class TopicHistoryListPage extends HookConsumerWidget {
                     paneContext,
                     notifier,
                     refreshController,
-                    onCleaned: () => selectedHistory.value = null,
                   ),
           ),
         ],
@@ -200,9 +195,8 @@ class TopicHistoryListPage extends HookConsumerWidget {
   void _showCleanDialog(
     BuildContext context,
     TopicHistoryListNotifier notifier,
-    EasyRefreshController refreshController, {
-    VoidCallback? onCleaned,
-  }) {
+    EasyRefreshController refreshController,
+  ) {
     showDialog(
       context: context,
       builder: (_) => M3ConfirmDialog(
@@ -213,7 +207,6 @@ class TopicHistoryListPage extends HookConsumerWidget {
         onConfirm: () {
           notifier
               .clean()
-              .then((_) => onCleaned?.call())
               .catchError((err) {
                 AppToast.error(err);
                 return 0;

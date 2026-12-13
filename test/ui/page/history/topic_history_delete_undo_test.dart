@@ -236,29 +236,43 @@ void main() {
       expect(repository.deletedIds, [1]);
     });
 
+    Future<({_FakeHistoryRepository repository, ProviderContainer container})>
+    pumpTwoPane(WidgetTester tester, List<TopicHistory> items) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final repository = _FakeHistoryRepository(items);
+      final container = ProviderContainer(
+        overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ToastificationWrapper(
+            child: MaterialApp(home: TopicHistoryListPage()),
+          ),
+        ),
+      );
+      await settleFrames(tester);
+      return (repository: repository, container: container);
+    }
+
+    SelectedTopic? selectedDetail(WidgetTester tester) =>
+        tester.widget<TopicDetailPane>(find.byType(TopicDetailPane)).selected;
+
     testWidgets(
       'two-pane selection tracks history id so same-tid records stay distinct',
       (tester) async {
-        tester.view.physicalSize = const Size(1280, 800);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        final repository = _FakeHistoryRepository([
+        await pumpTwoPane(tester, [
           _history(1, tid: 101, time: DateTime(2026, 5, 2, 12, 0)),
           _history(2, tid: 101, time: DateTime(2026, 5, 1, 10, 0)),
         ]);
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-            child: const ToastificationWrapper(
-              child: MaterialApp(home: TopicHistoryListPage()),
-            ),
-          ),
-        );
-        await settleFrames(tester);
 
         // 点击今天的记录（id: 1）
         await tester.tap(find.text('历史1'));
@@ -274,11 +288,7 @@ void main() {
         expect(items[0].selected, isTrue);
         expect(items[1].topicHistory!.id, 2);
         expect(items[1].selected, isFalse);
-
-        final paneBeforeDelete = tester.widget<TopicDetailPane>(
-          find.byType(TopicDetailPane),
-        );
-        expect(paneBeforeDelete.selected?.tid, 101);
+        expect(selectedDetail(tester)?.tid, 101);
 
         // 删除昨天同 tid 的记录（id: 2），当前打开的今天记录详情不应被关闭
         await tester.tap(find.byTooltip('更多操作').at(1));
@@ -287,10 +297,7 @@ void main() {
         await settleFrames(tester);
 
         expect(find.text('历史2'), findsNothing);
-        final paneAfterDeleteOld = tester.widget<TopicDetailPane>(
-          find.byType(TopicDetailPane),
-        );
-        expect(paneAfterDeleteOld.selected?.tid, 101);
+        expect(selectedDetail(tester)?.tid, 101);
 
         // 删除当前选中的今天记录（id: 1），详情窗格应关闭
         await tester.tap(find.byTooltip('更多操作').first);
@@ -298,24 +305,14 @@ void main() {
         await tester.tap(find.text('删除记录'));
         await settleFrames(tester);
 
-        final paneAfterDeleteSelected = tester.widget<TopicDetailPane>(
-          find.byType(TopicDetailPane),
-        );
-        expect(paneAfterDeleteSelected.selected, isNull);
+        expect(selectedDetail(tester), isNull);
       },
     );
 
     testWidgets(
       'two-pane detail stays open when refresh pushes selected record past first page',
       (tester) async {
-        tester.view.physicalSize = const Size(1280, 800);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        final repository = _FakeHistoryRepository([
+        final (:repository, :container) = await pumpTwoPane(tester, [
           for (var i = 0; i < 20; i++)
             _history(
               i + 1,
@@ -323,31 +320,11 @@ void main() {
               time: DateTime(2026, 5, 1, 20, 0).subtract(Duration(minutes: i)),
             ),
         ]);
-        final container = ProviderContainer(
-          overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-        );
-        addTearDown(container.dispose);
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const ToastificationWrapper(
-              child: MaterialApp(home: TopicHistoryListPage()),
-            ),
-          ),
-        );
-        await settleFrames(tester);
 
         // 选中历史1（tid: 100）
         await tester.tap(find.text('历史1'));
         await settleFrames(tester);
-        expect(
-          tester
-              .widget<TopicDetailPane>(find.byType(TopicDetailPane))
-              .selected
-              ?.tid,
-          100,
-        );
+        expect(selectedDetail(tester)?.tid, 100);
 
         // 模拟新访问把历史1推到第 21 条（不在首屏 20 条中），然后刷新首屏
         repository.items.insertAll(0, [
@@ -361,63 +338,27 @@ void main() {
         await container.read(topicHistoryListProvider.notifier).refresh();
         await settleFrames(tester);
 
-        expect(container.read(topicHistoryListProvider).containsId(1), isFalse);
-        expect(
-          tester
-              .widget<TopicDetailPane>(find.byType(TopicDetailPane))
-              .selected
-              ?.tid,
-          100,
-        );
+        expect(_historyIds(container), isNot(contains(1)));
+        expect(selectedDetail(tester)?.tid, 100);
       },
     );
 
     testWidgets(
       'two-pane detail closes when history is cleared externally via clean()',
       (tester) async {
-        tester.view.physicalSize = const Size(1280, 800);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
-
-        final repository = _FakeHistoryRepository([
+        final (:container, repository: _) = await pumpTwoPane(tester, [
           _history(1, tid: 101, time: DateTime(2026, 5, 2, 12, 0)),
         ]);
-        final container = ProviderContainer(
-          overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-        );
-        addTearDown(container.dispose);
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const ToastificationWrapper(
-              child: MaterialApp(home: TopicHistoryListPage()),
-            ),
-          ),
-        );
-        await settleFrames(tester);
 
         await tester.tap(find.text('历史1'));
         await settleFrames(tester);
-        expect(
-          tester
-              .widget<TopicDetailPane>(find.byType(TopicDetailPane))
-              .selected
-              ?.tid,
-          101,
-        );
+        expect(selectedDetail(tester)?.tid, 101);
 
         // 模拟大屏外部入口（如 HomePage._confirmClearHistory）直接调用 clean()
         await container.read(topicHistoryListProvider.notifier).clean();
         await settleFrames(tester);
 
-        expect(
-          tester.widget<TopicDetailPane>(find.byType(TopicDetailPane)).selected,
-          isNull,
-        );
+        expect(selectedDetail(tester), isNull);
       },
     );
   });
