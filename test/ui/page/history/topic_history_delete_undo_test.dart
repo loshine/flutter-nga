@@ -3,11 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 
+import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/page/history/topic_history_list_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
@@ -22,17 +26,42 @@ TopicHistory _history(int id, {required int tid, required DateTime time}) =>
     )..id = id;
 
 class _FakeHistoryRepository implements TopicRepository {
-  _FakeHistoryRepository()
-    : items = [
-        _history(1, tid: 101, time: DateTime(2026, 5, 2, 12, 0)),
-        _history(2, tid: 102, time: DateTime(2026, 5, 2, 11, 0)),
-        _history(3, tid: 103, time: DateTime(2026, 5, 1, 10, 0)),
-      ];
+  _FakeHistoryRepository([List<TopicHistory>? initialItems])
+    : items =
+          initialItems ??
+          [
+            _history(1, tid: 101, time: DateTime(2026, 5, 2, 12, 0)),
+            _history(2, tid: 102, time: DateTime(2026, 5, 2, 11, 0)),
+            _history(3, tid: 103, time: DateTime(2026, 5, 1, 10, 0)),
+          ];
 
   final List<TopicHistory> items;
   final deletedIds = <int>[];
   bool failDelete = false;
   int readIdsReloadCount = 0;
+
+  @override
+  Future<int> insertTopicHistory(TopicHistory history) async => 1;
+
+  @override
+  Future<TopicDetailData> getTopicDetail(
+    int tid,
+    int page,
+    int? authorid,
+  ) async {
+    return TopicDetailData(
+      topic: Topic(tid: tid, fid: 10, subject: '测试帖子'),
+      replyList: const {},
+      userList: const {},
+      groupList: const {},
+      medalList: const {},
+      reputationList: const {},
+      rows: 0,
+      currentRows: 0,
+      replyPageRows: 20,
+      hotReplies: const [],
+    );
+  }
 
   @override
   Future<List<TopicHistory>> getTopicHistories(int limit, int offset) async {
@@ -47,6 +76,13 @@ class _FakeHistoryRepository implements TopicRepository {
     deletedIds.add(id);
     items.removeWhere((item) => item.id == id);
     return 1;
+  }
+
+  @override
+  Future<int> deleteAllTopicHistory() async {
+    final count = items.length;
+    items.clear();
+    return count;
   }
 
   @override
@@ -199,5 +235,190 @@ void main() {
       await tester.pump();
       expect(repository.deletedIds, [1]);
     });
+
+    testWidgets(
+      'two-pane selection tracks history id so same-tid records stay distinct',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final repository = _FakeHistoryRepository([
+          _history(1, tid: 101, time: DateTime(2026, 5, 2, 12, 0)),
+          _history(2, tid: 101, time: DateTime(2026, 5, 1, 10, 0)),
+        ]);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+            child: const ToastificationWrapper(
+              child: MaterialApp(home: TopicHistoryListPage()),
+            ),
+          ),
+        );
+        await settleFrames(tester);
+
+        // 点击今天的记录（id: 1）
+        await tester.tap(find.text('历史1'));
+        await settleFrames(tester);
+
+        final items = tester
+            .widgetList<TopicHistoryListItemWidget>(
+              find.byType(TopicHistoryListItemWidget),
+            )
+            .toList();
+        expect(items, hasLength(2));
+        expect(items[0].topicHistory!.id, 1);
+        expect(items[0].selected, isTrue);
+        expect(items[1].topicHistory!.id, 2);
+        expect(items[1].selected, isFalse);
+
+        final paneBeforeDelete = tester.widget<TopicDetailPane>(
+          find.byType(TopicDetailPane),
+        );
+        expect(paneBeforeDelete.selected?.tid, 101);
+
+        // 删除昨天同 tid 的记录（id: 2），当前打开的今天记录详情不应被关闭
+        await tester.tap(find.byTooltip('更多操作').at(1));
+        await settleFrames(tester);
+        await tester.tap(find.text('删除记录'));
+        await settleFrames(tester);
+
+        expect(find.text('历史2'), findsNothing);
+        final paneAfterDeleteOld = tester.widget<TopicDetailPane>(
+          find.byType(TopicDetailPane),
+        );
+        expect(paneAfterDeleteOld.selected?.tid, 101);
+
+        // 删除当前选中的今天记录（id: 1），详情窗格应关闭
+        await tester.tap(find.byTooltip('更多操作').first);
+        await settleFrames(tester);
+        await tester.tap(find.text('删除记录'));
+        await settleFrames(tester);
+
+        final paneAfterDeleteSelected = tester.widget<TopicDetailPane>(
+          find.byType(TopicDetailPane),
+        );
+        expect(paneAfterDeleteSelected.selected, isNull);
+      },
+    );
+
+    testWidgets(
+      'two-pane detail stays open when refresh pushes selected record past first page',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final repository = _FakeHistoryRepository([
+          for (var i = 0; i < 20; i++)
+            _history(
+              i + 1,
+              tid: 100 + i,
+              time: DateTime(2026, 5, 1, 20, 0).subtract(Duration(minutes: i)),
+            ),
+        ]);
+        final container = ProviderContainer(
+          overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const ToastificationWrapper(
+              child: MaterialApp(home: TopicHistoryListPage()),
+            ),
+          ),
+        );
+        await settleFrames(tester);
+
+        // 选中历史1（tid: 100）
+        await tester.tap(find.text('历史1'));
+        await settleFrames(tester);
+        expect(
+          tester
+              .widget<TopicDetailPane>(find.byType(TopicDetailPane))
+              .selected
+              ?.tid,
+          100,
+        );
+
+        // 模拟新访问把历史1推到第 21 条（不在首屏 20 条中），然后刷新首屏
+        repository.items.insertAll(0, [
+          for (var i = 0; i < 20; i++)
+            _history(
+              100 + i,
+              tid: 500 + i,
+              time: DateTime(2026, 5, 2, 12, 0).subtract(Duration(minutes: i)),
+            ),
+        ]);
+        await container.read(topicHistoryListProvider.notifier).refresh();
+        await settleFrames(tester);
+
+        expect(container.read(topicHistoryListProvider).containsId(1), isFalse);
+        expect(
+          tester
+              .widget<TopicDetailPane>(find.byType(TopicDetailPane))
+              .selected
+              ?.tid,
+          100,
+        );
+      },
+    );
+
+    testWidgets(
+      'two-pane detail closes when history is cleared externally via clean()',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final repository = _FakeHistoryRepository([
+          _history(1, tid: 101, time: DateTime(2026, 5, 2, 12, 0)),
+        ]);
+        final container = ProviderContainer(
+          overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const ToastificationWrapper(
+              child: MaterialApp(home: TopicHistoryListPage()),
+            ),
+          ),
+        );
+        await settleFrames(tester);
+
+        await tester.tap(find.text('历史1'));
+        await settleFrames(tester);
+        expect(
+          tester
+              .widget<TopicDetailPane>(find.byType(TopicDetailPane))
+              .selected
+              ?.tid,
+          101,
+        );
+
+        // 模拟大屏外部入口（如 HomePage._confirmClearHistory）直接调用 clean()
+        await container.read(topicHistoryListProvider.notifier).clean();
+        await settleFrames(tester);
+
+        expect(
+          tester.widget<TopicDetailPane>(find.byType(TopicDetailPane)).selected,
+          isNull,
+        );
+      },
+    );
   });
 }

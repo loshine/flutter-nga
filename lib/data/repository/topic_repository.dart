@@ -506,25 +506,42 @@ class TopicDataRepository implements TopicRepository {
 
   @override
   Future<int> insertTopicHistory(TopicHistory history) async {
-    final finder = Finder(
-      limit: 1,
-      offset: 0,
-      filter: Filter.equals('tid', history.tid),
-      sortOrders: [SortOrder('time', false)],
-    );
-    RecordSnapshot<int, dynamic>? record = await _store
-        .query(finder: finder)
-        .getSnapshot(database);
-    if (record != null) {
-      final latest = TopicHistory.fromJson(record.value)..id = record.key;
-      final latestDate = DateTime.fromMicrosecondsSinceEpoch(latest.time!);
-      final historyDate = DateTime.fromMicrosecondsSinceEpoch(history.time!);
-      if (latestDate.difference(historyDate).inDays == 0) {
-        history.id = latest.id;
-        return _store.update(database, history.toJson(), finder: finder);
+    return database.transaction((txn) async {
+      final historyTime = history.time;
+      if (historyTime != null) {
+        final historyDate = DateTime.fromMillisecondsSinceEpoch(historyTime);
+        final dayStart = DateTime(
+          historyDate.year,
+          historyDate.month,
+          historyDate.day,
+        ).millisecondsSinceEpoch;
+        final nextDayStart = DateTime(
+          historyDate.year,
+          historyDate.month,
+          historyDate.day + 1,
+        ).millisecondsSinceEpoch;
+        final finder = Finder(
+          limit: 1,
+          offset: 0,
+          filter: Filter.and([
+            Filter.equals('tid', history.tid),
+            Filter.greaterThanOrEquals('time', dayStart),
+            Filter.lessThan('time', nextDayStart),
+          ]),
+          sortOrders: [SortOrder('time', false)],
+        );
+        final record = await _store.findFirst(txn, finder: finder);
+        if (record != null) {
+          history.id = record.key;
+          return _store.update(
+            txn,
+            history.toJson(),
+            finder: Finder(filter: Filter.byKey(record.key)),
+          );
+        }
       }
-    }
-    return _store.add(database, history.toJson());
+      return _store.add(txn, history.toJson());
+    });
   }
 
   @override
