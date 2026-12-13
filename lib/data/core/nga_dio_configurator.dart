@@ -156,9 +156,16 @@ class NgaDioConfigurator {
     }
     response.headers.set('Content-Type', "application/json; charset=GBK");
     final responseBody = _formatResponseBody(response);
-    final map = _tryDecodeMap(responseBody);
+    final expectsJson = _expectsJsonResponse(
+      response.requestOptions,
+      responseBody,
+    );
+    final map = _tryDecodeMap(
+      responseBody,
+      allowUnquotedKeyFallback: expectsJson,
+    );
     if (map == null) {
-      if (_expectsJsonResponse(response.requestOptions, responseBody)) {
+      if (expectsJson) {
         final hasLoginCookie =
             response.requestOptions.headers['Cookie'] != null;
         final isTruncated = _looksLikeTruncatedJson(responseBody);
@@ -214,7 +221,13 @@ class NgaDioConfigurator {
     }
 
     final responseBody = _formatResponseBody(e.response!);
-    final map = _tryDecodeMap(responseBody);
+    final map = _tryDecodeMap(
+      responseBody,
+      allowUnquotedKeyFallback: _expectsJsonResponse(
+        e.requestOptions,
+        responseBody,
+      ),
+    );
     if (map == null) {
       handler.next(e);
       return;
@@ -253,11 +266,31 @@ class NgaDioConfigurator {
     return trimmed.startsWith('{') && !trimmed.endsWith('}');
   }
 
-  Map<String, dynamic>? _tryDecodeMap(String responseBody) {
+  Map<String, dynamic>? _asStringKeyMap(Object? decoded) {
+    if (decoded is Map<String, dynamic>) return decoded;
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    return null;
+  }
+
+  Map<String, dynamic>? _tryDecodeMap(
+    String responseBody, {
+    required bool allowUnquotedKeyFallback,
+  }) {
     try {
-      final decoded = json.decode(responseBody);
-      if (decoded is Map<String, dynamic>) return decoded;
-      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      return _asStringKeyMap(json.decode(responseBody));
+    } on FormatException catch (err) {
+      if (allowUnquotedKeyFallback) {
+        final fixed = code_utils.fixUnquotedJsonKeys(responseBody);
+        if (fixed != responseBody) {
+          try {
+            return _asStringKeyMap(json.decode(fixed));
+          } catch (retryErr) {
+            debugPrint(retryErr.toString());
+            return null;
+          }
+        }
+      }
+      debugPrint(err.toString());
       return null;
     } catch (err) {
       debugPrint(err.toString());
@@ -277,10 +310,6 @@ class NgaDioConfigurator {
         .replaceAll("window.script_muti_get_var_store=", "");
     if (_expectsJsonResponse(response.requestOptions, responseBody)) {
       responseBody = code_utils.sanitizeJsonControlChars(responseBody);
-      if (response.requestOptions.path.contains("__lib=noti") &&
-          response.requestOptions.path.contains("__act=get_all")) {
-        responseBody = code_utils.fixUnquotedJsonKeys(responseBody);
-      }
     } else {
       responseBody = code_utils.stripLow(responseBody);
     }

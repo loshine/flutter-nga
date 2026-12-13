@@ -6,7 +6,10 @@ import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/data/entity/notification.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/data/repository/message_repository.dart';
+import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 
 import '../../test_utils/recording_http_client_adapter.dart';
 
@@ -369,5 +372,147 @@ void main() {
         expect(res.data, {'ok': 1});
       }
     });
+  });
+
+  group('unquoted JSON keys compatibility (Issue #70)', () {
+    test('fixUnquotedJsonKeys quotes numeric and identifier keys only outside strings', () {
+      const clean = '{"data":{"5":"会议时间,10:30 讨论 {a:1}"}}';
+      expect(identical(code_utils.fixUnquotedJsonKeys(clean), clean), isTrue);
+
+      const input =
+          r'{data:{0:{0:[{0:1,1:123,2:"张三",5:"时间,10:30 {a:1} \"x\" \\\"y\\\",z:9",10:2,13:"分类"}],unread:1}}}';
+      const expected =
+          r'{"data":{"0":{"0":[{"0":1,"1":123,"2":"张三","5":"时间,10:30 {a:1} \"x\" \\\"y\\\",z:9","10":2,"13":"分类"}],"unread":1}}}';
+      expect(code_utils.fixUnquotedJsonKeys(input), expected);
+    });
+
+    test('parses noti get_all with unquoted numeric/identifier keys, control chars, and preserves title text in a single HTTP request', () async {
+      const rawPayload =
+          '{"data":{"0":{"0":[{0:1,1:42,2:"回复者",5:"会议时间,10:30\t讨论 {a:1}\n带引号 \\"ok\\" 与 \\\\\\"raw\\\\\\",k:9",6:10001,7:20002,8:0,9:1774012796,10:2}],unread:1}},"time":1774012796}';
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromBytes(gbk.encode(rawPayload), 200),
+      );
+      final dio = Dio()
+        ..options.baseUrl = 'https://bbs.nga.cn/'
+        ..httpClientAdapter = adapter;
+      NgaDioConfigurator(
+        () async => CacheUser('42', 'cid', 'nick', true),
+        enableLogging: false,
+      ).configure(dio);
+
+      final repo = MessageDataRepository(dio);
+      final listData = await repo.getNotificationList();
+
+      expect(adapter.requests, hasLength(1));
+      expect(listData.unread, 1);
+      expect(listData.notifications, hasLength(1));
+      final item = listData.notifications.single;
+      expect(item.type, NgaNotification.TYPE_REPLY_TOPIC);
+      expect(item.fromUid, 42);
+      expect(item.fromUsername, '回复者');
+      expect(item.text, '会议时间,10:30\t讨论 {a:1}\n带引号 "ok" 与 \\"raw\\",k:9');
+      expect(item.aboutId, 10001);
+      expect(item.aboutId2, 20002);
+      expect(item.aboutId4, 2);
+    });
+
+    test('parses standard JSON noti response whose title contains {a:1} and ,10:30 without corruption', () async {
+      const rawPayload =
+          '{"data":{"0":{"0":[{"0":1,"1":42,"2":"作者","5":"今天讨论 {a:1},10:30","6":10001,"9":1774012796}],"unread":1}}}';
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromBytes(gbk.encode(rawPayload), 200),
+      );
+      final dio = Dio()
+        ..options.baseUrl = 'https://bbs.nga.cn/'
+        ..httpClientAdapter = adapter;
+      NgaDioConfigurator(
+        () async => CacheUser('42', 'cid', 'nick', true),
+        enableLogging: false,
+      ).configure(dio);
+
+      final listData = await MessageDataRepository(dio).getNotificationList();
+      expect(adapter.requests, hasLength(1));
+      expect(listData.notifications.single.text, '今天讨论 {a:1},10:30');
+    });
+
+    test('supports unquoted numeric keys on non-noti endpoints and HTML/JS wrapped responses', () async {
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromBytes(
+          gbk.encode(
+            "<html><head><meta http-equiv='Content-Type' content='text/html; charset=GBK'></head><body><script>"
+            'window.script_muti_get_var_store={"data":{1:"233",2:"ok"}}'
+            '</script></body></html>',
+          ),
+          200,
+        ),
+      );
+      final dio = Dio()
+        ..options.baseUrl = 'https://bbs.nga.cn/'
+        ..httpClientAdapter = adapter;
+      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
+
+      final res = await dio.get<Map<String, dynamic>>(
+        'nuke.php?__output=8&__lib=other&__act=test',
+      );
+      expect(adapter.requests, hasLength(1));
+      expect(res.data, {'1': '233', '2': 'ok'});
+    });
+
+    test('keeps parseFailure for unsupported syntax such as single quotes or trailing commas', () async {
+      Future<void> expectParseFailure(String payload) async {
+        final dio = Dio()
+          ..options.baseUrl = 'https://bbs.nga.cn/'
+          ..httpClientAdapter = RecordingHttpClientAdapter(
+            (_) => ResponseBody.fromBytes(gbk.encode(payload), 200),
+          );
+        NgaDioConfigurator(
+          () async => CacheUser('42', 'cid', 'nick', true),
+          enableLogging: false,
+        ).configure(dio);
+
+        await expectLater(
+          () => dio.get<Map<String, dynamic>>(
+            'nuke.php?__output=8&__lib=noti&__act=get_all&time_limit=1',
+          ),
+          throwsA(predicate<Object>(NgaDioConfigurator.isParseFailure)),
+        );
+      }
+
+      await expectParseFailure("{'data':{'0':1}}");
+      await expectParseFailure('{"data":{"0":[{0:1,}],}}');
+    });
+
+    test(
+      'decodes unquoted keys in HTTP error responses as explicit serverError',
+      () async {
+        final dio = Dio()
+          ..options.baseUrl = 'https://bbs.nga.cn/'
+          ..httpClientAdapter = RecordingHttpClientAdapter(
+            (_) => ResponseBody.fromBytes(
+              gbk.encode('{error:{0:"你必须先登录论坛"}}'),
+              403,
+            ),
+          );
+        NgaDioConfigurator(
+          () async => null,
+          enableLogging: false,
+        ).configure(dio);
+
+        await expectLater(
+          () => dio.get<Map<String, dynamic>>(
+            'nuke.php?__output=8&__lib=noti&__act=get_all',
+          ),
+          throwsA(
+            isA<NgaDioException>()
+                .having((e) => e.error, 'error', '你必须先登录论坛')
+                .having(
+                  NgaDioConfigurator.isExplicitServerError,
+                  'isExplicitServerError',
+                  isTrue,
+                ),
+          ),
+        );
+      },
+    );
   });
 }

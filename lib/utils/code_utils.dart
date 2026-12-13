@@ -190,13 +190,103 @@ String sanitizeJsonControlChars(String input) {
   return out.toString();
 }
 
-/// 修复非标准 JSON（将无引号的键名转换为带引号的键名）
-/// 例如: {foo: "bar"} -> {"foo": "bar"}
+bool _isJsonWhitespace(int code) =>
+    code == 0x20 || code == 0x09 || code == 0x0A || code == 0x0D;
+
+bool _isAsciiDigit(int code) => code >= 0x30 && code <= 0x39;
+
+bool _isIdentifierStart(int code) =>
+    (code >= 0x41 && code <= 0x5A) ||
+    (code >= 0x61 && code <= 0x7A) ||
+    code == 0x5F;
+
+bool _isIdentifierPart(int code) =>
+    _isIdentifierStart(code) || _isAsciiDigit(code);
+
+/// 修复非标准 JSON 对象中无引号的键名（仅处理字符串字面量外部）。
+///
+/// 同时支持纯数字键（如 `{0:1, 10:2}`）与标识符键（如 `{unread:1}`），
+/// 跳过双引号字符串内部，避免误改正文/标题里的 `{a:1}`、`,10:30` 等文本。
+/// 无需修改时直接返回原字符串。
 String fixUnquotedJsonKeys(String input) {
-  // 匹配对象键名：在 { 或 , 后面的标识符，后跟冒号
-  // 这个正则匹配: {key: 或 ,key: 或 { key: 或 , key:
-  final pattern = RegExp(r'([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)(\s*:)');
-  return input.replaceAllMapped(pattern, (match) {
-    return '${match.group(1)}"${match.group(2)}"${match.group(3)}';
-  });
+  StringBuffer? buffer;
+  var lastCopyIndex = 0;
+  var inString = false;
+  var escaped = false;
+  var expectKey = false;
+
+  for (var i = 0; i < input.length; i++) {
+    final code = input.codeUnitAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (code == 0x5C) {
+        escaped = true;
+      } else if (code == 0x22) {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (code == 0x22) {
+      inString = true;
+      expectKey = false;
+      continue;
+    }
+    if (code == 0x7B || code == 0x2C) {
+      // '{' 或 ',' 之后可能出现无引号对象键名
+      expectKey = true;
+      continue;
+    }
+    if (_isJsonWhitespace(code)) {
+      continue;
+    }
+
+    if (expectKey) {
+      var keyEnd = i;
+      if (_isAsciiDigit(code)) {
+        keyEnd++;
+        while (keyEnd < input.length &&
+            _isAsciiDigit(input.codeUnitAt(keyEnd))) {
+          keyEnd++;
+        }
+      } else if (_isIdentifierStart(code)) {
+        keyEnd++;
+        while (keyEnd < input.length &&
+            _isIdentifierPart(input.codeUnitAt(keyEnd))) {
+          keyEnd++;
+        }
+      }
+
+      if (keyEnd > i) {
+        var colonIndex = keyEnd;
+        while (colonIndex < input.length &&
+            _isJsonWhitespace(input.codeUnitAt(colonIndex))) {
+          colonIndex++;
+        }
+        if (colonIndex < input.length && input.codeUnitAt(colonIndex) == 0x3A) {
+          final out = buffer ??= StringBuffer();
+          if (i > lastCopyIndex) {
+            out.write(input.substring(lastCopyIndex, i));
+          }
+          out
+            ..write('"')
+            ..write(input.substring(i, keyEnd))
+            ..write('"');
+          lastCopyIndex = keyEnd;
+          i = colonIndex;
+        } else {
+          i = keyEnd - 1;
+        }
+      }
+      expectKey = false;
+    }
+  }
+
+  final out = buffer;
+  if (out == null) return input;
+  if (lastCopyIndex < input.length) {
+    out.write(input.substring(lastCopyIndex));
+  }
+  return out.toString();
 }
