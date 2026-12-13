@@ -6,6 +6,30 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 
+/// 手机竖屏及以下宽度的版块网格断点：小于此宽度固定为 3 列，确保从老小屏
+/// （如 320dp）到现代大屏手机（如 411dp–440dp）均保持每行 3 个版块。
+const double kForumGridMobileBreakpoint = 480.0;
+
+/// 为版块网格（收藏版块 / 分类版块）构造统一的列数与尺寸代理。
+SliverGridDelegate buildForumGridDelegate({
+  required double availableWidth,
+  required bool isWide,
+  required bool useAppleCards,
+}) {
+  if (availableWidth < kForumGridMobileBreakpoint) {
+    return const SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: 3,
+      mainAxisExtent: 108,
+    );
+  }
+  return SliverGridDelegateWithMaxCrossAxisExtent(
+    maxCrossAxisExtent: useAppleCards ? 156 : 136,
+    mainAxisExtent: useAppleCards ? 104 : (isWide ? 112 : 108),
+    crossAxisSpacing: useAppleCards ? 12 : 0,
+    mainAxisSpacing: useAppleCards ? 12 : 0,
+  );
+}
+
 class ForumGridItemWidget extends StatelessWidget {
   final Forum forum;
   final GestureLongPressCallback? onLongPress;

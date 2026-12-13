@@ -67,11 +67,10 @@ class ForumCategoryPage extends HookConsumerWidget {
           baseHeaderHorizontal,
           mediaPadding.right,
         );
-        final gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: useAppleCards ? 156 : (isWide ? 136 : 120),
-          mainAxisExtent: useAppleCards ? 104 : (isWide ? 112 : 108),
-          crossAxisSpacing: useAppleCards ? 12 : 0,
-          mainAxisSpacing: useAppleCards ? 12 : 0,
+        final gridDelegate = buildForumGridDelegate(
+          availableWidth: constraints.maxWidth,
+          isWide: isWide,
+          useAppleCards: useAppleCards,
         );
 
         return RefreshIndicator.adaptive(

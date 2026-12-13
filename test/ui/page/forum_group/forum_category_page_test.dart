@@ -76,4 +76,32 @@ void main() {
     final fourthTop = tester.getTopLeft(find.text('版块4')).dy;
     expect(fourthTop, equals(firstTop));
   });
+
+  for (final width in [320.0, 360.0, 393.0, 411.0, 440.0]) {
+    testWidgets('mobile viewport (${width.toInt()}dp) stays 3 columns', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await pumpPage(
+        tester,
+        const ForumCategory('trad', '传统游戏', [
+          ForumGroup('传统游戏', [
+            Forum(1, '版块1'),
+            Forum(2, '版块2'),
+            Forum(3, '版块3'),
+            Forum(4, '版块4'),
+          ]),
+        ]),
+      );
+
+      final firstTop = tester.getTopLeft(find.text('版块1')).dy;
+      final thirdTop = tester.getTopLeft(find.text('版块3')).dy;
+      final fourthTop = tester.getTopLeft(find.text('版块4')).dy;
+      expect(thirdTop, equals(firstTop));
+      expect(fourthTop, greaterThan(firstTop));
+    });
+  }
 }
