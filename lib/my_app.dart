@@ -16,8 +16,8 @@ import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
-import 'package:flutter_nga/ui/widget/legacy_theme_bridge.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/apple_native_service.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
@@ -245,7 +245,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                     isMacDesktop: isMacDesktop,
                     isHighContrast: MediaQuery.highContrastOf(context),
                   ),
-                  child: LegacyThemeBridge(
+                  child: AppToastOverlay(
                     child: ScrollConfiguration(
                       behavior: SimpleScrollBehavior(
                         isAppleStyle: isAppleStyle,

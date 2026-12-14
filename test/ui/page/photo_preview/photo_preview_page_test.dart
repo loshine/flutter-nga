@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -5,22 +9,117 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/page/photo_preview/photo_preview_page.dart';
 
+/// 1x1 透明 PNG，供离线图片预览交互测试使用。
+final _tinyPngBytes = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+);
+
+/// 同步产出已解码的 [ui.Image]，避免在 FakeAsync 测试中停留在加载指示器动画。
+class _SyncImageProvider extends ImageProvider<_SyncImageProvider> {
+  const _SyncImageProvider(this.image);
+
+  final ui.Image image;
+
+  @override
+  Future<_SyncImageProvider> obtainKey(ImageConfiguration configuration) {
+    return SynchronousFuture<_SyncImageProvider>(this);
+  }
+
+  @override
+  ImageStreamCompleter loadImage(
+    _SyncImageProvider key,
+    ImageDecoderCallback decode,
+  ) {
+    return OneFrameImageStreamCompleter(
+      SynchronousFuture<ImageInfo>(ImageInfo(image: image.clone())),
+    );
+  }
+}
+
 void main() {
+  Future<ui.Image> decodeTestImage(WidgetTester tester) async {
+    final image = await tester.runAsync(
+      () => decodeImageFromList(_tinyPngBytes),
+    );
+    addTearDown(() => image!.dispose());
+    return image!;
+  }
+
   testWidgets('图片预览页采用沉浸式暗色背景并提供保存按钮', (tester) async {
+    final image = await decodeTestImage(tester);
     await tester.pumpWidget(
-      const ProviderScope(
+      ProviderScope(
         child: MaterialApp(
-          home: PhotoPreviewPage(url: 'https://example.com/a.png'),
+          home: PhotoPreviewPage(
+            url: 'https://example.com/a.png',
+            imageProvider: _SyncImageProvider(image),
+          ),
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, Colors.black);
     expect(scaffold.extendBodyBehindAppBar, isTrue);
     expect(find.byTooltip('保存图片'), findsOneWidget);
     expect(find.byIcon(Icons.download_outlined), findsOneWidget);
+  });
+
+  testWidgets('单击图片可切换顶部工具栏显隐，双击图片可缩放并还原', (tester) async {
+    final image = await decodeTestImage(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: PhotoPreviewPage(
+            url: 'https://example.com/a.png',
+            imageProvider: _SyncImageProvider(image),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    AnimatedOpacity chromeOpacity() =>
+        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity));
+    InteractiveViewer viewer() =>
+        tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
+
+    expect(chromeOpacity().opacity, 1.0);
+    expect(viewer().transformationController!.value.getMaxScaleOnAxis(), 1.0);
+
+    // 单击隐藏工具栏
+    final center = tester.getCenter(find.byType(InteractiveViewer));
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(chromeOpacity().opacity, 0.0);
+
+    // 再次单击恢复工具栏
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(chromeOpacity().opacity, 1.0);
+
+    // 双击放大
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(
+      viewer().transformationController!.value.getMaxScaleOnAxis(),
+      closeTo(2.5, 0.01),
+    );
+
+    // 再次双击还原
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(
+      viewer().transformationController!.value.getMaxScaleOnAxis(),
+      closeTo(1.0, 0.01),
+    );
   });
 
   testWidgets('空图片链接展示失败提示且不展示保存按钮', (tester) async {

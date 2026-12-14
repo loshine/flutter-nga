@@ -2,11 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_keywords_page.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_users_page.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
 
 class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
   int deleteAllUsersCalls = 0;
@@ -58,8 +58,9 @@ Future<_FakeBlocklistNotifier> _pump(WidgetTester tester, Widget page) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [blocklistSettingsProvider.overrideWith(() => notifier)],
-      child: ToastificationWrapper(
-        child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        builder: AppToast.builder,
+        routerConfig: router,
       ),
     ),
   );
@@ -68,9 +69,8 @@ Future<_FakeBlocklistNotifier> _pump(WidgetTester tester, Widget page) async {
 }
 
 Future<void> _cleanUpToasts(WidgetTester tester) async {
-  toastification.dismissAll(delayForAnimation: false);
-  await tester.pump(const Duration(milliseconds: 700));
-  toastification.managers.clear();
+  AppToast.dismissAll();
+  await tester.pump();
   await tester.pumpWidget(const SizedBox.shrink());
 }
 
