@@ -136,15 +136,22 @@ void main() {
   });
 
   test('forum link route matches fid and stid', () {
-    final regExp = RegExp(ForumLinkRoute().matchRegExp());
-    final fid = regExp.firstMatch('https://bbs.nga.cn/thread.php?fid=7');
-    final stid = regExp.firstMatch('/thread.php?stid=123&page=2');
-    expect(fid?.group(1), 'fid');
-    expect(fid?.group(2), '7');
-    expect(regExp.firstMatch('/thread.php?fid=-7')?.group(2), '-7');
-    expect(stid?.group(1), 'stid');
-    expect(stid?.group(2), '123');
-    expect(regExp.hasMatch('/read.php?tid=7'), false);
+    expect(
+      NgaLinkParser.parse('https://bbs.nga.cn/thread.php?fid=7'),
+      const ForumLinkTarget(id: 7, isStid: false),
+    );
+    expect(
+      NgaLinkParser.parse('/thread.php?fid=-7'),
+      const ForumLinkTarget(id: -7, isStid: false),
+    );
+    expect(
+      NgaLinkParser.parse('/thread.php?stid=123&page=2'),
+      const ForumLinkTarget(id: 123, isStid: true),
+    );
+    expect(
+      NgaLinkParser.parse('/read.php?tid=7'),
+      isNot(isA<ForumLinkTarget>()),
+    );
   });
 
   testWidgets('noborder table and header row render', (tester) async {

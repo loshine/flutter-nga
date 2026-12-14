@@ -1,6 +1,6 @@
 /// NGA 自有域名（含所有子域），只有这些站点可以收到用户登录 Cookie。
 ///
-/// 覆盖主站（bbs.nga.cn / ngabbs.com / ngabbs.cn / bbs.ngacn.cc）、
+/// 覆盖主站（bbs.nga.cn / ngabbs.com / ngabbs.cn / bbs.ngacn.cc / g.nga.cn）、
 /// 图床（img.nga.cn / img4.nga.cn，以及已失效的 img.nga.178.com / img.ngacn.cc）
 /// 和附件上传（img8.nga.cn）。
 const List<String> ngaDomainSuffixes = [
@@ -9,6 +9,18 @@ const List<String> ngaDomainSuffixes = [
   'ngabbs.com',
   'ngabbs.cn',
   'ngacn.cc',
+];
+
+/// Android 应用链接（`AndroidManifest.xml` intent-filter）声明的常见 NGA 论坛域名。
+///
+/// 增删此清单时需同步更新 `android/app/src/main/AndroidManifest.xml`。
+const List<String> ngaAppLinkHosts = [
+  'bbs.nga.cn',
+  'ngabbs.com',
+  'ngabbs.cn',
+  'nga.178.com',
+  'bbs.ngacn.cc',
+  'g.nga.cn',
 ];
 
 /// [host] 是否为 NGA 自有域名或其子域（不区分大小写）。

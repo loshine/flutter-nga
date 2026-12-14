@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/ui/page/account_management/account_management_page.dart';
@@ -137,27 +138,20 @@ class Routes {
   /// 处理 html 控件中超链接点击事件
   static void onLinkTap(BuildContext context, String? link) {
     debugPrint("User tap link: $link");
-    var handled = false;
-    for (LinkRoute linkRoute in _linkRoutes) {
-      final matches = RegExp(linkRoute.matchRegExp()).allMatches(link ?? "");
-      if (matches.isEmpty) continue;
-      for (var match in matches) {
-        linkRoute.handleMatch(context, match);
-      }
-      handled = true;
+    final target = NgaLinkParser.parse(
+      link,
+      allowRelative: true,
+      extraAllowedHost: Data().domain,
+    );
+    if (target != null) {
+      target.open(context);
+      return;
     }
-    if (!handled) {
-      launchUrl(Uri.parse(link ?? ""));
+    final uri = Uri.tryParse(link?.trim() ?? "");
+    if (uri != null && uri.hasScheme) {
+      launchUrl(uri);
     }
   }
-
-  /// 提前定义好的超链接对应的路由
-  static final _linkRoutes = [
-    TopicLinkRoute(),
-    ForumLinkRoute(),
-    UserLinkRoute(),
-    ReplyLinkRoute(),
-  ];
 }
 
 /// 构建所有路由配置
@@ -201,6 +195,7 @@ List<GoRoute> buildRoutes() {
         int.tryParse(state.uri.queryParameters["fid"] ?? ""),
         subject: state.uri.queryParameters["subject"],
         authorid: int.tryParse(state.uri.queryParameters["authorid"] ?? ""),
+        initialPage: int.tryParse(state.uri.queryParameters["page"] ?? ""),
         initiallyFavourited: state.uri.queryParameters["favourited"] == "1",
       ),
     ),

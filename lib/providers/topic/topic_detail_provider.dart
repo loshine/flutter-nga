@@ -263,6 +263,17 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     if (state.currentPage == safeCurrentPage) return;
     state = state.copyWith(currentPage: safeCurrentPage);
   }
+
+  /// 以指定页码打开帖子（如深链 `read.php?tid=...&page=3`）。
+  ///
+  /// 在接口返回真实总页数前，先将 `maxPage` 扩展到至少 [page]，
+  /// 避免被默认的 `maxPage = 1` 截断；后续由 [syncFromPage] 收敛。
+  void openInitialPage(int page) {
+    if (page <= 1) return;
+    final nextMaxPage = state.maxPage < page ? page : state.maxPage;
+    if (state.currentPage == page && state.maxPage == nextMaxPage) return;
+    state = state.copyWith(currentPage: page, maxPage: nextMaxPage);
+  }
 }
 
 final topicDetailProvider = NotifierProvider.autoDispose
