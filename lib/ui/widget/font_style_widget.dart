@@ -1,4 +1,3 @@
-import 'package:community_material_icon/community_material_icon.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
@@ -16,16 +15,16 @@ class FontStyleWidget extends StatelessWidget {
   const FontStyleWidget({this.callback, super.key});
 
   static const _operationMap = {
-    "字号": CommunityMaterialIcons.format_size,
-    "颜色": CommunityMaterialIcons.format_color_text,
-    "加粗": CommunityMaterialIcons.format_bold,
-    "斜体": CommunityMaterialIcons.format_italic,
-    "下划线": CommunityMaterialIcons.format_underline,
-    "删除线": CommunityMaterialIcons.format_strikethrough,
-    "[@用户]": CommunityMaterialIcons.at,
-    "[quote]": CommunityMaterialIcons.format_quote_open,
-    "[url]": CommunityMaterialIcons.link,
-    ">折叠<": CommunityMaterialIcons.arrow_collapse_vertical,
+    "字号": Icons.format_size,
+    "颜色": Icons.format_color_text,
+    "加粗": Icons.format_bold,
+    "斜体": Icons.format_italic,
+    "下划线": Icons.format_underlined,
+    "删除线": Icons.strikethrough_s,
+    "[@用户]": Icons.alternate_email,
+    "[quote]": Icons.format_quote,
+    "[url]": Icons.link,
+    ">折叠<": Icons.unfold_less,
   };
 
   static const _appleOperationMap = {

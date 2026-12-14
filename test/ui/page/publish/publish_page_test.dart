@@ -14,7 +14,9 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/publish/publish_page.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/theme_builder.dart';
 
 class _FakePublishRepository implements TopicRepository {
   _FakePublishRepository({this.onPrepare, this.onReply, this.onModify});
@@ -133,6 +135,7 @@ Future<ProviderContainer> _openPublishPage(
       container: container,
       child: ToastificationWrapper(
         child: MaterialApp(
+          theme: ThemeBuilder.buildLightTheme(Colors.brown),
           home: Builder(
             builder: (context) => Scaffold(
               body: TextButton(
@@ -282,6 +285,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PublishPage), findsNothing);
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('Material 匿名按钮切换眼睛图标并提示开启和关闭', (tester) async {
+    await _openPublishPage(tester);
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+
+    await tester.tap(find.byTooltip('开启匿名'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.visibility_off), findsOneWidget);
+    expect(find.text('开启匿名'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('关闭匿名'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+    expect(find.text('关闭匿名'), findsOneWidget);
+    await _cleanUpToasts(tester);
+  });
+
+  testWidgets('Material 发帖底栏与面板只保留一份底部安全区', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.viewPadding = const FakeViewPadding(top: 32, bottom: 24);
+    tester.view.padding = tester.view.viewPadding;
+    addTearDown(tester.view.reset);
+    await _openPublishPage(tester);
+
+    final bar = find.byType(BottomAppBar);
+    expect(tester.getSize(bar).height, kToolbarHeight + 24);
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(bar).height, kToolbarHeight);
+    expect(tester.getBottomLeft(bar).dy, 844 - Dimen.bottomPanelHeight - 24);
+
+    tester.view.padding = const FakeViewPadding(top: 32);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(bar).height, kToolbarHeight);
+    expect(tester.getBottomLeft(bar).dy, 844 - 300);
   });
 
   testWidgets('移动端 Material 发送按钮位于底部操作栏右侧，不遮挡工具按钮且窄屏无溢出', (tester) async {

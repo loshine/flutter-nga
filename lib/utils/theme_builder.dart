@@ -134,7 +134,7 @@ class ThemeBuilder {
       bottomAppBarTheme: BottomAppBarThemeData(
         color: colorScheme.surfaceContainer,
         elevation: 0,
-        height: 80,
+        height: kToolbarHeight,
         padding: const EdgeInsets.symmetric(horizontal: 16),
       ),
       // M3 NavigationBar Theme
