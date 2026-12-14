@@ -3,8 +3,8 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  desktop_webview_window
   file_selector_windows
-  flutter_inappwebview_windows
   gal
   url_launcher_windows
 )
