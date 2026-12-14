@@ -36,8 +36,7 @@ class _CollapseState extends State<CollapseWidget> {
             alignment: Alignment.topCenter,
             child: SizedBox(
               width: double.infinity,
-              height: _collapsed ? 0 : null,
-              child: widget.child,
+              child: Offstage(offstage: _collapsed, child: widget.child),
             ),
           ),
         ],
