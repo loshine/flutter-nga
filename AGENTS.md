@@ -32,14 +32,11 @@ Android 构建（详见 README）：
 - `android.builtInKotlin=true` 下 app 不 apply Kotlin 插件，但 `settings.gradle.kts` 中的 `org.jetbrains.kotlin.android` 声明仍用于锁定 KGP 版本，删除会回落到 AGP 内置版本。
 - Release 的 R8 混淆与资源压缩由 Flutter Gradle 插件自动开启，工程不维护 `proguard-rules.pro`，依赖插件与 AndroidX 自带的 consumer rules。新增需要反射 / JNI 按名访问的原生代码时，再创建 `android/app/proguard-rules.pro`（Flutter 插件会自动引用），改完需在设备上实测 release 包。
 - `AndroidManifest.xml` 中的 `flutterEmbedding=2` meta-data 是 Flutter 工具识别 v2 embedding 的依据，不要删除。
-- `android/settings.gradle.kts` 会在 `build/gradle-compat/` 生成 `flutter_inappwebview_android` 的补丁副本以兼容 AGP 9，上游发布修复后可删除该逻辑。
 - 签名读取 `android/key.properties`（参考 `key.example.properties`），缺失时 Release 回退 debug 签名。
 
 iOS 构建（最低 iOS 15.0）：
 - 插件依赖由 Swift Package Manager 管理（Flutter 3.50 默认开启，无需配置）。`flutter build ios` / `flutter run` 会生成 `ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage` 并被 Xcode 工程引用；ephemeral 目录不入库。
-- `flutter_inappwebview_ios` 1.1.2 不支持 SPM，仍通过 CocoaPods 集成（连带 `OrderedSet`），所以保留 `ios/Podfile`，`ios/Podfile.lock` 需入库。上游稳定版支持 SPM 后可移除 CocoaPods。
-- 若 `pod install` 报 `Unicode Normalization not appropriate for ASCII-8BIT`，设置 `LANG=en_US.UTF-8` 后重试。
-- 原生单元测试在 `ios/RunnerTests/`（Swift Testing，以 Runner.app 为 `TEST_HOST`），已加入 Runner scheme 的 Test。先 `mise exec -- flutter build ios --simulator --debug` 生成 Pods 与 SPM 包，再运行 `xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner -destination 'platform=iOS Simulator,name=<机型>'`。
+- 原生单元测试在 `ios/RunnerTests/`（Swift Testing，以 Runner.app 为 `TEST_HOST`），已加入 Runner scheme 的 Test。先 `mise exec -- flutter build ios --simulator --debug` 生成 SPM 包，再运行 `xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner -destination 'platform=iOS Simulator,name=<机型>'`。
 
 macOS 构建：
 - `macos/Runner/Info.plist` 中临时设置 `FLTEnableImpeller=false` 以规避 Flutter 3.50.0 在 macOS 上拖动/缩放窗口触发的 Impeller Metal 纹理尺寸失同步崩溃（`flutter/flutter#185394`）；项目升级到包含 `#192522` 修复的 Flutter 版本后可移除该开关。

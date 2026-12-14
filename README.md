@@ -62,9 +62,6 @@ Android 构建使用 Gradle 9.9.1、AGP 9.5.1、Kotlin 2.4.21。
 启动 Gradle Wrapper 仍需要可用的 Java 17+，可使用 Android Studio 自带的 JBR。
 
 当前启用 AGP 内置 Kotlin，并保留 Flutter 3.47 所需的 `android.newDsl=false`。
-`flutter_inappwebview_android 1.1.3` 尚未发布 AGP 9 修复的稳定版，
-构建会在 `build/gradle-compat/` 中生成插件 Android 模块副本，替换已移除的默认 ProGuard 配置；
-不会修改共享 pub 缓存。插件稳定版包含上游修复 #2765 后可移除该兼容逻辑。
 
 更新构建 JDK 下载配置：
 
@@ -72,6 +69,13 @@ Android 构建使用 Gradle 9.9.1、AGP 9.5.1、Kotlin 2.4.21。
 cd android
 ./gradlew updateDaemonJvm --jvm-version=21
 ```
+
+### 登录 WebView
+
+Android 和 iOS 使用 `webview_flutter` 内嵌登录。macOS、Windows 和 Linux 使用
+`desktop_webview_window` 打开独立登录窗口。Windows 需要 WebView2 Runtime，
+Ubuntu 构建前需安装 `libwebkit2gtk-4.1-dev libsoup-3.0-dev`。
+Web 预览可在浏览器新标签页登录后手动导入 Cookies。
 
 ### 安装与运行
 

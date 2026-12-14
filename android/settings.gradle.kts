@@ -26,18 +26,3 @@ plugins {
 }
 
 include(":app")
-
-// flutter_inappwebview_android 1.1.3 uses a default ProGuard file removed in AGP 9.
-// Build a patched copy without changing the shared pub cache or plugin sources.
-// Remove this workaround once the stable plugin includes upstream fix #2765.
-findProject(":flutter_inappwebview_android")?.let { plugin ->
-    val original = plugin.projectDir.resolve(plugin.buildFileName).readText()
-    val patched = original.replace("proguard-android.txt", "proguard-android-optimize.txt")
-    if (patched != original) {
-        val patchedDir = file("../build/gradle-compat/flutter_inappwebview_android")
-        plugin.projectDir.copyRecursively(patchedDir, overwrite = true)
-        val buildFile = patchedDir.resolve(plugin.buildFileName)
-        buildFile.writeText(patched)
-        plugin.projectDir = patchedDir
-    }
-}
