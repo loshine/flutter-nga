@@ -2,11 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_keywords_page.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_users_page.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
+
+import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
   int deleteAllUsersCalls = 0;
@@ -58,20 +60,14 @@ Future<_FakeBlocklistNotifier> _pump(WidgetTester tester, Widget page) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [blocklistSettingsProvider.overrideWith(() => notifier)],
-      child: ToastificationWrapper(
-        child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        builder: AppToast.builder,
+        routerConfig: router,
       ),
     ),
   );
   await tester.pump();
   return notifier;
-}
-
-Future<void> _cleanUpToasts(WidgetTester tester) async {
-  toastification.dismissAll(delayForAnimation: false);
-  await tester.pump(const Duration(milliseconds: 700));
-  toastification.managers.clear();
-  await tester.pumpWidget(const SizedBox.shrink());
 }
 
 void main() {
@@ -95,7 +91,7 @@ void main() {
     expect(find.text('用户A'), findsNothing);
     expect(find.text('暂无屏蔽用户'), findsOneWidget);
 
-    await _cleanUpToasts(tester);
+    await cleanUpToasts(tester);
   });
 
   testWidgets('删除所有屏蔽关键词需要确认', (tester) async {
@@ -111,7 +107,7 @@ void main() {
     expect(notifier.deleteAllWordsCalls, 1);
     expect(find.text('暂无屏蔽关键词'), findsOneWidget);
 
-    await _cleanUpToasts(tester);
+    await cleanUpToasts(tester);
   });
 
   testWidgets('点击和左滑屏蔽用户行不会误删，点删除按钮支持撤销', (tester) async {
@@ -137,7 +133,7 @@ void main() {
     expect(find.text('用户A'), findsOneWidget);
     expect(notifier.committedUsers, isEmpty);
 
-    await _cleanUpToasts(tester);
+    await cleanUpToasts(tester);
   });
 
   testWidgets('左滑不会误删屏蔽关键词，点击删除按钮在超时后提交', (tester) async {
@@ -160,6 +156,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(notifier.committedWords, ['关键词A']);
 
-    await _cleanUpToasts(tester);
+    await cleanUpToasts(tester);
   });
 }

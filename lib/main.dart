@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/core/app_preferences.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -35,16 +34,14 @@ void main() async {
   unawaited(NativeThemeService.setNightMode(savedTheme.mode));
 
   runApp(
-    ToastificationWrapper(
-      child: ProviderScope(
-        overrides: [
-          themeProvider.overrideWith(() => ThemeNotifier(savedTheme)),
-          designStyleProvider.overrideWith(
-            () => DesignStyleNotifier(savedDesignStyle),
-          ),
-        ],
-        child: MyApp(savedThemeMode: savedTheme.mode),
-      ),
+    ProviderScope(
+      overrides: [
+        themeProvider.overrideWith(() => ThemeNotifier(savedTheme)),
+        designStyleProvider.overrideWith(
+          () => DesignStyleNotifier(savedDesignStyle),
+        ),
+      ],
+      child: MyApp(savedThemeMode: savedTheme.mode),
     ),
   );
 }

@@ -38,7 +38,6 @@ dependencies:
   adaptive_theme: ^3.8.0
   material_ui: ^1.11.0
   cupertino_ui: ^1.1.6
-  photo_view: ^0.15.0
   easy_refresh: ^4.0.0
   collection: ^1.19.1
   cached_network_image: ^4.0.7
@@ -47,7 +46,6 @@ dependencies:
   webview_flutter: ^4.14.1
   desktop_webview_window: ^0.4.3
   image_picker: ^1.2.4
-  toastification: ^3.2.2
   url_launcher: ^6.3.3
   shared_preferences: ^2.5.6
   package_info_plus: ^10.2.2

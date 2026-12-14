@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
@@ -12,6 +11,7 @@ import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/page/history/topic_history_list_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
@@ -165,8 +165,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-          child: const ToastificationWrapper(
-            child: MaterialApp(home: TopicHistoryListPage()),
+          child: const MaterialApp(
+            builder: AppToast.builder,
+            home: TopicHistoryListPage(),
           ),
         ),
       );
@@ -254,8 +255,9 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const ToastificationWrapper(
-            child: MaterialApp(home: TopicHistoryListPage()),
+          child: const MaterialApp(
+            builder: AppToast.builder,
+            home: TopicHistoryListPage(),
           ),
         ),
       );

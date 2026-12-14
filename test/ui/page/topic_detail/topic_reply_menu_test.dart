@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
@@ -12,6 +11,7 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/time_display.dart';
@@ -136,8 +136,9 @@ class _Harness {
             ),
           ),
         ],
-        child: ToastificationWrapper(
-          child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(
+          builder: AppToast.builder,
+          routerConfig: router,
         ),
       ),
     );
@@ -151,12 +152,7 @@ class _Harness {
     await tester.pumpAndSettle();
   }
 
-  Future<void> cleanUp() async {
-    toastification.dismissAll(delayForAnimation: false);
-    await tester.pump(const Duration(milliseconds: 700));
-    toastification.managers.clear();
-    await tester.pumpWidget(const SizedBox.shrink());
-  }
+  Future<void> cleanUp() => cleanUpToasts(tester);
 }
 
 void main() {
