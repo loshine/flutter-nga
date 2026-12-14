@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -33,6 +32,7 @@ import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
 import 'package:flutter_nga/ui/page/user_info/user_info_page.dart';
 import 'package:flutter_nga/ui/page/user_info/user_replies_page.dart';
 import 'package:flutter_nga/ui/page/user_info/user_topics_page.dart';
+import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/linkroute/link_route.dart';
 
 class Routes {
@@ -149,7 +149,7 @@ class Routes {
     }
     final uri = Uri.tryParse(link?.trim() ?? "");
     if (uri != null && uri.hasScheme) {
-      launchUrl(uri);
+      openInExternalBrowser(uri);
     }
   }
 }

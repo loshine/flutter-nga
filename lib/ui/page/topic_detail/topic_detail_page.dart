@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
@@ -18,6 +17,7 @@ import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/material_tab_controller_hook.dart';
@@ -518,9 +518,7 @@ class TopicDetailPage extends HookConsumerWidget {
         Clipboard.setData(ClipboardData(text: url))
             .then((_) => AppToast.success('已复制帖子链接'));
       case TopicDetailMenuAction.openInBrowser:
-        launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).then((
-          opened,
-        ) {
+        openInExternalBrowser(Uri.parse(url)).then((opened) {
           if (!opened) AppToast.error('无法打开浏览器');
         }, onError: (Object e) => AppToast.error('无法打开浏览器'));
     }

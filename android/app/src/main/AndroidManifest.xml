@@ -49,9 +49,33 @@
             <meta-data
                 android:name="io.flutter.embedding.android.NormalTheme"
                 android:resource="@style/NormalTheme" />
+            <!-- 关闭 Flutter 默认深链路由接管，避免冷启动绕过 SplashPage 初始化或热启动清空路由栈；
+                 改为由 MainActivity 通过 MethodChannel 交由应用内 DeepLinkController 统一调度。 -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 精准拦截常见 NGA 论坛域名的帖子/版面/用户链接（与 lib/data/core/nga_domains.dart 同步）。
+                 第三方客户端无法在官方域名托管 assetlinks.json，不声明 autoVerify 避免无意义网络校验；
+                 Android 12+ 用户可在「默认打开 → 添加链接」中手动勾选生效。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="bbs.nga.cn" />
+                <data android:host="ngabbs.com" />
+                <data android:host="ngabbs.cn" />
+                <data android:host="nga.178.com" />
+                <data android:host="bbs.ngacn.cc" />
+                <data android:host="g.nga.cn" />
+                <data android:path="/read.php" />
+                <data android:path="/thread.php" />
+                <data android:path="/nuke.php" />
             </intent-filter>
         </activity>
     </application>
