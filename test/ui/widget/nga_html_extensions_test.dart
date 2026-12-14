@@ -240,28 +240,34 @@ void main() {
     testWidgets('dice stay hidden before expansion and after closing', (
       tester,
     ) async {
+      // Issue #81，原帖第 11 楼首个折叠块及紧随其后的正文。
       await _pumpHtml(
         tester,
         NgaContentParser.parse(
-          '[collapse=骰点]结果[dice]d1[/dice][/collapse]后文',
-          authorId: 100,
-          tid: 200,
-          pid: 300,
+          '[collapse]<br/>肉：[dice]2d3+1[/dice] <br/>意：[dice]2d3+1[/dice] '
+          '<br/>灵：1<br/>亲：[dice]1d3+1[/dice]<br/>幸运 [dice]3d6[/dice] '
+          '<br/> [/collapse]  <br/><br/>角色卡',
+          authorId: 66649539,
+          tid: 47748663,
+          pid: 885122171,
         ),
       );
 
       final dice = find.byIcon(Icons.casino_outlined);
       expect(dice, findsNothing);
-      final after = _richText('后文');
+      final after = _richText('角色卡');
       final collapsedY = tester.getTopLeft(after).dy;
 
-      await tester.tap(find.text('点击展开:骰点'));
+      await tester.tap(find.text('点击展开'));
       await tester.pumpAndSettle();
-      expect(dice, findsOneWidget);
-      expect(_richText('ROLL : d1=d1(1)=1'), findsOneWidget);
-      expect(tester.getTopLeft(after).dy, greaterThan(collapsedY));
+      expect(dice, findsNWidgets(4));
+      expect(_richText('ROLL : '), findsNWidgets(4));
+      expect(
+        tester.getTopLeft(after).dy,
+        greaterThan(tester.getBottomLeft(dice.last).dy),
+      );
 
-      await tester.tap(find.text('点击收起:骰点'));
+      await tester.tap(find.text('点击收起'));
       await tester.pumpAndSettle();
       expect(dice, findsNothing);
       expect(tester.getTopLeft(after).dy, collapsedY);
