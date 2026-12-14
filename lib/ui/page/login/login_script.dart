@@ -48,7 +48,7 @@ const _desktopLoginPageStyleScript = r'''
 /// 调整 NGA 登录页的交互，在主框架加载后注入：
 ///
 /// - 禁止缩放。
-/// - 桌面端保留 NGA 默认扫码页和密码切换，移动端只显示密码登录。
+/// - 桌面端默认扫码，移动端默认密码，两端都可切换登录方式。
 /// - 两端均禁用第三方登录，iframe 内跳转后重新处理。
 /// - 隐藏与 AppBar 重复的「登录」标题；`<select>` 在移动端使用 App 的选择对话框。
 String _loginPagePatchScript(bool desktop) =>
@@ -172,18 +172,31 @@ String _loginPagePatchScript(bool desktop) =>
 })();
 ''';
 
-/// 仅移动端移除扫码入口，阻止异步加载完成后再次渲染二维码。
-/// 已显示扫码页时通过网页按钮切换，以便网页清理轮询定时器。
+/// 移动端首次进入密码页。已显示二维码时让网页自行清理轮询。
 const _mobilePasswordLoginScript = r'''
-      w.__client &= ~1024;
+      w.__client |= 1024;
       if (/^\?login(&|$)/.test(w.location.search)) {
-        w._qrLoginUI = function () {};
         var toPassword = Array.prototype.find.call(
           d.querySelectorAll('#main a'),
           function (a) { return a.textContent.trim() === '使用密码登录'; }
         );
-        if (toPassword) toPassword.click();
-        else w._loginUI();
+        if (toPassword) {
+          toPassword.click();
+        } else {
+          // 部分 UA 会触发网页默认扫码。忽略尚未完成的首次异步渲染，
+          // 在用户点击扫码按钮、网页执行 onclick 之前恢复原函数。
+          if (!d.querySelector('#main input[type="password"]') && typeof w._qrLoginUI === 'function') {
+            var showQr = w._qrLoginUI;
+            w._qrLoginUI = function () {};
+            d.addEventListener('click', function restoreQr(event) {
+              var link = event.target.closest('#main a');
+              if (!link || link.textContent.trim() !== '扫码登录') return;
+              w._qrLoginUI = showQr;
+              d.removeEventListener('click', restoreQr, true);
+            }, true);
+          }
+          w._loginUI();
+        }
       }
 ''';
 

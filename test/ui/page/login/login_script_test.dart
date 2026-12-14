@@ -23,14 +23,20 @@ void main() {
     }
   });
 
-  test('只有移动端覆盖 NGA 的扫码登录界面', () {
+  test('移动端默认密码且保留扫码入口，桌面端沿用网页默认扫码', () {
     final desktop = loginScript(url, desktop: true);
     final mobile = loginScript(url, desktop: false);
-    for (final change in ['~1024', 'w._qrLoginUI =', 'toPassword.click()']) {
+    for (final change in [
+      'w.__client |= 1024',
+      'w._qrLoginUI = showQr',
+      'toPassword.click()',
+      'w._loginUI()',
+    ]) {
       expect(desktop, isNot(contains(change)));
       expect(mobile, contains(change));
     }
     for (final script in [desktop, mobile]) {
+      expect(script, isNot(contains('~1024')));
       expect(script, contains('w.__client |= 16384'));
     }
   });
