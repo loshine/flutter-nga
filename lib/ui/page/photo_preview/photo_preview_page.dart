@@ -25,15 +25,21 @@ class PhotoPreviewPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final showChrome = useState(true);
-    final saving = useState(false);
+    final showChrome = useValueNotifier(true);
+    final saving = useValueNotifier(false);
     final reloadTick = useState(0);
     final rawUrl = url?.trim() ?? '';
     final hasUrl = rawUrl.isNotEmpty;
-    final originalUrl = hasUrl ? picture_utils.getOriginalUrl(rawUrl) : '';
-    final effectiveImageProvider = hasUrl
-        ? (imageProvider ?? CachedNetworkImageProvider(originalUrl))
-        : null;
+    final originalUrl = useMemoized(
+      () => hasUrl ? picture_utils.getOriginalUrl(rawUrl) : '',
+      [hasUrl, rawUrl],
+    );
+    final effectiveImageProvider = useMemoized<ImageProvider?>(
+      () => hasUrl
+          ? (imageProvider ?? CachedNetworkImageProvider(originalUrl))
+          : null,
+      [hasUrl, imageProvider, originalUrl],
+    );
 
     final mediaPadding = MediaQuery.paddingOf(context);
     final isApple = context.isAppleStyle;
@@ -59,42 +65,100 @@ class PhotoPreviewPage extends HookConsumerWidget {
     }
 
     Widget buildErrorView({bool allowRetry = true}) {
-      return GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: toggleChrome,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  AppIcons.resolve(context, Icons.broken_image_outlined),
-                  size: 40,
-                  color: Colors.white70,
-                ),
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                AppIcons.resolve(context, Icons.broken_image_outlined),
+                size: 40,
+                color: Colors.white70,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '图片加载失败',
+                style: TextStyle(color: Colors.white70, fontSize: 15),
+              ),
+              if (allowRetry) ...[
                 const SizedBox(height: 12),
-                const Text(
-                  '图片加载失败',
-                  style: TextStyle(color: Colors.white70, fontSize: 15),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  onPressed: () {
+                    effectiveImageProvider?.evict();
+                    reloadTick.value++;
+                  },
+                  child: const Text('重试'),
                 ),
-                if (allowRetry) ...[
-                  const SizedBox(height: 12),
-                  TextButton(
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                    onPressed: () {
-                      effectiveImageProvider?.evict();
-                      reloadTick.value++;
-                    },
-                    child: const Text('重试'),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
       );
     }
+
+    final toolbarContent = DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x99000000), Color(0x00000000)],
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          leftInset,
+          mediaPadding.top,
+          mediaPadding.right,
+          0,
+        ),
+        child: SizedBox(
+          height: barHeight,
+          child: Row(
+            children: [
+              IconButton(
+                icon: Icon(
+                  AppIcons.back(context),
+                  color: Colors.white,
+                  size: isMacDesktop ? 18 : 22,
+                ),
+                tooltip: '返回',
+                onPressed: () => Navigator.of(context).maybePop(),
+              ),
+              Expanded(
+                child: Text(
+                  '查看图片',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: isApple ? 16 : 20,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (hasUrl)
+                ValueListenableBuilder<bool>(
+                  valueListenable: saving,
+                  builder: (context, isSaving, _) => IconButton(
+                    icon: isSaving
+                        ? const AppActivityIndicator(
+                            radius: 9,
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          )
+                        : Icon(AppIcons.download(context), color: Colors.white),
+                    onPressed: isSaving ? null : saveImage,
+                    tooltip: '保存图片',
+                  ),
+                ),
+              const SizedBox(width: 4),
+            ],
+          ),
+        ),
+      ),
+    );
 
     return CallbackShortcuts(
       bindings: {
@@ -114,89 +178,34 @@ class PhotoPreviewPage extends HookConsumerWidget {
             body: Stack(
               fit: StackFit.expand,
               children: [
-                if (!hasUrl)
-                  buildErrorView(allowRetry: false)
-                else
-                  _ZoomablePhoto(
-                    key: ValueKey('$originalUrl-${reloadTick.value}'),
-                    imageProvider: effectiveImageProvider!,
-                    onToggleChrome: toggleChrome,
-                    errorBuilder: (_) => buildErrorView(),
-                  ),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: toggleChrome,
+                  child: !hasUrl
+                      ? buildErrorView(allowRetry: false)
+                      : _ZoomablePhoto(
+                          key: ValueKey('$originalUrl-${reloadTick.value}'),
+                          imageProvider: effectiveImageProvider!,
+                          errorBuilder: (_) => buildErrorView(),
+                        ),
+                ),
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: IgnorePointer(
-                    ignoring: !showChrome.value,
-                    child: AnimatedOpacity(
-                      opacity: showChrome.value ? 1.0 : 0.0,
-                      duration: Motion.resolveDuration(
-                        context,
-                        Motion.durationShort4,
-                      ),
-                      curve: Motion.emphasized,
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x99000000), Color(0x00000000)],
-                          ),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: showChrome,
+                    child: toolbarContent,
+                    builder: (context, visible, child) => IgnorePointer(
+                      ignoring: !visible,
+                      child: AnimatedOpacity(
+                        opacity: visible ? 1.0 : 0.0,
+                        duration: Motion.resolveDuration(
+                          context,
+                          Motion.durationShort4,
                         ),
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            leftInset,
-                            mediaPadding.top,
-                            mediaPadding.right,
-                            0,
-                          ),
-                          child: SizedBox(
-                            height: barHeight,
-                            child: Row(
-                              children: [
-                                IconButton(
-                                  icon: Icon(
-                                    AppIcons.back(context),
-                                    color: Colors.white,
-                                    size: isMacDesktop ? 18 : 22,
-                                  ),
-                                  tooltip: '返回',
-                                  onPressed: () =>
-                                      Navigator.of(context).maybePop(),
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    '查看图片',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: isApple ? 16 : 20,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                                if (hasUrl)
-                                  IconButton(
-                                    icon: saving.value
-                                        ? const AppActivityIndicator(
-                                            radius: 9,
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          )
-                                        : Icon(
-                                            AppIcons.download(context),
-                                            color: Colors.white,
-                                          ),
-                                    onPressed: saving.value ? null : saveImage,
-                                    tooltip: '保存图片',
-                                  ),
-                                const SizedBox(width: 4),
-                              ],
-                            ),
-                          ),
-                        ),
+                        curve: Motion.emphasized,
+                        child: child,
                       ),
                     ),
                   ),
@@ -214,12 +223,10 @@ class _ZoomablePhoto extends StatefulWidget {
   const _ZoomablePhoto({
     super.key,
     required this.imageProvider,
-    required this.onToggleChrome,
     required this.errorBuilder,
   });
 
   final ImageProvider imageProvider;
-  final VoidCallback onToggleChrome;
   final WidgetBuilder errorBuilder;
 
   @override
@@ -235,7 +242,8 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto>
   final TransformationController _transformationController =
       TransformationController();
   late final AnimationController _zoomController;
-  Animation<Matrix4>? _zoomAnimation;
+  late final CurvedAnimation _zoomCurve;
+  Matrix4Tween? _zoomTween;
   Offset? _doubleTapLocalPosition;
 
   @override
@@ -243,20 +251,25 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto>
     super.initState();
     _zoomController = AnimationController(vsync: this)
       ..addListener(_handleZoomTick);
+    _zoomCurve = CurvedAnimation(
+      parent: _zoomController,
+      curve: Motion.emphasized,
+    );
   }
 
   @override
   void dispose() {
     _zoomController.removeListener(_handleZoomTick);
+    _zoomCurve.dispose();
     _zoomController.dispose();
     _transformationController.dispose();
     super.dispose();
   }
 
   void _handleZoomTick() {
-    final animation = _zoomAnimation;
-    if (animation != null) {
-      _transformationController.value = animation.value;
+    final tween = _zoomTween;
+    if (tween != null) {
+      _transformationController.value = tween.evaluate(_zoomCurve);
     }
   }
 
@@ -292,13 +305,10 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto>
       return;
     }
 
-    _zoomAnimation =
-        Matrix4Tween(
-          begin: _transformationController.value.clone(),
-          end: target,
-        ).animate(
-          CurvedAnimation(parent: _zoomController, curve: Motion.emphasized),
-        );
+    _zoomTween = Matrix4Tween(
+      begin: _transformationController.value.clone(),
+      end: target,
+    );
     _zoomController
       ..duration = duration
       ..forward(from: 0);
@@ -312,17 +322,10 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto>
       alignment: Alignment.center,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
         if (!wasSynchronouslyLoaded && frame == null) {
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onToggleChrome,
-            child: const Center(
-              child: AppActivityIndicator(color: Colors.white),
-            ),
-          );
+          return const Center(child: AppActivityIndicator(color: Colors.white));
         }
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: widget.onToggleChrome,
           onDoubleTapDown: _handleDoubleTapDown,
           onDoubleTap: _handleDoubleTap,
           child: InteractiveViewer(
@@ -332,14 +335,6 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto>
             onInteractionStart: (_) => _zoomController.stop(),
             child: SizedBox.expand(child: child),
           ),
-        );
-      },
-      loadingBuilder: (context, child, loadingProgress) {
-        if (loadingProgress == null) return child;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onToggleChrome,
-          child: const Center(child: AppActivityIndicator(color: Colors.white)),
         );
       },
       errorBuilder: (context, _, _) => widget.errorBuilder(context),

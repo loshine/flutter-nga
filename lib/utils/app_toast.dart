@@ -6,7 +6,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
-import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/utils/error_utils.dart';
 import 'package:flutter_nga/utils/motion.dart';
 
@@ -14,9 +13,10 @@ enum AppToastType { success, error, warning, info }
 
 abstract final class AppToast {
   static const Duration defaultDuration = Duration(seconds: 3);
+  static const Duration _resumeDuration = Duration(seconds: 2);
   static const int _maxVisible = 5;
 
-  static _AppToastOverlayState? _activeHost;
+  static final List<_AppToastOverlayState> _hosts = [];
   static int _nextId = 0;
 
   /// 供 `MaterialApp.builder` 直接复用的快捷挂载器。
@@ -44,20 +44,14 @@ abstract final class AppToast {
     _show(message, AppToastType.info);
   }
 
-  /// 立即关闭所有展示中的轻提示并取消其自动关闭定时器。
-  static void dismissAll() {
-    _activeHost?._dismissAll();
-  }
-
   static void _show(Object? message, AppToastType type) {
-    final host = _activeHost;
+    final host = _hosts.isEmpty ? null : _hosts.last;
     if (host == null || !host.mounted) return;
     host._enqueue(
       _ToastEntry(
         id: ++_nextId,
         message: message?.toString() ?? '',
         type: type,
-        duration: defaultDuration,
       ),
     );
   }
@@ -89,7 +83,7 @@ class _AppToastOverlayState extends State<AppToastOverlay> {
   @override
   void initState() {
     super.initState();
-    AppToast._activeHost = this;
+    AppToast._hosts.add(this);
   }
 
   @override
@@ -98,34 +92,28 @@ class _AppToastOverlayState extends State<AppToastOverlay> {
       entry.cancelTimer();
     }
     _entries.clear();
-    if (identical(AppToast._activeHost, this)) {
-      AppToast._activeHost = null;
-    }
+    AppToast._hosts.remove(this);
     super.dispose();
   }
 
-  void _safeSetState(VoidCallback fn) {
-    if (!mounted) return;
+  void _enqueue(_ToastEntry entry) {
+    void apply() {
+      if (!mounted) return;
+      setState(() {
+        while (_entries.length >= AppToast._maxVisible) {
+          _entries.removeAt(0).cancelTimer();
+        }
+        _entries.add(entry);
+        _startTimer(entry, AppToast.defaultDuration);
+      });
+    }
+
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
-      fn();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() {});
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => apply());
     } else {
-      setState(fn);
+      apply();
     }
-  }
-
-  void _enqueue(_ToastEntry entry) {
-    _safeSetState(() {
-      while (_entries.length >= AppToast._maxVisible) {
-        final oldest = _entries.removeAt(0);
-        oldest.cancelTimer();
-      }
-      _entries.add(entry);
-      _startTimer(entry, entry.duration);
-    });
   }
 
   void _startTimer(_ToastEntry entry, Duration duration) {
@@ -140,31 +128,28 @@ class _AppToastOverlayState extends State<AppToastOverlay> {
 
   void _resumeTimer(_ToastEntry entry) {
     if (entry.dismissing || !_entries.contains(entry)) return;
-    _startTimer(entry, const Duration(seconds: 2));
+    _startTimer(entry, AppToast._resumeDuration);
   }
 
   void _beginDismiss(_ToastEntry entry) {
-    if (entry.dismissing || !_entries.contains(entry)) return;
+    if (!mounted || entry.dismissing || !_entries.contains(entry)) return;
+    if (Motion.resolveDuration(context, Motion.durationShort3) ==
+        Duration.zero) {
+      _removeEntry(entry);
+      return;
+    }
     entry.cancelTimer();
-    _safeSetState(() {
+    setState(() {
       entry.dismissing = true;
     });
   }
 
   void _removeEntry(_ToastEntry entry) {
     entry.cancelTimer();
-    if (!_entries.contains(entry)) return;
-    _safeSetState(() {
+    if (!mounted || !_entries.contains(entry)) return;
+    setState(() {
       _entries.remove(entry);
     });
-  }
-
-  void _dismissAll() {
-    for (final entry in _entries) {
-      entry.cancelTimer();
-    }
-    if (_entries.isEmpty) return;
-    _safeSetState(_entries.clear);
   }
 
   @override
@@ -199,8 +184,7 @@ class _AppToastOverlayState extends State<AppToastOverlay> {
                             entry: entry,
                             isTopRight: isTopRight,
                             onDismissRequest: () => _beginDismiss(entry),
-                            onSwipedDismiss: () => _removeEntry(entry),
-                            onExitComplete: () => _removeEntry(entry),
+                            onRemoved: () => _removeEntry(entry),
                             onHoverChanged: (hovering) {
                               if (hovering) {
                                 _pauseTimer(entry);
@@ -222,17 +206,11 @@ class _AppToastOverlayState extends State<AppToastOverlay> {
 }
 
 class _ToastEntry {
-  _ToastEntry({
-    required this.id,
-    required this.message,
-    required this.type,
-    required this.duration,
-  });
+  _ToastEntry({required this.id, required this.message, required this.type});
 
   final int id;
   final String message;
   final AppToastType type;
-  final Duration duration;
   bool dismissing = false;
   Timer? timer;
 
@@ -257,11 +235,13 @@ class _ToastPalette {
   final Color foreground;
   final IconData icon;
 
-  static _ToastPalette resolve(BuildContext context, AppToastType type) {
-    final theme = Theme.of(context);
+  static _ToastPalette resolve(
+    ThemeData theme, {
+    required bool isApple,
+    required AppToastType type,
+  }) {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final isApple = context.isAppleStyle;
 
     return switch (type) {
       AppToastType.success => _ToastPalette(
@@ -309,16 +289,14 @@ class _ToastCard extends StatefulWidget {
     required this.entry,
     required this.isTopRight,
     required this.onDismissRequest,
-    required this.onSwipedDismiss,
-    required this.onExitComplete,
+    required this.onRemoved,
     required this.onHoverChanged,
   });
 
   final _ToastEntry entry;
   final bool isTopRight;
   final VoidCallback onDismissRequest;
-  final VoidCallback onSwipedDismiss;
-  final VoidCallback onExitComplete;
+  final VoidCallback onRemoved;
   final ValueChanged<bool> onHoverChanged;
 
   @override
@@ -327,22 +305,35 @@ class _ToastCard extends StatefulWidget {
 
 class _ToastCardState extends State<_ToastCard>
     with SingleTickerProviderStateMixin {
+  static final Animatable<Offset> _topRightSlide = Tween<Offset>(
+    begin: const Offset(0.12, 0),
+    end: Offset.zero,
+  );
+  static final Animatable<Offset> _topCenterSlide = Tween<Offset>(
+    begin: const Offset(0, -0.25),
+    end: Offset.zero,
+  );
+
   late final AnimationController _controller;
   late final CurvedAnimation _fadeAnimation;
+  late Animation<Offset> _slideAnimation;
   bool _exitStarted = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: Motion.durationShort4,
-      reverseDuration: Motion.durationShort3,
-    );
+    _controller = AnimationController(vsync: this);
     _fadeAnimation = CurvedAnimation(
       parent: _controller,
       curve: Motion.emphasizedDecelerate,
       reverseCurve: Motion.emphasizedAccelerate,
+    );
+    _slideAnimation = _createSlideAnimation(widget.isTopRight);
+  }
+
+  Animation<Offset> _createSlideAnimation(bool isTopRight) {
+    return (isTopRight ? _topRightSlide : _topCenterSlide).animate(
+      _fadeAnimation,
     );
   }
 
@@ -353,9 +344,11 @@ class _ToastCardState extends State<_ToastCard>
       context,
       Motion.durationShort4,
     );
-    final exitDuration = Motion.resolveDuration(context, Motion.durationShort3);
     _controller.duration = enterDuration;
-    _controller.reverseDuration = exitDuration;
+    _controller.reverseDuration = Motion.resolveDuration(
+      context,
+      Motion.durationShort3,
+    );
     if (!_exitStarted && _controller.status == AnimationStatus.dismissed) {
       if (enterDuration == Duration.zero) {
         _controller.value = 1.0;
@@ -368,6 +361,9 @@ class _ToastCardState extends State<_ToastCard>
   @override
   void didUpdateWidget(covariant _ToastCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.isTopRight != oldWidget.isTopRight) {
+      _slideAnimation = _createSlideAnimation(widget.isTopRight);
+    }
     if (widget.entry.dismissing && !_exitStarted) {
       _startExit();
     }
@@ -375,13 +371,8 @@ class _ToastCardState extends State<_ToastCard>
 
   void _startExit() {
     _exitStarted = true;
-    final exitDuration = Motion.resolveDuration(context, Motion.durationShort3);
-    if (exitDuration == Duration.zero) {
-      widget.onExitComplete();
-      return;
-    }
     _controller.reverse().whenComplete(() {
-      if (mounted) widget.onExitComplete();
+      if (mounted) widget.onRemoved();
     });
   }
 
@@ -394,95 +385,109 @@ class _ToastCardState extends State<_ToastCard>
 
   @override
   Widget build(BuildContext context) {
-    final palette = _ToastPalette.resolve(context, widget.entry.type);
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final radius = BorderRadius.circular(context.isAppleStyle ? 14 : 12);
-
-    final slide = Tween<Offset>(
-      begin: widget.isTopRight ? const Offset(0.12, 0) : const Offset(0, -0.25),
-      end: Offset.zero,
-    ).animate(_fadeAnimation);
-
     return FadeTransition(
       opacity: _fadeAnimation,
       child: SlideTransition(
-        position: slide,
+        position: _slideAnimation,
         child: Dismissible(
           key: ValueKey<String>('toast-dismiss-${widget.entry.id}'),
           direction: widget.isTopRight
               ? DismissDirection.startToEnd
               : DismissDirection.up,
-          onDismissed: (_) => widget.onSwipedDismiss(),
+          onDismissed: (_) => widget.onRemoved(),
           child: MouseRegion(
             onEnter: (_) => widget.onHoverChanged(true),
             onExit: (_) => widget.onHoverChanged(false),
             child: Semantics(
               liveRegion: true,
-              child: Material(
-                type: MaterialType.transparency,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.background,
-                    borderRadius: radius,
-                    border: Border.all(color: palette.border),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: isDark ? 0.36 : 0.10,
-                        ),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
+              child: _ToastCardSurface(
+                entry: widget.entry,
+                onDismissRequest: widget.onDismissRequest,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ToastCardSurface extends StatelessWidget {
+  const _ToastCardSurface({
+    required this.entry,
+    required this.onDismissRequest,
+  });
+
+  final _ToastEntry entry;
+  final VoidCallback onDismissRequest;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isApple = context.isAppleStyle;
+    final isDark = theme.brightness == Brightness.dark;
+    final palette = _ToastPalette.resolve(
+      theme,
+      isApple: isApple,
+      type: entry.type,
+    );
+    final radius = BorderRadius.circular(isApple ? 14 : 12);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.background,
+          borderRadius: radius,
+          border: Border.all(color: palette.border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.10),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(palette.icon, size: 20, color: palette.iconColor),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  entry.message,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: palette.foreground,
+                    fontWeight: FontWeight.w500,
+                    height: 1.35,
                   ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Semantics(
+                container: true,
+                button: true,
+                label: '关闭提示',
+                excludeSemantics: true,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: onDismissRequest,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Icon(palette.icon, size: 20, color: palette.iconColor),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            widget.entry.message,
-                            maxLines: 4,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: palette.foreground,
-                              fontWeight: FontWeight.w500,
-                              height: 1.35,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Semantics(
-                          container: true,
-                          button: true,
-                          label: '关闭提示',
-                          excludeSemantics: true,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(16),
-                            onTap: widget.onDismissRequest,
-                            child: Padding(
-                              padding: const EdgeInsets.all(6),
-                              child: Icon(
-                                AppIcons.close(context),
-                                size: 16,
-                                color: palette.foreground.withValues(
-                                  alpha: 0.72,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(
+                      isApple ? CupertinoIcons.xmark : Icons.close,
+                      size: 16,
+                      color: palette.foreground.withValues(alpha: 0.72),
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),

@@ -8,6 +8,8 @@ import 'package:flutter_nga/ui/page/settings/blocklist_keywords_page.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_users_page.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 
+import '../../../test_utils/widget_test_helpers.dart';
+
 class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
   int deleteAllUsersCalls = 0;
   int deleteAllWordsCalls = 0;
@@ -68,12 +70,6 @@ Future<_FakeBlocklistNotifier> _pump(WidgetTester tester, Widget page) async {
   return notifier;
 }
 
-Future<void> _cleanUpToasts(WidgetTester tester) async {
-  AppToast.dismissAll();
-  await tester.pump();
-  await tester.pumpWidget(const SizedBox.shrink());
-}
-
 void main() {
   testWidgets('删除所有屏蔽用户需要确认，取消时不删除', (tester) async {
     final notifier = await _pump(tester, const BlocklistUsersPage());
@@ -95,7 +91,7 @@ void main() {
     expect(find.text('用户A'), findsNothing);
     expect(find.text('暂无屏蔽用户'), findsOneWidget);
 
-    await _cleanUpToasts(tester);
+    await cleanUpToasts(tester);
   });
 
   testWidgets('删除所有屏蔽关键词需要确认', (tester) async {
@@ -111,7 +107,7 @@ void main() {
     expect(notifier.deleteAllWordsCalls, 1);
     expect(find.text('暂无屏蔽关键词'), findsOneWidget);
 
-    await _cleanUpToasts(tester);
+    await cleanUpToasts(tester);
   });
 
   testWidgets('点击和左滑屏蔽用户行不会误删，点删除按钮支持撤销', (tester) async {
@@ -137,7 +133,7 @@ void main() {
     expect(find.text('用户A'), findsOneWidget);
     expect(notifier.committedUsers, isEmpty);
 
-    await _cleanUpToasts(tester);
+    await cleanUpToasts(tester);
   });
 
   testWidgets('左滑不会误删屏蔽关键词，点击删除按钮在超时后提交', (tester) async {
@@ -160,6 +156,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(notifier.committedWords, ['关键词A']);
 
-    await _cleanUpToasts(tester);
+    await cleanUpToasts(tester);
   });
 }

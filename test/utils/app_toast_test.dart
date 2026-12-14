@@ -2,13 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 
-void main() {
-  Future<void> cleanUp(WidgetTester tester) async {
-    AppToast.dismissAll();
-    await tester.pump();
-    await tester.pumpWidget(const SizedBox.shrink());
-  }
+import '../test_utils/widget_test_helpers.dart';
 
+void main() {
   Widget buildApp({Widget? home}) {
     return MaterialApp(
       builder: AppToast.builder,
@@ -32,7 +28,7 @@ void main() {
       expect(find.text('警告消息'), findsOneWidget);
       expect(find.text('信息消息'), findsOneWidget);
     } finally {
-      await cleanUp(tester);
+      await cleanUpToasts(tester);
     }
   });
 
@@ -67,7 +63,7 @@ void main() {
 
       expect(find.text('操作失败'), findsOneWidget);
     } finally {
-      await cleanUp(tester);
+      await cleanUpToasts(tester);
     }
   });
 
@@ -121,7 +117,7 @@ void main() {
       await tester.pump();
       expect(tapped, 1);
     } finally {
-      await cleanUp(tester);
+      await cleanUpToasts(tester);
     }
   });
 

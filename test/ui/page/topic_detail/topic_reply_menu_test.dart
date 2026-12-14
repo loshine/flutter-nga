@@ -152,11 +152,7 @@ class _Harness {
     await tester.pumpAndSettle();
   }
 
-  Future<void> cleanUp() async {
-    AppToast.dismissAll();
-    await tester.pump();
-    await tester.pumpWidget(const SizedBox.shrink());
-  }
+  Future<void> cleanUp() => cleanUpToasts(tester);
 }
 
 void main() {

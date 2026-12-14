@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/topic_misc.dart';
 
 /// 固定返回初始状态的 [InterfaceSettingsNotifier] 测试替身，避免依赖本地偏好存储。
@@ -61,9 +60,7 @@ TextStyle? findRichTitleStyle(WidgetTester tester, String titleText) {
   return root.children?.first.style ?? root.style;
 }
 
-/// 清理测试中残留的 AppToast 动画与定时器，避免 postTest 断言 pending timers。
+/// 卸载包含 AppToastOverlay 的测试树以释放活跃 toast 定时器，避免 postTest 断言 pending timers。
 Future<void> cleanUpToasts(WidgetTester tester) async {
-  AppToast.dismissAll();
-  await tester.pump();
   await tester.pumpWidget(const SizedBox.shrink());
 }
