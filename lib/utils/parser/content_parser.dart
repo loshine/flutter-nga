@@ -922,6 +922,7 @@ class _ContentParser implements Parser {
   );
   static final _signedIdRegex = RegExp(r'^-?\d+$');
   static final _atRegex = RegExp(r'\[@([^\]\r\n]+)\]');
+  static final _brTagRegex = RegExp(r'<br\s*/?>', caseSensitive: false);
   static final _urlWithTitleRegex = RegExp(
     r'\[url=([\s\S]*?)\]([\s\S]*?)\[/url\]',
     caseSensitive: false,
@@ -1122,6 +1123,8 @@ class _ContentParser implements Parser {
 
   static String _atReplacer(Match m) {
     final user = (m.group(1) ?? '').trim();
+    // 服务端用 HTML 换行，保留跨行的提及原文，避免把换行编码进用户链接。
+    if (_brTagRegex.hasMatch(user)) return m.group(0)!;
     if (user.isEmpty) return '';
     return _buildUserLink(user, '@$user');
   }
