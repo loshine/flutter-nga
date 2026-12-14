@@ -9,6 +9,9 @@ import 'package:flutter_nga/utils/dice_roller.dart';
 import 'package:flutter_nga/utils/name_utils.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 
+final _htmlBreak = RegExp(r'<br\s*/?>', caseSensitive: false);
+const _collapseTitle = r'[^\]]{1,50}';
+
 class NgaContentParser {
   static final Parser _lesserNukeParser = _LesserNukeParser();
   static final Parser _replyParser = _ReplyParser();
@@ -29,27 +32,30 @@ class NgaContentParser {
   /// 与官网一致：缓存每层正文前 250 字（去掉引用头），供 Reply to 补原文
   static const quoteSnippetMaxLength = 250;
 
+  static final _partialHtmlTag = RegExp(r'<[^>]+$');
   static final _quoteBlockRegex = RegExp(
-    r'\[quote\][\s\S]*?\[/quote\]',
+    r'\[quote\][\s\S]*?\[/quote\]\x07*',
     caseSensitive: false,
   );
   static final _replyToLineRegex = RegExp(
-    r'^\[b\]Reply to \[pid=\d+,\d+,\d+\]Reply\[/pid\] Post by .+?\[/b\]\s*',
-    caseSensitive: false,
-  );
-  // Reply to → 展开为 [quote]…[/quote]（官网 contentQuoteCache 逻辑）
-  static final _expandReplyToPidRegex = RegExp(
-    r'\[b\]Reply to \[pid=(\d+),(\d+)?,(\d+)?\]Reply\[/pid\] Post by (\[uid(?:=\d+)?\][\s\S]*?\[/uid\](?:\[color=gray\]\([\s\S]*?\)\[/color\])? \([\s\S]*?\))\[/b\]',
+    r'^\[b\]Reply to \[pid=\d+,\d+,\d+\]Reply\[/pid\] Post by .+?\[/b\][\s\x07]*',
     caseSensitive: false,
   );
 
-  static List<Parser> _buildParserList({
+  static void _parseSections(
+    List<String> sections, {
     int? authorId,
     int? tid,
     int? pid,
     int? postDateTimestamp,
   }) {
-    return [
+    if (authorId != null && tid != null && pid != null) {
+      _DiceParser.parseSections(
+        sections,
+        DiceContext(authorId: authorId, topicId: tid, postId: pid),
+      );
+    }
+    final parsers = [
       _CryptParser(
         authorId: authorId,
         tid: tid,
@@ -65,6 +71,11 @@ class NgaContentParser {
       _dictionaryParser,
       _fallbackParser,
     ];
+    for (final parser in parsers) {
+      for (var i = 0; i < sections.length; i++) {
+        sections[i] = parser.parse(sections[i]);
+      }
+    }
   }
 
   /// 从同页楼层构建 pid → 可引用正文片段（对齐官网 contentQuoteCache）
@@ -85,7 +96,8 @@ class NgaContentParser {
 
   /// 去掉引用 / Reply to 头后取前 [quoteSnippetMaxLength] 字
   static String extractQuoteSnippet(String content) {
-    var text = content;
+    // 与网页版一致，截取前将 HTML 换行压为一个字符，避免截出半个 <br/>。
+    var text = content.replaceAll(_htmlBreak, '\x07');
     // 多层 [quote] 由内到外剥掉
     for (var i = 0; i < 8; i++) {
       final next = text.replaceAll(_quoteBlockRegex, '');
@@ -98,29 +110,7 @@ class NgaContentParser {
     if (text.length > quoteSnippetMaxLength) {
       text = text.substring(0, quoteSnippetMaxLength);
     }
-    return text;
-  }
-
-  /// 将「Reply to」在缓存命中时展开为带原文的 [quote]（与官网一致）
-  static String expandReplyToWithCachedBody(
-    String content,
-    Map<int, String> quoteBodyByPid,
-  ) {
-    if (content.isEmpty || quoteBodyByPid.isEmpty) return content;
-    if (!content.contains('Reply to')) return content;
-
-    return content.replaceAllMapped(_expandReplyToPidRegex, (m) {
-      final pid = int.tryParse(m.group(1) ?? '');
-      if (pid == null) return m.group(0)!;
-      final body = quoteBodyByPid[pid];
-      if (body == null || body.isEmpty) return m.group(0)!;
-
-      final tid = m.group(2) ?? '';
-      final flag = m.group(3) ?? '1';
-      final postBy = m.group(4) ?? '';
-      // 转成标准引用格式，后续 _ReplyParser 会收成 <nga_quote>body</nga_quote>
-      return '[quote][pid=$pid,$tid,$flag]Reply[/pid] [b]Post by $postBy:[/b]\n\n$body[/quote]';
-    });
+    return text.replaceFirst(_partialHtmlTag, '').replaceAll('\x07', '<br/>');
   }
 
   static String parse(
@@ -150,29 +140,25 @@ class NgaContentParser {
       return _parseCache[cacheKey]!;
     }
 
-    var parseContent = _lesserNukeParser.parse(
-      code_utils.unescapeHtml(content),
-    );
-    // 官网：Reply to 用同页 pid 缓存补原文，再当 quote 渲染
-    if (quoteBodyByPid != null && quoteBodyByPid.isNotEmpty) {
-      parseContent = expandReplyToWithCachedBody(parseContent, quoteBodyByPid);
-    }
-    parseContent = _replyParser.parse(parseContent);
-    if (authorId != null && tid != null && pid != null) {
-      parseContent = _DiceParser(
-        authorId: authorId,
-        tid: tid,
-        pid: pid,
-      ).parse(parseContent);
-    }
-    for (final parser in _buildParserList(
+    final text = _lesserNukeParser.parse(code_utils.unescapeHtml(content));
+    final quote = _ReplyParser.cachedReply(text, quoteBodyByPid);
+    // 摘要可能截断在任意 UBB 内。两段分别配对、闭合标签，最后才拼接 HTML。
+    final reply = quote == null ? text : text.substring(quote.header.match.end);
+    final sections = [
+      if (quote != null) _replyParser.parse(quote.body),
+      _replyParser.parse(reply),
+    ];
+    _parseSections(
+      sections,
       authorId: authorId,
       tid: tid,
       pid: pid,
       postDateTimestamp: postDateTimestamp,
-    )) {
-      parseContent = parser.parse(parseContent);
-    }
+    );
+    final parseContent = quote == null
+        ? sections.single
+        : _ReplyParser.renderQuote(quote.header, sections.first) +
+              sections.last;
 
     _cacheKeys.add(cacheKey);
     _parseCache[cacheKey] = parseContent;
@@ -199,25 +185,16 @@ class NgaContentParser {
       return _parseCache[cacheKey]!;
     }
 
-    var parseContent = _lesserNukeParser.parse(
-      code_utils.unescapeHtml(content),
-    );
-    parseContent = _commentParser.parse(parseContent);
-    if (authorId != null && tid != null && pid != null) {
-      parseContent = _DiceParser(
-        authorId: authorId,
-        tid: tid,
-        pid: pid,
-      ).parse(parseContent);
-    }
-    for (final parser in _buildParserList(
+    final text = _lesserNukeParser.parse(code_utils.unescapeHtml(content));
+    final sections = [_commentParser.parse(text)];
+    _parseSections(
+      sections,
       authorId: authorId,
       tid: tid,
       pid: pid,
       postDateTimestamp: postDateTimestamp,
-    )) {
-      parseContent = parser.parse(parseContent);
-    }
+    );
+    final parseContent = sections.single;
 
     _cacheKeys.add(cacheKey);
     _parseCache[cacheKey] = parseContent;
@@ -393,7 +370,7 @@ class _HeadlineParser implements Parser {
 // 优化 1: 预编译正则
 class _AlbumParser implements Parser {
   static final _albumRegex = RegExp(
-    r'\[album(=([\s\S]*?)?)?\]([\s\S]*?)?\[/album\]',
+    r'\[album(?:=([^\]]{0,50}))?\]([\s\S]*?)\[/album\]',
     caseSensitive: false,
   );
   static final _urlRegex = RegExp(
@@ -405,9 +382,9 @@ class _AlbumParser implements Parser {
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
     return content.replaceAllMapped(_albumRegex, (match) {
-      final title = (match.group(2) ?? '').trim();
+      final title = (match.group(1) ?? '').trim();
       final safeTitle = title.isEmpty ? '相册' : title;
-      final value = (match.group(3) ?? '').replaceAllMapped(
+      final value = (match.group(2) ?? '').replaceAllMapped(
         _urlRegex,
         (m) => "[img]${m.group(1) ?? ''}[/img]<br/>",
       );
@@ -602,6 +579,25 @@ class _ReplyParser implements Parser {
     r'\[b\]Reply to \[pid=(\d+)?,(\d+)?,(\d+)?\]Reply\[/pid\] Post by \[uid\]#anony_([0-9a-zA-Z]*)\[/uid\]\[color=gray\]\((\d+)?楼\)\[/color\] \(([\s\S]*?)\)\[/b\]',
   );
 
+  /// 仅在楼层开头补原文。正文、显式引用及摘要中的回复头不再查缓存。
+  static ({_QuoteHeader header, String body})? cachedReply(
+    String text,
+    Map<int, String>? cache,
+  ) {
+    if (cache == null ||
+        cache.isEmpty ||
+        !text.startsWith('[b]Reply to [pid=')) {
+      return null;
+    }
+    final header = _matchHeaderAtStart(text);
+    if (header == null) return null;
+    final pid = int.tryParse(header.pid ?? '');
+    if (pid == null) return null;
+    final body = cache[pid];
+    if (body == null || body.isEmpty) return null;
+    return (header: header, body: body.replaceFirst(_leadingBreaksRegex, ''));
+  }
+
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
@@ -612,7 +608,7 @@ class _ReplyParser implements Parser {
       final before = result;
       result = result.replaceAllMapped(_innermostQuoteRegex, (m) {
         final converted = _convertQuoteBlock(m.group(1) ?? '');
-        // 未识别为带头发 → 保留 [quote] 交给 ContentParser 转 blockquote
+        // 未识别出引用头 → 保留 [quote] 交给 ContentParser 转 blockquote
         return converted ?? m.group(0)!;
       });
       if (result == before) break;
@@ -629,8 +625,11 @@ class _ReplyParser implements Parser {
     if (header == null) return null;
 
     // 去掉引用头后的 body（原文），保留后续 UBB 给下游 Parser
-    var body = trimmed.substring(header.match.end);
-    body = body.replaceFirst(_leadingBreaksRegex, '');
+    final body = trimmed.substring(header.match.end);
+    return renderQuote(header, body.replaceFirst(_leadingBreaksRegex, ''));
+  }
+
+  static String renderQuote(_QuoteHeader header, String body) {
     return _buildQuoteTag(
       pid: header.pid,
       tid: header.tid,
@@ -784,7 +783,7 @@ class _ReplyParser implements Parser {
     return null;
   }
 
-  /// 构建 `<nga_quote>` 标签；[body] 为被引用原文（UBB，后续 Parser 继续处理）
+  /// 构建 `<nga_quote>` 标签；[body] 为被引用原文
   static String _buildQuoteTag({
     String? pid,
     String? tid,
@@ -888,17 +887,17 @@ class _ContentParser implements Parser {
 
   // 复杂标签的预编译正则（需要捕获内容的）
   /// `[img0]`、`[img-50]` 等带参数的写法（网页版的缩放 / 对齐参数）按普通
-  /// 图片处理。
+  /// 图片处理。引用摘要可能截断图片标签，地址不能跨过 `</nga_quote>` 或换行。
   static final _imgRegex = RegExp(
-    r'\[img-?\d{0,3}\]([\s\S]*?)\[/img\]',
+    r'\[img-?\d{0,3}\]([^<>\r\n]*?)\[/img\]',
     caseSensitive: false,
   );
   static final _noImgRegex = RegExp(
-    r'\[noimg\]([\s\S]*?)\[/noimg\]',
+    r'\[noimg\]([^<>\r\n]*?)\[/noimg\]',
     caseSensitive: false,
   );
   static final _uidWithIdRegex = RegExp(
-    r'\[uid=([^\]]+?)\]([\s\S]*?)\[/uid\]',
+    r'\[uid=(\d{0,50})\]([\s\S]*?)\[/uid\]',
     caseSensitive: false,
   );
   static final _uidTextRegex = RegExp(
@@ -921,8 +920,7 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _signedIdRegex = RegExp(r'^-?\d+$');
-  static final _atRegex = RegExp(r'\[@([^\]\r\n]+)\]');
-  static final _brTagRegex = RegExp(r'<br\s*/?>', caseSensitive: false);
+  static final _atRegex = RegExp(r'\[@([^\]\r\n]{2,20})\]');
   static final _urlWithTitleRegex = RegExp(
     r'\[url=([\s\S]*?)\]([\s\S]*?)\[/url\]',
     caseSensitive: false,
@@ -938,7 +936,7 @@ class _ContentParser implements Parser {
 
   /// `[flash]` 与 `[media]` 网页版同一套处理，可带 `=video` / `=audio`。
   static final _flashRegex = RegExp(
-    r'\[(flash|media)(?:=([a-z]*))?\]([\s\S]*?)\[/\1\]',
+    r'\[(flash|media)(?:=(video|audio))?\](?!\[/\1\])(.{1,512}?)\[/\1\]',
     caseSensitive: false,
   );
 
@@ -955,7 +953,8 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _collapseWithTitleRegex = RegExp(
-    r'\[collapse=([\s\S]*?)\]([\s\S]*?)\[/collapse\]',
+    '\\[collapse=($_collapseTitle)\\]'
+    r'([\s\S]*?)\[/collapse\]',
     caseSensitive: false,
   );
   static final _collapseRegex = RegExp(
@@ -1093,7 +1092,12 @@ class _ContentParser implements Parser {
   static String _uidWithIdReplacer(Match m) {
     final uid = (m.group(1) ?? '').trim();
     final displayText = (m.group(2) ?? '').trim();
-    if (uid.isEmpty) return displayText;
+    if (uid.isEmpty) {
+      // 网页端允许省略参数值，此时从标签正文读取数字 UID。
+      return _isDigits(displayText)
+          ? _buildUserLink(displayText, displayText)
+          : m.group(0)!;
+    }
     return _buildUserLink(uid, displayText.isEmpty ? uid : displayText);
   }
 
@@ -1124,7 +1128,7 @@ class _ContentParser implements Parser {
   static String _atReplacer(Match m) {
     final user = (m.group(1) ?? '').trim();
     // 服务端用 HTML 换行，保留跨行的提及原文，避免把换行编码进用户链接。
-    if (_brTagRegex.hasMatch(user)) return m.group(0)!;
+    if (_htmlBreak.hasMatch(user)) return m.group(0)!;
     if (user.isEmpty) return '';
     return _buildUserLink(user, '@$user');
   }
@@ -1500,7 +1504,7 @@ class _ContentParser implements Parser {
 
 enum _FlashMediaType { audio, video }
 
-class _DiceParser implements Parser {
+abstract final class _DiceParser {
   /// 对齐官网 `js_bbscode_core.js`：只匹配数字、`d`/`D`、`+`、空白符。
   static final _diceRegex = RegExp(
     r'\[dice\]([\dd+\s]+?)\[/dice\]',
@@ -1508,7 +1512,7 @@ class _DiceParser implements Parser {
   );
   static final _diceCheckRegex = RegExp(r'\[dice\]', caseSensitive: false);
   static final _collapseTagRegex = RegExp(
-    r'\[collapse(?:=[^\]]*)?\]|\[/collapse\]',
+    '\\[collapse(?:=$_collapseTitle)?\\]|\\[/collapse\\]',
     caseSensitive: false,
   );
   static final _codeBlockRegex = RegExp(
@@ -1516,34 +1520,44 @@ class _DiceParser implements Parser {
     caseSensitive: false,
   );
 
-  final int authorId;
-  final int tid;
-  final int pid;
-
-  _DiceParser({required this.authorId, required this.tid, required this.pid});
-
-  @override
-  String parse(String? content) {
-    if (content == null || content.isEmpty) return '';
-    if (!_diceCheckRegex.hasMatch(content)) return content;
-    return _parseSegment(
-      content,
-      DiceContext(authorId: authorId, topicId: tid, postId: pid),
-    );
-  }
-
-  /// 对齐官网：折叠块外部的 `[dice]` 先掷骰，每个顶层 `[collapse]` 通过
-  /// `forkForCollapse(index + 1)` 继承外层种子或以 `seedOffset = index + 1` 初始化。
-  String _parseSegment(String input, DiceContext context) {
-    if (!_diceCheckRegex.hasMatch(input)) return input;
-
-    final matches = _collapseTagRegex.allMatches(input).toList();
-    if (matches.isEmpty) {
-      return _replaceDice(input, context);
+  /// 同一楼层共用骰子序列和折叠块编号，但 code、collapse 只能在本段内配对。
+  static void parseSections(List<String> sections, DiceContext context) {
+    if (!sections.any(_diceCheckRegex.hasMatch)) return;
+    final blocks =
+        <({int section, String openTag, String body, String closeTag})>[];
+    for (var i = 0; i < sections.length; i++) {
+      final outer = _extractCollapses(sections[i], (openTag, body, closeTag) {
+        final index = blocks.length;
+        blocks.add((
+          section: i,
+          openTag: openTag,
+          body: body,
+          closeTag: closeTag,
+        ));
+        return '\uE000NGA_COLLAPSE_DICE_$index\uE001';
+      });
+      sections[i] = _replaceDice(outer, context);
     }
 
+    // 对齐官网：全部外层骰子先掷完，折叠块再继承外层种子。
+    for (final (i, block) in blocks.indexed) {
+      final nested = [block.body];
+      parseSections(nested, context.forkForCollapse(i + 1));
+      sections[block.section] = sections[block.section].replaceFirst(
+        '\uE000NGA_COLLAPSE_DICE_$i\uE001',
+        '${block.openTag}${nested.single}${block.closeTag}',
+      );
+    }
+  }
+
+  static String _extractCollapses(
+    String input,
+    String Function(String, String, String) replace,
+  ) {
+    final matches = _collapseTagRegex.allMatches(input);
+    if (matches.isEmpty) return input;
+
     final outerBuffer = StringBuffer();
-    final blocks = <({String openTag, String body, String closeTag})>[];
     var cursor = 0;
     var depth = 0;
     var blockStart = 0;
@@ -1564,13 +1578,9 @@ class _DiceParser implements Parser {
       } else if (depth > 0) {
         depth--;
         if (depth == 0) {
-          final index = blocks.length;
-          blocks.add((
-            openTag: openTag,
-            body: input.substring(bodyStart, m.start),
-            closeTag: token,
-          ));
-          outerBuffer.write('\uE000NGA_COLLAPSE_DICE_$index\uE001');
+          outerBuffer.write(
+            replace(openTag, input.substring(bodyStart, m.start), token),
+          );
           cursor = m.end;
         }
       }
@@ -1583,22 +1593,10 @@ class _DiceParser implements Parser {
       outerBuffer.write(input.substring(cursor));
     }
 
-    var result = _replaceDice(outerBuffer.toString(), context);
-    for (var i = 0; i < blocks.length; i++) {
-      final block = blocks[i];
-      final parsedBody = _parseSegment(
-        block.body,
-        context.forkForCollapse(i + 1),
-      );
-      result = result.replaceFirst(
-        '\uE000NGA_COLLAPSE_DICE_$i\uE001',
-        '${block.openTag}$parsedBody${block.closeTag}',
-      );
-    }
-    return result;
+    return outerBuffer.toString();
   }
 
-  String _replaceDice(String input, DiceContext context) {
+  static String _replaceDice(String input, DiceContext context) {
     final codeMatches = _codeBlockRegex.allMatches(input).toList();
     if (codeMatches.isEmpty) {
       return _replaceDiceInText(input, context);
@@ -1620,7 +1618,7 @@ class _DiceParser implements Parser {
     return buffer.toString();
   }
 
-  String _replaceDiceInText(String input, DiceContext context) {
+  static String _replaceDiceInText(String input, DiceContext context) {
     return input.replaceAllMapped(_diceRegex, (m) {
       final expr = m.group(1) ?? '';
       final result = DiceRoller.roll(expr, context);
