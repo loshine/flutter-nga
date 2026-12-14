@@ -29,7 +29,7 @@ dependencies:
   go_router: ^18.1.4
   dio: ^5.11.1
   pretty_dio_logger: ^1.4.0
-  fast_gbk: ^1.0.0
+  enough_convert: ^1.7.1
   sembast: ^3.10.1
   flutter_widget_from_html_core: ^0.17.4
   html: ^0.15.7
@@ -77,6 +77,7 @@ flutter:
   assets:
     #  - images/a_dot_burr.jpeg
     #  - images/a_dot_ham.jpeg
+    - licenses/enough_convert.txt
     - images/default_forum_icon.png
     - images/launcher/icon_1024.png
     - images/launcher/splash_icon_1024.png

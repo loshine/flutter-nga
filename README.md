@@ -45,7 +45,7 @@
 | 网络     | Dio                          |
 | 本地存储 | Sembast                      |
 | 主题     | adaptive_theme               |
-| 编码转换 | fast_gbk (GBK -> UTF-8)      |
+| 编码转换 | enough_convert (GBK 编解码) |
 
 ## 快速开始
 
@@ -219,3 +219,7 @@ lib/
 ## 开源协议
 
 [Apache License 2.0](LICENSE)
+
+第三方依赖许可见应用「设置 → 关于 → 开源协议与许可」。GBK 编解码使用
+[enough_convert](https://pub.dev/packages/enough_convert)（MPL-2.0），对应版本的源码下载地址和上游声明见
+[enough_convert 许可补充说明](licenses/enough_convert.txt)。

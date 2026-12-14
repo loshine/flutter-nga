@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:fast_gbk/fast_gbk.dart';
+import 'package:enough_convert/gbk.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';

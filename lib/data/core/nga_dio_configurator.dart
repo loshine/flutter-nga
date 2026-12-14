@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter/foundation.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 
@@ -60,7 +59,6 @@ class NgaDioConfigurator {
 
   final Future<CacheUser?> Function() _loadDefaultUser;
   final bool enableLogging;
-  final GbkCodec _gbk = const GbkCodec(allowMalformed: true);
 
   void configure(Dio dio) {
     dio.options.connectTimeout = const Duration(milliseconds: 10000);
@@ -147,7 +145,7 @@ class NgaDioConfigurator {
     if (_isTextResponse(response.requestOptions)) {
       final data = response.data;
       if (data is List<int>) {
-        response.data = _gbk.decode(data);
+        response.data = code_utils.ngaGbk.decode(data);
       } else if (data != null && data is! String) {
         response.data = data.toString();
       }
@@ -295,7 +293,7 @@ class NgaDioConfigurator {
 
   ({String body, bool expectsJson}) _formatResponseBody(Response response) {
     final bytes = response.data as List<int>;
-    var responseBody = _gbk.decode(bytes);
+    var responseBody = code_utils.ngaGbk.decode(bytes);
     responseBody = responseBody
         .replaceAll(
           "<html><head><meta http-equiv='Content-Type' content='text/html; charset=GBK'></head><body><script>",

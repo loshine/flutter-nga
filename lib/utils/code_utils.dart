@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:fast_gbk/fast_gbk.dart';
+import 'package:enough_convert/gbk.dart';
 import 'package:html_unescape/html_unescape.dart';
 import 'package:intl/intl.dart';
 
@@ -104,26 +104,27 @@ String blacklist(String str, String chars) {
   return str.replaceAll(RegExp('[$chars]+'), '');
 }
 
-const _gbkCodec = GbkCodec(allowMalformed: true);
+/// NGA 响应和表单共用 GBK 编码，遇到无效或截断字节时保留其余文本。
+const ngaGbk = GbkCodec(allowInvalid: true);
 
 String urlDecode(String content) {
-  return Uri.decodeQueryComponent(content, encoding: _gbkCodec);
+  return Uri.decodeQueryComponent(content, encoding: ngaGbk);
 }
 
 String urlEncode(String content) {
-  return Uri.encodeQueryComponent(content, encoding: _gbkCodec);
+  return Uri.encodeQueryComponent(content, encoding: ngaGbk);
 }
 
 bool _isLosslessGbk(String text, [List<int>? encodedBytes]) {
-  final bytes = encodedBytes ?? _gbkCodec.encode(text);
-  return _gbkCodec.decode(bytes) == text;
+  final bytes = encodedBytes ?? ngaGbk.encode(text);
+  return ngaGbk.decode(bytes) == text;
 }
 
 /// 将 GBK 无法无损编码的字符（如 Emoji、生僻 Unicode）转为十进制数字实体，
-/// 避免 `urlEncode`（基于 `fast_gbk`）将其破坏为乱码。
+/// 避免 [urlEncode] 将其破坏为乱码。
 String encodeForGbkSubmit(String text) {
   if (text.isEmpty) return text;
-  final bytes = _gbkCodec.encode(text);
+  final bytes = ngaGbk.encode(text);
   if (_isLosslessGbk(text, bytes)) return text;
 
   final buffer = StringBuffer();
@@ -167,9 +168,9 @@ String encodeForGbkSubmit(String text) {
 /// 计算经 [encodeForGbkSubmit] 保护后提交到 GBK 表单的实际字节长度。
 int gbkSubmitByteLength(String text) {
   if (text.isEmpty) return 0;
-  final bytes = _gbkCodec.encode(text);
+  final bytes = ngaGbk.encode(text);
   if (_isLosslessGbk(text, bytes)) return bytes.length;
-  return _gbkCodec.encode(encodeForGbkSubmit(text)).length;
+  return ngaGbk.encode(encodeForGbkSubmit(text)).length;
 }
 
 /// 路由查询参数编码（UTF-8）
