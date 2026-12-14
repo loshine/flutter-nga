@@ -9,6 +9,9 @@ import 'package:flutter_nga/utils/dice_roller.dart';
 import 'package:flutter_nga/utils/name_utils.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 
+final _htmlBreak = RegExp(r'<br\s*/?>', caseSensitive: false);
+const _collapseTitle = r'[^\]]{1,50}';
+
 class NgaContentParser {
   static final Parser _lesserNukeParser = _LesserNukeParser();
   static final Parser _replyParser = _ReplyParser();
@@ -29,12 +32,13 @@ class NgaContentParser {
   /// 与官网一致：缓存每层正文前 250 字（去掉引用头），供 Reply to 补原文
   static const quoteSnippetMaxLength = 250;
 
+  static final _partialHtmlTag = RegExp(r'<[^>]+$');
   static final _quoteBlockRegex = RegExp(
-    r'\[quote\][\s\S]*?\[/quote\]',
+    r'\[quote\][\s\S]*?\[/quote\]\x07*',
     caseSensitive: false,
   );
   static final _replyToLineRegex = RegExp(
-    r'^\[b\]Reply to \[pid=\d+,\d+,\d+\]Reply\[/pid\] Post by .+?\[/b\]\s*',
+    r'^\[b\]Reply to \[pid=\d+,\d+,\d+\]Reply\[/pid\] Post by .+?\[/b\][\s\x07]*',
     caseSensitive: false,
   );
 
@@ -92,7 +96,8 @@ class NgaContentParser {
 
   /// 去掉引用 / Reply to 头后取前 [quoteSnippetMaxLength] 字
   static String extractQuoteSnippet(String content) {
-    var text = content;
+    // 与网页版一致，截取前将 HTML 换行压为一个字符，避免截出半个 <br/>。
+    var text = content.replaceAll(_htmlBreak, '\x07');
     // 多层 [quote] 由内到外剥掉
     for (var i = 0; i < 8; i++) {
       final next = text.replaceAll(_quoteBlockRegex, '');
@@ -105,7 +110,7 @@ class NgaContentParser {
     if (text.length > quoteSnippetMaxLength) {
       text = text.substring(0, quoteSnippetMaxLength);
     }
-    return text;
+    return text.replaceFirst(_partialHtmlTag, '').replaceAll('\x07', '<br/>');
   }
 
   static String parse(
@@ -365,7 +370,7 @@ class _HeadlineParser implements Parser {
 // 优化 1: 预编译正则
 class _AlbumParser implements Parser {
   static final _albumRegex = RegExp(
-    r'\[album(=([\s\S]*?)?)?\]([\s\S]*?)?\[/album\]',
+    r'\[album(?:=([^\]]{0,50}))?\]([\s\S]*?)\[/album\]',
     caseSensitive: false,
   );
   static final _urlRegex = RegExp(
@@ -377,9 +382,9 @@ class _AlbumParser implements Parser {
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
     return content.replaceAllMapped(_albumRegex, (match) {
-      final title = (match.group(2) ?? '').trim();
+      final title = (match.group(1) ?? '').trim();
       final safeTitle = title.isEmpty ? '相册' : title;
-      final value = (match.group(3) ?? '').replaceAllMapped(
+      final value = (match.group(2) ?? '').replaceAllMapped(
         _urlRegex,
         (m) => "[img]${m.group(1) ?? ''}[/img]<br/>",
       );
@@ -892,7 +897,7 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _uidWithIdRegex = RegExp(
-    r'\[uid=([^\]]+?)\]([\s\S]*?)\[/uid\]',
+    r'\[uid=(\d{0,50})\]([\s\S]*?)\[/uid\]',
     caseSensitive: false,
   );
   static final _uidTextRegex = RegExp(
@@ -915,8 +920,7 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _signedIdRegex = RegExp(r'^-?\d+$');
-  static final _atRegex = RegExp(r'\[@([^\]\r\n]+)\]');
-  static final _brTagRegex = RegExp(r'<br\s*/?>', caseSensitive: false);
+  static final _atRegex = RegExp(r'\[@([^\]\r\n]{2,20})\]');
   static final _urlWithTitleRegex = RegExp(
     r'\[url=([\s\S]*?)\]([\s\S]*?)\[/url\]',
     caseSensitive: false,
@@ -932,7 +936,7 @@ class _ContentParser implements Parser {
 
   /// `[flash]` 与 `[media]` 网页版同一套处理，可带 `=video` / `=audio`。
   static final _flashRegex = RegExp(
-    r'\[(flash|media)(?:=([a-z]*))?\]([\s\S]*?)\[/\1\]',
+    r'\[(flash|media)(?:=(video|audio))?\](?!\[/\1\])(.{1,512}?)\[/\1\]',
     caseSensitive: false,
   );
 
@@ -949,7 +953,8 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _collapseWithTitleRegex = RegExp(
-    r'\[collapse=([\s\S]*?)\]([\s\S]*?)\[/collapse\]',
+    '\\[collapse=($_collapseTitle)\\]'
+    r'([\s\S]*?)\[/collapse\]',
     caseSensitive: false,
   );
   static final _collapseRegex = RegExp(
@@ -1087,7 +1092,12 @@ class _ContentParser implements Parser {
   static String _uidWithIdReplacer(Match m) {
     final uid = (m.group(1) ?? '').trim();
     final displayText = (m.group(2) ?? '').trim();
-    if (uid.isEmpty) return displayText;
+    if (uid.isEmpty) {
+      // 网页端允许省略参数值，此时从标签正文读取数字 UID。
+      return _isDigits(displayText)
+          ? _buildUserLink(displayText, displayText)
+          : m.group(0)!;
+    }
     return _buildUserLink(uid, displayText.isEmpty ? uid : displayText);
   }
 
@@ -1118,7 +1128,7 @@ class _ContentParser implements Parser {
   static String _atReplacer(Match m) {
     final user = (m.group(1) ?? '').trim();
     // 服务端用 HTML 换行，保留跨行的提及原文，避免把换行编码进用户链接。
-    if (_brTagRegex.hasMatch(user)) return m.group(0)!;
+    if (_htmlBreak.hasMatch(user)) return m.group(0)!;
     if (user.isEmpty) return '';
     return _buildUserLink(user, '@$user');
   }
@@ -1502,7 +1512,7 @@ abstract final class _DiceParser {
   );
   static final _diceCheckRegex = RegExp(r'\[dice\]', caseSensitive: false);
   static final _collapseTagRegex = RegExp(
-    r'\[collapse(?:=[^\]]*)?\]|\[/collapse\]',
+    '\\[collapse(?:=$_collapseTitle)?\\]|\\[/collapse\\]',
     caseSensitive: false,
   );
   static final _codeBlockRegex = RegExp(

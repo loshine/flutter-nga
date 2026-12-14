@@ -10,6 +10,29 @@ String _reply(String snippet, String reply) =>
     NgaContentParser.parse('$_header$reply', quoteBodyByPid: {2: snippet});
 
 void main() {
+  group('web quote snippet', () {
+    final snippet = NgaContentParser.extractQuoteSnippet;
+    test('each break counts once and renders as a complete break', () {
+      final prefix = '文' * 247;
+      expect(snippet('$prefix<br><br /><br/>后文'), '$prefix<br/><br/><br/>');
+      expect(snippet('$prefix<br/>甲乙丙'), '$prefix<br/>甲乙');
+    });
+
+    test('breaks after a stripped quote or reply header cost no space', () {
+      final body = '文' * 250;
+      for (final header in [_header, '[quote]原文[/quote]']) {
+        expect(snippet('$header<br/><br/>$body尾'), body);
+      }
+    });
+
+    test('drops partial HTML at the cut but keeps complete tags and UBB', () {
+      final prefix = '文' * 248;
+      expect(snippet('$prefix<em>文字</em>'), prefix);
+      expect(snippet('${'文' * 246}<em>文字'), '${'文' * 246}<em>');
+      expect(snippet('$prefix[img]图片[/img]'), '$prefix[i');
+    });
+  });
+
   for (final tag in ['img', 'noimg']) {
     test('truncated $tag in a cached reply cannot consume the next image', () {
       const path = './mon_200001/01/quoted.jpg';
