@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:fast_gbk/fast_gbk.dart';
+import 'package:enough_convert/gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';

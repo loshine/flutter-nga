@@ -51,7 +51,7 @@ macOS 构建：
 ### 网络层（lib/data/core/nga_dio_configurator.dart）
 
 - 请求拦截器从默认账号注入 Cookie（uid + cid）。
-- 服务端返回 GBK，`responseType` 为 bytes，在响应拦截器用 `fast_gbk` 统一解码，业务层拿到的已是 UTF-8。
+- 服务端返回 GBK，`responseType` 为 bytes，在响应拦截器用 `utils/code_utils.dart` 的 `ngaGbk`（`enough_convert`）统一解码为 Dart 字符串。
 - JSON 响应若含 `data` 字段会被自动解包；服务端错误在拦截器里转为 `DioException`。
 - 网络请求的 baseUrl 通过 `Data().baseUrl` / `Data().domain` 动态获取，不要写死域名。
 - 图床地址统一使用 `data/core/nga_domains.dart` 的 `ngaImageOrigin`（附件、头像）/ `ngaImage4Origin`（表情、勋章、版块图标）/ `ngaAttachmentBase`。旧图床 `img(4).nga.178.com`、`img(4).ngacn.cc` 已失效，正文和接口返回中出现的旧地址经 `normalizeNgaImageUrl()` 改写，新增图片入口时也要调用。

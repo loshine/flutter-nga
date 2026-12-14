@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:fast_gbk/fast_gbk.dart';
+import 'package:enough_convert/gbk.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
@@ -270,6 +270,23 @@ void main() {
         );
       },
     );
+
+    test('GBK 响应遇到无效字节对和截断尾字节时保留其余中文', () async {
+      final dio = Dio();
+      dio.httpClientAdapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromBytes(
+          // 中、无效字节对、文、截断的双字节字符。
+          [0xD6, 0xD0, 0x81, 0x30, 0xCE, 0xC4, 0x81],
+          200,
+        ),
+      );
+      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
+      final response = await dio.get<dynamic>(
+        'https://bbs.nga.cn/read.php',
+        options: Options(extra: {NgaDioConfigurator.textResponseKey: true}),
+      );
+      expect(response.data, '中\uFFFD文\uFFFD');
+    });
 
     test(
       'returns decoded GBK string directly when textResponseKey is enabled',

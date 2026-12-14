@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,12 @@ import 'package:flutter_nga/utils/native_theme_service.dart';
 import 'my_app.dart';
 
 void main() async {
+  // 在 Flutter 自动收录的 MPL 正文前展示源码地址和上游 BSD 声明，仅打开许可页时读取。
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'enough_convert',
+    ], await rootBundle.loadString('licenses/enough_convert.txt'));
+  });
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
