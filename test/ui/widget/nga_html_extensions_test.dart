@@ -76,6 +76,37 @@ void main() {
       expect(find.byType(Divider), findsNothing);
     });
 
+    testWidgets('reply stays outside a quote with a truncated image', (
+      tester,
+    ) async {
+      await _pumpHtml(
+        tester,
+        NgaContentParser.parse(
+          '[b]Reply to [pid=2,1,1]Reply[/pid] Post by '
+          '[uid=3]示例用户[/uid] (2000-01-01 00:00)[/b]<br/>图片前正文<br/><br/>'
+          '[img]./mon_200001/01/reply.jpg[/img]'
+          '<br/>图片后正文',
+          quoteBodyByPid: const {2: '原文[img]./mon_200001/01/a.jpg[/i'},
+        ),
+      );
+
+      final card = find.byWidget(
+        tester
+            .element(find.byIcon(Icons.format_quote))
+            .findAncestorWidgetOfExactType<Material>()!,
+      );
+      expect(
+        find.descendant(of: card, matching: _richText('原文')),
+        findsOneWidget,
+      );
+      expect(_richText('图片前正文'), findsOneWidget);
+      expect(_richText('图片后正文'), findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: _richText('图片后正文')),
+        findsNothing,
+      );
+    });
+
     testWidgets('parser output keeps quote card for Reply to', (tester) async {
       await _pumpHtml(
         tester,

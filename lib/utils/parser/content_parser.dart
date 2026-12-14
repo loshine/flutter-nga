@@ -888,13 +888,13 @@ class _ContentParser implements Parser {
 
   // 复杂标签的预编译正则（需要捕获内容的）
   /// `[img0]`、`[img-50]` 等带参数的写法（网页版的缩放 / 对齐参数）按普通
-  /// 图片处理。
+  /// 图片处理。引用摘要可能截断图片标签，地址不能跨过 `</nga_quote>` 或换行。
   static final _imgRegex = RegExp(
-    r'\[img-?\d{0,3}\]([\s\S]*?)\[/img\]',
+    r'\[img-?\d{0,3}\]([^<>\r\n]*?)\[/img\]',
     caseSensitive: false,
   );
   static final _noImgRegex = RegExp(
-    r'\[noimg\]([\s\S]*?)\[/noimg\]',
+    r'\[noimg\]([^<>\r\n]*?)\[/noimg\]',
     caseSensitive: false,
   );
   static final _uidWithIdRegex = RegExp(

@@ -336,6 +336,35 @@ void main() {
     expect(parsed.contains('我的回复'), true);
   });
 
+  for (final tag in ['img', 'noimg']) {
+    test('truncated $tag in a cached reply cannot consume the next image', () {
+      const header =
+          '[b]Reply to [pid=2,1,1]Reply[/pid] '
+          'Post by [uid=3]示例用户[/uid] (2000-01-01 00:00)[/b]';
+      const path = './mon_200001/01/quoted.jpg';
+      // #87：引用中图片的闭合标签只剩前三个字符。
+      final prefix =
+          '文' *
+          (NgaContentParser.quoteSnippetMaxLength - '[$tag]$path'.length - 3);
+      final cache = NgaContentParser.buildQuoteBodyCache([
+        (pid: 2, content: '$prefix[$tag]$path[/$tag]'),
+      ]);
+      expect(cache[2], endsWith('[/${tag[0]}'));
+
+      final html = NgaContentParser.parse(
+        '$header<br/>图片前正文<br/><br/>[$tag]./mon_200001/01/reply.jpg[/$tag]',
+        quoteBodyByPid: cache,
+      );
+      expect(
+        html,
+        contains(
+          '</nga_quote><br/>图片前正文<br/><br/>'
+          "<img src='https://img.nga.cn/attachments/mon_200001/01/reply.jpg' />",
+        ),
+      );
+    });
+  }
+
   test('Reply-to without cache stays header-only', () {
     final parsed = NgaContentParser.parse(
       '[b]Reply to [pid=875718629,47217372,1]Reply[/pid] Post by '
