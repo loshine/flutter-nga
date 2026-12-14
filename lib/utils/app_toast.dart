@@ -170,31 +170,36 @@ class _AppToastOverlayState extends State<AppToastOverlay> {
                 padding: EdgeInsets.fromLTRB(16, isTopRight ? 16 : 12, 16, 0),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 380),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: isTopRight
-                        ? CrossAxisAlignment.end
-                        : CrossAxisAlignment.center,
-                    children: [
-                      for (final entry in _entries)
-                        Padding(
-                          key: ValueKey<int>(entry.id),
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: _ToastCard(
-                            entry: entry,
-                            isTopRight: isTopRight,
-                            onDismissRequest: () => _beginDismiss(entry),
-                            onRemoved: () => _removeEntry(entry),
-                            onHoverChanged: (hovering) {
-                              if (hovering) {
-                                _pauseTimer(entry);
-                              } else {
-                                _resumeTimer(entry);
-                              }
-                            },
+                  child: SingleChildScrollView(
+                    reverse: true,
+                    primary: false,
+                    hitTestBehavior: HitTestBehavior.deferToChild,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: isTopRight
+                          ? CrossAxisAlignment.end
+                          : CrossAxisAlignment.center,
+                      children: [
+                        for (final entry in _entries)
+                          Padding(
+                            key: ValueKey<int>(entry.id),
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _ToastCard(
+                              entry: entry,
+                              isTopRight: isTopRight,
+                              onDismissRequest: () => _beginDismiss(entry),
+                              onRemoved: () => _removeEntry(entry),
+                              onHoverChanged: (hovering) {
+                                if (hovering) {
+                                  _pauseTimer(entry);
+                                } else {
+                                  _resumeTimer(entry);
+                                }
+                              },
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -473,6 +478,7 @@ class _ToastCardSurface extends StatelessWidget {
                 container: true,
                 button: true,
                 label: '关闭提示',
+                onTap: onDismissRequest,
                 excludeSemantics: true,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),

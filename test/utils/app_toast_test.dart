@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -91,6 +93,47 @@ void main() {
     await tester.tap(find.bySemanticsLabel('关闭提示'));
     await tester.pumpAndSettle();
     expect(find.text('点叉关闭'), findsNothing);
+  });
+
+  testWidgets('关闭提示支持无障碍点击', (tester) async {
+    await tester.pumpWidget(buildApp());
+    AppToast.info('无障碍关闭');
+    await tester.pumpAndSettle();
+    final node = tester.getSemantics(find.bySemanticsLabel('关闭提示'));
+    expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
+    node.owner!.performAction(node.id, ui.SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(find.text('无障碍关闭'), findsNothing);
+  });
+
+  testWidgets('横屏大字体连续提示不溢出且最新消息完整可见', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(1.5)),
+          child: AppToastOverlay(child: child!),
+        ),
+        home: const Scaffold(),
+      ),
+    );
+    try {
+      for (var i = 0; i < 4; i++) {
+        AppToast.info('消息 $i\n第二行\n第三行\n第四行');
+      }
+      await tester.pumpAndSettle();
+      final latest = tester.getRect(find.byType(Dismissible).last);
+      expect(latest.top, greaterThanOrEqualTo(0));
+      expect(
+        latest.bottom,
+        lessThanOrEqualTo(tester.getSize(find.byType(Scaffold)).height),
+      );
+      expect(find.textContaining('消息 3').hitTestable(), findsOneWidget);
+    } finally {
+      await cleanUpToasts(tester);
+    }
   });
 
   testWidgets('does not block taps on underlying page', (tester) async {
