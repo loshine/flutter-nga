@@ -484,114 +484,108 @@ class PublishPage extends HookConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: double.infinity,
-                  height:
-                      (isApple && asDialog ? 44.0 : kToolbarHeight) +
-                      (panelOpen ? 0 : bottomPadding),
-                  padding: EdgeInsets.only(
-                    bottom: panelOpen ? 0 : bottomPadding,
-                  ),
-                  decoration: BoxDecoration(
-                    color: toolbarBg,
-                    border: isApple
-                        ? Border(
-                            top: BorderSide(
-                              color: colorScheme.outlineVariant,
-                              width: 0.5,
+                if (isApple)
+                  Container(
+                    width: double.infinity,
+                    height:
+                        (asDialog ? 44.0 : kToolbarHeight) +
+                        (panelOpen ? 0 : bottomPadding),
+                    padding: EdgeInsets.only(
+                      bottom: panelOpen ? 0 : bottomPadding,
+                    ),
+                    decoration: BoxDecoration(
+                      color: toolbarBg,
+                      border: Border(
+                        top: BorderSide(
+                          color: colorScheme.outlineVariant,
+                          width: 0.5,
+                        ),
+                      ),
+                    ),
+                    child: ReadableWidth(
+                      maxWidth: _contentMaxWidth,
+                      alignment: Alignment.center,
+                      child: _buildAppleToolbar(
+                        context,
+                        asDialog: asDialog,
+                        isMacOS: isMacOS,
+                        showAnonymous: !isModify,
+                        isAnonymous: isAnonymous.value,
+                        openPanel: openPanel.value,
+                        onToggleAnonymous: toggleAnonymous,
+                        onOpenPanel: openPanelAction,
+                      ),
+                    ),
+                  )
+                else
+                  // 面板展开时由面板处理底部安全区。
+                  MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    removeBottom: panelOpen,
+                    child: BottomAppBar(
+                      padding: asDialog ? EdgeInsets.zero : null,
+                      child: ReadableWidth(
+                        maxWidth: _contentMaxWidth,
+                        alignment: Alignment.center,
+                        child: Row(
+                          mainAxisAlignment: asDialog
+                              ? MainAxisAlignment.spaceEvenly
+                              : MainAxisAlignment.start,
+                          children: [
+                            if (!isModify)
+                              IconButton(
+                                tooltip: isAnonymous.value ? '关闭匿名' : '开启匿名',
+                                isSelected: isAnonymous.value,
+                                icon: const Icon(Icons.visibility_outlined),
+                                selectedIcon: const Icon(Icons.visibility_off),
+                                onPressed: toggleAnonymous,
+                              ),
+                            IconButton(
+                              tooltip: '表情',
+                              isSelected:
+                                  openPanel.value == _BottomPanel.emoticon,
+                              icon: const Icon(Icons.emoji_emotions_outlined),
+                              onPressed: () =>
+                                  openPanelAction(_BottomPanel.emoticon, '表情'),
                             ),
-                          )
-                        : null,
-                  ),
-                  child: ReadableWidth(
-                    maxWidth: _contentMaxWidth,
-                    alignment: Alignment.center,
-                    child: isApple
-                        ? _buildAppleToolbar(
-                            context,
-                            asDialog: asDialog,
-                            isMacOS: isMacOS,
-                            showAnonymous: !isModify,
-                            isAnonymous: isAnonymous.value,
-                            openPanel: openPanel.value,
-                            onToggleAnonymous: toggleAnonymous,
-                            onOpenPanel: openPanelAction,
-                          )
-                        : Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              asDialog ? 0 : 8,
-                              0,
-                              asDialog ? 0 : 12,
-                              0,
+                            IconButton(
+                              tooltip: '格式',
+                              isSelected: openPanel.value == _BottomPanel.font,
+                              icon: const Icon(Icons.text_fields),
+                              onPressed: () =>
+                                  openPanelAction(_BottomPanel.font, '格式'),
                             ),
-                            child: Row(
-                              mainAxisAlignment: asDialog
-                                  ? MainAxisAlignment.spaceEvenly
-                                  : MainAxisAlignment.start,
-                              children: [
-                                if (!isModify)
-                                  IconButton(
-                                    tooltip: isAnonymous.value
-                                        ? '关闭匿名'
-                                        : '开启匿名',
-                                    isSelected: isAnonymous.value,
-                                    icon: const Icon(Icons.visibility_outlined),
-                                    selectedIcon: const Icon(
-                                      Icons.visibility_off,
-                                    ),
-                                    onPressed: toggleAnonymous,
-                                  ),
-                                IconButton(
-                                  tooltip: '表情',
-                                  isSelected:
-                                      openPanel.value == _BottomPanel.emoticon,
-                                  icon: const Icon(
-                                    Icons.emoji_emotions_outlined,
-                                  ),
-                                  onPressed: () => openPanelAction(
-                                    _BottomPanel.emoticon,
-                                    '表情',
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: '格式',
-                                  isSelected:
-                                      openPanel.value == _BottomPanel.font,
-                                  icon: const Icon(Icons.text_fields),
-                                  onPressed: () =>
-                                      openPanelAction(_BottomPanel.font, '格式'),
-                                ),
-                                IconButton(
-                                  tooltip: '附件',
-                                  isSelected:
-                                      openPanel.value ==
-                                      _BottomPanel.attachment,
-                                  icon: const Icon(Icons.attach_file),
-                                  onPressed: () => openPanelAction(
-                                    _BottomPanel.attachment,
-                                    '附件',
-                                  ),
-                                ),
-                                if (!asDialog) ...[
-                                  const Spacer(),
-                                  IconButton.filledTonal(
-                                    tooltip: '发送',
-                                    onPressed: canSubmit ? publish : null,
-                                    icon: submitting.value
-                                        ? const SizedBox.square(
-                                            dimension: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : const Icon(Icons.send),
-                                  ),
-                                ],
-                              ],
+                            IconButton(
+                              tooltip: '附件',
+                              isSelected:
+                                  openPanel.value == _BottomPanel.attachment,
+                              icon: const Icon(Icons.attach_file),
+                              onPressed: () => openPanelAction(
+                                _BottomPanel.attachment,
+                                '附件',
+                              ),
                             ),
-                          ),
+                            if (!asDialog) ...[
+                              const Spacer(),
+                              IconButton.filledTonal(
+                                tooltip: '发送',
+                                onPressed: canSubmit ? publish : null,
+                                icon: submitting.value
+                                    ? const SizedBox.square(
+                                        dimension: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.send),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
                 Container(
                   width: double.infinity,
                   color: toolbarBg,
