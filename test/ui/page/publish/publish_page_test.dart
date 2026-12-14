@@ -284,6 +284,22 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
   });
 
+  testWidgets('Material 匿名按钮切换眼睛图标并提示开启和关闭', (tester) async {
+    await _openPublishPage(tester);
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+
+    await tester.tap(find.byTooltip('开启匿名'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.visibility_off), findsOneWidget);
+    expect(find.text('开启匿名'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('关闭匿名'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+    expect(find.text('关闭匿名'), findsOneWidget);
+    await _cleanUpToasts(tester);
+  });
+
   testWidgets('移动端 Material 发送按钮位于底部操作栏右侧，不遮挡工具按钮且窄屏无溢出', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;

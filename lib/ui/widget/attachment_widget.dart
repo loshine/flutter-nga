@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:community_material_icon/community_material_icon.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -136,7 +135,7 @@ class _AttachmentState extends State<AttachmentWidget> {
             color: Colors.transparent,
             child: InkWell(
               onTap: pickAndUpload,
-              child: const Icon(CommunityMaterialIcons.image_plus),
+              child: const Icon(Icons.add_photo_alternate),
             ),
           );
     widgets.add(addImageWidget);

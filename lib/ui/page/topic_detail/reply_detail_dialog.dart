@@ -1,4 +1,3 @@
-import 'package:community_material_icon/community_material_icon.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -291,8 +290,8 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
                                     ? CupertinoIcons.hand_thumbsup_fill
                                     : CupertinoIcons.hand_thumbsup)
                               : (isLiked
-                                    ? CommunityMaterialIcons.thumb_up
-                                    : CommunityMaterialIcons.thumb_up_outline),
+                                    ? Icons.thumb_up
+                                    : Icons.thumb_up_outlined),
                           color: isLiked ? thumbFgActive : thumbFgInactive,
                           size: 16,
                         ),
@@ -327,9 +326,8 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
                                     ? CupertinoIcons.hand_thumbsdown_fill
                                     : CupertinoIcons.hand_thumbsdown)
                               : (isDisliked
-                                    ? CommunityMaterialIcons.thumb_down
-                                    : CommunityMaterialIcons
-                                          .thumb_down_outline),
+                                    ? Icons.thumb_down
+                                    : Icons.thumb_down_outlined),
                           color: isDisliked ? thumbFgActive : thumbFgInactive,
                           size: 16,
                         ),

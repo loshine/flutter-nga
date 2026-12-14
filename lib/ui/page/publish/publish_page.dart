@@ -1,4 +1,3 @@
-import 'package:community_material_icon/community_material_icon.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -536,11 +535,9 @@ class PublishPage extends HookConsumerWidget {
                                         ? '关闭匿名'
                                         : '开启匿名',
                                     isSelected: isAnonymous.value,
-                                    icon: const Icon(
-                                      CommunityMaterialIcons.incognito_off,
-                                    ),
+                                    icon: const Icon(Icons.visibility_outlined),
                                     selectedIcon: const Icon(
-                                      CommunityMaterialIcons.incognito,
+                                      Icons.visibility_off,
                                     ),
                                     onPressed: toggleAnonymous,
                                   ),
@@ -549,7 +546,7 @@ class PublishPage extends HookConsumerWidget {
                                   isSelected:
                                       openPanel.value == _BottomPanel.emoticon,
                                   icon: const Icon(
-                                    CommunityMaterialIcons.emoticon,
+                                    Icons.emoji_emotions_outlined,
                                   ),
                                   onPressed: () => openPanelAction(
                                     _BottomPanel.emoticon,
@@ -560,9 +557,7 @@ class PublishPage extends HookConsumerWidget {
                                   tooltip: '格式',
                                   isSelected:
                                       openPanel.value == _BottomPanel.font,
-                                  icon: const Icon(
-                                    CommunityMaterialIcons.format_text,
-                                  ),
+                                  icon: const Icon(Icons.text_fields),
                                   onPressed: () =>
                                       openPanelAction(_BottomPanel.font, '格式'),
                                 ),
@@ -571,9 +566,7 @@ class PublishPage extends HookConsumerWidget {
                                   isSelected:
                                       openPanel.value ==
                                       _BottomPanel.attachment,
-                                  icon: const Icon(
-                                    CommunityMaterialIcons.attachment,
-                                  ),
+                                  icon: const Icon(Icons.attach_file),
                                   onPressed: () => openPanelAction(
                                     _BottomPanel.attachment,
                                     '附件',
@@ -836,7 +829,7 @@ class PublishPage extends HookConsumerWidget {
               suffixIcon: onShowTags != null
                   ? IconButton(
                       tooltip: '选择标签',
-                      icon: const Icon(CommunityMaterialIcons.tag_multiple),
+                      icon: const Icon(Icons.sell),
                       onPressed: onShowTags,
                     )
                   : null,
