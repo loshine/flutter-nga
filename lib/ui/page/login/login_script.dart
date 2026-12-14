@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter_nga/utils/json_cast.dart' show asJsonInt;
+
 String loginScript(Uri url, {required bool desktop, String prefix = ""}) =>
     '''
 (function () {
@@ -7,7 +9,14 @@ String loginScript(Uri url, {required bool desktop, String prefix = ""}) =>
       location.pathname !== ${jsonEncode(url.path)}) return;
   var prefix = ${jsonEncode(prefix)};
   function setup() {
-    ${desktop ? _desktopLoginPageStyleScript : _mobileLoginPageStyleScript}
+    if (window.__fngaLoginPatch || !/[?&]__lib=login(&|\$)/.test(location.search)) return;
+    var iframe = document.getElementById('iff');
+    if (!iframe) return;
+    window.__fngaLoginPatch = true;
+
+    var style = document.createElement('style');
+    style.textContent = ${jsonEncode(desktop ? _desktopCss : _mobileCss)};
+    (document.head || document.documentElement).appendChild(style);
     ${_loginPagePatchScript(desktop)}
   }
   if (document.readyState === 'loading') {
@@ -18,31 +27,25 @@ String loginScript(Uri url, {required bool desktop, String prefix = ""}) =>
 })();
 ''';
 
-/// 移动端登录页样式：NGA 登录页（`nuke.php?__lib=login`）外层页面把 `body` 与登录 iframe `#iff`
-/// 限宽 350px 并居中、背景为灰色；在移动端覆盖为 100% 宽并改用表单背景色，让表单撑满屏幕。
-/// 移动端在页面加载完成后注入，由 Flutter 加载遮罩覆盖初次排版。
-const _mobileLoginPageStyleScript = r'''
-(function () {
-  if (!/[?&]__lib=login(&|$)/.test(location.search)) return;
-  var style = document.createElement('style');
-  style.textContent =
-    'body, #iff { width: 100% !important; }' +
-    'body { background: rgb(255, 246, 223) !important; }';
-  (document.head || document.documentElement).appendChild(style);
-})();
+/// 移动端解除网页 350px 限宽，桌面端保留居中表单。
+const _mobileCss = '''
+body, #iff { width: 100% !important; }
+body { background: rgb(255, 246, 223) !important; }
 ''';
 
-/// 桌面端登录页样式：保持 NGA 网页原生的居中表单尺寸（不拉满全屏），
-/// 外层底色统一为登录表单本身的米黄色 `rgb(255, 246, 223)` 使整页自然融合。
-const _desktopLoginPageStyleScript = r'''
-(function () {
-  if (!/[?&]__lib=login(&|$)/.test(location.search)) return;
-  var style = document.createElement('style');
-  style.textContent =
-    'html, body { background: rgb(255, 246, 223) !important; margin: 0 !important; padding: 32px 0 !important; width: 100% !important; min-height: 100vh !important; box-sizing: border-box !important; display: flex !important; justify-content: center !important; align-items: flex-start !important; }' +
-    '#iff { background: rgb(255, 246, 223) !important; border: none !important; }';
-  (document.head || document.documentElement).appendChild(style);
-})();
+const _desktopCss = '''
+html, body {
+  background: rgb(255, 246, 223) !important;
+  margin: 0 !important;
+  padding: 32px 0 !important;
+  width: 100% !important;
+  min-height: 100vh !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: flex-start !important;
+}
+#iff { background: rgb(255, 246, 223) !important; border: none !important; }
 ''';
 
 /// 调整 NGA 登录页的交互，在主框架加载后注入：
@@ -52,13 +55,7 @@ const _desktopLoginPageStyleScript = r'''
 /// - 两端均禁用第三方登录，iframe 内跳转后重新处理。
 /// - 隐藏与 AppBar 重复的「登录」标题；`<select>` 在移动端使用 App 的选择对话框。
 String _loginPagePatchScript(bool desktop) =>
-    r'''
-(function () {
-  if (!/[?&]__lib=login(&|$)/.test(location.search)) return;
-  var iframe = document.getElementById('iff');
-  if (!iframe || window.__fngaLoginPatch) return;
-  window.__fngaLoginPatch = true;
-
+    '''
   var viewport = document.querySelector('meta[name="viewport"]');
   if (!viewport) {
     viewport = document.createElement('meta');
@@ -89,19 +86,18 @@ String _loginPagePatchScript(bool desktop) =>
       w.__fngaPatched = true;
       listenForLogin(w);
       if (window.NgaSelect) enhanceSelects(d);
+      w.__client |= 16384;
+      ${desktop ? '' : _mobilePasswordLoginScript}
+
       var main = d.getElementById('main');
       if (main) {
-        hideLoginTitle(main);
-        enhanceAutoFill(main);
-        new w.MutationObserver(function () {
+        function updateForm() {
           hideLoginTitle(main);
           enhanceAutoFill(main);
-        }).observe(main, { childList: true, subtree: true });
+        }
+        updateForm();
+        new w.MutationObserver(updateForm).observe(main, { childList: true, subtree: true });
       }
-      w.__client |= 16384;
-''' +
-    (desktop ? '' : _mobilePasswordLoginScript) +
-    r'''
     }
     return true;
   }
@@ -169,7 +165,6 @@ String _loginPagePatchScript(bool desktop) =>
     if (!patchFrame() && ++tries < 100) setTimeout(poll, 50);
   })();
   iframe.addEventListener('load', patchFrame);
-})();
 ''';
 
 /// 移动端首次进入密码页。已显示二维码时让网页自行清理轮询。
@@ -216,7 +211,7 @@ bool isLoginOrigin(String value, Uri login) {
     'username': final String username,
   }) {
     if ((uid is int || uid is String) &&
-        (int.tryParse('$uid') ?? 0) > 0 &&
+        (asJsonInt(uid) ?? 0) > 0 &&
         token.isNotEmpty &&
         username.isNotEmpty) {
       return (uid: '$uid', token: token, username: username);

@@ -27,11 +27,13 @@ import 'login_script.dart';
 /// NGA 登录表单本身的米黄色底色。
 const _loginFormBgColor = Color(0xFFFFF6DF);
 
-bool get _isDesktopLoginHost =>
-    !kIsWeb &&
-    (defaultTargetPlatform == TargetPlatform.macOS ||
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux);
+enum _LoadState { loading, ready, failed }
+
+bool get _usesExternalLogin =>
+    kIsWeb ||
+    defaultTargetPlatform == TargetPlatform.macOS ||
+    defaultTargetPlatform == TargetPlatform.windows ||
+    defaultTargetPlatform == TargetPlatform.linux;
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key, this.asDialog = false});
@@ -48,17 +50,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   late final _url = Uri.https(Data().domain).resolve(LOGIN_URL_PATH);
   WebViewController? _webViewController;
-  bool _saving = false;
-  bool _importing = false;
+  bool _loginInProgress = false;
   int _loadAttempt = 0;
-  bool _isLoading = true;
-  bool _loadFailed = false;
+  _LoadState _loadState = _LoadState.loading;
   Timer? _loadTimeoutTimer;
 
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb && !_isDesktopLoginHost) _reloadLoginPage();
+    if (!_usesExternalLogin) _reloadLoginPage();
   }
 
   @override
@@ -67,34 +67,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     super.dispose();
   }
 
-  void _startLoadTimeout() {
+  void _finishLoading(_LoadState state) {
     _loadTimeoutTimer?.cancel();
-    _loadTimeoutTimer = Timer(_initialLoadTimeout, () {
-      if (!mounted || !_isLoading) return;
-      setState(() {
-        _isLoading = false;
-        _loadFailed = true;
-      });
-    });
-  }
-
-  void _finishLoading({bool failed = false}) {
-    _loadTimeoutTimer?.cancel();
-    if (!mounted) return;
-    if (_isLoading || _loadFailed != failed) {
-      setState(() {
-        _isLoading = false;
-        _loadFailed = failed;
-      });
-    }
+    if (mounted && _loadState != state) setState(() => _loadState = state);
   }
 
   Future<void> _reloadLoginPage() async {
-    setState(() {
-      _isLoading = true;
-      _loadFailed = false;
-    });
-    _startLoadTimeout();
+    setState(() => _loadState = _LoadState.loading);
+    _loadTimeoutTimer?.cancel();
+    _loadTimeoutTimer = Timer(
+      _initialLoadTimeout,
+      () => _finishLoading(_LoadState.failed),
+    );
     final attempt = ++_loadAttempt;
     bool active() => mounted && attempt == _loadAttempt;
     try {
@@ -115,20 +99,25 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       final prefix = base64Url.encode(
         List.generate(16, (_) => random.nextInt(256)),
       );
+      String? payload(JavaScriptMessage event) {
+        if (!active() || !event.message.startsWith(prefix)) return null;
+        return event.message.substring(prefix.length);
+      }
+
+      final script = loginScript(_url, desktop: false, prefix: prefix);
       await controller.addJavaScriptChannel(
         'NgaLogin',
         onMessageReceived: (event) {
-          if (active() && event.message.startsWith(prefix)) {
-            _processCookieJson(event.message.substring(prefix.length));
-          }
+          final message = payload(event);
+          if (message != null) _processCookieJson(message);
         },
       );
       await controller.addJavaScriptChannel(
         'NgaSelect',
         onMessageReceived: (event) async {
-          if (!active() || !event.message.startsWith(prefix)) return;
-          final args =
-              jsonDecode(event.message.substring(prefix.length)) as List;
+          final message = payload(event);
+          if (message == null) return;
+          final args = jsonDecode(message) as List;
           final index = await _pickOption(
             title: args[0],
             options: List<String>.from(args[1]),
@@ -148,26 +137,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ? NavigationDecision.navigate
               : NavigationDecision.prevent,
           onPageFinished: (_) async {
-            if (!active() || _loadFailed) return;
+            if (!active() || _loadState == _LoadState.failed) return;
             try {
-              await controller.runJavaScript(
-                loginScript(_url, desktop: false, prefix: prefix),
-              );
-              if (active()) _finishLoading();
+              await controller.runJavaScript(script);
+              if (active()) _finishLoading(_LoadState.ready);
             } catch (_) {
-              if (active()) _finishLoading(failed: true);
+              if (active()) _finishLoading(_LoadState.failed);
             }
           },
           onWebResourceError: (error) {
             if (active() && error.isForMainFrame == true) {
-              _finishLoading(failed: true);
+              _finishLoading(_LoadState.failed);
             }
           },
         ),
       );
       if (active()) await controller.loadRequest(_url);
     } catch (_) {
-      if (active()) _finishLoading(failed: true);
+      if (active()) _finishLoading(_LoadState.failed);
     }
   }
 
@@ -214,67 +201,66 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
         ),
       ],
-      body: kIsWeb || _isDesktopLoginHost
+      body: _usesExternalLogin
           ? ExternalLogin(url: _url, onLogin: _processCookieJson)
-          : ColoredBox(
-              color: _loginFormBgColor,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (_webViewController case final controller?)
-                    WebViewWidget(
-                      key: ObjectKey(controller),
-                      controller: controller,
-                    ),
-                  if (_isLoading)
-                    const ColoredBox(
-                      color: _loginFormBgColor,
-                      child: Center(child: AppActivityIndicator()),
-                    )
-                  else if (_loadFailed)
-                    ColoredBox(
-                      color: _loginFormBgColor,
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                AppIcons.resolve(
-                                  context,
-                                  Icons.cloud_off_outlined,
-                                ),
-                                size: 36,
-                                color: Colors.black54,
-                              ),
-                              const SizedBox(height: 12),
-                              const Text(
-                                '登录页加载超时或异常中断',
-                                style: TextStyle(
-                                  color: Colors.black87,
-                                  fontSize: 15,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              FilledButton(
-                                onPressed: _reloadLoginPage,
-                                child: const Text('重新加载'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+          : _buildMobileLogin(),
     );
   }
 
+  Widget _buildMobileLogin() {
+    return ColoredBox(
+      color: _loginFormBgColor,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_webViewController case final controller?)
+            WebViewWidget(key: ObjectKey(controller), controller: controller),
+          if (_loadState != _LoadState.ready)
+            ColoredBox(
+              color: _loginFormBgColor,
+              child: Center(
+                child: _loadState == _LoadState.loading
+                    ? const AppActivityIndicator()
+                    : _buildLoadError(),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoadError() {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            AppIcons.resolve(context, Icons.cloud_off_outlined),
+            size: 36,
+            color: Colors.black54,
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            '登录页加载超时或异常中断',
+            style: TextStyle(color: Colors.black87, fontSize: 15),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: _reloadLoginPage, child: const Text('重新加载')),
+        ],
+      ),
+    );
+  }
+
+  void _loginSucceeded() {
+    if (!mounted) return;
+    AppToast.success("登录成功");
+    Routes.pop(context);
+  }
+
   Future<void> _processCookieJson(String cookiesJson) async {
-    if (!mounted || _saving || _importing) return;
-    _saving = true;
+    if (!mounted || _loginInProgress) return;
+    _loginInProgress = true;
     final accountNotifier = ref.read(accountListProvider.notifier);
     try {
       final result = parseLoginResult(cookiesJson);
@@ -284,12 +270,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         result.username,
       );
       accountNotifier.notifyAccountChanged();
-      if (mounted) {
-        AppToast.success("登录成功");
-        Routes.pop(context);
-      }
+      _loginSucceeded();
     } catch (_) {
-      _saving = false;
+      _loginInProgress = false;
       if (mounted) AppToast.error("登录信息无效或保存失败");
     }
   }
@@ -427,18 +410,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _showImportCookiesDialog() async {
-    if (_saving || _importing) return;
-    _importing = true;
+    if (_loginInProgress) return;
+    _loginInProgress = true;
     final imported = await showDialog<bool>(
       context: context,
       builder: (_) =>
           ImportCookiesDialog(cookiesCallback: _saveImportedCookies),
     );
-    _importing = false;
-    if (imported == true && mounted) {
-      AppToast.success("登录成功");
-      Routes.pop(context);
-    }
+    _loginInProgress = false;
+    if (imported == true) _loginSucceeded();
   }
 
   Future<void> _saveImportedCookies(String cookies) async {

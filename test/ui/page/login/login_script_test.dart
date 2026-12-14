@@ -57,6 +57,8 @@ void main() {
       'null',
       '{}',
       '{"uid":null,"token":"test","username":"test"}',
+      '{"uid":1.5,"token":"test","username":"test"}',
+      '{"uid":"0","token":"test","username":"test"}',
       '{"uid":42,"token":"","username":"test"}',
       '{"uid":42,"token":"test"}',
     ]) {
