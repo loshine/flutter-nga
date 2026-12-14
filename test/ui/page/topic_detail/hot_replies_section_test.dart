@@ -39,4 +39,44 @@ void main() {
     );
     expect(find.byType(UsernameText), findsOneWidget);
   });
+
+  testWidgets('带引用的长热点回复可展开和收起，折叠时正文不溢出', (tester) async {
+    final reply = Reply(
+      content: '[quote]被引用的原文[/quote]\n${'长回复正文' * 50}',
+      tid: 1,
+      pid: 123,
+      commentList: [],
+      attachmentList: [],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SizedBox(
+                width: 360,
+                child: HotRepliesSection(replies: [reply], userList: const []),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final section = find.byType(HotRepliesSection);
+    final collapsedHeight = tester.getSize(section).height;
+
+    await tester.tap(find.text('展开全部'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(section).height, greaterThan(collapsedHeight));
+
+    await tester.ensureVisible(find.text('收起'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收起'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(section).height, collapsedHeight);
+    expect(find.text('展开全部'), findsOneWidget);
+  });
 }

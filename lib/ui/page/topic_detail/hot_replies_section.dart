@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
@@ -216,7 +217,13 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
               constraints: BoxConstraints(
                 maxHeight: _expanded ? double.infinity : _collapsedHeight,
               ),
-              child: content,
+              // 正文按自然高度布局，折叠时只裁剪可见区域。
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                fit: OverflowBoxFit.deferToChild,
+                maxHeight: double.infinity,
+                child: content,
+              ),
             ),
           ),
         ),
