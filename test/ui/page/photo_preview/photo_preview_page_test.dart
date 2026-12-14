@@ -122,6 +122,79 @@ void main() {
     );
   });
 
+  for (final tall in [true, false]) {
+    testWidgets('${tall ? "长图" : "宽图"}可放大至铺满视口，拖动时短边保持居中', (tester) async {
+      final image = (await tester.runAsync(
+        () => createTestImage(
+          width: tall ? 100 : 2000,
+          height: tall ? 2000 : 100,
+          cache: false,
+        ),
+      ))!;
+      addTearDown(image.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: PhotoPreviewPage(
+              url: 'https://example.com/test.png',
+              imageProvider: _SyncImageProvider(image),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final finder = find.byType(InteractiveViewer);
+      final viewer = tester.widget<InteractiveViewer>(finder);
+      final controller = viewer.transformationController!;
+      final viewport = tester.getSize(finder);
+      final fitted = applyBoxFit(
+        BoxFit.contain,
+        Size(image.width.toDouble(), image.height.toDouble()),
+        viewport,
+      ).destination;
+      expect(
+        fitted.width * viewer.maxScale,
+        greaterThanOrEqualTo(viewport.width),
+      );
+      expect(
+        fitted.height * viewer.maxScale,
+        greaterThanOrEqualTo(viewport.height),
+      );
+
+      final center = tester.getCenter(finder);
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(center);
+      await tester.pumpAndSettle();
+      expect(controller.value.getMaxScaleOnAxis(), closeTo(2.5, 0.01));
+      await tester.drag(
+        finder,
+        tall ? Offset(viewport.width * .9, 0) : Offset(0, viewport.height * .9),
+      );
+      await tester.pumpAndSettle();
+      final rect = MatrixUtils.transformRect(
+        controller.value,
+        Alignment.center.inscribe(fitted, Offset.zero & viewport),
+      );
+      expect(
+        tall ? rect.center.dx : rect.center.dy,
+        closeTo((tall ? viewport.width : viewport.height) / 2, .01),
+      );
+
+      final left = await tester.startGesture(center - const Offset(30, 0));
+      final right = await tester.startGesture(center + const Offset(30, 0));
+      for (var i = 0; i < 5; i++) {
+        await left.moveBy(const Offset(-15, 0));
+        await right.moveBy(const Offset(15, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await left.up();
+      await right.up();
+      await tester.pumpAndSettle();
+      expect(controller.value.getMaxScaleOnAxis(), greaterThan(2.5));
+    });
+  }
+
   testWidgets('空图片链接展示失败提示且不展示保存按钮', (tester) async {
     await tester.pumpWidget(
       const ProviderScope(

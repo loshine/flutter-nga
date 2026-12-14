@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -219,7 +221,7 @@ class PhotoPreviewPage extends HookConsumerWidget {
   }
 }
 
-class _ZoomablePhoto extends StatefulWidget {
+class _ZoomablePhoto extends StatelessWidget {
   const _ZoomablePhoto({
     super.key,
     required this.imageProvider,
@@ -230,17 +232,93 @@ class _ZoomablePhoto extends StatefulWidget {
   final WidgetBuilder errorBuilder;
 
   @override
-  State<_ZoomablePhoto> createState() => _ZoomablePhotoState();
+  Widget build(BuildContext context) {
+    return Image(
+      image: imageProvider,
+      fit: BoxFit.contain,
+      // 直接从已解码的帧获取尺寸，图片语义由下方的 Semantics 提供。
+      excludeFromSemantics: true,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (frame == null) {
+          return const Center(child: AppActivityIndicator(color: Colors.white));
+        }
+        final image = child is RawImage ? child.image : null;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final viewport = constraints.biggest;
+            if (viewport.isEmpty) return const SizedBox.shrink();
+            final fitted = image == null
+                ? viewport
+                : applyBoxFit(
+                    BoxFit.contain,
+                    Size(image.width.toDouble(), image.height.toDouble()),
+                    viewport,
+                  ).destination;
+            return _PhotoViewer(
+              key: ValueKey((viewport, fitted)),
+              viewport: viewport,
+              fitted: fitted,
+              child: Semantics(image: true, child: child),
+            );
+          },
+        );
+      },
+      errorBuilder: (context, _, _) => errorBuilder(context),
+    );
+  }
 }
 
-class _ZoomablePhotoState extends State<_ZoomablePhoto>
+// InteractiveViewer 的边界包含留白，所有手势、惯性及动画都需按实际图片范围限位。
+class _PhotoController extends TransformationController {
+  _PhotoController(this.viewport, this.fitted);
+
+  final Size viewport;
+  final Size fitted;
+
+  @override
+  set value(Matrix4 matrix) {
+    final scale = matrix.getMaxScaleOnAxis();
+    double limit(double offset, double view, double image) {
+      final center = view * (1 - scale) / 2;
+      final travel = math.max(0.0, (image * scale - view) / 2);
+      return offset.clamp(center - travel, center + travel);
+    }
+
+    final translation = matrix.getTranslation();
+    super.value = matrix.clone()
+      ..setTranslationRaw(
+        limit(translation.x, viewport.width, fitted.width),
+        limit(translation.y, viewport.height, fitted.height),
+        0,
+      );
+  }
+}
+
+class _PhotoViewer extends StatefulWidget {
+  const _PhotoViewer({
+    super.key,
+    required this.viewport,
+    required this.fitted,
+    required this.child,
+  });
+
+  final Size viewport;
+  final Size fitted;
+  final Widget child;
+
+  @override
+  State<_PhotoViewer> createState() => _PhotoViewerState();
+}
+
+class _PhotoViewerState extends State<_PhotoViewer>
     with SingleTickerProviderStateMixin {
   static const double _minScale = 1.0;
-  static const double _maxScale = 5.0;
   static const double _doubleTapScale = 2.5;
 
-  final TransformationController _transformationController =
-      TransformationController();
+  late final _transformationController = _PhotoController(
+    widget.viewport,
+    widget.fitted,
+  );
   late final AnimationController _zoomController;
   late final CurvedAnimation _zoomCurve;
   Matrix4Tween? _zoomTween;
@@ -283,17 +361,10 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto>
     if (currentScale > _minScale + 0.05) {
       target = Matrix4.identity();
     } else {
-      final box = context.findRenderObject() as RenderBox?;
-      final size = (box != null && box.hasSize) ? box.size : null;
       final focal =
-          _doubleTapLocalPosition ??
-          (size != null ? size.center(Offset.zero) : Offset.zero);
-      var tx = focal.dx * (1 - _doubleTapScale);
-      var ty = focal.dy * (1 - _doubleTapScale);
-      if (size != null) {
-        tx = tx.clamp(size.width * (1 - _doubleTapScale), 0.0);
-        ty = ty.clamp(size.height * (1 - _doubleTapScale), 0.0);
-      }
+          _doubleTapLocalPosition ?? widget.viewport.center(Offset.zero);
+      final tx = focal.dx * (1 - _doubleTapScale);
+      final ty = focal.dy * (1 - _doubleTapScale);
       target = Matrix4.diagonal3Values(_doubleTapScale, _doubleTapScale, 1.0)
         ..setTranslationRaw(tx, ty, 0.0);
     }
@@ -316,28 +387,21 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto>
 
   @override
   Widget build(BuildContext context) {
-    return Image(
-      image: widget.imageProvider,
-      fit: BoxFit.contain,
-      alignment: Alignment.center,
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (!wasSynchronouslyLoaded && frame == null) {
-          return const Center(child: AppActivityIndicator(color: Colors.white));
-        }
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onDoubleTapDown: _handleDoubleTapDown,
-          onDoubleTap: _handleDoubleTap,
-          child: InteractiveViewer(
-            transformationController: _transformationController,
-            minScale: _minScale,
-            maxScale: _maxScale,
-            onInteractionStart: (_) => _zoomController.stop(),
-            child: SizedBox.expand(child: child),
-          ),
-        );
-      },
-      errorBuilder: (context, _, _) => widget.errorBuilder(context),
+    final coverScale = math.max(
+      widget.viewport.width / widget.fitted.width,
+      widget.viewport.height / widget.fitted.height,
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onDoubleTapDown: _handleDoubleTapDown,
+      onDoubleTap: _handleDoubleTap,
+      child: InteractiveViewer(
+        transformationController: _transformationController,
+        minScale: _minScale,
+        maxScale: math.max(5.0, coverScale * 4),
+        onInteractionStart: (_) => _zoomController.stop(),
+        child: SizedBox.expand(child: widget.child),
+      ),
     );
   }
 }
