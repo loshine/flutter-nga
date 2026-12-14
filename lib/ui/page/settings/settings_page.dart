@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,8 @@ import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/theme_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/user_agent_selection_dialog.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/deep_link_service.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -31,10 +34,29 @@ class SettingsPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isAndroid =
+        !kIsWeb && Theme.of(context).platform == TargetPlatform.android;
+    final appLinksStatus = useState<AppLinksStatus>(AppLinksStatus.unsupported);
+
+    Future<void> refreshAppLinksStatus() async {
+      if (!isAndroid) return;
+      final status = await DeepLinkService.getAppLinksStatus();
+      if (context.mounted) {
+        appLinksStatus.value = status;
+      }
+    }
+
     usePostFrameEffect(() {
       ref.read(themeProvider.notifier).refresh();
       ref.read(baseUrlSettingsProvider.notifier).init();
       ref.read(userAgentSettingsProvider.notifier).init();
+      refreshAppLinksStatus();
+    });
+
+    useOnAppLifecycleStateChange((_, current) {
+      if (current == AppLifecycleState.resumed) {
+        refreshAppLinksStatus();
+      }
     });
 
     final selectedPane = useState(_SettingsDetailPane.interface);
@@ -102,6 +124,20 @@ class SettingsPage extends HookConsumerWidget {
                     subtitle: "当前: ${userAgentState.currentConfig.name}",
                     onTap: () => UserAgentSelectionDialog.show(context),
                   ),
+                  if (isAndroid)
+                    M3SettingsTile(
+                      icon: AppIcons.link(context),
+                      title: "默认打开链接",
+                      subtitle: appLinksStatus.value.subtitle,
+                      trailingIcon: AppIcons.openInNew(context),
+                      onTap: () async {
+                        final opened =
+                            await DeepLinkService.openAppLinksSettings();
+                        if (!opened) {
+                          AppToast.error('无法打开系统设置');
+                        }
+                      },
+                    ),
                 ],
               ),
               M3SettingsGroup(

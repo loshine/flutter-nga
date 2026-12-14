@@ -1,8 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/my_app.dart';
+import 'package:flutter_nga/ui/page/settings/settings_page.dart';
 import 'package:flutter_nga/utils/deep_link_service.dart';
+import 'package:flutter_nga/utils/route.dart';
+
+import '../test_utils/preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -152,5 +160,136 @@ void main() {
       );
       expect(called, isFalse);
     });
+  });
+
+  group('dispatchDeepLink', () {
+    testWidgets('压栈打开帖子与版面、对栈顶同地址去重，不支持的路径走外部浏览器兜底', (tester) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      final router = GoRouter(
+        navigatorKey: navigatorKey,
+        initialLocation: Routes.HOME,
+        routes: [
+          GoRoute(
+            path: Routes.HOME,
+            builder: (context, state) => const Text('HOME'),
+          ),
+          GoRoute(
+            path: Routes.TOPIC_DETAIL,
+            builder: (context, state) => Text(
+              'TOPIC:${state.uri.queryParameters['tid']}:${state.uri.queryParameters['page'] ?? '1'}',
+            ),
+          ),
+          GoRoute(
+            path: Routes.FORUM_DETAIL,
+            builder: (context, state) => Text(
+              'FORUM:${state.uri.queryParameters['fid']}:${state.uri.queryParameters['type']}',
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(find.text('HOME'), findsOneWidget);
+
+      final fallbackUris = <Uri>[];
+
+      // 打开帖子并透传页码
+      dispatchDeepLink(
+        router: router,
+        navigatorState: navigatorKey.currentState,
+        link: 'https://bbs.nga.cn/read.php?tid=12345&page=4',
+        onUnsupportedLink: fallbackUris.add,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('TOPIC:12345:4'), findsOneWidget);
+      expect(router.canPop(), isTrue);
+
+      // 重复收到同一链接时不重复压栈
+      dispatchDeepLink(
+        router: router,
+        navigatorState: navigatorKey.currentState,
+        link: 'https://ngabbs.com/read.php?tid=12345&page=4',
+        onUnsupportedLink: fallbackUris.add,
+      );
+      await tester.pumpAndSettle();
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('HOME'), findsOneWidget);
+
+      // 打开合集版面
+      dispatchDeepLink(
+        router: router,
+        navigatorState: navigatorKey.currentState,
+        link: 'https://nga.178.com/thread.php?stid=88',
+        onUnsupportedLink: fallbackUris.add,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('FORUM:88:1'), findsOneWidget);
+
+      // 不支持的 NGA 路径交给外部浏览器兜底
+      dispatchDeepLink(
+        router: router,
+        navigatorState: navigatorKey.currentState,
+        link: 'https://bbs.nga.cn/nuke.php?func=message',
+        onUnsupportedLink: fallbackUris.add,
+      );
+      expect(fallbackUris, [
+        Uri.parse('https://bbs.nga.cn/nuke.php?func=message'),
+      ]);
+    });
+  });
+
+  group('SettingsPage 默认打开链接入口', () {
+    setUp(() {
+      setUpTestPreferences();
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(DeepLinkService.channel, null);
+    });
+
+    testWidgets('Android 显示默认打开链接状态并支持跳转系统设置', (tester) async {
+      var openedSettingsCount = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(DeepLinkService.channel, (call) async {
+            if (call.method == 'getAppLinksStatus') {
+              return {
+                'supported': true,
+                'linkHandlingAllowed': true,
+                'approvedCount': 3,
+                'totalCount': 6,
+              };
+            }
+            if (call.method == 'openAppLinksSettings') {
+              openedSettingsCount++;
+              return true;
+            }
+            return null;
+          });
+
+      await tester.pumpWidget(
+        const ProviderScope(child: MaterialApp(home: SettingsPage())),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('默认打开链接'), findsOneWidget);
+      expect(find.textContaining('已启用 3/6 个 NGA 域名'), findsOneWidget);
+
+      await tester.tap(find.text('默认打开链接'));
+      await tester.pumpAndSettle();
+      expect(openedSettingsCount, 1);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('非 Android 平台不展示默认打开链接设置项', (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(child: MaterialApp(home: SettingsPage())),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('默认打开链接'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 }

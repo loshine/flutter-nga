@@ -149,6 +149,9 @@ abstract final class AppIcons {
       ? CupertinoIcons.device_laptop
       : Icons.devices_outlined;
 
+  static IconData link(BuildContext context) =>
+      context.isAppleStyle ? CupertinoIcons.link : Icons.link;
+
   static IconData favorite(BuildContext context, {bool filled = false}) {
     if (context.isAppleStyle) {
       return filled ? CupertinoIcons.heart_fill : CupertinoIcons.heart;
