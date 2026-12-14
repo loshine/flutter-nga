@@ -65,6 +65,23 @@ void main() {
     expect(parsed.contains('username=test_user'), true);
   });
 
+  test('含换行标签的 @ 提及保留原文和换行，不影响相邻用户链接', () {
+    for (final br in ['<br/>', '<br>', '<br />', '<BR>']) {
+      final parsed = NgaContentParser.parse(
+        '[@吐槽能量爆发][@${br}AAaa13579][@mg6pro]',
+      );
+      expect(parsed, contains('@吐槽能量爆发</a>[@${br}AAaa13579]<a '));
+      expect(parsed, contains('username=mg6pro'));
+    }
+    expect(NgaContentParser.parse('[@A<br/>B]'), '[@A<br/>B]');
+  });
+
+  test('@ 提及中的普通小于号仍按用户名处理', () {
+    final parsed = NgaContentParser.parse('[@A<bravo]');
+    expect(parsed, contains('username=A%3Cbravo'));
+    expect(parsed, contains('@A&lt;bravo</a>'));
+  });
+
   test('P0 parser: media tags', () {
     final parsed = NgaContentParser.parse(
       '[noimg]test-image.jpg[/noimg] [attach]./mon_202402/17/abc.png[/attach] '
