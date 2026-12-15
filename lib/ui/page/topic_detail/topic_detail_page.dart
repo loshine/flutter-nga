@@ -4,12 +4,14 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_single_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
@@ -43,6 +45,7 @@ class TopicDetailPage extends HookConsumerWidget {
     this.subject,
     this.authorid,
     this.initialPage,
+    this.initialPid,
     this.embedded = false,
     this.onClose,
     this.initiallyFavourited = false,
@@ -56,6 +59,10 @@ class TopicDetailPage extends HookConsumerWidget {
   /// 通过链接等入口指定的初始页码（从 1 开始）；缺省或 <=1 时从第 1 页打开。
   final int? initialPage;
 
+  /// 通过「发布的回复」或 `read.php?pid=...&to=1` 等入口指定的目标回复 pid；
+  /// 未显式传入 [initialPage] 时，会先通过服务端 `to=1` 重定向解析真实页码再打开并滚动高亮。
+  final int? initialPid;
+
   /// 是否作为大屏双栏布局的右侧内嵌面板展示
   final bool embedded;
 
@@ -67,23 +74,288 @@ class TopicDetailPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final providerKey = (tid: tid!, authorid: authorid);
+    final normalizedPid =
+        (initialPid != null && initialPid! > 0 && authorid == null)
+        ? initialPid
+        : null;
+    final hasExplicitPage = initialPage != null && initialPage! > 0;
+    final needsLocate = normalizedPid != null && !hasExplicitPage;
+
+    final retryTick = useState(0);
+    final located = useState<({int pid, int tid, int page, int? targetPid})?>(
+      null,
+    );
+    final locating = useState(needsLocate);
+    final locateError = useState<String?>(null);
+    final locateSeq = useState(0);
+
+    useEffect(() {
+      if (!needsLocate) {
+        locating.value = false;
+        locateError.value = null;
+        return null;
+      }
+      var cancelled = false;
+      locating.value = true;
+      locateError.value = null;
+
+      () async {
+        try {
+          final result = await ref
+              .read(topicRepositoryProvider)
+              .locateReplyPage(normalizedPid);
+          if (cancelled) return;
+          if (result != null) {
+            located.value = (
+              pid: normalizedPid,
+              tid: tid ?? result.tid,
+              page: result.page,
+              targetPid: normalizedPid,
+            );
+            locateSeq.value++;
+            locating.value = false;
+            return;
+          }
+          if (tid != null) {
+            AppToast.info('未找到该回复，已打开主题首页');
+            located.value = (
+              pid: normalizedPid,
+              tid: tid!,
+              page: 1,
+              targetPid: null,
+            );
+            locateSeq.value++;
+            locating.value = false;
+          } else {
+            located.value = null;
+            locateError.value = '未找到该回复所在的主题';
+            locating.value = false;
+          }
+        } catch (_) {
+          if (cancelled) return;
+          if (tid != null) {
+            AppToast.info('定位回复失败，已打开主题首页');
+            located.value = (
+              pid: normalizedPid,
+              tid: tid!,
+              page: 1,
+              targetPid: null,
+            );
+            locateSeq.value++;
+            locating.value = false;
+          } else {
+            located.value = null;
+            locateError.value = '定位回复失败，请稍后重试';
+            locating.value = false;
+          }
+        }
+      }();
+
+      return () {
+        cancelled = true;
+      };
+    }, [tid, normalizedPid, hasExplicitPage, retryTick.value]);
+
+    // 显式传了 tid（且无需定位，或已经完成至少一次定位）即可渲染正文详情。
+    if (!needsLocate) {
+      if (tid == null) {
+        return _buildLocateFallbackScaffold(
+          context,
+          message: '缺少有效的主题参数',
+          onRetry: null,
+        );
+      }
+      return _TopicDetailBody(
+        tid: tid!,
+        fid: fid,
+        subject: subject,
+        authorid: authorid,
+        initialPage: initialPage,
+        targetPid: normalizedPid,
+        locateSeq: 0,
+        embedded: embedded,
+        onClose: onClose,
+        initiallyFavourited: initiallyFavourited,
+      );
+    }
+
+    final resolved = located.value;
+    // 首次带 pid 进入且尚未定位出目标页：先展示定位中占位，避免提前请求第 1 页。
+    final waitingFirstLocate =
+        resolved == null || (tid != null && resolved.tid != tid);
+    if (waitingFirstLocate) {
+      if (locating.value) {
+        return _buildLocatingScaffold(context);
+      }
+      return _buildLocateFallbackScaffold(
+        context,
+        message: locateError.value ?? '未找到该回复所在的主题',
+        onRetry: () => retryTick.value++,
+      );
+    }
+
+    return _TopicDetailBody(
+      tid: resolved.tid,
+      fid: fid,
+      subject: subject,
+      authorid: authorid,
+      initialPage: resolved.page,
+      targetPid: resolved.targetPid,
+      locateSeq: locateSeq.value,
+      embedded: embedded,
+      onClose: onClose,
+      initiallyFavourited: initiallyFavourited,
+    );
+  }
+
+  Widget _buildLocatingScaffold(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return AppScaffold(
+      embedded: embedded,
+      title: Text(code_utils.unescapeHtml(subject ?? '')),
+      actions: [
+        if (embedded && onClose != null)
+          IconButton(
+            tooltip: '关闭',
+            icon: Icon(AppIcons.close(context)),
+            onPressed: onClose,
+          ),
+      ],
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AppActivityIndicator(),
+            const SizedBox(height: 12),
+            Text(
+              '正在定位回复...',
+              style: textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLocateFallbackScaffold(
+    BuildContext context, {
+    required String message,
+    required VoidCallback? onRetry,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return AppScaffold(
+      embedded: embedded,
+      title: Text(code_utils.unescapeHtml(subject ?? '')),
+      actions: [
+        if (embedded && onClose != null)
+          IconButton(
+            tooltip: '关闭',
+            icon: Icon(AppIcons.close(context)),
+            onPressed: onClose,
+          ),
+      ],
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                AppIcons.resolve(context, Icons.cloud_off_outlined),
+                size: 36,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                message,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              if (onRetry != null) ...[
+                const SizedBox(height: 12),
+                TextButton(onPressed: onRetry, child: const Text('重试')),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopicDetailBody extends HookConsumerWidget {
+  const _TopicDetailBody({
+    required this.tid,
+    this.fid,
+    this.subject,
+    this.authorid,
+    this.initialPage,
+    this.targetPid,
+    this.locateSeq = 0,
+    this.embedded = false,
+    this.onClose,
+    this.initiallyFavourited = false,
+  });
+
+  final int tid;
+  final int? fid;
+  final String? subject;
+  final int? authorid;
+  final int? initialPage;
+  final int? targetPid;
+  final int locateSeq;
+  final bool embedded;
+  final VoidCallback? onClose;
+  final bool initiallyFavourited;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final providerKey = (tid: tid, authorid: authorid);
     final state = ref.watch(topicDetailProvider(providerKey));
     final notifier = ref.read(topicDetailProvider(providerKey).notifier);
 
-    final requestedInitialPage = initialPage != null && initialPage! > 1
+    final requestedInitialPage = initialPage != null && initialPage! > 0
         ? initialPage!
         : null;
-    final appliedInitialPage = useRef<int?>(null);
-    final pendingInitialPage =
-        requestedInitialPage != null &&
-            appliedInitialPage.value != requestedInitialPage
+    final appliedInitialRequest = useRef<({int? page, int seq})?>(null);
+    final currentInitialRequest = requestedInitialPage == null
+        ? null
+        : (page: requestedInitialPage, seq: locateSeq);
+    final hasUnappliedInitialPage =
+        currentInitialRequest != null &&
+        (requestedInitialPage! > 1 || locateSeq > 0) &&
+        appliedInitialRequest.value != currentInitialRequest;
+    final pendingInitialPage = hasUnappliedInitialPage
         ? requestedInitialPage
         : null;
 
+    final pendingTarget = useState<({int page, int pid})?>(
+      targetPid != null && targetPid! > 0
+          ? (page: requestedInitialPage ?? 1, pid: targetPid!)
+          : null,
+    );
+
+    useEffect(() {
+      if (targetPid != null && targetPid! > 0) {
+        pendingTarget.value = (
+          page: requestedInitialPage ?? 1,
+          pid: targetPid!,
+        );
+      } else {
+        pendingTarget.value = null;
+      }
+      return null;
+    }, [tid, targetPid, requestedInitialPage, locateSeq]);
+
     usePostFrameEffect(() {
       if (initiallyFavourited) {
-        ref.read(topicFavouriteProvider(tid!).notifier).markKnownFavourited();
+        ref.read(topicFavouriteProvider(tid).notifier).markKnownFavourited();
       }
     }, [tid, initiallyFavourited]);
 
@@ -114,8 +386,12 @@ class TopicDetailPage extends HookConsumerWidget {
 
     usePostFrameEffect(() {
       if (pendingInitialPage == null) return;
-      appliedInitialPage.value = pendingInitialPage;
-      notifier.openInitialPage(pendingInitialPage);
+      appliedInitialRequest.value = currentInitialRequest;
+      if (pendingInitialPage > 1) {
+        notifier.openInitialPage(pendingInitialPage);
+      } else {
+        notifier.setCurrentPage(1);
+      }
       final targetIndex = pendingInitialPage - 1;
       if (!visitedPages.value.contains(targetIndex)) {
         visitedPages.value = {...visitedPages.value, targetIndex};
@@ -124,7 +400,7 @@ class TopicDetailPage extends HookConsumerWidget {
           tabController.index != targetIndex) {
         tabController.index = targetIndex;
       }
-    }, [providerKey, requestedInitialPage]);
+    }, [providerKey, requestedInitialPage, locateSeq]);
 
     useEffect(() {
       // Drop indices that no longer exist after maxPage shrinks/grows rebuild.
@@ -224,9 +500,17 @@ class TopicDetailPage extends HookConsumerWidget {
             key: ValueKey(
               'topic-$tid-author-${authorid ?? 'all'}-page-${i + 1}',
             ),
-            tid: tid!,
+            tid: tid,
             page: i + 1,
             authorid: authorid,
+            targetPid: pendingTarget.value?.page == i + 1
+                ? pendingTarget.value!.pid
+                : null,
+            onTargetPidHandled: () {
+              if (pendingTarget.value?.page == i + 1) {
+                pendingTarget.value = null;
+              }
+            },
             onJumpToFloor: jumpToFloor,
             onJumpToPage: (targetPage) => goToPage(targetPage - 1),
           )
@@ -381,7 +665,7 @@ class TopicDetailPage extends HookConsumerWidget {
                   ],
                 ),
               ),
-              _TopicFavouriteButton(tid: tid!, isMacDesktop: true),
+              _TopicFavouriteButton(tid: tid, isMacDesktop: true),
               IconButton(
                 tooltip: '回复',
                 color: colorScheme.primary,
@@ -441,7 +725,7 @@ class TopicDetailPage extends HookConsumerWidget {
             onPressed: hasNext ? () => goToPage(tabController.index + 1) : null,
           ),
           const Spacer(flex: 1),
-          _TopicFavouriteButton(tid: tid!, isMacDesktop: false),
+          _TopicFavouriteButton(tid: tid, isMacDesktop: false),
           const SizedBox(width: 4),
           isApple
               ? IconButton(
@@ -510,7 +794,7 @@ class TopicDetailPage extends HookConsumerWidget {
   }
 
   void _onMenuSelected(TopicDetailMenuAction action) {
-    final url = topicWebUrl(tid!);
+    final url = topicWebUrl(tid);
     switch (action) {
       case TopicDetailMenuAction.toggleTheme:
         return;

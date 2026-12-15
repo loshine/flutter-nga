@@ -196,6 +196,7 @@ List<GoRoute> buildRoutes() {
         subject: state.uri.queryParameters["subject"],
         authorid: int.tryParse(state.uri.queryParameters["authorid"] ?? ""),
         initialPage: int.tryParse(state.uri.queryParameters["page"] ?? ""),
+        initialPid: int.tryParse(state.uri.queryParameters["pid"] ?? ""),
         initiallyFavourited: state.uri.queryParameters["favourited"] == "1",
       ),
     ),

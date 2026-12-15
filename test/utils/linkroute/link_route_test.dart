@@ -65,6 +65,28 @@ void main() {
       );
     });
 
+    test('支持官方 to=1 回复定位链接（read.php?pid=...&to=1）', () {
+      final pidOnly = NgaLinkParser.parse(
+        'https://bbs.nga.cn/read.php?pid=556677&to=1',
+        allowRelative: false,
+      );
+      expect(pidOnly, const TopicLinkTarget(pid: 556677));
+      expect(
+        (pidOnly as TopicLinkTarget).toRouteLocation(),
+        '/topic_detail?pid=556677',
+      );
+
+      final withTid = NgaLinkParser.parse(
+        'read.php?tid=100&pid=556677&to=1',
+        allowRelative: true,
+      );
+      expect(withTid, const TopicLinkTarget(tid: 100, pid: 556677));
+      expect(
+        (withTid as TopicLinkTarget).toRouteLocation(),
+        '/topic_detail?tid=100&pid=556677',
+      );
+    });
+
     test('支持版面、负数 fid、合集 stid 与任意参数顺序', () {
       expect(
         NgaLinkParser.parse(

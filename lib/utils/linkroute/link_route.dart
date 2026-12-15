@@ -13,19 +13,22 @@ sealed class NgaLinkTarget {
   void open(BuildContext context);
 }
 
-/// 帖子详情链接（`read.php?tid=...`），支持透传只看某人与目标页码。
+/// 帖子详情链接（`read.php?tid=...` 或 `read.php?pid=...&to=1`），支持透传只看某人、目标页码与目标楼层。
 final class TopicLinkTarget extends NgaLinkTarget {
-  const TopicLinkTarget({required this.tid, this.authorid, this.page});
+  const TopicLinkTarget({this.tid, this.authorid, this.page, this.pid})
+    : assert(tid != null || pid != null);
 
-  final int tid;
+  final int? tid;
   final int? authorid;
   final int? page;
+  final int? pid;
 
   String toRouteLocation() {
     final params = <String, String>{
-      'tid': '$tid',
+      if (tid != null) 'tid': '$tid',
       if (authorid != null) 'authorid': '$authorid',
       if (page != null && page! > 1) 'page': '$page',
+      if (pid != null) 'pid': '$pid',
     };
     return Uri(path: Routes.TOPIC_DETAIL, queryParameters: params).toString();
   }
@@ -41,14 +44,15 @@ final class TopicLinkTarget extends NgaLinkTarget {
       other is TopicLinkTarget &&
           other.tid == tid &&
           other.authorid == authorid &&
-          other.page == page;
+          other.page == page &&
+          other.pid == pid;
 
   @override
-  int get hashCode => Object.hash(tid, authorid, page);
+  int get hashCode => Object.hash(tid, authorid, page, pid);
 
   @override
   String toString() =>
-      'TopicLinkTarget(tid: $tid, authorid: $authorid, page: $page)';
+      'TopicLinkTarget(tid: $tid, authorid: $authorid, page: $page, pid: $pid)';
 }
 
 /// 单楼层回复链接（`read.php?pid=...` 或 `read.php?searchpost=1&pid=...`）。
@@ -267,7 +271,11 @@ abstract final class NgaLinkParser {
     final authorid = _parsePositiveInt(params['authorid']);
     final page = _parsePositiveInt(params['page']);
     final searchPost = params['searchpost'] == '1';
+    final jumpToPost = params['to'] == '1';
 
+    if (pid != null && jumpToPost) {
+      return TopicLinkTarget(tid: tid, page: page, pid: pid);
+    }
     if (pid != null && (searchPost || tid == null)) {
       return ReplyLinkTarget(pid: pid, tid: tid);
     }
