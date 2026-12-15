@@ -2,6 +2,7 @@ package io.github.loshine.flutternga
 
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -11,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -47,7 +49,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "getAccentColor" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        result.success(getColor(android.R.color.system_accent1_500))
+                        result.success(Api31.getAccentColor(this))
                     } else {
                         result.success(null)
                     }
@@ -67,8 +69,7 @@ class MainActivity : FlutterActivity() {
                             "dark" -> UiModeManager.MODE_NIGHT_YES
                             else -> UiModeManager.MODE_NIGHT_AUTO
                         }
-                        getSystemService(UiModeManager::class.java)
-                            ?.setApplicationNightMode(mode)
+                        Api31.setApplicationNightMode(this, mode)
                     }
                     result.success(null)
                 }
@@ -121,10 +122,7 @@ class MainActivity : FlutterActivity() {
     private fun openAppLinksSettings(): Boolean {
         val packageUri = Uri.fromParts("package", packageName, null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val openByDefault = Intent(
-                Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
-                packageUri,
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val openByDefault = Api31.createOpenByDefaultSettingsIntent(packageUri)
             if (tryStartActivity(openByDefault)) {
                 return true
             }
@@ -140,25 +138,7 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return mapOf("supported" to false)
         }
-        val manager = getSystemService(DomainVerificationManager::class.java)
-            ?: return mapOf("supported" to false)
-        val userState = try {
-            manager.getDomainVerificationUserState(packageName)
-        } catch (_: PackageManager.NameNotFoundException) {
-            null
-        } ?: return mapOf("supported" to false)
-
-        val hostMap = userState.hostToStateMap
-        val approvedCount = hostMap.values.count { state ->
-            state == DomainVerificationUserState.DOMAIN_STATE_SELECTED ||
-                state == DomainVerificationUserState.DOMAIN_STATE_VERIFIED
-        }
-        return mapOf(
-            "supported" to true,
-            "linkHandlingAllowed" to userState.isLinkHandlingAllowed,
-            "approvedCount" to approvedCount,
-            "totalCount" to hostMap.size,
-        )
+        return Api31.getAppLinksStatus(this)
     }
 
     /**
@@ -224,10 +204,7 @@ class MainActivity : FlutterActivity() {
 
     private fun resolveActivityCompat(intent: Intent, flags: Int): ResolveInfo? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.resolveActivity(
-                intent,
-                PackageManager.ResolveInfoFlags.of(flags.toLong()),
-            )
+            Api33.resolveActivity(packageManager, intent, flags)
         } else {
             @Suppress("DEPRECATION")
             packageManager.resolveActivity(intent, flags)
@@ -239,10 +216,7 @@ class MainActivity : FlutterActivity() {
         flags: Int,
     ): List<ResolveInfo> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.queryIntentActivities(
-                intent,
-                PackageManager.ResolveInfoFlags.of(flags.toLong()),
-            )
+            Api33.queryIntentActivities(packageManager, intent, flags)
         } else {
             @Suppress("DEPRECATION")
             packageManager.queryIntentActivities(intent, flags)
@@ -258,6 +232,66 @@ class MainActivity : FlutterActivity() {
         } catch (_: SecurityException) {
             false
         }
+    }
+
+    /** 隔离 Android 12+（API 31+）专用 API，避免低版本 ART 预验证新类。 */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private object Api31 {
+        fun getAccentColor(context: Context): Int =
+            context.getColor(android.R.color.system_accent1_500)
+
+        fun setApplicationNightMode(context: Context, mode: Int) {
+            context.getSystemService(UiModeManager::class.java)
+                ?.setApplicationNightMode(mode)
+        }
+
+        fun createOpenByDefaultSettingsIntent(packageUri: Uri): Intent =
+            Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, packageUri)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        fun getAppLinksStatus(context: Context): Map<String, Any> {
+            val manager = context.getSystemService(DomainVerificationManager::class.java)
+                ?: return mapOf("supported" to false)
+            val userState = try {
+                manager.getDomainVerificationUserState(context.packageName)
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            } ?: return mapOf("supported" to false)
+
+            val hostMap = userState.hostToStateMap
+            val approvedCount = hostMap.values.count { state ->
+                state == DomainVerificationUserState.DOMAIN_STATE_SELECTED ||
+                    state == DomainVerificationUserState.DOMAIN_STATE_VERIFIED
+            }
+            return mapOf(
+                "supported" to true,
+                "linkHandlingAllowed" to userState.isLinkHandlingAllowed,
+                "approvedCount" to approvedCount,
+                "totalCount" to hostMap.size,
+            )
+        }
+    }
+
+    /** 隔离 Android 13+（API 33+）PackageManager 新重载，避免低版本 ART 预验证。 */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private object Api33 {
+        fun resolveActivity(
+            packageManager: PackageManager,
+            intent: Intent,
+            flags: Int,
+        ): ResolveInfo? = packageManager.resolveActivity(
+            intent,
+            PackageManager.ResolveInfoFlags.of(flags.toLong()),
+        )
+
+        fun queryIntentActivities(
+            packageManager: PackageManager,
+            intent: Intent,
+            flags: Int,
+        ): List<ResolveInfo> = packageManager.queryIntentActivities(
+            intent,
+            PackageManager.ResolveInfoFlags.of(flags.toLong()),
+        )
     }
 
     companion object {
