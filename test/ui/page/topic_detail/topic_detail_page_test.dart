@@ -1206,6 +1206,52 @@ void main() {
         isA<NeverScrollableScrollPhysics>(),
       );
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('传入 initialPage 时直接加载目标页而不提前请求第 1 页', (tester) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      const page3Key = (tid: 2, page: 3, authorid: null);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(2, 10, initialPage: 3),
+          ),
+        ),
+      );
+      await harness.waitForRefreshStart(tester, page3Key);
+      expect(harness.refreshStarts.containsKey(page1Key), isFalse);
+
+      await harness.completeAndSettle(
+        tester,
+        page3Key,
+        _cachedPageState(
+          maxPage: 5,
+          maxFloor: 95,
+          pid: 300,
+          content: '第 3 页内容',
+        ),
+      );
+
+      expect(
+        container
+            .read(topicDetailProvider((tid: 2, authorid: null)))
+            .currentPage,
+        3,
+      );
+      expect(
+        container.read(topicDetailProvider((tid: 2, authorid: null))).maxPage,
+        5,
+      );
+      expect(find.text('3/5'), findsOneWidget);
+      expect(
+        find.textContaining('第 3 页内容', findRichText: true),
+        findsOneWidget,
+      );
+    });
   });
 }
 

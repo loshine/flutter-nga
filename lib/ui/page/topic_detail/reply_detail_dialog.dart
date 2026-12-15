@@ -46,12 +46,20 @@ class ReplyDetailDialog extends HookConsumerWidget {
       0.0,
       560.0,
     );
+    final resolvedTid = (tid != null && tid != 0)
+        ? tid
+        : (state.replyList.isNotEmpty && state.replyList.first.tid != 0
+              ? state.replyList.first.tid
+              : null);
     final actions = [
-      if (tid != null && tid != 0)
+      if (resolvedTid != null)
         TextButton(
           onPressed: () {
             Navigator.of(context).pop();
-            Routes.navigateTo(context, "${Routes.TOPIC_DETAIL}?tid=$tid");
+            Routes.navigateTo(
+              context,
+              "${Routes.TOPIC_DETAIL}?tid=$resolvedTid",
+            );
           },
           child: const Text('进入主题'),
         ),

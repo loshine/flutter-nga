@@ -1,12 +1,45 @@
 package io.github.loshine.flutternga
 
 import android.app.UiModeManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.content.pm.verify.domain.DomainVerificationManager
+import android.content.pm.verify.domain.DomainVerificationUserState
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var deepLinkChannel: MethodChannel? = null
+    private var pendingInitialLink: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            pendingInitialLink = extractViewLink(intent)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = extractViewLink(intent) ?: return
+        val channel = deepLinkChannel
+        if (channel != null) {
+            channel.invokeMethod("onLink", link)
+        } else {
+            pendingInitialLink = link
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
@@ -16,7 +49,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "getAccentColor" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        result.success(getColor(android.R.color.system_accent1_500))
+                        result.success(Api31.getAccentColor(this))
                     } else {
                         result.success(null)
                     }
@@ -36,14 +69,229 @@ class MainActivity : FlutterActivity() {
                             "dark" -> UiModeManager.MODE_NIGHT_YES
                             else -> UiModeManager.MODE_NIGHT_AUTO
                         }
-                        getSystemService(UiModeManager::class.java)
-                            ?.setApplicationNightMode(mode)
+                        Api31.setApplicationNightMode(this, mode)
                     }
                     result.success(null)
                 }
                 else -> result.notImplemented()
             }
         }
+        deepLinkChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DEEP_LINK_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInitialLink" -> {
+                        val link = pendingInitialLink
+                        pendingInitialLink = null
+                        result.success(link)
+                    }
+                    "openAppLinksSettings" -> {
+                        result.success(openAppLinksSettings())
+                    }
+                    "getAppLinksStatus" -> {
+                        result.success(getAppLinksStatus())
+                    }
+                    "openInExternalBrowser" -> {
+                        val url = call.arguments as? String
+                        result.success(
+                            if (url != null) openInExternalBrowser(url) else false,
+                        )
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        deepLinkChannel?.setMethodCallHandler(null)
+        deepLinkChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun extractViewLink(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val data = intent.data ?: return null
+        val scheme = data.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return null
+        return data.toString()
+    }
+
+    private fun openAppLinksSettings(): Boolean {
+        val packageUri = Uri.fromParts("package", packageName, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val openByDefault = Api31.createOpenByDefaultSettingsIntent(packageUri)
+            if (tryStartActivity(openByDefault)) {
+                return true
+            }
+        }
+        val appDetails = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            packageUri,
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return tryStartActivity(appDetails)
+    }
+
+    private fun getAppLinksStatus(): Map<String, Any> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return mapOf("supported" to false)
+        }
+        return Api31.getAppLinksStatus(this)
+    }
+
+    /**
+     * 使用外部浏览器打开链接，显式排除本应用自身包名，避免用户启用默认打开后
+     * 点击「在浏览器中打开」再次被 FNGA 拦截形成死循环。
+     */
+    private fun openInExternalBrowser(url: String): Boolean {
+        val targetUri = Uri.parse(url)
+        val scheme = targetUri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return false
+
+        val probeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+
+        val defaultPackage = resolveActivityCompat(
+            probeIntent,
+            PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName
+        if (!defaultPackage.isNullOrEmpty() &&
+            defaultPackage != packageName &&
+            defaultPackage != "android"
+        ) {
+            val directIntent = Intent(Intent.ACTION_VIEW, targetUri)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .setPackage(defaultPackage)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (tryStartActivity(directIntent)) {
+                return true
+            }
+        }
+
+        val browserPackages = queryIntentActivitiesCompat(
+            probeIntent,
+            PackageManager.MATCH_ALL,
+        )
+            .mapNotNull { it.activityInfo?.packageName }
+            .filter { it.isNotEmpty() && it != packageName && it != "android" }
+            .distinct()
+
+        if (browserPackages.isEmpty()) return false
+        if (browserPackages.size == 1) {
+            val singleIntent = Intent(Intent.ACTION_VIEW, targetUri)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .setPackage(browserPackages.first())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return tryStartActivity(singleIntent)
+        }
+
+        val browserIntents = browserPackages.map { pkg ->
+            Intent(Intent.ACTION_VIEW, targetUri)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .setPackage(pkg)
+        }
+        val chooser = Intent.createChooser(browserIntents.first(), null).apply {
+            putExtra(
+                Intent.EXTRA_INITIAL_INTENTS,
+                browserIntents.drop(1).toTypedArray(),
+            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return tryStartActivity(chooser)
+    }
+
+    private fun resolveActivityCompat(intent: Intent, flags: Int): ResolveInfo? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Api33.resolveActivity(packageManager, intent, flags)
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.resolveActivity(intent, flags)
+        }
+    }
+
+    private fun queryIntentActivitiesCompat(
+        intent: Intent,
+        flags: Int,
+    ): List<ResolveInfo> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Api33.queryIntentActivities(packageManager, intent, flags)
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(intent, flags)
+        }
+    }
+
+    private fun tryStartActivity(intent: Intent): Boolean {
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /** 隔离 Android 12+（API 31+）专用 API，避免低版本 ART 预验证新类。 */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private object Api31 {
+        fun getAccentColor(context: Context): Int =
+            context.getColor(android.R.color.system_accent1_500)
+
+        fun setApplicationNightMode(context: Context, mode: Int) {
+            context.getSystemService(UiModeManager::class.java)
+                ?.setApplicationNightMode(mode)
+        }
+
+        fun createOpenByDefaultSettingsIntent(packageUri: Uri): Intent =
+            Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, packageUri)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        fun getAppLinksStatus(context: Context): Map<String, Any> {
+            val manager = context.getSystemService(DomainVerificationManager::class.java)
+                ?: return mapOf("supported" to false)
+            val userState = try {
+                manager.getDomainVerificationUserState(context.packageName)
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            } ?: return mapOf("supported" to false)
+
+            val hostMap = userState.hostToStateMap
+            val approvedCount = hostMap.values.count { state ->
+                state == DomainVerificationUserState.DOMAIN_STATE_SELECTED ||
+                    state == DomainVerificationUserState.DOMAIN_STATE_VERIFIED
+            }
+            return mapOf(
+                "supported" to true,
+                "linkHandlingAllowed" to userState.isLinkHandlingAllowed,
+                "approvedCount" to approvedCount,
+                "totalCount" to hostMap.size,
+            )
+        }
+    }
+
+    /** 隔离 Android 13+（API 33+）PackageManager 新重载，避免低版本 ART 预验证。 */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private object Api33 {
+        fun resolveActivity(
+            packageManager: PackageManager,
+            intent: Intent,
+            flags: Int,
+        ): ResolveInfo? = packageManager.resolveActivity(
+            intent,
+            PackageManager.ResolveInfoFlags.of(flags.toLong()),
+        )
+
+        fun queryIntentActivities(
+            packageManager: PackageManager,
+            intent: Intent,
+            flags: Int,
+        ): List<ResolveInfo> = packageManager.queryIntentActivities(
+            intent,
+            PackageManager.ResolveInfoFlags.of(flags.toLong()),
+        )
     }
 
     companion object {
@@ -51,5 +299,7 @@ class MainActivity : FlutterActivity() {
             "io.github.loshine.flutternga/dynamic_color"
         private const val NATIVE_THEME_CHANNEL =
             "io.github.loshine.flutternga/native_theme"
+        private const val DEEP_LINK_CHANNEL =
+            "io.github.loshine.flutternga/deep_link"
     }
 }

@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
@@ -18,6 +17,7 @@ import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/material_tab_controller_hook.dart';
@@ -42,6 +42,7 @@ class TopicDetailPage extends HookConsumerWidget {
     super.key,
     this.subject,
     this.authorid,
+    this.initialPage,
     this.embedded = false,
     this.onClose,
     this.initiallyFavourited = false,
@@ -51,6 +52,9 @@ class TopicDetailPage extends HookConsumerWidget {
   final int? fid;
   final String? subject;
   final int? authorid;
+
+  /// 通过链接等入口指定的初始页码（从 1 开始）；缺省或 <=1 时从第 1 页打开。
+  final int? initialPage;
 
   /// 是否作为大屏双栏布局的右侧内嵌面板展示
   final bool embedded;
@@ -67,6 +71,16 @@ class TopicDetailPage extends HookConsumerWidget {
     final state = ref.watch(topicDetailProvider(providerKey));
     final notifier = ref.read(topicDetailProvider(providerKey).notifier);
 
+    final requestedInitialPage = initialPage != null && initialPage! > 1
+        ? initialPage!
+        : null;
+    final appliedInitialPage = useRef<int?>(null);
+    final pendingInitialPage =
+        requestedInitialPage != null &&
+            appliedInitialPage.value != requestedInitialPage
+        ? requestedInitialPage
+        : null;
+
     usePostFrameEffect(() {
       if (initiallyFavourited) {
         ref.read(topicFavouriteProvider(tid!).notifier).markKnownFavourited();
@@ -78,11 +92,17 @@ class TopicDetailPage extends HookConsumerWidget {
     }, [providerKey, subject]);
 
     usePostFrameEffect(() {
+      if (pendingInitialPage != null) return;
       notifier.restoreFromCachedPage();
-    }, [providerKey, state.currentPage]);
+    }, [providerKey, state.currentPage, pendingInitialPage]);
 
-    final length = state.maxPage < 1 ? 1 : state.maxPage;
-    final initialIndex = (state.currentPage - 1).clamp(0, length - 1);
+    final effectiveMaxPage =
+        pendingInitialPage != null && state.maxPage < pendingInitialPage
+        ? pendingInitialPage
+        : state.maxPage;
+    final effectiveCurrentPage = pendingInitialPage ?? state.currentPage;
+    final length = effectiveMaxPage < 1 ? 1 : effectiveMaxPage;
+    final initialIndex = (effectiveCurrentPage - 1).clamp(0, length - 1);
     final tabController = useMaterialTabController(
       initialLength: length,
       initialIndex: initialIndex,
@@ -91,6 +111,20 @@ class TopicDetailPage extends HookConsumerWidget {
 
     // Only mount TopicSinglePage for pages the user has actually opened.
     final visitedPages = useState(<int>{initialIndex});
+
+    usePostFrameEffect(() {
+      if (pendingInitialPage == null) return;
+      appliedInitialPage.value = pendingInitialPage;
+      notifier.openInitialPage(pendingInitialPage);
+      final targetIndex = pendingInitialPage - 1;
+      if (!visitedPages.value.contains(targetIndex)) {
+        visitedPages.value = {...visitedPages.value, targetIndex};
+      }
+      if (targetIndex < tabController.length &&
+          tabController.index != targetIndex) {
+        tabController.index = targetIndex;
+      }
+    }, [providerKey, requestedInitialPage]);
 
     useEffect(() {
       // Drop indices that no longer exist after maxPage shrinks/grows rebuild.
@@ -200,14 +234,14 @@ class TopicDetailPage extends HookConsumerWidget {
           const SizedBox.shrink(),
     ];
 
-    final hasPrevious = state.currentPage > 1;
-    final hasNext = state.currentPage < state.maxPage;
+    final hasPrevious = effectiveCurrentPage > 1;
+    final hasNext = effectiveCurrentPage < effectiveMaxPage;
 
     void openPageSelector() {
       TopicPageSelectDialog.show(
         context,
-        currentPage: state.currentPage,
-        maxPage: state.maxPage,
+        currentPage: effectiveCurrentPage,
+        maxPage: effectiveMaxPage,
         maxFloor: authorid == null ? state.maxFloor : null,
         pageSelectedCallback: (isPage, target) {
           if (isPage) {
@@ -327,7 +361,7 @@ class TopicDetailPage extends HookConsumerWidget {
                             vertical: 4,
                           ),
                           child: Text(
-                            "${state.currentPage}/${state.maxPage}",
+                            "$effectiveCurrentPage/$effectiveMaxPage",
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -393,7 +427,7 @@ class TopicDetailPage extends HookConsumerWidget {
               ),
               onPressed: openPageSelector,
               child: Text(
-                "${state.currentPage}/${state.maxPage}",
+                "$effectiveCurrentPage/$effectiveMaxPage",
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: Theme.of(context).colorScheme.onSurface,
@@ -484,9 +518,7 @@ class TopicDetailPage extends HookConsumerWidget {
         Clipboard.setData(ClipboardData(text: url))
             .then((_) => AppToast.success('已复制帖子链接'));
       case TopicDetailMenuAction.openInBrowser:
-        launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication).then((
-          opened,
-        ) {
+        openInExternalBrowser(Uri.parse(url)).then((opened) {
           if (!opened) AppToast.error('无法打开浏览器');
         }, onError: (Object e) => AppToast.error('无法打开浏览器'));
     }

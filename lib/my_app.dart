@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:adaptive_theme/adaptive_theme.dart';
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoTheme, GlobalCupertinoLocalizations;
@@ -15,10 +17,14 @@ import 'package:flutter_nga/providers/forum/favourite_forum_list_provider.dart';
 import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
+import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/apple_native_service.dart';
+import 'package:flutter_nga/utils/deep_link_service.dart';
+import 'package:flutter_nga/utils/external_browser.dart';
+import 'package:flutter_nga/utils/linkroute/link_route.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -95,6 +101,58 @@ void dispatchNativeMenuNavigate({
   router.push(path);
 }
 
+/// 分发来自系统应用链接（Deep Link）的外部 NGA URL：
+/// - 帖子/版面/用户/搜索通过 `router.push` 压栈，保留底部首页导航栈，并对栈顶同地址去重；
+/// - 单楼层回复弹出 [ReplyDetailDialog]；
+/// - 暂不支持的 NGA 路径回落到外部浏览器（由 [onUnsupportedLink] 兜底，避免自循环）。
+@visibleForTesting
+void dispatchDeepLink({
+  required GoRouter router,
+  required NavigatorState? navigatorState,
+  required String link,
+  String? extraAllowedHost,
+  void Function(Uri uri)? onUnsupportedLink,
+}) {
+  final target = NgaLinkParser.parse(
+    link,
+    allowRelative: false,
+    extraAllowedHost: extraAllowedHost,
+  );
+  if (target == null) {
+    final uri = Uri.tryParse(link.trim());
+    if (uri != null && uri.hasScheme) {
+      onUnsupportedLink?.call(uri);
+    }
+    return;
+  }
+
+  switch (target) {
+    case ReplyLinkTarget(:final pid, :final tid):
+      final context = navigatorState?.context;
+      if (context == null || !context.mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (_) => ReplyDetailDialog(pid: pid, tid: tid),
+      );
+    case TopicLinkTarget():
+      _pushRouteIfNotTop(router, target.toRouteLocation());
+    case ForumLinkTarget():
+      _pushRouteIfNotTop(router, target.toRouteLocation());
+    case SearchTopicLinkTarget():
+      _pushRouteIfNotTop(router, target.toRouteLocation());
+    case UserLinkTarget():
+      _pushRouteIfNotTop(router, target.toRouteLocation());
+  }
+}
+
+void _pushRouteIfNotTop(GoRouter router, String location) {
+  final config = router.routerDelegate.currentConfiguration;
+  if (config.isNotEmpty && router.state.uri.toString() == location) {
+    return;
+  }
+  router.push(location);
+}
+
 class MyApp extends ConsumerStatefulWidget {
   final AdaptiveThemeMode? savedThemeMode;
 
@@ -105,7 +163,9 @@ class MyApp extends ConsumerStatefulWidget {
 }
 
 class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final GoRouter _router;
+  late final DeepLinkController _deepLinkController;
   final TopRouteObserver _topRouteObserver = TopRouteObserver();
   (int, int, bool)? _lastRefreshConfig;
 
@@ -121,24 +181,66 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _deepLinkController = DeepLinkController(onDispatch: _handleDeepLink);
     _router = GoRouter(
+      navigatorKey: _navigatorKey,
       routes: buildRoutes(),
       observers: [appRouteObserver, _topRouteObserver],
     );
+    _router.routerDelegate.addListener(_onRouterChanged);
     Routes.configureRoutes(_router);
     if (AppleNativeService.isRealMacOS) {
       AppleNativeService.setMenuNavigateListener(_handleNativeMenuNavigate);
+    }
+    if (DeepLinkService.isAndroid) {
+      DeepLinkService.setLinkListener(_deepLinkController.handleIncomingLink);
+      unawaited(
+        DeepLinkService.getInitialLink().then(
+          _deepLinkController.handleIncomingLink,
+        ),
+      );
     }
   }
 
   @override
   void dispose() {
+    _router.routerDelegate.removeListener(_onRouterChanged);
+    if (DeepLinkService.isAndroid) {
+      DeepLinkService.setLinkListener(null);
+    }
     if (AppleNativeService.isRealMacOS) {
       AppleNativeService.setMenuNavigateListener(null);
     }
     WidgetsBinding.instance.removeObserver(this);
     Data().close();
     super.dispose();
+  }
+
+  void _onRouterChanged() {
+    if (_deepLinkController.isReady) return;
+    final config = _router.routerDelegate.currentConfiguration;
+    if (config.isEmpty) return;
+    if (_router.state.uri.path == Routes.SPLASH) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _deepLinkController.markReady();
+    });
+  }
+
+  void _handleDeepLink(String link) {
+    dispatchDeepLink(
+      router: _router,
+      navigatorState: _navigatorKey.currentState,
+      link: link,
+      extraAllowedHost: Data().domain,
+      onUnsupportedLink: (uri) {
+        unawaited(
+          openInExternalBrowser(uri).then((opened) {
+            if (!opened) AppToast.warning('暂不支持直接打开此链接');
+          }),
+        );
+      },
+    );
   }
 
   void _handleNativeMenuNavigate(String path) {
