@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart';
 import 'package:sembast/sembast.dart';
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
+import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/toggle_like_reaction.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
@@ -14,6 +15,9 @@ import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/json_cast.dart';
 
+/// 通过 `read.php?pid=...&to=1` 服务端重定向定位到的帖子与页码。
+typedef LocatedReplyTarget = ({int tid, int page});
+
 abstract class TopicRepository {
   Future<TopicListData> getTopicList({
     int? fid,
@@ -23,11 +27,17 @@ abstract class TopicRepository {
     int? type = 0,
   });
 
-  Future<dynamic> getUserReplies(int authorid, int page);
+  Future<TopicListData> getUserReplies(int authorid, int page);
 
   Future<TopicDetailData> getTopicDetail(int tid, int page, int? authorid);
 
   Future<TopicDetailData> getTopicReplies(int? pid);
+
+  /// 探测指定 [pid] 在原帖中的真实 `tid` 与 1-based `page`。
+  ///
+  /// 对齐官方网页 `read.php?pid=<pid>&to=1` 服务端 302 重定向机制，
+  /// 不下载目标页 HTML，天然兼容删楼引起的页码偏移；回复不存在或无重定向时返回 null。
+  Future<LocatedReplyTarget?> locateReplyPage(int pid);
 
   Future<TopicListData> getFavouriteTopicList(int page);
 
@@ -208,7 +218,7 @@ class TopicDataRepository implements TopicRepository {
   }
 
   @override
-  Future<dynamic> getUserReplies(int authorid, int page) async {
+  Future<TopicListData> getUserReplies(int authorid, int page) async {
     try {
       Response<Map<String, dynamic>> response = await _dio.get(
         "thread.php?__output=8&searchpost=1&authorid=$authorid&page=$page",
@@ -301,6 +311,65 @@ class TopicDataRepository implements TopicRepository {
   @override
   Future<TopicDetailData> getTopicReplies(int? pid) async {
     return _detailFetcher.fetchTopicReplies(pid: pid);
+  }
+
+  @override
+  Future<LocatedReplyTarget?> locateReplyPage(int pid) async {
+    if (pid <= 0) return null;
+    const maxRedirects = 3;
+    var currentUrl = 'read.php?pid=$pid&to=1';
+    final options = Options(
+      followRedirects: false,
+      validateStatus: (status) =>
+          status != null && status >= 200 && status < 400,
+      extra: const {NgaDioConfigurator.rawResponseKey: true},
+    );
+
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final response = await _dio.get<dynamic>(currentUrl, options: options);
+      final status = response.statusCode ?? 0;
+      if (status >= 300 && status < 400) {
+        final location = response.headers.value('location')?.trim();
+        if (location == null || location.isEmpty) return null;
+        final nextUri = response.realUri.resolve(location);
+        final located = parseLocatedReplyUri(nextUri);
+        if (located != null) return located;
+        if (!_isAllowedLocateRedirectHost(nextUri)) return null;
+        currentUrl = nextUri.toString();
+        continue;
+      }
+      return parseLocatedReplyUri(response.realUri);
+    }
+    return null;
+  }
+
+  bool _isAllowedLocateRedirectHost(Uri uri) {
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty) return false;
+    if (isNgaHost(host)) return true;
+    final baseHost =
+        Uri.tryParse(_dio.options.baseUrl)?.host.toLowerCase() ?? '';
+    return baseHost.isNotEmpty && host == baseHost;
+  }
+
+  /// 从 `read.php?pid=...&to=1` 的重定向目标 URL 提取 `(tid, page)`。
+  ///
+  /// 仅当路径为 `read.php`、含正整数 `tid` 且不再含 `to=1` 时视为最终落地地址
+  /// （避免把跨域名跳转到 `https://bbs.nga.cn/read.php?pid=...&to=1` 误判为结果）。
+  @visibleForTesting
+  static LocatedReplyTarget? parseLocatedReplyUri(Uri uri) {
+    final normalizedPath = uri.path.trim().toLowerCase().replaceFirst(
+      RegExp(r'^/+'),
+      '',
+    );
+    if (normalizedPath != 'read.php') return null;
+    final params = uri.queryParameters;
+    if (params['to'] == '1') return null;
+    final tid = int.tryParse(params['tid'] ?? '');
+    if (tid == null || tid <= 0) return null;
+    final parsedPage = int.tryParse(params['page'] ?? '');
+    final page = (parsedPage != null && parsedPage > 0) ? parsedPage : 1;
+    return (tid: tid, page: page);
   }
 
   @override

@@ -208,8 +208,35 @@ void main() {
           expect(reply.tid, 11);
           expect(reply.pid, 22);
           expect(reply.type, 4);
+          expect(reply.postDateTimestamp, 1700000000);
+          expect(reply.authorIdInt, 33);
           expect(reply.subject, '55');
           expect(reply.content, '');
+          expect(reply.displayContent, '55');
+
+          final topicWithReply = Topic.fromJson({
+            'tid': '11',
+            'fid': '-7',
+            'subject': '原帖标题',
+            '__P': {
+              'tid': '11',
+              'pid': '22',
+              'authorid': '33',
+              'type': 0,
+              'postdate': '1700000123',
+              'subject': '回复小标题',
+              'content': '回复正文内容',
+            },
+          });
+          expect(topicWithReply.reply, isNotNull);
+          expect(topicWithReply.reply!.pid, 22);
+          expect(topicWithReply.reply!.postDateTimestamp, 1700000123);
+          expect(topicWithReply.reply!.displayContent, '回复小标题<br/>回复正文内容');
+
+          // __P 为空列表、空字符串或缺失时应安全回退为 null
+          expect(Topic.fromJson({'tid': 1, '__P': []}).reply, isNull);
+          expect(Topic.fromJson({'tid': 1, '__P': ''}).reply, isNull);
+          expect(Topic.fromJson({'tid': 1}).reply, isNull);
         },
       );
     },

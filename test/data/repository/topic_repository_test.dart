@@ -737,4 +737,141 @@ void main() {
       );
     });
   });
+
+  group('TopicDataRepository.locateReplyPage & getUserReplies', () {
+    test('parseLocatedReplyUri 解析 page、缺省首页及忽略跨域名中间跳', () {
+      expect(
+        TopicDataRepository.parseLocatedReplyUri(
+          Uri.parse(
+            'https://bbs.nga.cn/read.php?tid=47288722&page=17#pid877008079Anchor',
+          ),
+        ),
+        (tid: 47288722, page: 17),
+      );
+      expect(
+        TopicDataRepository.parseLocatedReplyUri(
+          Uri.parse(
+            'https://bbs.nga.cn/read.php?tid=47288722#pid877008079Anchor',
+          ),
+        ),
+        (tid: 47288722, page: 1),
+      );
+      // 跨域名跳转但仍含 to=1 时不是最终落地地址
+      expect(
+        TopicDataRepository.parseLocatedReplyUri(
+          Uri.parse('https://bbs.nga.cn/read.php?pid=877008079&to=1'),
+        ),
+        isNull,
+      );
+      expect(
+        TopicDataRepository.parseLocatedReplyUri(
+          Uri.parse(
+            'https://bbs.nga.cn/read.php?tid=47288722&pid=877008079&to=1',
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test('locateReplyPage 跟随跨域名 302 并在命中 tid 后立刻停止不拉取目标页', () async {
+      final database = await databaseFactoryMemory.openDatabase(
+        'topic-locate-test-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+
+      var step = 0;
+      final adapter = RecordingHttpClientAdapter((options) {
+        expect(options.followRedirects, isFalse);
+        expect(options.extra[NgaDioConfigurator.rawResponseKey], isTrue);
+        step++;
+        if (step == 1) {
+          return ResponseBody.fromString(
+            '',
+            302,
+            headers: {
+              'location': ['https://bbs.nga.cn/read.php?pid=877008079&to=1'],
+            },
+          );
+        }
+        return ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['/read.php?tid=47288722&page=17#pid877008079Anchor'],
+          },
+        );
+      });
+      final dio = Dio(BaseOptions(baseUrl: 'https://nga.178.com/'))
+        ..httpClientAdapter = adapter;
+      final repo = TopicDataRepository(database, dio);
+
+      final target = await repo.locateReplyPage(877008079);
+      expect(target, (tid: 47288722, page: 17));
+      expect(adapter.requests, hasLength(2));
+      expect(
+        adapter.requests[0].uri.toString(),
+        'https://nga.178.com/read.php?pid=877008079&to=1',
+      );
+      expect(
+        adapter.requests[1].uri.toString(),
+        'https://bbs.nga.cn/read.php?pid=877008079&to=1',
+      );
+    });
+
+    test('locateReplyPage 遇到 200 错误页或非 NGA 外站重定向时返回 null', () async {
+      final database = await databaseFactoryMemory.openDatabase(
+        'topic-locate-miss-test-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+
+      final missAdapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromString('not found', 200),
+      );
+      final dioMiss = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+        ..httpClientAdapter = missAdapter;
+      final repoMiss = TopicDataRepository(database, dioMiss);
+      expect(await repoMiss.locateReplyPage(999999), isNull);
+
+      final evilAdapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            'location': ['https://example.com/read.php?pid=999999&to=1'],
+          },
+        ),
+      );
+      final dioEvil = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+        ..httpClientAdapter = evilAdapter;
+      final repoEvil = TopicDataRepository(database, dioEvil);
+      expect(await repoEvil.locateReplyPage(999999), isNull);
+      expect(evilAdapter.requests, hasLength(1));
+    });
+
+    test('getUserReplies 返回带 __P 回复信息的强类型 TopicListData', () async {
+      final database = await databaseFactoryMemory.openDatabase(
+        'topic-user-replies-test-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromString(
+          '{"__ROWS":1,"__T__ROWS":1,"__R__ROWS_PAGE":20,"__T":{"0":{"tid":100,"fid":-7,"subject":"帖子标题","replies":12,"__P":{"tid":100,"pid":5001,"authorid":42,"type":0,"postdate":1700000100,"subject":"","content":"我的回复内容"}}}}',
+          200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          },
+        ),
+      );
+      final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+        ..httpClientAdapter = adapter;
+      final repo = TopicDataRepository(database, dio);
+
+      final data = await repo.getUserReplies(42, 1);
+      final topic = data.topicList.values.single;
+      expect(topic.tid, 100);
+      expect(topic.reply?.pid, 5001);
+      expect(topic.reply?.content, '我的回复内容');
+    });
+  });
 }
