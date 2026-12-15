@@ -18,6 +18,9 @@ class NgaHtmlContentWidget extends ConsumerWidget {
   /// 正文整体的文字装饰，用于屏蔽的删除线模式
   final TextDecoration? textDecoration;
 
+  /// 对齐官方网页 `postDispMini` 的 `noImg: 1`：列表预览中不加载大图，图片降级为链接占位。
+  final bool noImg;
+
   const NgaHtmlContentWidget({
     super.key,
     required this.content,
@@ -27,6 +30,7 @@ class NgaHtmlContentWidget extends ConsumerWidget {
     this.postDateTimestamp,
     this.quoteBodyByPid,
     this.textDecoration,
+    this.noImg = false,
   });
 
   @override
@@ -44,6 +48,7 @@ class NgaHtmlContentWidget extends ConsumerWidget {
         pid: pid,
         postDateTimestamp: postDateTimestamp,
         quoteBodyByPid: quoteBodyByPid,
+        noImg: noImg,
       ),
       textStyle: TextStyle(
         fontSize: Dimen.bodyMedium * contentSizeMultiple,

@@ -416,4 +416,28 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('点击展开:用户因此帖中的发言被处罚'), findsOneWidget);
   });
+
+  test(
+    'noImg mode renders image and video tags as links with isolated cache',
+    () {
+      NgaContentParser.clearCache();
+      const raw =
+          '正文[img]./mon_202612/15/demo.jpg[/img][noimg]abc.mp4[/noimg]结束';
+      final withImages = NgaContentParser.parse(
+        raw,
+        postDateTimestamp: 1763337600,
+      );
+      final withoutImages = NgaContentParser.parse(
+        raw,
+        postDateTimestamp: 1763337600,
+        noImg: true,
+      );
+      expect(withImages, contains("<img src='"));
+      expect(withImages, contains("<video controls src='"));
+      expect(withoutImages, isNot(contains('<img')));
+      expect(withoutImages, isNot(contains('<video')));
+      expect(withoutImages, contains('>[图片]</a>'));
+      expect(withoutImages, contains('>[视频]</a>'));
+    },
+  );
 }
