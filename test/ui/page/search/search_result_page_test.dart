@@ -14,6 +14,7 @@ import 'package:flutter_nga/data/repository/forum_repository.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/page/search/search_forum_page.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -66,6 +67,7 @@ class _FakeTopicRepository implements TopicRepository {
 class _FakeForumRepository implements ForumRepository {
   final List<String> calls = [];
   final Map<String, Completer<List<Forum>>> pendingByKeyword = {};
+  final Map<String, List<Forum>> resultsByKeyword = {};
 
   @override
   Future<List<Forum>> getForumByName(String keyword) {
@@ -74,6 +76,10 @@ class _FakeForumRepository implements ForumRepository {
     if (pending != null) {
       return pending.future;
     }
+    final custom = resultsByKeyword[keyword];
+    if (custom != null) {
+      return Future.value(custom);
+    }
     return Future.value([Forum(keyword.hashCode.abs() + 1, '版块结果:$keyword')]);
   }
 
@@ -81,16 +87,19 @@ class _FakeForumRepository implements ForumRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<GoRouter> _pumpSearchApp(
+Future<GoRouter> _pumpRouterApp(
   WidgetTester tester, {
   required List<Override> overrides,
+  required String initialLocation,
+  required List<RouteBase> routes,
   TargetPlatform platform = TargetPlatform.android,
+  Size surfaceSize = const Size(400, 800),
 }) async {
   final isApple = platform == TargetPlatform.iOS;
   final previousHeaderBuilder = EasyRefresh.defaultHeaderBuilder;
   final previousFooterBuilder = EasyRefresh.defaultFooterBuilder;
   debugDefaultTargetPlatformOverride = platform;
-  tester.view.physicalSize = const Size(400, 800);
+  tester.view.physicalSize = surfaceSize;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
     EasyRefresh.defaultHeaderBuilder = previousHeaderBuilder;
@@ -106,21 +115,7 @@ Future<GoRouter> _pumpSearchApp(
       ? () => const CupertinoFooter()
       : () => const ClassicFooter();
 
-  final router = GoRouter(
-    initialLocation: '/host',
-    routes: [
-      GoRoute(
-        path: '/host',
-        builder: (context, _) => Scaffold(
-          body: TextButton(
-            onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
-            child: const Text('打开搜索'),
-          ),
-        ),
-      ),
-      ...buildRoutes(),
-    ],
-  );
+  final router = GoRouter(initialLocation: initialLocation, routes: routes);
   addTearDown(router.dispose);
 
   await tester.pumpWidget(
@@ -141,6 +136,32 @@ Future<GoRouter> _pumpSearchApp(
     ),
   );
   await tester.pumpAndSettle();
+  return router;
+}
+
+Future<GoRouter> _pumpSearchApp(
+  WidgetTester tester, {
+  required List<Override> overrides,
+  TargetPlatform platform = TargetPlatform.android,
+}) async {
+  final router = await _pumpRouterApp(
+    tester,
+    overrides: overrides,
+    initialLocation: '/host',
+    platform: platform,
+    routes: [
+      GoRoute(
+        path: '/host',
+        builder: (context, _) => Scaffold(
+          body: TextButton(
+            onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
+            child: const Text('打开搜索'),
+          ),
+        ),
+      ),
+      ...buildRoutes(),
+    ],
+  );
 
   await tester.tap(find.text('打开搜索'));
   await tester.pumpAndSettle();
@@ -275,5 +296,56 @@ void main() {
 
     expect(fakeTopicRepo.calls.map((c) => c.keyword), ['123']);
     expect(find.text('主题结果:123'), findsOneWidget);
+  });
+
+  testWidgets('搜索版块点击普通版块与合集（stid）时均透传对应的 type 参数', (tester) async {
+    final fakeForumRepo = _FakeForumRepository()
+      ..resultsByKeyword['跑团'] = const [
+        Forum(784, '二次元跑团综合', type: 0),
+        Forum(27472488, '地下城(多人安科/TRPG区)', type: 1),
+      ];
+    final navigatedParams = <Map<String, String>>[];
+
+    final router = await _pumpRouterApp(
+      tester,
+      overrides: [forumRepositoryProvider.overrideWithValue(fakeForumRepo)],
+      initialLocation: '/search_forum',
+      surfaceSize: const Size(900, 700),
+      routes: [
+        GoRoute(
+          path: '/search_forum',
+          builder: (_, _) => const SearchForumPage('跑团'),
+        ),
+        GoRoute(
+          path: Routes.FORUM_DETAIL,
+          builder: (_, state) {
+            navigatedParams.add(
+              Map<String, String>.from(state.uri.queryParameters),
+            );
+            return Scaffold(
+              body: Text(
+                '目标:${state.uri.queryParameters['fid']}:${state.uri.queryParameters['type']}',
+              ),
+            );
+          },
+        ),
+      ],
+    );
+
+    await tester.tap(find.text('地下城(多人安科/TRPG区)'));
+    await tester.pumpAndSettle();
+    expect(find.text('目标:27472488:1'), findsOneWidget);
+
+    router.pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('二次元跑团综合'));
+    await tester.pumpAndSettle();
+    expect(find.text('目标:784:0'), findsOneWidget);
+
+    expect(navigatedParams, [
+      {'fid': '27472488', 'name': '地下城(多人安科/TRPG区)', 'type': '1'},
+      {'fid': '784', 'name': '二次元跑团综合', 'type': '0'},
+    ]);
   });
 }

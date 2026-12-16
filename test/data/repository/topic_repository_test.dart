@@ -1,7 +1,9 @@
 import 'package:dio/dio.dart';
+import 'package:enough_convert/gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
 
+import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
@@ -428,6 +430,92 @@ void main() {
         'tid': '200',
         'pid': '888',
       });
+    });
+  });
+
+  group('TopicDataRepository.getTopicList', () {
+    Future<({TopicDataRepository repo, RecordingHttpClientAdapter adapter})>
+    createListRepo(String body, {int statusCode = 200}) async {
+      final database = await databaseFactoryMemory.openDatabase(
+        'topic-list-test-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+      addTearDown(database.close);
+
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromBytes(gbk.encode(body), statusCode),
+      );
+      final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+        ..httpClientAdapter = adapter;
+      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
+      return (repo: TopicDataRepository(database, dio), adapter: adapter);
+    }
+
+    test('普通版块与合集版块的最新/精华请求参数分别对齐 NGA 网页版', () async {
+      final (:repo, :adapter) = await createListRepo(
+        '{"data":{"__F":{"fid":784},"__ROWS":1,"__T__ROWS":1,"__T__ROWS_PAGE":35,"__T":{"0":{"tid":39579365,"fid":784,"subject":"精华帖"}}}}',
+      );
+
+      await repo.getTopicList(fid: 784, page: 1, recommend: false, type: 0);
+      await repo.getTopicList(fid: 784, page: 2, recommend: true, type: 0);
+      await repo.getTopicList(
+        fid: 27472488,
+        page: 1,
+        recommend: false,
+        type: 1,
+      );
+      await repo.getTopicList(fid: 27472488, page: 2, recommend: true, type: 1);
+
+      expect(adapter.requests, hasLength(4));
+      expect(
+        adapter.requests[0].uri.toString(),
+        'https://bbs.nga.cn/thread.php?__output=8&fid=784&page=1',
+      );
+      expect(
+        adapter.requests[1].uri.toString(),
+        'https://bbs.nga.cn/thread.php?__output=8&fid=784&recommend=1&order_by=postdatedesc&page=2',
+      );
+      expect(
+        adapter.requests[2].uri.toString(),
+        'https://bbs.nga.cn/thread.php?__output=8&stid=27472488&page=1',
+      );
+      expect(
+        adapter.requests[3].uri.toString(),
+        'https://bbs.nga.cn/thread.php?__output=8&key=&content=36&stid=27472488&page=2',
+      );
+    });
+
+    test('合集精华区无结果返回 HTTP 410 与 2048 提示时视为空列表', () async {
+      final (:repo, adapter: _) = await createListRepo(
+        '{"data":{"__MESSAGE":{"0":2048,"1":"没有符合条件的结果","2":"","3":410}},"error":{"0":"2048:没有符合条件的结果"}}',
+        statusCode: 410,
+      );
+
+      final result = await repo.getTopicList(
+        fid: 46265028,
+        page: 1,
+        recommend: true,
+        type: 1,
+      );
+
+      expect(result.rows, 0);
+      expect(result.topicList, isEmpty);
+      expect(result.currentRows, 0);
+      expect(result.maxPage, 1);
+    });
+
+    test('合集精华区遇到未登录等非空结果 2048 错误时仍继续抛出异常', () async {
+      final (:repo, adapter: _) = await createListRepo(
+        '{"data":{"__MESSAGE":{"0":2048,"1":"你没有登录","2":"","3":403}}}',
+        statusCode: 403,
+      );
+
+      await expectLater(
+        () =>
+            repo.getTopicList(fid: 27472488, page: 1, recommend: true, type: 1),
+        throwsA(
+          isA<NgaDioException>().having((e) => e.error, 'error', '你没有登录'),
+        ),
+      );
     });
   });
 
