@@ -87,16 +87,19 @@ class _FakeForumRepository implements ForumRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<GoRouter> _pumpSearchApp(
+Future<GoRouter> _pumpRouterApp(
   WidgetTester tester, {
   required List<Override> overrides,
+  required String initialLocation,
+  required List<RouteBase> routes,
   TargetPlatform platform = TargetPlatform.android,
+  Size surfaceSize = const Size(400, 800),
 }) async {
   final isApple = platform == TargetPlatform.iOS;
   final previousHeaderBuilder = EasyRefresh.defaultHeaderBuilder;
   final previousFooterBuilder = EasyRefresh.defaultFooterBuilder;
   debugDefaultTargetPlatformOverride = platform;
-  tester.view.physicalSize = const Size(400, 800);
+  tester.view.physicalSize = surfaceSize;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
     EasyRefresh.defaultHeaderBuilder = previousHeaderBuilder;
@@ -112,21 +115,7 @@ Future<GoRouter> _pumpSearchApp(
       ? () => const CupertinoFooter()
       : () => const ClassicFooter();
 
-  final router = GoRouter(
-    initialLocation: '/host',
-    routes: [
-      GoRoute(
-        path: '/host',
-        builder: (context, _) => Scaffold(
-          body: TextButton(
-            onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
-            child: const Text('打开搜索'),
-          ),
-        ),
-      ),
-      ...buildRoutes(),
-    ],
-  );
+  final router = GoRouter(initialLocation: initialLocation, routes: routes);
   addTearDown(router.dispose);
 
   await tester.pumpWidget(
@@ -147,6 +136,32 @@ Future<GoRouter> _pumpSearchApp(
     ),
   );
   await tester.pumpAndSettle();
+  return router;
+}
+
+Future<GoRouter> _pumpSearchApp(
+  WidgetTester tester, {
+  required List<Override> overrides,
+  TargetPlatform platform = TargetPlatform.android,
+}) async {
+  final router = await _pumpRouterApp(
+    tester,
+    overrides: overrides,
+    initialLocation: '/host',
+    platform: platform,
+    routes: [
+      GoRoute(
+        path: '/host',
+        builder: (context, _) => Scaffold(
+          body: TextButton(
+            onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
+            child: const Text('打开搜索'),
+          ),
+        ),
+      ),
+      ...buildRoutes(),
+    ],
+  );
 
   await tester.tap(find.text('打开搜索'));
   await tester.pumpAndSettle();
@@ -291,21 +306,11 @@ void main() {
       ];
     final navigatedParams = <Map<String, String>>[];
 
-    final previousHeaderBuilder = EasyRefresh.defaultHeaderBuilder;
-    final previousFooterBuilder = EasyRefresh.defaultFooterBuilder;
-    EasyRefresh.defaultHeaderBuilder = () =>
-        const MaterialHeader(triggerOffset: 50);
-    EasyRefresh.defaultFooterBuilder = () => const ClassicFooter();
-    tester.view.physicalSize = const Size(900, 700);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      EasyRefresh.defaultHeaderBuilder = previousHeaderBuilder;
-      EasyRefresh.defaultFooterBuilder = previousFooterBuilder;
-      tester.view.reset();
-    });
-
-    final router = GoRouter(
+    final router = await _pumpRouterApp(
+      tester,
+      overrides: [forumRepositoryProvider.overrideWithValue(fakeForumRepo)],
       initialLocation: '/search_forum',
+      surfaceSize: const Size(900, 700),
       routes: [
         GoRoute(
           path: '/search_forum',
@@ -326,20 +331,6 @@ void main() {
         ),
       ],
     );
-    addTearDown(router.dispose);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [forumRepositoryProvider.overrideWithValue(fakeForumRepo)],
-        child: AppDesignStyleScope(
-          style: AppDesignStyle.material,
-          nativeLiquidGlassSupported: false,
-          macTitlebarInset: 0,
-          child: MaterialApp.router(routerConfig: router),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
 
     await tester.tap(find.text('地下城(多人安科/TRPG区)'));
     await tester.pumpAndSettle();

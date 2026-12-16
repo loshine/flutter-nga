@@ -435,16 +435,15 @@ void main() {
 
   group('TopicDataRepository.getTopicList', () {
     Future<({TopicDataRepository repo, RecordingHttpClientAdapter adapter})>
-    createListRepo(
-      String dbTag,
-      ResponseBody Function(RequestOptions options) responder,
-    ) async {
+    createListRepo(String body, {int statusCode = 200}) async {
       final database = await databaseFactoryMemory.openDatabase(
-        '$dbTag-${DateTime.now().microsecondsSinceEpoch}.db',
+        'topic-list-test-${DateTime.now().microsecondsSinceEpoch}.db',
       );
       addTearDown(database.close);
 
-      final adapter = RecordingHttpClientAdapter(responder);
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromBytes(gbk.encode(body), statusCode),
+      );
       final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
         ..httpClientAdapter = adapter;
       NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
@@ -453,13 +452,7 @@ void main() {
 
     test('普通版块与合集版块的最新/精华请求参数分别对齐 NGA 网页版', () async {
       final (:repo, :adapter) = await createListRepo(
-        'topic-list-params',
-        (_) => ResponseBody.fromBytes(
-          gbk.encode(
-            '{"data":{"__F":{"fid":784},"__ROWS":1,"__T__ROWS":1,"__T__ROWS_PAGE":35,"__T":{"0":{"tid":39579365,"fid":784,"subject":"精华帖"}}}}',
-          ),
-          200,
-        ),
+        '{"data":{"__F":{"fid":784},"__ROWS":1,"__T__ROWS":1,"__T__ROWS_PAGE":35,"__T":{"0":{"tid":39579365,"fid":784,"subject":"精华帖"}}}}',
       );
 
       await repo.getTopicList(fid: 784, page: 1, recommend: false, type: 0);
@@ -493,13 +486,8 @@ void main() {
 
     test('合集精华区无结果返回 HTTP 410 与 2048 提示时视为空列表', () async {
       final (:repo, adapter: _) = await createListRepo(
-        'topic-list-stid-digest-empty',
-        (_) => ResponseBody.fromBytes(
-          gbk.encode(
-            '{"data":{"__MESSAGE":{"0":2048,"1":"没有符合条件的结果","2":"","3":410}},"error":{"0":"2048:没有符合条件的结果"}}',
-          ),
-          410,
-        ),
+        '{"data":{"__MESSAGE":{"0":2048,"1":"没有符合条件的结果","2":"","3":410}},"error":{"0":"2048:没有符合条件的结果"}}',
+        statusCode: 410,
       );
 
       final result = await repo.getTopicList(
@@ -517,13 +505,8 @@ void main() {
 
     test('合集精华区遇到未登录等非空结果 2048 错误时仍继续抛出异常', () async {
       final (:repo, adapter: _) = await createListRepo(
-        'topic-list-stid-digest-auth-error',
-        (_) => ResponseBody.fromBytes(
-          gbk.encode(
-            '{"data":{"__MESSAGE":{"0":2048,"1":"你没有登录","2":"","3":403}}}',
-          ),
-          403,
-        ),
+        '{"data":{"__MESSAGE":{"0":2048,"1":"你没有登录","2":"","3":403}}}',
+        statusCode: 403,
       );
 
       await expectLater(

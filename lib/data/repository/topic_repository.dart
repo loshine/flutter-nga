@@ -145,6 +145,15 @@ class TopicDataRepository implements TopicRepository {
 
   StoreRef<int, dynamic>? _lateInitStore;
 
+  static const _emptyTopicListData = TopicListData(
+    forum: ForumInfo(),
+    rows: 0,
+    topicList: {},
+    currentRows: 0,
+    topicRows: 35,
+    rRows: 20,
+  );
+
   @override
   Future<TopicListData> getTopicList({
     int? fid,
@@ -155,44 +164,32 @@ class TopicDataRepository implements TopicRepository {
   }) async {
     final isStid = fid != null && type == 1;
     final isStidDigest = isStid && recommend;
-    try {
-      var params = "__output=8";
-      if (isStidDigest) {
+    final queryParameters = <String, Object>{
+      '__output': 8,
+      if (isStidDigest) ...{
         // 对齐 NGA 网页版 __API.digest(fid, stid)：
         // 合集（stid）不支持 recommend=1（缺少 fid 时会退化为全站精华），
         // 需走 v2 搜索接口（content = 32|4 = 36）且保留空 key=。
-        params += "&key=&content=36&stid=$fid";
-      } else {
-        if (fid != null) {
-          params += isStid ? "&stid=$fid" : "&fid=$fid";
-        }
-        if (recommend) {
-          params += "&recommend=1&order_by=postdatedesc";
-        }
-      }
-      if (authorid != null) {
-        params += "&authorid=$authorid";
-      }
-      if (page != null) {
-        params += "&page=$page";
-      }
-      Response<Map<String, dynamic>> response = await _dio.get(
-        "thread.php?$params",
+        'key': '',
+        'content': 36,
+        'stid': fid,
+      } else ...{
+        (isStid ? 'stid' : 'fid'): ?fid,
+        if (recommend) ...{'recommend': 1, 'order_by': 'postdatedesc'},
+      },
+      'authorid': ?authorid,
+      'page': ?page,
+    };
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        'thread.php',
+        queryParameters: queryParameters,
       );
       return TopicListData.fromJson(response.data!, page);
     } on DioException catch (err) {
       if (isStidDigest && _isEmptySearchResultError(err)) {
-        return const TopicListData(
-          forum: ForumInfo(),
-          rows: 0,
-          topicList: {},
-          currentRows: 0,
-          topicRows: 35,
-          rRows: 20,
-        );
+        return _emptyTopicListData;
       }
-      rethrow;
-    } catch (err) {
       rethrow;
     }
   }
