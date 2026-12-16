@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart';
 import 'package:sembast/sembast.dart';
+import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/toggle_like_reaction.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
@@ -152,10 +153,22 @@ class TopicDataRepository implements TopicRepository {
     bool recommend = false,
     int? type = 0,
   }) async {
+    final isStid = fid != null && type == 1;
+    final isStidDigest = isStid && recommend;
     try {
       var params = "__output=8";
-      if (fid != null) {
-        params += type == 1 ? "&stid=$fid" : "&fid=$fid";
+      if (isStidDigest) {
+        // 对齐 NGA 网页版 __API.digest(fid, stid)：
+        // 合集（stid）不支持 recommend=1（缺少 fid 时会退化为全站精华），
+        // 需走 v2 搜索接口（content = 32|4 = 36）且保留空 key=。
+        params += "&key=&content=36&stid=$fid";
+      } else {
+        if (fid != null) {
+          params += isStid ? "&stid=$fid" : "&fid=$fid";
+        }
+        if (recommend) {
+          params += "&recommend=1&order_by=postdatedesc";
+        }
       }
       if (authorid != null) {
         params += "&authorid=$authorid";
@@ -163,16 +176,38 @@ class TopicDataRepository implements TopicRepository {
       if (page != null) {
         params += "&page=$page";
       }
-      if (recommend) {
-        params += "&recommend=1&order_by=postdatedesc";
-      }
       Response<Map<String, dynamic>> response = await _dio.get(
         "thread.php?$params",
       );
       return TopicListData.fromJson(response.data!, page);
+    } on DioException catch (err) {
+      if (isStidDigest && _isEmptySearchResultError(err)) {
+        return const TopicListData(
+          forum: ForumInfo(),
+          rows: 0,
+          topicList: {},
+          currentRows: 0,
+          topicRows: 35,
+          rRows: 20,
+        );
+      }
+      rethrow;
     } catch (err) {
       rethrow;
     }
+  }
+
+  /// 合集精华区走搜索接口，无结果或翻页越界时 NGA 返回 HTTP 410/200 及
+  /// `__MESSAGE`「没有符合条件的结果」。因业务码 2048 亦用于未登录等错误，
+  /// 此处仅在明确命中无结果文案时视为空列表，避免误吞鉴权或权限异常。
+  static bool _isEmptySearchResultError(DioException err) {
+    if (!NgaDioConfigurator.isExplicitServerError(err)) return false;
+    final statusCode = err.response?.statusCode;
+    if (statusCode != null && statusCode != 200 && statusCode != 410) {
+      return false;
+    }
+    final message = err.error?.toString().trim() ?? '';
+    return message == '没有符合条件的结果' || message.endsWith(':没有符合条件的结果');
   }
 
   @override
