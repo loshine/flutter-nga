@@ -157,6 +157,7 @@ class _SearchForumBody extends HookConsumerWidget {
     Routes.navigateToWithParams(context, Routes.FORUM_DETAIL, {
       'fid': '${forum.fid}',
       'name': forum.name,
+      'type': '${forum.type}',
     });
   }
 }
