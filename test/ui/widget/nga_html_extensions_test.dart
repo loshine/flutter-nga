@@ -516,6 +516,10 @@ void main() {
       ),
     );
 
+    expect(
+      tester.widget<HtmlWidget>(find.byType(HtmlWidget)).materialThemeMode,
+      MaterialThemeMode.materialUi,
+    );
     expect(_styleOf(tester, '站内帖子')?.color, _theme.colorScheme.primary);
     expect(_styleOf(tester, '站内帖子')?.decoration, TextDecoration.underline);
     final unknown = _styleOf(tester, '[futuretag]');

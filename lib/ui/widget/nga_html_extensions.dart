@@ -48,14 +48,14 @@ class NgaHtml extends StatelessWidget {
     return HtmlWidget(
       html,
       textStyle: textStyle,
+      // 全项目统一使用 material_ui，直接指定模式跳过 auto 下的双主题查找。
+      materialThemeMode: MaterialThemeMode.materialUi,
       // 长楼层（>1 万字符）默认会异步构建，列表里会先占位再跳变高度；与旧版一致保持同步。
       buildAsync: false,
       factoryBuilder: NgaHtmlWidgetFactory.new,
       customWidgetBuilder: _buildCustomWidget,
       customStylesBuilder: (element) {
         switch (element.localName) {
-          case 'a':
-            return {'color': primary};
           case 'nga_dict':
             return {
               'color': primary,
