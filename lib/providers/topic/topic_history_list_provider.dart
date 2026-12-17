@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:intl/intl.dart';
 
 import 'package:flutter_nga/data/entity/topic_history.dart';
-import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 
@@ -56,20 +56,26 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
   final _limit = 20;
   final _formatter = DateFormat('yyyy-MM-dd');
   final _pending = <int, _PendingHistoryDeletion>{};
-  TopicRepository? _cachedRepository;
+  int _inFlightMutations = 0;
 
-  TopicRepository get _repository {
-    final cached = _cachedRepository;
-    if (cached != null) return cached;
-    final repo = ref.read(topicRepositoryProvider);
-    _cachedRepository = repo;
-    return repo;
-  }
+  /// 有待删记录或在途写操作时保活，全部结算后自动放行 `autoDispose`。
+  KeepAliveLink? _mutationKeepAlive;
 
   bool get hasPendingDeletion => _pending.isNotEmpty;
 
   @override
   TopicHistoryListState build() => TopicHistoryListState.initial();
+
+  void _syncKeepAlive() {
+    if (_pending.isNotEmpty || _inFlightMutations > 0) {
+      if (_mutationKeepAlive == null && ref.mounted) {
+        _mutationKeepAlive = ref.keepAlive();
+      }
+    } else {
+      _mutationKeepAlive?.close();
+      _mutationKeepAlive = null;
+    }
+  }
 
   int get _offset => state.page * 20;
 
@@ -92,10 +98,9 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
   Future<TopicHistoryListState> refresh() async {
     await commitAllDeletions();
     if (!ref.mounted) return TopicHistoryListState.initial();
-    List<TopicHistory> histories = await _repository.getTopicHistories(
-      _limit,
-      0,
-    );
+    List<TopicHistory> histories = await ref
+        .read(topicRepositoryProvider)
+        .getTopicHistories(_limit, 0);
     if (!ref.mounted) return TopicHistoryListState.initial();
     final map = <String, List<TopicHistory>>{};
     _appendHistories(map, histories);
@@ -108,10 +113,9 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
   }
 
   Future<TopicHistoryListState> loadMore() async {
-    List<TopicHistory> histories = await _repository.getTopicHistories(
-      _limit,
-      _offset,
-    );
+    List<TopicHistory> histories = await ref
+        .read(topicRepositoryProvider)
+        .getTopicHistories(_limit, _offset);
     if (!ref.mounted) return TopicHistoryListState.initial();
     if (histories.isEmpty) {
       state = state.copyWith(page: state.page + 1, enablePullUp: false);
@@ -143,7 +147,6 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
   void removeLocally(TopicHistory history) {
     final id = history.id;
     if (id == null) return;
-    _cachedRepository ??= ref.read(topicRepositoryProvider);
     final map = <String, List<TopicHistory>>{};
     for (final entry in state.dateTopicHistoryMap.entries) {
       final index = entry.value.indexWhere((it) => it.id == id);
@@ -156,50 +159,66 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
         map[entry.key] = entry.value;
       }
     }
+    _syncKeepAlive();
     state = state.copyWith(dateTopicHistoryMap: map);
   }
 
   /// 撤销单条历史删除，按原日期组与位置插回。
   void undoDeletion(int id) {
     final pending = _pending.remove(id);
+    _syncKeepAlive();
     if (pending == null) return;
     _restore(pending);
   }
 
   /// 提交单条历史删除到本地数据库；失败时插回列表并抛出错误。
-  Future<void> commitDeletion(int id) async {
+  Future<void> commitDeletion(int id) =>
+      _deletePending(id, reloadReadIds: true);
+
+  Future<bool> _deletePending(int id, {required bool reloadReadIds}) async {
     final pending = _pending.remove(id);
-    if (pending == null) return;
-    final link = ref.mounted ? ref.keepAlive() : null;
-    final readTopicIds = ref.mounted
-        ? ref.read(readTopicIdsProvider.notifier)
-        : null;
+    if (pending == null) return false;
+    _inFlightMutations++;
+    _syncKeepAlive();
     try {
-      await _repository.deleteTopicHistoryById(id);
-      readTopicIds?.reload();
+      await ref.read(topicRepositoryProvider).deleteTopicHistoryById(id);
+      if (reloadReadIds && ref.mounted) {
+        ref.read(readTopicIdsProvider.notifier).reload();
+      }
+      return true;
     } catch (_) {
       if (ref.mounted) _restore(pending);
       rethrow;
     } finally {
-      link?.close();
+      _inFlightMutations--;
+      _syncKeepAlive();
     }
   }
 
-  /// 离开页面时立即提交全部待删历史。
+  /// 离开页面时立即提交全部待删历史，全部落库后仅触发一次已读集合刷新。
   Future<Object?> commitAllDeletions() async {
-    final link = ref.mounted ? ref.keepAlive() : null;
+    if (_pending.isEmpty) return null;
     Object? firstError;
+    var deletedAny = false;
+    _inFlightMutations++;
+    _syncKeepAlive();
     try {
       for (final id in [..._pending.keys]) {
         try {
-          await commitDeletion(id);
+          if (await _deletePending(id, reloadReadIds: false)) {
+            deletedAny = true;
+          }
         } catch (err) {
           firstError ??= err;
         }
       }
+      if (deletedAny && ref.mounted) {
+        ref.read(readTopicIdsProvider.notifier).reload();
+      }
       return firstError;
     } finally {
-      link?.close();
+      _inFlightMutations--;
+      _syncKeepAlive();
     }
   }
 
@@ -218,19 +237,20 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
 
   Future<int> clean() async {
     _pending.clear();
-    final link = ref.mounted ? ref.keepAlive() : null;
-    final readTopicIds = ref.mounted
-        ? ref.read(readTopicIdsProvider.notifier)
-        : null;
+    _inFlightMutations++;
+    _syncKeepAlive();
     try {
-      final count = await _repository.deleteAllTopicHistory();
+      final count = await ref
+          .read(topicRepositoryProvider)
+          .deleteAllTopicHistory();
       if (ref.mounted) {
         state = TopicHistoryListState.initial();
+        ref.read(readTopicIdsProvider.notifier).reload();
       }
-      readTopicIds?.reload();
       return count;
     } finally {
-      link?.close();
+      _inFlightMutations--;
+      _syncKeepAlive();
     }
   }
 }

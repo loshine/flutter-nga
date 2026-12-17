@@ -166,10 +166,28 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
   TopicDetailNotifier(this.key);
 
   final TopicDetailKey key;
+  final Map<int, ProviderSubscription<TopicSinglePageState>> _retainedPages =
+      {};
 
   @override
-  TopicDetailState build() =>
-      TopicDetailState(preferFallbackSubject: key.authorid != null);
+  TopicDetailState build() {
+    ref.onDispose(_retainedPages.clear);
+    ref.listen<int>(topicReplyEditedTickProvider(key.tid), (_, _) {});
+    return TopicDetailState(preferFallbackSubject: key.authorid != null);
+  }
+
+  /// 在当前帖子会话存活期间保活指定页的数据缓存；翻页不重拉，退出帖子时自动释放。
+  void retainPage(int page) {
+    if (page < 1 || _retainedPages.containsKey(page)) return;
+    _retainedPages[page] = ref.listen(
+      topicSinglePageProvider((
+        tid: key.tid,
+        page: page,
+        authorid: key.authorid,
+      )),
+      (_, _) {},
+    );
+  }
 
   void setFallbackSubject(String? subject) {
     final normalized = code_utils.firstNonBlank(subject, null);
@@ -190,6 +208,11 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     } else if (safeCurrentPage > safeMaxPage) {
       safeCurrentPage = safeMaxPage;
     }
+    _retainedPages.removeWhere((p, sub) {
+      if (p <= safeMaxPage) return false;
+      sub.close();
+      return true;
+    });
     state = state.copyWith(
       maxPage: safeMaxPage,
       maxFloor: maxFloor,
@@ -201,6 +224,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
 
   /// 同步单页刷新结果到详情元数据；若越界回退到更小末页，收敛已缓存页的 `maxPage`。
   void syncFromPage(int page, TopicSinglePageState pageState) {
+    retainPage(page);
     if (pageState.replyList.isEmpty && pageState.maxPage < page) {
       for (final cachedPage in {1, pageState.maxPage}) {
         final pageProvider = topicSinglePageProvider((
@@ -259,6 +283,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     if (safeCurrentPage > maxPage) {
       safeCurrentPage = maxPage;
     }
+    retainPage(safeCurrentPage);
     if (state.currentPage == safeCurrentPage) return;
     state = state.copyWith(currentPage: safeCurrentPage);
   }
@@ -269,6 +294,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
   /// 避免被默认的 `maxPage = 1` 截断；后续由 [syncFromPage] 收敛。
   void openInitialPage(int page) {
     if (page < 1) return;
+    retainPage(page);
     final nextMaxPage = state.maxPage < page ? page : state.maxPage;
     if (state.currentPage == page && state.maxPage == nextMaxPage) return;
     state = state.copyWith(currentPage: page, maxPage: nextMaxPage);

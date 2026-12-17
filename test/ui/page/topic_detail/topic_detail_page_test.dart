@@ -19,15 +19,22 @@ import 'package:flutter_nga/utils/route.dart';
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _PendingTopicSinglePageNotifier extends TopicSinglePageNotifier {
-  _PendingTopicSinglePageNotifier(super.key, this.completer, this.started);
+  _PendingTopicSinglePageNotifier(
+    super.key,
+    this.completer,
+    this.started, {
+    this.onRefresh,
+  });
 
   final Completer<TopicSinglePageState> completer;
   final Completer<void> started;
+  final VoidCallback? onRefresh;
   int refreshCount = 0;
 
   @override
   Future<TopicSinglePageState> refresh() async {
     refreshCount++;
+    onRefresh?.call();
     if (!started.isCompleted) started.complete();
     return state = await completer.future;
   }
@@ -36,6 +43,7 @@ class _PendingTopicSinglePageNotifier extends TopicSinglePageNotifier {
 class _TopicRequestHarness {
   final requests = <TopicSinglePageKey, Completer<TopicSinglePageState>>{};
   final refreshStarts = <TopicSinglePageKey, Completer<void>>{};
+  final refreshCounts = <TopicSinglePageKey, int>{};
 
   TopicSinglePageNotifier createNotifier(TopicSinglePageKey key) {
     final completer = requests.putIfAbsent(
@@ -43,7 +51,18 @@ class _TopicRequestHarness {
       () => Completer<TopicSinglePageState>(),
     );
     final started = refreshStarts.putIfAbsent(key, Completer<void>.new);
-    return _PendingTopicSinglePageNotifier(key, completer, started);
+    return _PendingTopicSinglePageNotifier(
+      key,
+      completer,
+      started,
+      onRefresh: () => refreshCounts[key] = (refreshCounts[key] ?? 0) + 1,
+    );
+  }
+
+  /// 清理已释放页的旧 completer，便于重进同一帖子时捕获新一次请求。
+  void reset(TopicSinglePageKey key) {
+    requests.remove(key);
+    refreshStarts.remove(key);
   }
 
   Future<void> waitForRefreshStart(
@@ -183,31 +202,8 @@ void main() {
   testWidgets(
     'exiting topic disposes cached pages so reopening fetches fresh pagination, while in-topic paging keeps cache',
     (tester) async {
-      var page1Calls = 0;
-      var page2Calls = 0;
-      Completer<TopicSinglePageState> page1Completer = Completer();
-      Completer<void> page1Started = Completer();
-      final page2Completer = Completer<TopicSinglePageState>();
-      final page2Started = Completer<void>();
-
-      final container = ProviderContainer(
-        overrides: [
-          topicSinglePageProvider.overrideWith2((key) {
-            if (key.page == 1) {
-              return _QueuedTopicSinglePageNotifier(key, () {
-                page1Calls++;
-                if (!page1Started.isCompleted) page1Started.complete();
-                return page1Completer.future;
-              });
-            }
-            return _QueuedTopicSinglePageNotifier(key, () {
-              page2Calls++;
-              if (!page2Started.isCompleted) page2Started.complete();
-              return page2Completer.future;
-            });
-          }),
-        ],
-      );
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
       addTearDown(container.dispose);
       const page1Key = (tid: 2, page: 1, authorid: 3);
       const page2Key = (tid: 2, page: 2, authorid: 3);
@@ -221,29 +217,23 @@ void main() {
         ),
       );
 
-      Future<void> waitFor(Completer<void> started) async {
-        for (var i = 0; i < 50 && !started.isCompleted; i++) {
-          await tester.pump(const Duration(milliseconds: 50));
-        }
-        expect(started.isCompleted, isTrue);
-      }
-
       // 首次进入加载第 1 页（共 82 页）
       await show(detail);
-      await waitFor(page1Started);
-      page1Completer.complete(
+      await harness.waitForRefreshStart(tester, page1Key);
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
         _cachedPageState(maxPage: 82, maxFloor: 1640, subject: '长帖标题'),
       );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
       expect(find.text('1/82'), findsOneWidget);
 
       // 同一帖子内翻到第 2 页再切回第 1 页：复用会话内缓存，不重复请求第 1 页
       await tester.tap(find.byTooltip('下一页'));
       await tester.pump(const Duration(milliseconds: 50));
-      await waitFor(page2Started);
-      page2Completer.complete(
+      await harness.waitForRefreshStart(tester, page2Key);
+      await harness.completeAndSettle(
+        tester,
+        page2Key,
         _cachedPageState(
           maxPage: 82,
           maxFloor: 1640,
@@ -252,16 +242,13 @@ void main() {
           lou: 20,
         ),
       );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
       expect(find.text('2/82'), findsOneWidget);
 
       await tester.tap(find.byTooltip('上一页'));
       await tester.pumpAndSettle();
       expect(find.text('1/82'), findsOneWidget);
-      expect(page1Calls, 1);
-      expect(page2Calls, 1);
+      expect(harness.refreshCounts[page1Key], 1);
+      expect(harness.refreshCounts[page2Key], 1);
 
       // 退出帖子后，detail 与单页缓存均 autoDispose 释放
       await show(const SizedBox.shrink());
@@ -271,18 +258,16 @@ void main() {
       expect(container.read(topicSinglePageProvider(page2Key).exists), isFalse);
 
       // 再次进入同一帖子时重新请求，拿到最新的 83 页
-      page1Completer = Completer<TopicSinglePageState>();
-      page1Started = Completer<void>();
+      harness.reset(page1Key);
       await show(detail);
-      await waitFor(page1Started);
-      page1Completer.complete(
+      await harness.waitForRefreshStart(tester, page1Key);
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
         _cachedPageState(maxPage: 83, maxFloor: 1650, subject: '长帖标题'),
       );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
 
-      expect(page1Calls, 2);
+      expect(harness.refreshCounts[page1Key], 2);
       expect(find.text('1/83'), findsOneWidget);
       expect(container.read(detailProvider).maxFloor, 1650);
     },

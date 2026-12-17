@@ -24,6 +24,7 @@ class _FakePagedHistoryRepository implements TopicRepository {
 
   final List<TopicHistory> items;
   final List<int> deletedIds = [];
+  int readIdsReloadCount = 0;
   Completer<void>? deleteGate;
 
   @override
@@ -42,8 +43,10 @@ class _FakePagedHistoryRepository implements TopicRepository {
   }
 
   @override
-  Future<Set<int>> getHistoryTopicIds() async =>
-      items.map((e) => e.tid).toSet();
+  Future<Set<int>> getHistoryTopicIds() async {
+    readIdsReloadCount++;
+    return items.map((e) => e.tid).toSet();
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -167,6 +170,7 @@ void main() {
       await notifier.refresh();
       await container.read(readTopicIdsProvider.notifier).reload();
       expect(container.read(readTopicIdsProvider), {101, 102, 103});
+      final reloadsBefore = repo.readIdsReloadCount;
 
       // 连续乐观删除两条后立刻关闭页面监听，触发 commitAllDeletions
       repo.deleteGate = Completer<void>();
@@ -183,8 +187,9 @@ void main() {
       expect(await commitFuture, isNull);
       await container.pump();
 
-      // 提交完毕后全部落库、刷新已读集合，且 provider 立即释放
+      // 提交完毕后全部落库、仅合并触发一次已读集合刷新，且 provider 立即释放
       expect(repo.deletedIds, [1, 2]);
+      expect(repo.readIdsReloadCount - reloadsBefore, 1);
       expect(container.read(readTopicIdsProvider), {103});
       expect(container.read(topicHistoryListProvider.exists), isFalse);
     });
