@@ -55,13 +55,23 @@ void main() {
         ),
         const ReplyLinkTarget(pid: 556677, tid: 100),
       );
-      // 同时含 tid 与 pid 且未指定 searchpost=1 时进入帖子
+      // 同时含 tid 与 pid 且未指定 searchpost=1 时进入帖子并定位到该回复
+      final tidAndPid = NgaLinkParser.parse(
+        'https://bbs.nga.cn/read.php?tid=100&pid=556677',
+        allowRelative: false,
+      );
+      expect(tidAndPid, const TopicLinkTarget(tid: 100, pid: 556677));
+      expect(
+        (tidAndPid as TopicLinkTarget).toRouteLocation(),
+        '/topic_detail?tid=100&pid=556677',
+      );
+      // 只看某人视图下不透传 pid 定位
       expect(
         NgaLinkParser.parse(
-          'https://bbs.nga.cn/read.php?tid=100&pid=556677',
+          'https://bbs.nga.cn/read.php?tid=100&pid=556677&authorid=42',
           allowRelative: false,
         ),
-        const TopicLinkTarget(tid: 100),
+        const TopicLinkTarget(tid: 100, authorid: 42),
       );
     });
 

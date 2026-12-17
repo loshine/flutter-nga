@@ -13,7 +13,8 @@ sealed class NgaLinkTarget {
   void open(BuildContext context);
 }
 
-/// 帖子详情链接（`read.php?tid=...` 或 `read.php?pid=...&to=1`），支持透传只看某人、目标页码与目标楼层。
+/// 帖子详情链接（`read.php?tid=...`、`read.php?tid=...&pid=...` 或 `read.php?pid=...&to=1`），
+/// 支持透传只看某人、目标页码与目标楼层。
 final class TopicLinkTarget extends NgaLinkTarget {
   const TopicLinkTarget({this.tid, this.authorid, this.page, this.pid})
     : assert(tid != null || pid != null);
@@ -280,7 +281,12 @@ abstract final class NgaLinkParser {
       return ReplyLinkTarget(pid: pid, tid: tid);
     }
     if (tid != null) {
-      return TopicLinkTarget(tid: tid, authorid: authorid, page: page);
+      return TopicLinkTarget(
+        tid: tid,
+        authorid: authorid,
+        page: page,
+        pid: authorid == null ? pid : null,
+      );
     }
     return null;
   }
