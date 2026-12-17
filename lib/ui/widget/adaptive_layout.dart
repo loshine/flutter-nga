@@ -129,6 +129,7 @@ class TopicDetailPane extends StatelessWidget {
   const TopicDetailPane({
     super.key,
     required this.selected,
+    this.initialPage,
     this.targetPid,
     this.onClose,
     this.emptyTitle = '选择一篇帖子开始阅读',
@@ -137,6 +138,9 @@ class TopicDetailPane extends StatelessWidget {
   });
 
   final SelectedTopic? selected;
+
+  /// 可选初始页码（如从「发布的回复」点原帖标题时强制回到第 1 页）。
+  final int? initialPage;
 
   /// 可选目标楼层 pid（如从「发布的回复」进入时直达对应回复位置）。
   final int? targetPid;
@@ -159,9 +163,12 @@ class TopicDetailPane extends StatelessWidget {
     return TopicDetailPage(
       topic.tid,
       topic.fid,
-      key: ValueKey('embedded-topic-${topic.tid}'),
+      key: ValueKey(
+        'embedded-topic-${topic.tid}-${targetPid == null ? 'home' : 'locate'}',
+      ),
       subject: topic.subject,
       authorid: topic.authorid,
+      initialPage: initialPage,
       initialPid: targetPid,
       embedded: true,
       onClose: onClose,

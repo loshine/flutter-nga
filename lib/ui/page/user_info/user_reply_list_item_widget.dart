@@ -1,5 +1,4 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
-import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,7 +20,7 @@ import 'package:flutter_nga/utils/time_display.dart';
 /// 用户「发布的回复」列表项。
 ///
 /// 对齐官方网页 `commonui.fastPostLoader` 的两段式布局：
-/// 上方展示所属主题标题与版面，下方展示限高富文本回复正文（`noImg: true`）与回复时间；
+/// 上方展示所属主题标题与版面，下方完整展示富文本回复正文（`noImg: true`，不做最大高度裁剪）与回复时间；
 /// 点击直接跳转并定位到原帖中的该条回复。
 class UserReplyListItemWidget extends ConsumerWidget {
   const UserReplyListItemWidget({
@@ -68,23 +67,38 @@ class UserReplyListItemWidget extends ConsumerWidget {
     final reply = topic.reply;
     final replyContent = reply?.displayContent.trim() ?? '';
     final replyTimeText = _formatTime(reply, timeConfig);
+    final hasReplyTarget = _replyPid != null;
+
+    final titleWidget = TopicTitleText(
+      subject: topicSubject,
+      miscStyle: topic.miscStyle,
+      titleSizeMultiple: titleSizeMultiple,
+      lineHeight: lineHeight,
+      textTheme: textTheme,
+      colorScheme: colorScheme,
+      parentName: topic.parent?.name,
+      locked: topic.locked(),
+      isAssemble: topic.isAssemble(),
+      isRead: isRead,
+      appleCompact: isMac,
+    );
 
     final contentBody = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TopicTitleText(
-          subject: topicSubject,
-          miscStyle: topic.miscStyle,
-          titleSizeMultiple: titleSizeMultiple,
-          lineHeight: lineHeight,
-          textTheme: textTheme,
-          colorScheme: colorScheme,
-          parentName: topic.parent?.name,
-          locked: topic.locked(),
-          isAssemble: topic.isAssemble(),
-          isRead: isRead,
-          appleCompact: isMac,
-        ),
+        if (hasReplyTarget)
+          // 对齐网页端交互：点击帖子标题进入主题首页，点击下方回复区直达该回复位置。
+          InkWell(
+            key: const ValueKey('user_reply_topic_title'),
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => _openTopicFirstPage(context, ref),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: SizedBox(width: double.infinity, child: titleWidget),
+            ),
+          )
+        else
+          titleWidget,
         if (replyContent.isNotEmpty) ...[
           SizedBox(height: isMac ? 6 : 8),
           _buildReplyPreview(
@@ -225,9 +239,9 @@ class UserReplyListItemWidget extends ConsumerWidget {
     required String replyContent,
     required bool isMac,
   }) {
-    final maxHeight = isMac ? 120.0 : 148.0;
     final resolvedTid = reply.tid > 0 ? reply.tid : topic.tid;
     return Container(
+      key: const ValueKey('user_reply_preview'),
       width: double.infinity,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
@@ -242,25 +256,15 @@ class UserReplyListItemWidget extends ConsumerWidget {
         vertical: isMac ? 8 : 10,
       ),
       child: IgnorePointer(
-        child: ClipRect(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: OverflowBox(
-              alignment: Alignment.topCenter,
-              fit: OverflowBoxFit.deferToChild,
-              maxHeight: double.infinity,
-              child: SizedBox(
-                width: double.infinity,
-                child: NgaHtmlContentWidget(
-                  content: replyContent,
-                  authorId: reply.authorIdInt,
-                  tid: resolvedTid,
-                  pid: _replyPid,
-                  postDateTimestamp: reply.postDateTimestamp,
-                  noImg: true,
-                ),
-              ),
-            ),
+        child: SizedBox(
+          width: double.infinity,
+          child: NgaHtmlContentWidget(
+            content: replyContent,
+            authorId: reply.authorIdInt,
+            tid: resolvedTid,
+            pid: _replyPid,
+            postDateTimestamp: reply.postDateTimestamp,
+            noImg: true,
           ),
         ),
       ),

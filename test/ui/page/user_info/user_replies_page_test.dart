@@ -159,17 +159,66 @@ void main() {
         .dy;
     expect(latestTop, lessThan(earlierTop));
 
-    // 点击带 __P 的回复：跳转到 /topic_detail 并携带 tid 与 pid
+    // 点击回复内容区：跳转到 /topic_detail 并携带 tid 与 pid
     await tester.tap(
       find.ancestor(
         of: find.textContaining('最新回复正文', findRichText: true),
-        matching: find.byType(UserReplyListItemWidget),
+        matching: find.byKey(const ValueKey('user_reply_preview')),
       ),
     );
     await tester.pumpAndSettle();
     expect(navigatedUri?.path, Routes.TOPIC_DETAIL);
     expect(navigatedUri?.queryParameters['tid'], '100');
     expect(navigatedUri?.queryParameters['pid'], '5002');
+  });
+
+  testWidgets('点击原帖标题直接进入主题首页（不带 pid），对齐网页端交互', (tester) async {
+    Uri? navigatedUri;
+    final repo = _FakeUserRepliesRepository(
+      repliesData: _buildRepliesFixture(),
+    );
+
+    final router = GoRouter(
+      initialLocation: '/replies',
+      routes: [
+        GoRoute(
+          path: '/replies',
+          builder: (_, _) => const UserRepliesPage(uid: 42, username: '测试用户'),
+        ),
+        GoRoute(
+          path: Routes.TOPIC_DETAIL,
+          builder: (_, state) {
+            navigatedUri = state.uri;
+            return const Scaffold(body: Text('已进入帖子首页'));
+          },
+        ),
+      ],
+    );
+
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await settleFrames(tester);
+
+    // 点击第一条回复上方的原帖标题区 -> 跳转主题首页（无 pid）
+    await tester.tap(
+      find.ancestor(
+        of: find.textContaining('同一主题的第二条回复', findRichText: true),
+        matching: find.byKey(const ValueKey('user_reply_topic_title')),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(navigatedUri?.path, Routes.TOPIC_DETAIL);
+    expect(navigatedUri?.queryParameters['tid'], '100');
+    expect(navigatedUri?.queryParameters.containsKey('pid'), isFalse);
   });
 
   testWidgets('缺失 __P 的条目回退仅展示原帖标题，点击跳转不带 pid', (tester) async {
@@ -275,11 +324,11 @@ void main() {
     );
     await settleFrames(tester);
 
-    // 点击同帖第一条回复(pid=5002) -> 定位到第 4 页
+    // 点击同帖第一条回复内容区(pid=5002) -> 定位到第 4 页
     await tester.tap(
       find.ancestor(
         of: find.textContaining('最新回复正文', findRichText: true),
-        matching: find.byType(UserReplyListItemWidget),
+        matching: find.byKey(const ValueKey('user_reply_preview')),
       ),
     );
     await tester.pumpAndSettle();
@@ -289,11 +338,11 @@ void main() {
       findsOneWidget,
     );
 
-    // 切到同帖另一条回复(pid=5001) -> 重新定位到第 2 页，仅高亮新选中项
+    // 切到同帖另一条回复内容区(pid=5001) -> 重新定位到第 2 页，仅高亮新选中项
     await tester.tap(
       find.ancestor(
         of: find.textContaining('较早发布的回复内容', findRichText: true),
-        matching: find.byType(UserReplyListItemWidget),
+        matching: find.byKey(const ValueKey('user_reply_preview')),
       ),
     );
     await tester.pumpAndSettle();
@@ -311,7 +360,91 @@ void main() {
     expect(items.where((w) => w.selected), hasLength(1));
     expect(items.singleWhere((w) => w.selected).topic.reply?.pid, 5001);
 
+    // 点击同帖原帖标题区 -> 切回主题首页（第 1 页），不触发 locateReplyPage
+    await tester.tap(
+      find.ancestor(
+        of: find.textContaining('同一主题的第二条回复', findRichText: true),
+        matching: find.byKey(const ValueKey('user_reply_topic_title')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repo.locatedPids, [5002, 5001]);
+    expect(
+      find.textContaining('详情第1页目标楼层', findRichText: true),
+      findsOneWidget,
+    );
+
     // 推进高亮淡出计时器，避免遗留 pending timer
     await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('多行引用与长回复内容自然撑开完整展示，不进行最大高度裁剪', (tester) async {
+    final longReplyContent = [
+      '[quote][pid=5000,100,1]Reply[/pid] [b]Post by [uid=42]测试用户[/uid] (2026-12-13 20:07):[/b]',
+      'Line1_Reg67',
+      'Line2_Emoji',
+      'Line3_End[/quote]',
+      'QuoteReply_Line1',
+      'QuoteReply_Line2',
+      'Edited_Line3',
+    ].join('<br/>');
+
+    final repo = _FakeUserRepliesRepository(
+      repliesData: TopicListData(
+        forum: const ForumInfo(),
+        rows: 1,
+        currentRows: 1,
+        topicRows: 35,
+        rRows: 20,
+        topicList: {
+          '0': Topic(
+            tid: 100,
+            fid: -7,
+            subject: '测试一下回帖',
+            replies: 6,
+            postDate: 1700000000,
+            reply: TopicReply(
+              100,
+              5003,
+              42,
+              0,
+              1700001000,
+              '',
+              longReplyContent,
+            ),
+          ),
+        },
+      ),
+    );
+
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+        child: const MaterialApp(
+          home: UserRepliesPage(uid: 42, username: '测试用户'),
+        ),
+      ),
+    );
+    await settleFrames(tester);
+
+    final itemFinder = find.byType(UserReplyListItemWidget);
+    final lastLineFinder = find.textContaining(
+      'Edited_Line3',
+      findRichText: true,
+    );
+    expect(lastLineFinder, findsOneWidget);
+    expect(
+      find.descendant(of: itemFinder, matching: find.byType(OverflowBox)),
+      findsNothing,
+    );
+
+    final itemRect = tester.getRect(itemFinder);
+    final lastLineRect = tester.getRect(lastLineFinder);
+    expect(lastLineRect.bottom, lessThanOrEqualTo(itemRect.bottom));
+    expect(itemRect.height, greaterThan(148.0));
   });
 }

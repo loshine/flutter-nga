@@ -329,7 +329,9 @@ class _TopicDetailBody extends HookConsumerWidget {
         : (page: requestedInitialPage, seq: locateSeq);
     final hasUnappliedInitialPage =
         currentInitialRequest != null &&
-        (requestedInitialPage! > 1 || locateSeq > 0) &&
+        (requestedInitialPage! > 1 ||
+            locateSeq > 0 ||
+            state.currentPage != requestedInitialPage) &&
         appliedInitialRequest.value != currentInitialRequest;
     final pendingInitialPage = hasUnappliedInitialPage
         ? requestedInitialPage

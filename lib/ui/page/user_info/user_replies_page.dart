@@ -122,6 +122,10 @@ class UserRepliesPage extends HookConsumerWidget {
       ),
       detailBuilder: (context) => TopicDetailPane(
         selected: selectedReply.value?.topic,
+        initialPage:
+            selectedReply.value != null && selectedReply.value!.pid == null
+            ? 1
+            : null,
         targetPid: selectedReply.value?.pid,
         emptySubtitle: '从左侧选择一条回复查看详情',
         onClose: () => selectedReply.value = null,
