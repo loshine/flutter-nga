@@ -1498,6 +1498,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('[单条回复]'), findsOneWidget);
+      expect(find.text('单条回复'), findsNothing);
       expect(find.text('[0 楼]'), findsNothing);
       expect(find.text('进入主题'), findsOneWidget);
 
@@ -1512,10 +1513,11 @@ void main() {
       expect(enteredUri?.queryParameters.containsKey('onlyPost'), isFalse);
     });
 
-    testWidgets('onlyPost 双栏内嵌模式点击进入主题原地定位完整原帖楼层', (tester) async {
+    testWidgets('onlyPost 双栏内嵌模式点击进入主题首帧直接显示定位中，不闪现错误页', (tester) async {
       final harness = _TopicRequestHarness();
+      final locateCompleter = Completer<LocatedReplyTarget?>();
       final fakeRepo = _LocateTopicRepository(
-        (_) async => (tid: 88, page: 2),
+        (_) => locateCompleter.future,
         onGetTopicReplies: (pid) async => TopicDetailData(
           userList: {'7': User(uid: 7, username: '单楼作者')},
           replyList: {
@@ -1573,6 +1575,12 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('topic_only_post_enter_topic')),
       );
+      // 切换过渡首帧应直接展示「正在定位回复...」，绝不闪现错误占位页
+      await tester.pump();
+      expect(find.text('正在定位回复...'), findsOneWidget);
+      expect(find.text('未找到该回复所在的主题'), findsNothing);
+
+      locateCompleter.complete((tid: 88, page: 2));
       await tester.pump();
       await tester.pump();
 
@@ -1603,6 +1611,68 @@ void main() {
         findsOneWidget,
       );
       await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('onlyPost 模式下编辑回复保存后自动重新加载最新内容', (tester) async {
+      var fetchCount = 0;
+      final fakeRepo = _LocateTopicRepository(
+        (_) async => null,
+        onGetTopicReplies: (pid) async {
+          fetchCount++;
+          return TopicDetailData(
+            userList: {'7': User(uid: 7, username: '单楼作者')},
+            replyList: {
+              '0': Reply.fromJson({
+                'tid': 88,
+                'fid': 10,
+                'pid': pid,
+                'lou': 0,
+                'authorid': 7,
+                'content': fetchCount == 1 ? '编辑前单楼正文' : '编辑后最新正文',
+                'postdate': '2026-12-17 12:00',
+              }),
+            },
+            groupList: const {},
+            medalList: const {},
+            reputationList: const {},
+            rows: 1,
+            currentRows: 1,
+            replyPageRows: 20,
+            topic: const Topic(tid: 88, fid: 10, subject: '编辑刷新测试主题'),
+            hotReplies: const [],
+          );
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [topicRepositoryProvider.overrideWithValue(fakeRepo)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(88, 10, initialPid: 8801, onlyPost: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('编辑前单楼正文', findRichText: true),
+        findsOneWidget,
+      );
+
+      container
+          .read(topicReplyEditedTickProvider(88).notifier)
+          .notifyPublished();
+      await tester.pumpAndSettle();
+
+      expect(fetchCount, 2);
+      expect(
+        find.textContaining('编辑后最新正文', findRichText: true),
+        findsOneWidget,
+      );
     });
   });
 }

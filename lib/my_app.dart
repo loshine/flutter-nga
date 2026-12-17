@@ -235,7 +235,11 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   }
 
   Future<void> _dispatchDeepLinkAsync(String link) async {
-    await ref.read(interfaceSettingsProvider.notifier).ensureInitialized();
+    try {
+      await ref.read(interfaceSettingsProvider.notifier).ensureInitialized();
+    } catch (err, stack) {
+      debugPrint('DeepLink: 读取界面设置失败，回退默认模式: $err\n$stack');
+    }
     if (!mounted) return;
     dispatchDeepLink(
       router: _router,

@@ -187,7 +187,11 @@ class TopicDetailPage extends HookConsumerWidget {
         embedded: embedded,
         onClose: onClose,
         onEnterTopicInPlace: embedded
-            ? () => showingOnlyPost.value = false
+            ? () {
+                locating.value = true;
+                locateError.value = null;
+                showingOnlyPost.value = false;
+              }
             : null,
       );
     }
@@ -220,13 +224,17 @@ class TopicDetailPage extends HookConsumerWidget {
     final waitingFirstLocate =
         resolved == null || (tid != null && resolved.tid != tid);
     if (waitingFirstLocate) {
-      if (locating.value) {
+      if (locating.value || locateError.value == null) {
         return _buildLocatingScaffold(context);
       }
       return _buildLocateFallbackScaffold(
         context,
         message: locateError.value ?? '未找到该回复所在的主题',
-        onRetry: () => retryTick.value++,
+        onRetry: () {
+          locating.value = true;
+          locateError.value = null;
+          retryTick.value++;
+        },
       );
     }
 
@@ -925,11 +933,17 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     final displaySubject = code_utils.unescapeHtml(rawSubject ?? '').trim();
     final appBarTitle = displaySubject.isNotEmpty ? displaySubject : '单条回复';
 
+    if (resolvedTid != null) {
+      ref.listen<int>(topicReplyEditedTickProvider(resolvedTid), (prev, next) {
+        if (prev != null && next != prev) {
+          loadReply();
+        }
+      });
+    }
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
 
     void enterTopic() {
       if (resolvedTid == null) return;
@@ -1031,20 +1045,8 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
       final barRow = ReadableWidth(
         alignment: Alignment.center,
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Icon(
-              isApple ? CupertinoIcons.bubble_left : Icons.chat_bubble_outline,
-              size: 16,
-              color: colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '单条回复',
-              style: textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const Spacer(),
             if (isApple)
               TextButton.icon(
                 key: const ValueKey('topic_only_post_enter_topic'),
