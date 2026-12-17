@@ -69,7 +69,7 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
             : FavouriteStatus.favourited,
         favouriteBusy: false,
       );
-      if (remove) {
+      if (remove && ref.read(favouriteTopicListProvider.exists)) {
         ref.read(favouriteTopicListProvider.notifier).removeConfirmedByTid(tid);
       }
       return message;
@@ -100,9 +100,9 @@ final topicReplyPublishedTickProvider = NotifierProvider.autoDispose
       TopicReplyPublishedNotifier.new,
     );
 
-/// 按 `tid` 共享的楼层编辑成功计数，用于触发当前浏览页刷新并使同帖旧缓存失效。
-final topicReplyEditedTickProvider =
-    NotifierProvider.family<TopicReplyPublishedNotifier, int, int>(
+/// 按 `tid` 共享的楼层编辑成功计数，用于触发当前浏览页刷新并使同帖已访问页缓存失效。
+final topicReplyEditedTickProvider = NotifierProvider.autoDispose
+    .family<TopicReplyPublishedNotifier, int, int>(
       TopicReplyPublishedNotifier.new,
     );
 
@@ -203,15 +203,14 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
   void syncFromPage(int page, TopicSinglePageState pageState) {
     if (pageState.replyList.isEmpty && pageState.maxPage < page) {
       for (final cachedPage in {1, pageState.maxPage}) {
-        ref
-            .read(
-              topicSinglePageProvider((
-                tid: key.tid,
-                page: cachedPage,
-                authorid: key.authorid,
-              )).notifier,
-            )
-            .clampMaxPage(pageState.maxPage);
+        final pageProvider = topicSinglePageProvider((
+          tid: key.tid,
+          page: cachedPage,
+          authorid: key.authorid,
+        ));
+        if (ref.read(pageProvider.exists)) {
+          ref.read(pageProvider.notifier).clampMaxPage(pageState.maxPage);
+        }
       }
     }
     final hasMainPost =
@@ -231,15 +230,15 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     );
   }
 
-  /// 详情状态释放重进或切到已缓存页时，从当前页正文缓存恢复/合并分页元数据。
+  /// 切到同帖已缓存页时，从当前页正文缓存恢复/合并分页元数据。
   void restoreFromCachedPage() {
-    final cached = ref.read(
-      topicSinglePageProvider((
-        tid: key.tid,
-        page: state.currentPage,
-        authorid: key.authorid,
-      )),
-    );
+    final pageProvider = topicSinglePageProvider((
+      tid: key.tid,
+      page: state.currentPage,
+      authorid: key.authorid,
+    ));
+    if (!ref.read(pageProvider.exists)) return;
+    final cached = ref.read(pageProvider);
     if (cached.replyList.isEmpty) return;
     if (state.topic == null || cached.maxPage > state.maxPage) {
       updateMetadata(

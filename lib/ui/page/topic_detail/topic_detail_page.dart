@@ -12,6 +12,7 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
@@ -395,7 +396,26 @@ class _TopicDetailBody extends HookConsumerWidget {
     );
 
     // Only mount TopicSinglePage for pages the user has actually opened.
-    final visitedPages = useState(<int>{initialIndex});
+    final visitedPages = useMemoized(
+      () => ValueNotifier<Set<int>>({initialIndex}),
+      [providerKey],
+    );
+    useEffect(() => visitedPages.dispose, [visitedPages]);
+    useValueListenable(visitedPages);
+
+    // 在当前帖子页面存活期间保活已访问页的缓存与编辑版本号，翻页不重拉；
+    // 退出帖子或双栏切换到其他帖子时，订阅自动解除并触发 autoDispose 释放内存。
+    for (final pageIndex in visitedPages.value) {
+      ref.listen(
+        topicSinglePageProvider((
+          tid: tid,
+          page: pageIndex + 1,
+          authorid: authorid,
+        )),
+        (_, _) {},
+      );
+    }
+    ref.listen<int>(topicReplyEditedTickProvider(tid), (_, _) {});
 
     usePostFrameEffect(() {
       if (pendingInitialPage == null) return;

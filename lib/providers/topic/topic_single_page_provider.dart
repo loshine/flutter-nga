@@ -105,6 +105,9 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
         key.page,
         key.authorid,
       );
+      if (!ref.mounted) {
+        return TopicSinglePageState.initial();
+      }
       if (seq != _requestSeq || editVersion < state.syncedEditVersion) {
         return state;
       }
@@ -136,7 +139,10 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
         }
       }
 
-      // 丢弃已被更新请求或更高编辑版本取代的过期响应，避免旧数据回退覆盖编辑结果。
+      // 丢弃已销毁、已被更新请求或更高编辑版本取代的过期响应，避免旧数据回退覆盖编辑结果。
+      if (!ref.mounted) {
+        return TopicSinglePageState.initial();
+      }
       if (seq != _requestSeq || editVersion < state.syncedEditVersion) {
         return state;
       }
@@ -161,9 +167,7 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
   }
 }
 
-final topicSinglePageProvider =
-    NotifierProvider.family<
-      TopicSinglePageNotifier,
-      TopicSinglePageState,
-      TopicSinglePageKey
-    >(TopicSinglePageNotifier.new);
+final topicSinglePageProvider = NotifierProvider.autoDispose
+    .family<TopicSinglePageNotifier, TopicSinglePageState, TopicSinglePageKey>(
+      TopicSinglePageNotifier.new,
+    );
