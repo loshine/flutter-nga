@@ -293,6 +293,25 @@ class TopicCardMetaLayout {
   );
 }
 
+/// 点击回复（发布的回复 / `read.php?tid=...&pid=...` 链接）时的打开方式。
+enum ReplyOpenMode {
+  /// 默认：直接打开完整帖子并自动定位、滚动高亮目标楼层。
+  locateInTopic(storageValue: 'locate_in_topic', label: '定位原帖'),
+
+  /// 对齐官方网页与 MNGA：先以独立单条回复页打开，再按需点击「进入主题」。
+  singleReply(storageValue: 'single_reply', label: '单条回复');
+
+  const ReplyOpenMode({required this.storageValue, required this.label});
+
+  final String storageValue;
+  final String label;
+
+  static ReplyOpenMode fromStorage(String? value) {
+    if (value == singleReply.storageValue) return singleReply;
+    return locateInTopic;
+  }
+}
+
 class InterfaceSettingsState {
   final double contentSizeMultiple;
   final double titleSizeMultiple;
@@ -306,6 +325,9 @@ class InterfaceSettingsState {
   /// 底栏展示回复与更多操作；关闭后恢复经典样式）。
   final bool replyBottomActionsEnabled;
 
+  /// 点击「发布的回复」或 `read.php?tid=...&pid=...` 链接时的打开方式。
+  final ReplyOpenMode replyOpenMode;
+
   /// 帖子列表与帖子详情共用的时间显示配置。
   final TimeDisplayConfig timeDisplayConfig;
 
@@ -316,6 +338,7 @@ class InterfaceSettingsState {
     this.topicCardMetaLayout = TopicCardMetaLayout.defaultTwoLine,
     this.swipePageTurnEnabled = false,
     this.replyBottomActionsEnabled = true,
+    this.replyOpenMode = ReplyOpenMode.locateInTopic,
     this.timeDisplayConfig = TimeDisplayConfig.defaults,
   });
 
@@ -326,6 +349,7 @@ class InterfaceSettingsState {
     TopicCardMetaLayout? topicCardMetaLayout,
     bool? swipePageTurnEnabled,
     bool? replyBottomActionsEnabled,
+    ReplyOpenMode? replyOpenMode,
     TimeDisplayConfig? timeDisplayConfig,
   }) {
     return InterfaceSettingsState(
@@ -336,6 +360,7 @@ class InterfaceSettingsState {
       swipePageTurnEnabled: swipePageTurnEnabled ?? this.swipePageTurnEnabled,
       replyBottomActionsEnabled:
           replyBottomActionsEnabled ?? this.replyBottomActionsEnabled,
+      replyOpenMode: replyOpenMode ?? this.replyOpenMode,
       timeDisplayConfig: timeDisplayConfig ?? this.timeDisplayConfig,
     );
   }
@@ -350,6 +375,7 @@ class InterfaceSettingsState {
           other.topicCardMetaLayout == topicCardMetaLayout &&
           other.swipePageTurnEnabled == swipePageTurnEnabled &&
           other.replyBottomActionsEnabled == replyBottomActionsEnabled &&
+          other.replyOpenMode == replyOpenMode &&
           other.timeDisplayConfig == timeDisplayConfig;
 
   @override
@@ -360,12 +386,15 @@ class InterfaceSettingsState {
     topicCardMetaLayout,
     swipePageTurnEnabled,
     replyBottomActionsEnabled,
+    replyOpenMode,
     timeDisplayConfig,
   );
 }
 
 class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
   SharedPreferencesWithCache? _prefs;
+  bool _initialized = false;
+  Future<void>? _initFuture;
 
   @override
   InterfaceSettingsState build() => const InterfaceSettingsState();
@@ -373,6 +402,12 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
   Future<SharedPreferencesWithCache> get _settings async {
     _prefs ??= await AppPreferences.instance();
     return _prefs!;
+  }
+
+  /// 确保已从本地存储完成至少一次初始化（冷启动深链等场景可安全重复调用）。
+  Future<void> ensureInitialized() {
+    if (_initialized) return Future.value();
+    return _initFuture ??= init().whenComplete(() => _initFuture = null);
   }
 
   Future<void> init() async {
@@ -390,6 +425,9 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
         settings.getBool(PrefsKeys.uiSwipePageTurnEnabled) ?? false;
     final replyBottomActionsEnabled =
         settings.getBool(PrefsKeys.uiReplyBottomActionsEnabled) ?? true;
+    final replyOpenMode = ReplyOpenMode.fromStorage(
+      settings.getString(PrefsKeys.uiReplyOpenMode),
+    );
     final timeDisplayConfig = TimeDisplayConfig(
       mode: TimeDisplayMode.fromStorage(
         settings.getString(PrefsKeys.uiTimeDisplayMode),
@@ -401,6 +439,7 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
           settings.getBool(PrefsKeys.uiTimeShowCurrentYear) ?? false,
     );
 
+    _initialized = true;
     state = InterfaceSettingsState(
       contentSizeMultiple: contentSize,
       titleSizeMultiple: titleSize,
@@ -408,6 +447,7 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
       topicCardMetaLayout: metaLayout,
       swipePageTurnEnabled: swipePageTurnEnabled,
       replyBottomActionsEnabled: replyBottomActionsEnabled,
+      replyOpenMode: replyOpenMode,
       timeDisplayConfig: timeDisplayConfig,
     );
   }
@@ -466,6 +506,13 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     state = state.copyWith(replyBottomActionsEnabled: enabled);
     final settings = await _settings;
     await settings.setBool(PrefsKeys.uiReplyBottomActionsEnabled, enabled);
+  }
+
+  Future<void> setReplyOpenMode(ReplyOpenMode mode) async {
+    if (mode == state.replyOpenMode) return;
+    state = state.copyWith(replyOpenMode: mode);
+    final settings = await _settings;
+    await settings.setString(PrefsKeys.uiReplyOpenMode, mode.storageValue);
   }
 
   Future<void> setTimeDisplayMode(TimeDisplayMode mode) async {

@@ -94,6 +94,38 @@ void main() {
     expect(fresh.read(interfaceSettingsProvider).swipePageTurnEnabled, isTrue);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('回复打开方式设置持久化并可通过 ensureInitialized 恢复', (tester) async {
+    setUpTestPreferences();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await pumpSettingsPage(tester, container: container);
+
+    expect(
+      container.read(interfaceSettingsProvider).replyOpenMode,
+      ReplyOpenMode.locateInTopic,
+    );
+
+    await tester.scrollUntilVisible(find.text('回复打开方式'), 200);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('单条回复'));
+    await tester.pumpAndSettle();
+
+    expect(
+      container.read(interfaceSettingsProvider).replyOpenMode,
+      ReplyOpenMode.singleReply,
+    );
+
+    final fresh = ProviderContainer();
+    addTearDown(fresh.dispose);
+    await fresh.read(interfaceSettingsProvider.notifier).ensureInitialized();
+    expect(
+      fresh.read(interfaceSettingsProvider).replyOpenMode,
+      ReplyOpenMode.singleReply,
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('macOS 桌面端隐藏左右滑动翻页开关', (tester) async {
     setUpTestPreferences();
 
