@@ -344,12 +344,8 @@ class TopicDataRepository implements TopicRepository {
   }
 
   bool _isAllowedLocateRedirectHost(Uri uri) {
-    final host = uri.host.toLowerCase();
-    if (host.isEmpty) return false;
-    if (isNgaHost(host)) return true;
-    final baseHost =
-        Uri.tryParse(_dio.options.baseUrl)?.host.toLowerCase() ?? '';
-    return baseHost.isNotEmpty && host == baseHost;
+    final baseHost = Uri.tryParse(_dio.options.baseUrl)?.host;
+    return isAllowedNgaHost(uri.host, extraAllowedHost: baseHost);
   }
 
   /// 从 `read.php?pid=...&to=1` 的重定向目标 URL 提取 `(tid, page)`。

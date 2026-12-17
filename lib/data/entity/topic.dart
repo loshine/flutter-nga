@@ -303,6 +303,9 @@ class TopicReply {
     this.content,
   );
 
+  /// 有效的正整数回复 pid；缺失或非正数时为 null。
+  int? get validPid => pid > 0 ? pid : null;
+
   /// 秒级 Unix 时间戳；服务端 `postdate` 可能是 int 或数字字符串。
   int? get postDateTimestamp => asJsonInt(postdate);
 

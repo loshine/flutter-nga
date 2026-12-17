@@ -32,6 +32,13 @@ bool isNgaHost(String host) {
   );
 }
 
+/// [host] 是否为 NGA 自有域名（或其子域），或匹配用户自定义的 [extraAllowedHost]。
+bool isAllowedNgaHost(String host, {String? extraAllowedHost}) {
+  if (isNgaHost(host)) return true;
+  final extra = extraAllowedHost?.trim().toLowerCase();
+  return extra != null && extra.isNotEmpty && host.toLowerCase() == extra;
+}
+
 /// 图床根地址：附件、头像等在 `img.nga.cn`，表情、勋章、版块图标在 `img4.nga.cn`。
 ///
 /// 旧图床 `img(4).nga.178.com` / `img(4).ngacn.cc` 已无法访问，仍可能出现在

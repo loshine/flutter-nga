@@ -25,12 +25,11 @@ class UserRepliesPage extends HookConsumerWidget {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final loadStatus = useListLoadStatus();
     final selectedReply =
-        useState<({SelectedTopic topic, int? pid, bool onlyPost})?>(null);
+        useValueNotifier<({SelectedTopic topic, int? pid, bool onlyPost})?>(
+          null,
+        );
     final state = ref.watch(userRepliesProvider(uid));
     final notifier = ref.read(userRepliesProvider(uid).notifier);
-    final replyOpenMode = ref.watch(
-      interfaceSettingsProvider.select((s) => s.replyOpenMode),
-    );
 
     Future<void> onRefresh() async {
       try {
@@ -69,8 +68,8 @@ class UserRepliesPage extends HookConsumerWidget {
     void selectReply(Topic topic, {bool locateReply = true}) {
       final tid = topic.tid;
       if (tid == null) return;
-      final rawPid = topic.reply?.pid;
-      final pid = locateReply && rawPid != null && rawPid > 0 ? rawPid : null;
+      final pid = locateReply ? topic.reply?.validPid : null;
+      final replyOpenMode = ref.read(interfaceSettingsProvider).replyOpenMode;
       selectedReply.value = (
         topic: (
           tid: tid,
@@ -102,23 +101,25 @@ class UserRepliesPage extends HookConsumerWidget {
                 itemCount: state.list.length,
                 itemBuilder: (context, index) {
                   final topic = state.list[index];
-                  final rawPid = topic.reply?.pid;
-                  final itemPid = (rawPid != null && rawPid > 0)
-                      ? rawPid
-                      : null;
-                  final current = selectedReply.value;
-                  final isSelected =
-                      isTwoPane &&
-                      current != null &&
-                      current.topic.tid == topic.tid &&
-                      current.pid == itemPid;
-                  return UserReplyListItemWidget(
-                    topic: topic,
-                    selected: isSelected,
-                    onTap: isTwoPane ? () => selectReply(topic) : null,
-                    onOpenTopic: isTwoPane
-                        ? () => selectReply(topic, locateReply: false)
-                        : null,
+                  if (!isTwoPane) {
+                    return UserReplyListItemWidget(topic: topic);
+                  }
+                  final itemPid = topic.reply?.validPid;
+                  return ValueListenableBuilder(
+                    valueListenable: selectedReply,
+                    builder: (context, current, _) {
+                      final isSelected =
+                          current != null &&
+                          current.topic.tid == topic.tid &&
+                          current.pid == itemPid;
+                      return UserReplyListItemWidget(
+                        topic: topic,
+                        selected: isSelected,
+                        onTap: () => selectReply(topic),
+                        onOpenTopic: () =>
+                            selectReply(topic, locateReply: false),
+                      );
+                    },
                   );
                 },
               ),
@@ -126,16 +127,16 @@ class UserRepliesPage extends HookConsumerWidget {
           ),
         ),
       ),
-      detailBuilder: (context) => TopicDetailPane(
-        selected: selectedReply.value?.topic,
-        initialPage:
-            selectedReply.value != null && selectedReply.value!.pid == null
-            ? 1
-            : null,
-        targetPid: selectedReply.value?.pid,
-        onlyPost: selectedReply.value?.onlyPost ?? false,
-        emptySubtitle: '从左侧选择一条回复查看详情',
-        onClose: () => selectedReply.value = null,
+      detailBuilder: (context) => ValueListenableBuilder(
+        valueListenable: selectedReply,
+        builder: (context, current, _) => TopicDetailPane(
+          selected: current?.topic,
+          initialPage: current != null && current.pid == null ? 1 : null,
+          targetPid: current?.pid,
+          onlyPost: current?.onlyPost ?? false,
+          emptySubtitle: '从左侧选择一条回复查看详情',
+          onClose: () => selectedReply.value = null,
+        ),
       ),
     );
   }

@@ -263,9 +263,7 @@ abstract final class NgaLinkParser {
   }
 
   static bool _isAllowedHost(String host, {String? extraAllowedHost}) {
-    if (isNgaHost(host)) return true;
-    final extra = extraAllowedHost?.trim().toLowerCase();
-    return extra != null && extra.isNotEmpty && host.toLowerCase() == extra;
+    return isAllowedNgaHost(host, extraAllowedHost: extraAllowedHost);
   }
 
   static String _normalizePath(String path) {

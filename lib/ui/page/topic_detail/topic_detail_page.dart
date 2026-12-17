@@ -4,7 +4,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
-import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
@@ -13,6 +12,7 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
+import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_single_page.dart';
@@ -101,9 +101,7 @@ class TopicDetailPage extends HookConsumerWidget {
         !isOnlyPostActive && normalizedPid != null && !hasExplicitPage;
 
     final retryTick = useState(0);
-    final located = useState<({int pid, int tid, int page, int? targetPid})?>(
-      null,
-    );
+    final located = useState<({int tid, int page, int? targetPid})?>(null);
     final locating = useState(needsLocate);
     final locateError = useState<String?>(null);
     final locateSeq = useState(0);
@@ -119,6 +117,21 @@ class TopicDetailPage extends HookConsumerWidget {
         locating.value = true;
         locateError.value = null;
 
+        void applyLocateFailure({
+          required String fallbackToast,
+          required String errorMessage,
+        }) {
+          if (tid != null) {
+            AppToast.info(fallbackToast);
+            located.value = (tid: tid!, page: 1, targetPid: null);
+            locateSeq.value++;
+          } else {
+            located.value = null;
+            locateError.value = errorMessage;
+          }
+          locating.value = false;
+        }
+
         () async {
           try {
             final result = await ref
@@ -127,7 +140,6 @@ class TopicDetailPage extends HookConsumerWidget {
             if (cancelled) return;
             if (result != null) {
               located.value = (
-                pid: normalizedPid,
                 tid: tid ?? result.tid,
                 page: result.page,
                 targetPid: normalizedPid,
@@ -136,38 +148,16 @@ class TopicDetailPage extends HookConsumerWidget {
               locating.value = false;
               return;
             }
-            if (tid != null) {
-              AppToast.info('未找到该回复，已打开主题首页');
-              located.value = (
-                pid: normalizedPid,
-                tid: tid!,
-                page: 1,
-                targetPid: null,
-              );
-              locateSeq.value++;
-              locating.value = false;
-            } else {
-              located.value = null;
-              locateError.value = '未找到该回复所在的主题';
-              locating.value = false;
-            }
+            applyLocateFailure(
+              fallbackToast: '未找到该回复，已打开主题首页',
+              errorMessage: '未找到该回复所在的主题',
+            );
           } catch (_) {
             if (cancelled) return;
-            if (tid != null) {
-              AppToast.info('定位回复失败，已打开主题首页');
-              located.value = (
-                pid: normalizedPid,
-                tid: tid!,
-                page: 1,
-                targetPid: null,
-              );
-              locateSeq.value++;
-              locating.value = false;
-            } else {
-              located.value = null;
-              locateError.value = '定位回复失败，请稍后重试';
-              locating.value = false;
-            }
+            applyLocateFailure(
+              fallbackToast: '定位回复失败，已打开主题首页',
+              errorMessage: '定位回复失败，请稍后重试',
+            );
           }
         }();
 
@@ -252,9 +242,10 @@ class TopicDetailPage extends HookConsumerWidget {
     );
   }
 
-  Widget _buildLocatingScaffold(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
+  Widget _buildLocateStatusScaffold(
+    BuildContext context, {
+    required Widget body,
+  }) {
     return AppScaffold(
       embedded: embedded,
       title: Text(code_utils.unescapeHtml(subject ?? '')),
@@ -266,6 +257,15 @@ class TopicDetailPage extends HookConsumerWidget {
             onPressed: onClose,
           ),
       ],
+      body: body,
+    );
+  }
+
+  Widget _buildLocatingScaffold(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return _buildLocateStatusScaffold(
+      context,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -289,45 +289,12 @@ class TopicDetailPage extends HookConsumerWidget {
     required String message,
     required VoidCallback? onRetry,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    return AppScaffold(
-      embedded: embedded,
-      title: Text(code_utils.unescapeHtml(subject ?? '')),
-      actions: [
-        if (embedded && onClose != null)
-          IconButton(
-            tooltip: '关闭',
-            icon: Icon(AppIcons.close(context)),
-            onPressed: onClose,
-          ),
-      ],
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                AppIcons.resolve(context, Icons.cloud_off_outlined),
-                size: 36,
-                color: colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                message,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              if (onRetry != null) ...[
-                const SizedBox(height: 12),
-                TextButton(onPressed: onRetry, child: const Text('重试')),
-              ],
-            ],
-          ),
-        ),
+    return _buildLocateStatusScaffold(
+      context,
+      body: _buildTopicMessageState(
+        context,
+        message: message,
+        onRetry: onRetry,
       ),
     );
   }
@@ -433,11 +400,7 @@ class _TopicDetailBody extends HookConsumerWidget {
     usePostFrameEffect(() {
       if (pendingInitialPage == null) return;
       appliedInitialRequest.value = currentInitialRequest;
-      if (pendingInitialPage > 1) {
-        notifier.openInitialPage(pendingInitialPage);
-      } else {
-        notifier.setCurrentPage(1);
-      }
+      notifier.openInitialPage(pendingInitialPage);
       final targetIndex = pendingInitialPage - 1;
       if (!visitedPages.value.contains(targetIndex)) {
         visitedPages.value = {...visitedPages.value, targetIndex};
@@ -591,28 +554,19 @@ class _TopicDetailBody extends HookConsumerWidget {
       );
     }
 
-    void handleMenuSelected(TopicDetailMenuAction action) {
-      switch (action) {
-        case TopicDetailMenuAction.toggleTheme:
-          ref
-              .read(themeProvider.notifier)
-              .update(
-                context,
-                isDark ? AdaptiveThemeMode.light : AdaptiveThemeMode.dark,
-              );
-        case TopicDetailMenuAction.copyLink:
-        case TopicDetailMenuAction.openInBrowser:
-          _onMenuSelected(action);
-      }
-    }
-
     final moreActionWidget = _buildTopicMoreMenuButton(
       context,
-      ref,
       isDark: isDark,
       isApple: isApple,
       copyLabel: '复制帖子链接',
-      onSelected: handleMenuSelected,
+      onSelected: (action) => _handleTopicMenuAction(
+        context,
+        ref,
+        action,
+        isDark: isDark,
+        url: topicWebUrl(tid),
+        copySuccessMessage: '已复制帖子链接',
+      ),
     );
 
     // macOS 桌面阅读器：把翻页、收藏、回复整合进顶部 52pt Toolbar，取消手机底栏
@@ -800,26 +754,72 @@ class _TopicDetailBody extends HookConsumerWidget {
       ),
     );
   }
+}
 
-  void _onMenuSelected(TopicDetailMenuAction action) {
-    final url = topicWebUrl(tid);
-    switch (action) {
-      case TopicDetailMenuAction.toggleTheme:
-        return;
-      case TopicDetailMenuAction.copyLink:
-        Clipboard.setData(ClipboardData(text: url))
-            .then((_) => AppToast.success('已复制帖子链接'));
-      case TopicDetailMenuAction.openInBrowser:
-        openInExternalBrowser(Uri.parse(url)).then((opened) {
-          if (!opened) AppToast.error('无法打开浏览器');
-        }, onError: (Object e) => AppToast.error('无法打开浏览器'));
-    }
+void _handleTopicMenuAction(
+  BuildContext context,
+  WidgetRef ref,
+  TopicDetailMenuAction action, {
+  required bool isDark,
+  required String url,
+  required String copySuccessMessage,
+}) {
+  switch (action) {
+    case TopicDetailMenuAction.toggleTheme:
+      ref
+          .read(themeProvider.notifier)
+          .update(
+            context,
+            isDark ? AdaptiveThemeMode.light : AdaptiveThemeMode.dark,
+          );
+    case TopicDetailMenuAction.copyLink:
+      Clipboard.setData(ClipboardData(text: url))
+          .then((_) => AppToast.success(copySuccessMessage));
+    case TopicDetailMenuAction.openInBrowser:
+      openInExternalBrowser(Uri.parse(url)).then((opened) {
+        if (!opened) AppToast.error('无法打开浏览器');
+      }, onError: (Object e) => AppToast.error('无法打开浏览器'));
   }
 }
 
+Widget _buildTopicMessageState(
+  BuildContext context, {
+  required String message,
+  required VoidCallback? onRetry,
+}) {
+  final colorScheme = Theme.of(context).colorScheme;
+  final textTheme = Theme.of(context).textTheme;
+  return Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            AppIcons.resolve(context, Icons.cloud_off_outlined),
+            size: 36,
+            color: colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            style: textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 12),
+            TextButton(onPressed: onRetry, child: const Text('重试')),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
 Widget _buildTopicMoreMenuButton(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required bool isDark,
   required bool isApple,
   required String copyLabel,
@@ -959,89 +959,44 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
       });
     }
 
-    String buildShareUrl() {
-      if (resolvedTid != null && resolvedTid > 0) {
-        return replyWebUrl(tid: resolvedTid, pid: pid);
-      }
-      return 'https://${Data().domain}/read.php?pid=$pid';
-    }
-
-    void handleMenuSelected(TopicDetailMenuAction action) {
-      switch (action) {
-        case TopicDetailMenuAction.toggleTheme:
-          ref
-              .read(themeProvider.notifier)
-              .update(
-                context,
-                isDark ? AdaptiveThemeMode.light : AdaptiveThemeMode.dark,
-              );
-        case TopicDetailMenuAction.copyLink:
-          Clipboard.setData(ClipboardData(text: buildShareUrl()))
-              .then((_) => AppToast.success('已复制回复链接'));
-        case TopicDetailMenuAction.openInBrowser:
-          openInExternalBrowser(Uri.parse(buildShareUrl())).then((opened) {
-            if (!opened) AppToast.error('无法打开浏览器');
-          }, onError: (Object e) => AppToast.error('无法打开浏览器'));
-      }
-    }
-
     final moreActionWidget = _buildTopicMoreMenuButton(
       context,
-      ref,
       isDark: isDark,
       isApple: isApple,
       copyLabel: '复制回复链接',
-      onSelected: handleMenuSelected,
+      onSelected: (action) => _handleTopicMenuAction(
+        context,
+        ref,
+        action,
+        isDark: isDark,
+        url: replyWebUrl(tid: resolvedTid, pid: pid),
+        copySuccessMessage: '已复制回复链接',
+      ),
+    );
+
+    final resolver = useMemoized(
+      () => ReplyMetadataResolver(
+        topic: state.topic,
+        users: state.userList,
+        groups: state.groupSet,
+        medals: state.medalSet,
+      ),
+      [state.topic, state.userList, state.groupSet, state.medalSet],
     );
 
     final body = _buildBody(
       context,
       state: state,
       reply: reply,
+      resolver: resolver,
       resolvedTid: resolvedTid,
       resolvedFid: resolvedFid,
       displaySubject: displaySubject,
       onRetry: loadReply,
     );
 
-    if (isMacDesktop) {
-      return CallbackShortcuts(
-        bindings: {
-          if (embedded && onClose != null)
-            const SingleActivator(LogicalKeyboardKey.escape): onClose!,
-        },
-        child: Focus(
-          autofocus: true,
-          child: AppScaffold(
-            embedded: embedded,
-            title: Text(appBarTitle),
-            actions: [
-              if (resolvedTid != null)
-                TextButton.icon(
-                  key: const ValueKey('topic_only_post_enter_topic'),
-                  onPressed: enterTopic,
-                  icon: Icon(
-                    isApple ? CupertinoIcons.doc_text : Icons.article_outlined,
-                    size: 16,
-                  ),
-                  label: const Text('进入主题'),
-                ),
-              moreActionWidget,
-              if (embedded && onClose != null)
-                IconButton(
-                  tooltip: '关闭',
-                  icon: Icon(AppIcons.close(context)),
-                  onPressed: onClose,
-                ),
-            ],
-            body: body,
-          ),
-        ),
-      );
-    }
-
     Widget? bottomBar;
-    if (resolvedTid != null) {
+    if (!isMacDesktop && resolvedTid != null) {
       final barRow = ReadableWidth(
         alignment: Alignment.center,
         child: Row(
@@ -1072,10 +1027,17 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
       );
     }
 
-    return AppScaffold(
+    final scaffold = AppScaffold(
       embedded: embedded,
       title: Text(appBarTitle),
       actions: [
+        if (isMacDesktop && resolvedTid != null)
+          TextButton.icon(
+            key: const ValueKey('topic_only_post_enter_topic'),
+            onPressed: enterTopic,
+            icon: const Icon(CupertinoIcons.doc_text, size: 16),
+            label: const Text('进入主题'),
+          ),
         moreActionWidget,
         if (embedded && onClose != null)
           IconButton(
@@ -1086,6 +1048,16 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
       ],
       body: body,
       bottomNavigationBar: bottomBar,
+    );
+
+    if (!isMacDesktop) return scaffold;
+
+    return CallbackShortcuts(
+      bindings: {
+        if (embedded && onClose != null)
+          const SingleActivator(LogicalKeyboardKey.escape): onClose!,
+      },
+      child: Focus(autofocus: true, child: scaffold),
     );
   }
 
@@ -1101,6 +1073,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     BuildContext context, {
     required TopicReplyState state,
     required Reply? reply,
+    required ReplyMetadataResolver resolver,
     required int? resolvedTid,
     required int? resolvedFid,
     required String displaySubject,
@@ -1110,12 +1083,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
 
     if (reply != null) {
-      final user = _findUser(state, reply.authorId) ?? User();
-      final group = _findGroup(state, user);
-      final medalList = _findMedals(state, user);
-      final commentUserList = _findCommentUsers(state, reply);
-      final isTopicAuthor = _isTopicAuthor(state, reply);
-
+      final user = resolver.findUser(reply.authorId) ?? User();
       return SingleChildScrollView(
         child: ReadableWidth(
           child: Column(
@@ -1148,10 +1116,10 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
                 topicTid: resolvedTid,
                 topicFid: resolvedFid,
                 user: user,
-                group: group,
-                medalList: medalList,
-                userList: commentUserList,
-                isTopicAuthor: isTopicAuthor,
+                group: resolver.findGroup(user),
+                medalList: resolver.findMedals(user),
+                userList: resolver.findCommentUsers(reply),
+                isTopicAuthor: resolver.isTopicAuthor(reply),
                 hideFloorNumber: true,
               ),
             ],
@@ -1161,96 +1129,22 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     }
 
     if (state.error != null) {
-      return _buildMessageState(context, message: '加载回复失败', onRetry: onRetry);
+      return _buildTopicMessageState(
+        context,
+        message: '加载回复失败',
+        onRetry: onRetry,
+      );
     }
 
     if (state.isLoading || !state.hasLoaded) {
       return const Center(child: AppActivityIndicator());
     }
 
-    return _buildMessageState(context, message: '未找到该楼层内容', onRetry: onRetry);
-  }
-
-  Widget _buildMessageState(
-    BuildContext context, {
-    required String message,
-    required VoidCallback? onRetry,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              AppIcons.resolve(context, Icons.cloud_off_outlined),
-              size: 36,
-              color: colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              style: textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (onRetry != null) ...[
-              const SizedBox(height: 12),
-              TextButton(onPressed: onRetry, child: const Text('重试')),
-            ],
-          ],
-        ),
-      ),
+    return _buildTopicMessageState(
+      context,
+      message: '未找到该楼层内容',
+      onRetry: onRetry,
     );
-  }
-
-  bool _isTopicAuthor(TopicReplyState state, Reply reply) {
-    final topicAuthor = state.topic?.authorId?.toString() ?? '';
-    if (topicAuthor.isEmpty || topicAuthor == '0') return false;
-    return topicAuthor == reply.authorId?.toString();
-  }
-
-  User? _findUser(TopicReplyState state, int? uid) {
-    for (final user in state.userList) {
-      if (user.uid == uid) return user;
-    }
-    return null;
-  }
-
-  Group? _findGroup(TopicReplyState state, User user) {
-    if (user.memberId == null) return null;
-    for (final g in state.groupSet) {
-      if (g.id == user.memberId) return g;
-    }
-    return null;
-  }
-
-  List<Medal> _findMedals(TopicReplyState state, User user) {
-    final medalIds = user.medal;
-    if (medalIds == null || medalIds.isEmpty) return const [];
-    final result = <Medal>[];
-    for (final id in medalIds.split(',')) {
-      for (final m in state.medalSet) {
-        if (id == m.id.toString()) {
-          result.add(m);
-          break;
-        }
-      }
-    }
-    return result;
-  }
-
-  List<User> _findCommentUsers(TopicReplyState state, Reply reply) {
-    if (reply.commentList.isEmpty) return const [];
-    final result = <User>[];
-    for (final comment in reply.commentList) {
-      final found = _findUser(state, comment.authorId);
-      if (found != null) result.add(found);
-    }
-    return result;
   }
 }
 

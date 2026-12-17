@@ -42,10 +42,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
   /// 「进入主题首页」回调（用于上下文菜单）；为空时默认打开不带 `pid` 的主题首页
   final VoidCallback? onOpenTopic;
 
-  int? get _replyPid {
-    final pid = topic.reply?.pid;
-    return (pid != null && pid > 0) ? pid : null;
-  }
+  int? get _replyPid => topic.reply?.validPid;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -91,7 +88,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
           InkWell(
             key: const ValueKey('user_reply_topic_title'),
             borderRadius: BorderRadius.circular(6),
-            onTap: () => _openTopicFirstPage(context, ref),
+            onTap: () => _openTopic(context, ref, locateReply: false),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: SizedBox(width: double.infinity, child: titleWidget),
@@ -134,65 +131,46 @@ class UserReplyListItemWidget extends ConsumerWidget {
         ),
         child: contentBody,
       );
-
-      if (isMac) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: GestureDetector(
-                onSecondaryTapDown: (d) => _showContextMenu(
-                  context,
-                  ref,
-                  topicSubject,
-                  d.globalPosition,
-                ),
-                child: Material(
-                  color: selected ? selectedBg : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _handleTap(context, ref),
-                    child: padded,
-                  ),
-                ),
+      final interactiveRow = GestureDetector(
+        onSecondaryTapDown: (d) =>
+            _showContextMenu(context, ref, topicSubject, d.globalPosition),
+        onLongPressStart: isMac
+            ? null
+            : (d) => _showContextMenu(
+                context,
+                ref,
+                topicSubject,
+                d.globalPosition,
               ),
-            ),
-            if (!selected)
-              Divider(
-                height: 0.5,
-                thickness: 0.5,
-                indent: 18,
-                endIndent: 18,
-                color: colorScheme.outlineVariant,
-              ),
-          ],
-        );
-      }
+        child: Material(
+          color: selected ? selectedBg : Colors.transparent,
+          borderRadius: isMac ? BorderRadius.circular(8) : null,
+          clipBehavior: isMac ? Clip.antiAlias : Clip.none,
+          child: InkWell(
+            onTap: () => _openTopic(context, ref, locateReply: true),
+            child: padded,
+          ),
+        ),
+      );
 
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          GestureDetector(
-            onSecondaryTapDown: (d) =>
-                _showContextMenu(context, ref, topicSubject, d.globalPosition),
-            onLongPressStart: (d) =>
-                _showContextMenu(context, ref, topicSubject, d.globalPosition),
-            child: Material(
-              color: selected ? selectedBg : Colors.transparent,
-              child: InkWell(
-                onTap: () => _handleTap(context, ref),
-                child: padded,
-              ),
+          if (isMac)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              child: interactiveRow,
+            )
+          else
+            interactiveRow,
+          if (!isMac || !selected)
+            Divider(
+              height: 0.5,
+              thickness: 0.5,
+              indent: isMac ? 18 : 16,
+              endIndent: isMac ? 18 : 0,
+              color: colorScheme.outlineVariant,
             ),
-          ),
-          Divider(
-            height: 0.5,
-            thickness: 0.5,
-            indent: 16,
-            color: colorScheme.outlineVariant,
-          ),
         ],
       );
     }
@@ -205,7 +183,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
               ? colorScheme.secondaryContainer.withValues(alpha: 0.45)
               : Colors.transparent,
           child: InkWell(
-            onTap: () => _handleTap(context, ref),
+            onTap: () => _openTopic(context, ref, locateReply: true),
             onLongPress: () =>
                 _showContextMenu(context, ref, topicSubject, null),
             child: DecoratedBox(
@@ -313,22 +291,16 @@ class UserReplyListItemWidget extends ConsumerWidget {
   }
 
   String _formatTime(TopicReply? reply, TimeDisplayConfig config) {
-    final replyTimestamp = reply?.postDateTimestamp;
-    final replyFallback = reply?.postdate?.toString();
-    if (replyTimestamp != null && replyTimestamp > 0) {
-      return formatReplyPostDate(
-        timestampSeconds: replyTimestamp,
-        config: config,
-      );
-    }
-    if (replyFallback != null && replyFallback.trim().isNotEmpty) {
-      return formatReplyPostDate(fallbackText: replyFallback, config: config);
-    }
-    final topicTs = topic.lastPost ?? topic.postDate;
-    if (topicTs != null && topicTs > 0) {
-      return formatReplyPostDate(timestampSeconds: topicTs, config: config);
-    }
-    return '';
+    final replyText = formatReplyPostDate(
+      timestampSeconds: reply?.postDateTimestamp,
+      fallbackText: reply?.postdate?.toString(),
+      config: config,
+    );
+    if (replyText.isNotEmpty) return replyText;
+    return formatReplyPostDate(
+      timestampSeconds: topic.lastPost ?? topic.postDate,
+      config: config,
+    );
   }
 
   void _recordHistory(WidgetRef ref) {
@@ -339,15 +311,20 @@ class UserReplyListItemWidget extends ConsumerWidget {
     }
   }
 
-  void _handleTap(BuildContext context, WidgetRef ref) {
+  void _openTopic(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool locateReply,
+  }) {
     final tid = topic.tid;
     if (tid == null) return;
     _recordHistory(ref);
-    if (onTap != null) {
-      onTap!();
+    final callback = locateReply ? onTap : onOpenTopic;
+    if (callback != null) {
+      callback();
       return;
     }
-    final pid = _replyPid;
+    final pid = locateReply ? _replyPid : null;
     final onlyPost =
         pid != null &&
         ref.read(interfaceSettingsProvider).replyOpenMode ==
@@ -358,21 +335,6 @@ class UserReplyListItemWidget extends ConsumerWidget {
       if (topic.subject != null) 'subject': topic.subject!,
       if (pid != null) 'pid': '$pid',
       if (onlyPost) 'onlyPost': '1',
-    });
-  }
-
-  void _openTopicFirstPage(BuildContext context, WidgetRef ref) {
-    final tid = topic.tid;
-    if (tid == null) return;
-    _recordHistory(ref);
-    if (onOpenTopic != null) {
-      onOpenTopic!();
-      return;
-    }
-    Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
-      'tid': '$tid',
-      if (topic.fid != null) 'fid': '${topic.fid}',
-      if (topic.subject != null) 'subject': topic.subject!,
     });
   }
 
@@ -411,12 +373,10 @@ class UserReplyListItemWidget extends ConsumerWidget {
     );
     if (action == null || !context.mounted) return;
     if (action == 'open_topic') {
-      _openTopicFirstPage(context, ref);
+      _openTopic(context, ref, locateReply: false);
       return;
     }
-    final url = pid != null
-        ? replyWebUrl(tid: tid, pid: pid)
-        : topicWebUrl(tid);
+    final url = replyWebUrl(tid: tid, pid: pid);
     if (action == 'copy_link') {
       await Clipboard.setData(ClipboardData(text: url));
       AppToast.success(pid != null ? '已复制回复链接' : '已复制帖子链接');
