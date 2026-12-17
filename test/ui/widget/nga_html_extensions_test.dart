@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
@@ -579,5 +582,156 @@ void main() {
         greaterThan(await heightOf(tester, 'a<br/>b')),
       );
     });
+  });
+
+  group('img sizing and manual button', () {
+    String dataUriPng(int width, int height) {
+      final png = img.encodePng(img.Image(width: width, height: height));
+      return 'data:image/png;base64,${base64Encode(png)}';
+    }
+
+    testWidgets('[img0] renders manual button and expands image on tap', (
+      tester,
+    ) async {
+      await _pumpHtml(
+        tester,
+        NgaContentParser.parse(
+          '前文[img0]./mon_202109/21/-10yuu8Qj7t-6vtlK1sT3cSj6-8w.jpg[/img]后文',
+        ),
+      );
+
+      expect(find.text('显示图片 (64K)'), findsOneWidget);
+      expect(find.byType(CachedNetworkImage), findsNothing);
+
+      await tester.tap(find.text('显示图片 (64K)'));
+      await tester.pump();
+
+      expect(find.text('显示图片 (64K)'), findsNothing);
+      final cached = tester.widget<CachedNetworkImage>(
+        find.byType(CachedNetworkImage),
+      );
+      expect(
+        cached.imageUrl,
+        'https://img.nga.cn/attachments/mon_202109/21/-10yuu8Qj7t-6vtlK1sT3cSj6-8w.jpg',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      '[img50] scales width to ~49.9% of container keeping aspect ratio',
+      (tester) async {
+        final dataUrl = dataUriPng(400, 200);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _theme,
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 400,
+                  child: NgaHtml(
+                    "<img src='$dataUrl' style='width: 49.9%;' />",
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        // MemoryImage / data URI 的 PNG 解码在真实线程中完成，需经 runAsync 等待首帧就绪。
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+
+        final size = tester.getSize(find.byType(Image));
+        expect(size.width, closeTo(400 * 0.499, 1.0));
+        expect(size.height, closeTo(size.width / 2, 1.0));
+      },
+    );
+
+    testWidgets('two side-by-side [img50] images stay on the same row', (
+      tester,
+    ) async {
+      final dataUrl = dataUriPng(200, 100);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 400,
+                child: NgaHtml(
+                  "<img src='$dataUrl' style='width: 49.9%;' />"
+                  "<img src='$dataUrl' style='width: 49.9%;' />",
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      final images = find.byType(Image);
+      expect(images, findsNWidgets(2));
+      final first = tester.getRect(images.at(0));
+      final second = tester.getRect(images.at(1));
+      expect(first.top, closeTo(second.top, 1.0));
+      expect(second.left, greaterThanOrEqualTo(first.right - 1.0));
+    });
+
+    testWidgets(
+      'images with different intrinsic widths keep their natural sizes',
+      (tester) async {
+        final smallUrl = dataUriPng(60, 45);
+        final thumbUrl = dataUriPng(320, 240);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _theme,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: SizedBox(
+                  width: 400,
+                  child: NgaHtml(
+                    "<img src='$smallUrl' /><br/><img src='$thumbUrl' />",
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+
+        final images = find.byType(Image);
+        expect(images, findsNWidgets(2));
+        expect(tester.getSize(images.at(0)), const Size(60, 45));
+        expect(tester.getSize(images.at(1)), const Size(320, 240));
+      },
+    );
+
+    testWidgets(
+      'thumbnail image renders foreground outline border while original does not',
+      (tester) async {
+        await _pumpHtml(
+          tester,
+          "<img src='https://img.nga.cn/attachments/mon_202612/18/a.jpg.thumb.jpg' />"
+          "<img src='https://img.nga.cn/attachments/mon_202612/18/b.jpg' />",
+        );
+
+        final foregroundBoxes = tester
+            .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+            .where((box) => box.position == DecorationPosition.foreground)
+            .toList();
+        expect(foregroundBoxes.length, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
