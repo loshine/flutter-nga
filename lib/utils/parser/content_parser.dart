@@ -10,7 +10,10 @@ import 'package:flutter_nga/utils/name_utils.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 
 final _htmlBreak = RegExp(r'<br\s*/?>', caseSensitive: false);
-const _collapseTitle = r'[^\]]{1,50}';
+final _collapseTokenRegex = RegExp(
+  r'\[collapse(?:=([^\]]{1,50}))?\]|\[/collapse\]',
+  caseSensitive: false,
+);
 
 class NgaContentParser {
   static final Parser _lesserNukeParser = _LesserNukeParser();
@@ -869,7 +872,6 @@ class _CommentParser implements Parser {
   }
 }
 
-// 优化 2: 简单标签映射表 + 复杂标签正则合并
 class _ContentParser implements Parser {
   static const _ngaAttachmentBase = ngaAttachmentBase;
   final int? postDateTimestamp;
@@ -946,23 +948,25 @@ class _ContentParser implements Parser {
     r'\[code(?:=[^\]]*)?\]([\s\S]*?)\[/code\]',
     caseSensitive: false,
   );
-  static final _collapseTokenRegex = RegExp(
-    '\\[collapse(?:=($_collapseTitle))?\\]|\\[/collapse\\]',
-    caseSensitive: false,
-  );
 
   /// 格式标签统一 token 正则（对齐网页版 `ubbcode.ubi` 栈式配对）：
-  /// - 闭标签：`[/color]`、`[/align]`、`[/size]`、`[/font]`、`[/b]` 等；
-  /// - 带参开标签：`[color=...]`、`[align=...]`、`[size=...]`、`[font=...]`；
-  /// - `[upup]`（可带参数，降级为加粗）；
-  /// - 无参开标签：`[b]`、`[i]`、`[u]`、`[del]`、`[sup]`、`[sub]`、`[quote]`。
+  /// 捕获 `(isClose, tag, suffix)`，参数合法性与 HTML 映射由 `_openFormatTag` 统一处理。
   static final _formatTokenRegex = RegExp(
-    r'\[/(color|align|size|font|b|i|u|del|sup|sub|upup|quote)\]'
-    r'|\[(color|align|size|font)=([^\[\]]+?)\]'
-    r'|\[(upup)(?:[=\s][^\[\]]*)?\]'
-    r'|\[(b|i|u|del|sup|sub|quote)\]',
+    r'\[(/?)(color|align|size|font|b|i|u|del|sup|sub|upup|quote)([=\s][^\[\]]*)?\]',
     caseSensitive: false,
   );
+  static const _droppedFormatTag = (openTag: null, closeTag: null);
+  static const _simpleFormatTags =
+      <String, ({String? openTag, String? closeTag})>{
+        'b': (openTag: '<b>', closeTag: '</b>'),
+        'i': (openTag: '<i>', closeTag: '</i>'),
+        'u': (openTag: '<u>', closeTag: '</u>'),
+        'del': (openTag: '<del>', closeTag: '</del>'),
+        'sup': (openTag: '<sup>', closeTag: '</sup>'),
+        'sub': (openTag: '<sub>', closeTag: '</sub>'),
+        'upup': (openTag: '<b>', closeTag: '</b>'),
+        'quote': (openTag: '<blockquote>', closeTag: '</blockquote>'),
+      };
 
   /// `[l]` / `[r]`：网页版输出 `display:block` 的 `.left` / `.right`（左右浮动）
   /// 块，并吞掉标签两侧各一个换行；带参数的 `[l=…]` 保留原文。fwfh 不支持
@@ -1303,8 +1307,16 @@ class _ContentParser implements Parser {
   }
 
   static String _rewriteCollapseSyntax(String input) {
-    final matches = _collapseTokenRegex.allMatches(input).toList();
-    if (matches.isEmpty) return input;
+    if (!input.contains('[/')) return input;
+    final iter = _collapseTokenRegex.allMatches(input).iterator;
+    if (!iter.moveNext()) return input;
+    final first = iter.current;
+    if (!iter.moveNext()) return input;
+
+    final matches = <RegExpMatch>[first, iter.current];
+    while (iter.moveNext()) {
+      matches.add(iter.current);
+    }
 
     final openStack = <int>[];
     final replacements = List<String?>.filled(matches.length, null);
@@ -1312,7 +1324,7 @@ class _ContentParser implements Parser {
 
     for (var i = 0; i < matches.length; i++) {
       final match = matches[i];
-      if (!match.group(0)!.startsWith('[/')) {
+      if (!input.startsWith('[/', match.start)) {
         openStack.add(i);
       } else if (openStack.isNotEmpty) {
         final openIndex = openStack.removeLast();
@@ -1342,19 +1354,23 @@ class _ContentParser implements Parser {
   }
 
   static String _rewriteFormatSyntax(String input) {
-    final matches = _formatTokenRegex.allMatches(input).toList();
-    if (matches.isEmpty) return input;
+    if (!input.contains('[')) return input;
+    final iter = _formatTokenRegex.allMatches(input).iterator;
+    if (!iter.moveNext()) return input;
 
     final output = StringBuffer();
     final stack = <({String tag, String? closeTag})>[];
     var cursor = 0;
 
-    for (final match in matches) {
-      output.write(input.substring(cursor, match.start));
+    do {
+      final match = iter.current;
+      final isClose = match.group(1)!.isNotEmpty;
+      final tag = match.group(2)!.toLowerCase();
+      final suffix = match.group(3);
 
-      final closeName = match.group(1);
-      if (closeName != null) {
-        final tag = closeName.toLowerCase();
+      if (isClose) {
+        if (suffix != null) continue;
+        output.write(input.substring(cursor, match.start));
         for (var i = stack.length - 1; i >= 0; i--) {
           if (stack[i].tag == tag) {
             final entry = stack.removeAt(i);
@@ -1364,33 +1380,20 @@ class _ContentParser implements Parser {
             break;
           }
         }
-      } else if (match.group(2) != null) {
-        final tag = match.group(2)!.toLowerCase();
-        final arg = match.group(3) ?? '';
-        final pair = _openFormatTagWithArg(tag, arg);
-        if (pair != null) {
-          output.write(pair.$1);
-          stack.add((tag: tag, closeTag: pair.$2));
-        } else {
-          stack.add((tag: tag, closeTag: null));
-        }
-      } else if (match.group(4) != null) {
-        output.write('<b>');
-        stack.add((tag: 'upup', closeTag: '</b>'));
       } else {
-        final tag = match.group(5)!.toLowerCase();
-        if (tag == 'quote') {
-          output.write('<blockquote>');
-          stack.add((tag: 'quote', closeTag: '</blockquote>'));
-        } else {
-          output.write('<$tag>');
-          stack.add((tag: tag, closeTag: '</$tag>'));
+        final pair = _openFormatTag(tag, suffix);
+        if (pair == null) continue;
+        output.write(input.substring(cursor, match.start));
+        if (pair.openTag != null) {
+          output.write(pair.openTag);
         }
+        stack.add((tag: tag, closeTag: pair.closeTag));
       }
 
       cursor = match.end;
-    }
+    } while (iter.moveNext());
 
+    if (cursor == 0) return input;
     output.write(input.substring(cursor));
     for (var i = stack.length - 1; i >= 0; i--) {
       final closeTag = stack[i].closeTag;
@@ -1401,35 +1404,66 @@ class _ContentParser implements Parser {
     return output.toString();
   }
 
-  static (String, String)? _openFormatTagWithArg(String tag, String rawArg) {
+  static ({String? openTag, String? closeTag})? _openFormatTag(
+    String tag,
+    String? suffix,
+  ) {
+    if (tag == 'upup') return _simpleFormatTags['upup'];
+    final simple = _simpleFormatTags[tag];
+    if (simple != null) return suffix == null ? simple : null;
+
+    if (suffix == null || !suffix.startsWith('=') || suffix.length == 1) {
+      return null;
+    }
+    final rawArg = suffix.substring(1);
     switch (tag) {
       case 'color':
         final openTag = _colorOpenTag(rawArg);
-        return openTag == null ? null : (openTag, '</span>');
+        return openTag == null
+            ? _droppedFormatTag
+            : (openTag: openTag, closeTag: '</span>');
       case 'align':
         final align = rawArg.trim().toLowerCase();
-        if (!_supportedAligns.contains(align)) return null;
-        return ("<div style='text-align:$align;'>", '</div>');
+        if (!_supportedAligns.contains(align)) return _droppedFormatTag;
+        return (
+          openTag: "<div style='text-align:$align;'>",
+          closeTag: '</div>',
+        );
       case 'size':
         final cssValue = _normalizeFontSize(rawArg.trim().toLowerCase());
-        if (cssValue == null) return null;
-        return ("<span style='font-size:$cssValue;'>", '</span>');
+        if (cssValue == null) return _droppedFormatTag;
+        return (
+          openTag: "<span style='font-size:$cssValue;'>",
+          closeTag: '</span>',
+        );
       case 'font':
         final family = _resolveFontFamily(rawArg);
-        return ("<span style='font-family:$family;'>", '</span>');
+        return (
+          openTag: "<span style='font-family:$family;'>",
+          closeTag: '</span>',
+        );
       default:
         return null;
     }
   }
 
   static String? _colorOpenTag(String rawArg) {
-    final raw = rawArg.trim().toLowerCase();
-    if (raw.startsWith('bg') && _backgroundColors.contains(raw.substring(2))) {
-      return "<span style='background-color:${raw.substring(2)};color:white;'>";
+    final value = rawArg.trim();
+    if (value.isEmpty) return null;
+    if (_namedColorRegex.hasMatch(value)) {
+      final lower = value.toLowerCase();
+      if (lower.startsWith('bg')) {
+        final bg = lower.substring(2);
+        if (_backgroundColors.contains(bg)) {
+          return "<span style='background-color:$bg;color:white;'>";
+        }
+      }
+      return "<span style='color:$lower;'>";
     }
-    final colorValue = _normalizeColorValue(rawArg);
-    if (colorValue == null) return null;
-    return "<span style='color:$colorValue;'>";
+    if (_hexColorRegex.hasMatch(value) || _rgbColorRegex.hasMatch(value)) {
+      return "<span style='color:$value;'>";
+    }
+    return null;
   }
 
   static const _supportedAligns = {'left', 'center', 'right', 'justify'};
@@ -1511,15 +1545,6 @@ class _ContentParser implements Parser {
     return output.toString();
   }
 
-  static String? _normalizeColorValue(String raw) {
-    final value = raw.trim();
-    if (value.isEmpty) return null;
-    if (_namedColorRegex.hasMatch(value)) return value.toLowerCase();
-    if (_hexColorRegex.hasMatch(value)) return value;
-    if (_rgbColorRegex.hasMatch(value)) return value;
-    return null;
-  }
-
   static String? _normalizeFontSize(String raw) {
     if (raw.isEmpty) return null;
     if (raw.endsWith('%')) {
@@ -1574,10 +1599,6 @@ abstract final class _DiceParser {
     caseSensitive: false,
   );
   static final _diceCheckRegex = RegExp(r'\[dice\]', caseSensitive: false);
-  static final _collapseTagRegex = RegExp(
-    '\\[collapse(?:=$_collapseTitle)?\\]|\\[/collapse\\]',
-    caseSensitive: false,
-  );
   static final _codeBlockRegex = RegExp(
     r'\[code(?:=[^\]]*)?\][\s\S]*?\[/code\]',
     caseSensitive: false,
@@ -1617,7 +1638,7 @@ abstract final class _DiceParser {
     String input,
     String Function(String, String, String) replace,
   ) {
-    final matches = _collapseTagRegex.allMatches(input);
+    final matches = _collapseTokenRegex.allMatches(input);
     if (matches.isEmpty) return input;
 
     final outerBuffer = StringBuffer();
