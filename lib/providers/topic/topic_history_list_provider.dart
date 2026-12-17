@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:intl/intl.dart';
 
 import 'package:flutter_nga/data/entity/topic_history.dart';
@@ -55,11 +56,26 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
   final _limit = 20;
   final _formatter = DateFormat('yyyy-MM-dd');
   final _pending = <int, _PendingHistoryDeletion>{};
+  int _inFlightMutations = 0;
+
+  /// 有待删记录或在途写操作时保活，全部结算后自动放行 `autoDispose`。
+  KeepAliveLink? _mutationKeepAlive;
 
   bool get hasPendingDeletion => _pending.isNotEmpty;
 
   @override
   TopicHistoryListState build() => TopicHistoryListState.initial();
+
+  void _syncKeepAlive() {
+    if (_pending.isNotEmpty || _inFlightMutations > 0) {
+      if (_mutationKeepAlive == null && ref.mounted) {
+        _mutationKeepAlive = ref.keepAlive();
+      }
+    } else {
+      _mutationKeepAlive?.close();
+      _mutationKeepAlive = null;
+    }
+  }
 
   int get _offset => state.page * 20;
 
@@ -81,9 +97,11 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
 
   Future<TopicHistoryListState> refresh() async {
     await commitAllDeletions();
+    if (!ref.mounted) return TopicHistoryListState.initial();
     List<TopicHistory> histories = await ref
         .read(topicRepositoryProvider)
         .getTopicHistories(_limit, 0);
+    if (!ref.mounted) return TopicHistoryListState.initial();
     final map = <String, List<TopicHistory>>{};
     _appendHistories(map, histories);
     state = TopicHistoryListState(
@@ -98,6 +116,7 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
     List<TopicHistory> histories = await ref
         .read(topicRepositoryProvider)
         .getTopicHistories(_limit, _offset);
+    if (!ref.mounted) return TopicHistoryListState.initial();
     if (histories.isEmpty) {
       state = state.copyWith(page: state.page + 1, enablePullUp: false);
       return state;
@@ -140,42 +159,67 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
         map[entry.key] = entry.value;
       }
     }
+    _syncKeepAlive();
     state = state.copyWith(dateTopicHistoryMap: map);
   }
 
   /// 撤销单条历史删除，按原日期组与位置插回。
   void undoDeletion(int id) {
     final pending = _pending.remove(id);
+    _syncKeepAlive();
     if (pending == null) return;
     _restore(pending);
   }
 
   /// 提交单条历史删除到本地数据库；失败时插回列表并抛出错误。
-  Future<void> commitDeletion(int id) async {
+  Future<void> commitDeletion(int id) =>
+      _deletePending(id, reloadReadIds: true);
+
+  Future<bool> _deletePending(int id, {required bool reloadReadIds}) async {
     final pending = _pending.remove(id);
-    if (pending == null) return;
+    if (pending == null) return false;
+    _inFlightMutations++;
+    _syncKeepAlive();
     try {
       await ref.read(topicRepositoryProvider).deleteTopicHistoryById(id);
-      if (ref.mounted) {
+      if (reloadReadIds && ref.mounted) {
         ref.read(readTopicIdsProvider.notifier).reload();
       }
+      return true;
     } catch (_) {
       if (ref.mounted) _restore(pending);
       rethrow;
+    } finally {
+      _inFlightMutations--;
+      _syncKeepAlive();
     }
   }
 
-  /// 离开页面时立即提交全部待删历史。
+  /// 离开页面时立即提交全部待删历史，全部落库后仅触发一次已读集合刷新。
   Future<Object?> commitAllDeletions() async {
+    if (_pending.isEmpty) return null;
     Object? firstError;
-    for (final id in [..._pending.keys]) {
-      try {
-        await commitDeletion(id);
-      } catch (err) {
-        firstError ??= err;
+    var deletedAny = false;
+    _inFlightMutations++;
+    _syncKeepAlive();
+    try {
+      for (final id in [..._pending.keys]) {
+        try {
+          if (await _deletePending(id, reloadReadIds: false)) {
+            deletedAny = true;
+          }
+        } catch (err) {
+          firstError ??= err;
+        }
       }
+      if (deletedAny && ref.mounted) {
+        ref.read(readTopicIdsProvider.notifier).reload();
+      }
+      return firstError;
+    } finally {
+      _inFlightMutations--;
+      _syncKeepAlive();
     }
-    return firstError;
   }
 
   void _restore(_PendingHistoryDeletion pending) {
@@ -193,16 +237,27 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
 
   Future<int> clean() async {
     _pending.clear();
-    final count = await ref
-        .read(topicRepositoryProvider)
-        .deleteAllTopicHistory();
-    state = TopicHistoryListState.initial();
-    ref.read(readTopicIdsProvider.notifier).reload();
-    return count;
+    _inFlightMutations++;
+    _syncKeepAlive();
+    try {
+      final count = await ref
+          .read(topicRepositoryProvider)
+          .deleteAllTopicHistory();
+      if (ref.mounted) {
+        state = TopicHistoryListState.initial();
+        ref.read(readTopicIdsProvider.notifier).reload();
+      }
+      return count;
+    } finally {
+      _inFlightMutations--;
+      _syncKeepAlive();
+    }
   }
 }
 
+/// 离开页面即释放，避免切走 Tab 后整张历史列表常驻内存。
 final topicHistoryListProvider =
-    NotifierProvider<TopicHistoryListNotifier, TopicHistoryListState>(
-      TopicHistoryListNotifier.new,
-    );
+    NotifierProvider.autoDispose<
+      TopicHistoryListNotifier,
+      TopicHistoryListState
+    >(TopicHistoryListNotifier.new);

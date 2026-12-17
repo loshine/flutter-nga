@@ -19,15 +19,22 @@ import 'package:flutter_nga/utils/route.dart';
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _PendingTopicSinglePageNotifier extends TopicSinglePageNotifier {
-  _PendingTopicSinglePageNotifier(super.key, this.completer, this.started);
+  _PendingTopicSinglePageNotifier(
+    super.key,
+    this.completer,
+    this.started, {
+    this.onRefresh,
+  });
 
   final Completer<TopicSinglePageState> completer;
   final Completer<void> started;
+  final VoidCallback? onRefresh;
   int refreshCount = 0;
 
   @override
   Future<TopicSinglePageState> refresh() async {
     refreshCount++;
+    onRefresh?.call();
     if (!started.isCompleted) started.complete();
     return state = await completer.future;
   }
@@ -36,6 +43,7 @@ class _PendingTopicSinglePageNotifier extends TopicSinglePageNotifier {
 class _TopicRequestHarness {
   final requests = <TopicSinglePageKey, Completer<TopicSinglePageState>>{};
   final refreshStarts = <TopicSinglePageKey, Completer<void>>{};
+  final refreshCounts = <TopicSinglePageKey, int>{};
 
   TopicSinglePageNotifier createNotifier(TopicSinglePageKey key) {
     final completer = requests.putIfAbsent(
@@ -43,7 +51,18 @@ class _TopicRequestHarness {
       () => Completer<TopicSinglePageState>(),
     );
     final started = refreshStarts.putIfAbsent(key, Completer<void>.new);
-    return _PendingTopicSinglePageNotifier(key, completer, started);
+    return _PendingTopicSinglePageNotifier(
+      key,
+      completer,
+      started,
+      onRefresh: () => refreshCounts[key] = (refreshCounts[key] ?? 0) + 1,
+    );
+  }
+
+  /// 清理已释放页的旧 completer，便于重进同一帖子时捕获新一次请求。
+  void reset(TopicSinglePageKey key) {
+    requests.remove(key);
+    refreshStarts.remove(key);
   }
 
   Future<void> waitForRefreshStart(
@@ -181,16 +200,13 @@ void main() {
   });
 
   testWidgets(
-    'reopening cached replies restores pagination without a request',
+    'exiting topic disposes cached pages so reopening fetches fresh pagination, while in-topic paging keeps cache',
     (tester) async {
       final harness = _TopicRequestHarness();
-      final container = ProviderContainer(
-        overrides: [
-          topicSinglePageProvider.overrideWith2(harness.createNotifier),
-        ],
-      );
+      final container = harness.createContainer();
       addTearDown(container.dispose);
-      const requestKey = (tid: 2, page: 1, authorid: 3);
+      const page1Key = (tid: 2, page: 1, authorid: 3);
+      const page2Key = (tid: 2, page: 2, authorid: 3);
       const detail = TopicDetailPage(2, 10, authorid: 3);
       final detailProvider = topicDetailProvider((tid: 2, authorid: 3));
 
@@ -201,36 +217,59 @@ void main() {
         ),
       );
 
+      // 首次进入加载第 1 页（共 82 页）
       await show(detail);
-      await harness.waitForRefreshStart(tester, requestKey);
-      harness.requests[requestKey]!.complete(
-        TopicSinglePageState(
-          maxPage: 1038,
-          maxFloor: 20760,
-          topic: const Topic(tid: 2, subject: '长帖标题'),
-          replyList: [
-            Reply.fromJson({'tid': 2, 'pid': 0, 'lou': 0, 'postdate': '12:00'}),
-          ],
+      await harness.waitForRefreshStart(tester, page1Key);
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
+        _cachedPageState(maxPage: 82, maxFloor: 1640, subject: '长帖标题'),
+      );
+      expect(find.text('1/82'), findsOneWidget);
+
+      // 同一帖子内翻到第 2 页再切回第 1 页：复用会话内缓存，不重复请求第 1 页
+      await tester.tap(find.byTooltip('下一页'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await harness.waitForRefreshStart(tester, page2Key);
+      await harness.completeAndSettle(
+        tester,
+        page2Key,
+        _cachedPageState(
+          maxPage: 82,
+          maxFloor: 1640,
+          subject: '长帖标题',
+          pid: 2,
+          lou: 20,
         ),
       );
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.text('1/1038'), findsOneWidget);
+      expect(find.text('2/82'), findsOneWidget);
 
+      await tester.tap(find.byTooltip('上一页'));
+      await tester.pumpAndSettle();
+      expect(find.text('1/82'), findsOneWidget);
+      expect(harness.refreshCounts[page1Key], 1);
+      expect(harness.refreshCounts[page2Key], 1);
+
+      // 退出帖子后，detail 与单页缓存均 autoDispose 释放
       await show(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      expect(container.read(detailProvider).maxPage, 1);
+      expect(container.read(detailProvider.exists), isFalse);
+      expect(container.read(topicSinglePageProvider(page1Key).exists), isFalse);
+      expect(container.read(topicSinglePageProvider(page2Key).exists), isFalse);
 
+      // 再次进入同一帖子时重新请求，拿到最新的 83 页
+      harness.reset(page1Key);
       await show(detail);
-      await tester.pumpAndSettle();
+      await harness.waitForRefreshStart(tester, page1Key);
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
+        _cachedPageState(maxPage: 83, maxFloor: 1650, subject: '长帖标题'),
+      );
 
-      expect(find.text('1/1038'), findsOneWidget);
-      expect(find.text('长帖标题'), findsOneWidget);
-      expect(container.read(detailProvider).maxFloor, 20760);
-      final cachedNotifier = container.read(
-        topicSinglePageProvider(requestKey).notifier,
-      ) as _PendingTopicSinglePageNotifier;
-      expect(cachedNotifier.refreshCount, 1);
+      expect(harness.refreshCounts[page1Key], 2);
+      expect(find.text('1/83'), findsOneWidget);
+      expect(container.read(detailProvider).maxFloor, 1650);
     },
   );
 
@@ -406,7 +445,7 @@ void main() {
   );
 
   testWidgets(
-    'reopening cached pages restores higher maxPage when navigating to later cached page',
+    'navigating to a cached page with higher maxPage restores updated pagination',
     (tester) async {
       final harness = _TopicRequestHarness();
       final container = harness.createContainer();
@@ -414,6 +453,11 @@ void main() {
 
       const page1Key = (tid: 2, page: 1, authorid: 99);
       const page2Key = (tid: 2, page: 2, authorid: 99);
+      final page2Sub = container.listen(
+        topicSinglePageProvider(page2Key),
+        (_, _) {},
+      );
+      addTearDown(page2Sub.close);
       container.read(topicSinglePageProvider(page1Key).notifier).state =
           _cachedPageState(maxPage: 2, maxFloor: 40);
       container.read(topicSinglePageProvider(page2Key).notifier).state =
@@ -483,7 +527,7 @@ void main() {
   );
 
   testWidgets(
-    'overflow response clamps cached page 1 maxPage so reopening stays at 1/1',
+    'overflow response clamps cached page 1 maxPage and exiting disposes cached pages',
     (tester) async {
       final harness = _TopicRequestHarness();
       final container = harness.createContainer();
@@ -519,13 +563,13 @@ void main() {
         ),
       );
       expect(find.text('1/1'), findsOneWidget);
+      expect(container.read(topicSinglePageProvider(page1Key)).maxPage, 1);
 
-      // 退出并重进，应继续保持收敛后的 1/1
+      // 退出页面后缓存随之释放
       await show(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      await show(const TopicDetailPage(2, 10, subject: '原帖标题', authorid: 99));
-      await tester.pumpAndSettle();
-      expect(find.text('1/1'), findsOneWidget);
+      expect(container.read(topicSinglePageProvider(page1Key).exists), isFalse);
+      expect(container.read(topicSinglePageProvider(page2Key).exists), isFalse);
     },
   );
 
@@ -950,6 +994,11 @@ void main() {
       final container = harness.createContainer();
       addTearDown(container.dispose);
 
+      final page2Sub = container.listen(
+        topicSinglePageProvider(page2Key),
+        (_, _) {},
+      );
+      addTearDown(page2Sub.close);
       container.read(topicSinglePageProvider(page1Key).notifier).state =
           _cachedPageState(maxPage: 2, maxFloor: 25, pid: 10, content: '第一页');
       container.read(topicSinglePageProvider(page2Key).notifier).state =
@@ -1141,6 +1190,11 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      final page2Sub = container.listen(
+        topicSinglePageProvider(page2Key),
+        (_, _) {},
+      );
+      addTearDown(page2Sub.close);
       container.read(topicSinglePageProvider(page1Key).notifier).state =
           _cachedPageState(maxPage: 2, maxFloor: 25, pid: 10, content: '第一页');
       container.read(topicSinglePageProvider(page2Key).notifier).state =

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
@@ -55,10 +56,24 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
   /// 刷新结果会把条目带回来，之后删除成功也不会再移除。
   final _inFlight = <Future<void>>{};
 
+  /// 有待删条目或在途删除请求时保活，全部结算后自动放行 `autoDispose`。
+  KeepAliveLink? _mutationKeepAlive;
+
   @override
   FavouriteTopicListState build() => FavouriteTopicListState.initial();
 
   bool get hasPendingDeletion => _pending.isNotEmpty;
+
+  void _syncKeepAlive() {
+    if (_pending.isNotEmpty || _inFlight.isNotEmpty) {
+      if (_mutationKeepAlive == null && ref.mounted) {
+        _mutationKeepAlive = ref.keepAlive();
+      }
+    } else {
+      _mutationKeepAlive?.close();
+      _mutationKeepAlive = null;
+    }
+  }
 
   /// 先从本地列表移除，等待 [commitDeletion] 或 [undoDeletion]。
   void removeLocally(Topic topic) {
@@ -67,12 +82,14 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
     final index = state.list.indexWhere((t) => t.tid == tid);
     if (index < 0) return;
     _pending[tid] = (topic: topic, index: index);
+    _syncKeepAlive();
     state = state.copyWith(list: [...state.list]..removeAt(index));
   }
 
   /// 撤销删除：按原位置插回。
   void undoDeletion(int tid) {
     final pending = _pending.remove(tid);
+    _syncKeepAlive();
     if (pending != null) _restore(pending);
   }
 
@@ -86,6 +103,7 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
         .deleteFavouriteTopic(tid, pending.topic.page);
     final tracked = request.then<void>((_) {}, onError: (_) {});
     _inFlight.add(tracked);
+    _syncKeepAlive();
     try {
       return await request;
     } catch (err) {
@@ -93,12 +111,14 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
       rethrow;
     } finally {
       _inFlight.remove(tracked);
+      _syncKeepAlive();
     }
   }
 
   /// 提交全部待删条目，并等待已在进行中的删除请求结束；
   /// 返回本次提交的第一个错误（全部成功为 null）。
   Future<Object?> commitAllDeletions() async {
+    if (_pending.isEmpty && _inFlight.isEmpty) return null;
     Object? firstError;
     for (final tid in [..._pending.keys]) {
       try {
@@ -127,6 +147,7 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
   /// 详情页已成功取消收藏时直接从本地列表移除（不再进入待撤销队列）。
   void removeConfirmedByTid(int tid) {
     _pending.remove(tid);
+    _syncKeepAlive();
     final index = state.list.indexWhere((t) => t.tid == tid);
     if (index < 0) return;
     state = state.copyWith(list: [...state.list]..removeAt(index));
@@ -201,7 +222,9 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
   }
 }
 
+/// 离开页面即释放，避免常驻内存或在切换账号后残留旧账号的收藏列表。
 final favouriteTopicListProvider =
-    NotifierProvider<FavouriteTopicListNotifier, FavouriteTopicListState>(
-      FavouriteTopicListNotifier.new,
-    );
+    NotifierProvider.autoDispose<
+      FavouriteTopicListNotifier,
+      FavouriteTopicListState
+    >(FavouriteTopicListNotifier.new);

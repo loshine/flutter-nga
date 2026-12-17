@@ -290,6 +290,15 @@ void main() {
       addTearDown(container.dispose);
 
       const key = (tid: 42, page: 1, authorid: null);
+      final pageSub = container.listen(topicSinglePageProvider(key), (_, _) {});
+      final editSub = container.listen(
+        topicReplyEditedTickProvider(42),
+        (_, _) {},
+      );
+      addTearDown(() {
+        pageSub.close();
+        editSub.close();
+      });
       final notifier = container.read(topicSinglePageProvider(key).notifier);
 
       // 编辑前发出的旧请求尚未返回
@@ -382,4 +391,59 @@ void main() {
       );
     },
   );
+
+  test('topicSinglePageProvider and topicReplyEditedTickProvider auto-dispose after last listener closes and ignore late responses', () async {
+    final pending = Completer<TopicDetailData>();
+    final repo = _FakeDetailRaceRepository(() => pending.future);
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+
+    const pageKey = (tid: 77, page: 1, authorid: null);
+    final pageSub = container.listen(
+      topicSinglePageProvider(pageKey),
+      (_, _) {},
+    );
+    final editSub = container.listen(
+      topicReplyEditedTickProvider(77),
+      (_, _) {},
+    );
+
+    container.read(topicReplyEditedTickProvider(77).notifier).notifyPublished();
+    expect(container.read(topicReplyEditedTickProvider(77)), 1);
+
+    final future = container
+        .read(topicSinglePageProvider(pageKey).notifier)
+        .refresh();
+
+    pageSub.close();
+    editSub.close();
+    await container.pump();
+
+    expect(container.read(topicSinglePageProvider(pageKey).exists), isFalse);
+    expect(container.read(topicReplyEditedTickProvider(77).exists), isFalse);
+
+    // 迟到响应安全完成，不抛 UnmountedRefException
+    pending.complete(_buildSingleReplyDetail(77, '迟到正文'));
+    await future;
+    expect(container.read(topicSinglePageProvider(pageKey).exists), isFalse);
+  });
+
+  test('cancelling favourite does not instantiate favouriteTopicListProvider when unmounted', () async {
+    final repository = _FakeFavouriteRepository();
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+
+    final favouriteProvider = topicFavouriteProvider(88);
+    final favSub = container.listen(favouriteProvider, (_, _) {});
+    addTearDown(favSub.close);
+
+    final notifier = container.read(favouriteProvider.notifier);
+    notifier.markKnownFavourited();
+    await notifier.toggleFavourite();
+    expect(container.read(favouriteTopicListProvider.exists), isFalse);
+  });
 }

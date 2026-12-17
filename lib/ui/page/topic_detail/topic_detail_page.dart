@@ -395,7 +395,23 @@ class _TopicDetailBody extends HookConsumerWidget {
     );
 
     // Only mount TopicSinglePage for pages the user has actually opened.
-    final visitedPages = useState(<int>{initialIndex});
+    final visitedPages = useValueNotifier<Set<int>>(
+      {initialIndex},
+      [providerKey],
+    );
+    useValueListenable(visitedPages);
+
+    useEffect(() {
+      void retainVisited() {
+        for (final pageIndex in visitedPages.value) {
+          notifier.retainPage(pageIndex + 1);
+        }
+      }
+
+      retainVisited();
+      visitedPages.addListener(retainVisited);
+      return () => visitedPages.removeListener(retainVisited);
+    }, [providerKey, visitedPages]);
 
     usePostFrameEffect(() {
       if (pendingInitialPage == null) return;

@@ -97,7 +97,7 @@ class SearchOptionsNotifier extends Notifier<SearchOptionsState> {
   }
 }
 
-final searchOptionsProvider =
-    NotifierProvider.family<SearchOptionsNotifier, SearchOptionsState, int?>(
+final searchOptionsProvider = NotifierProvider.autoDispose
+    .family<SearchOptionsNotifier, SearchOptionsState, int?>(
       SearchOptionsNotifier.new,
     );
