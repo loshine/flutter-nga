@@ -25,6 +25,7 @@ abstract final class PrefsKeys {
   static const uiTopicCardMetaLayout = 'ui_topicCardMetaLayout';
   static const uiSwipePageTurnEnabled = 'ui_swipePageTurnEnabled';
   static const uiReplyBottomActionsEnabled = 'ui_replyBottomActionsEnabled';
+  static const uiReplyOpenMode = 'ui_replyOpenMode';
   static const uiTimeDisplayMode = 'ui_timeDisplayMode';
   static const uiTimeDisplayPattern = 'ui_timeDisplayPattern';
   static const uiTimeShowCurrentYear = 'ui_timeShowCurrentYear';
@@ -49,6 +50,7 @@ abstract final class PrefsKeys {
     uiTopicCardMetaLayout,
     uiSwipePageTurnEnabled,
     uiReplyBottomActionsEnabled,
+    uiReplyOpenMode,
     uiTimeDisplayMode,
     uiTimeDisplayPattern,
     uiTimeShowCurrentYear,

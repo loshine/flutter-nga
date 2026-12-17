@@ -51,12 +51,13 @@ class UserRepliesNotifier extends Notifier<UserRepliesState> {
     final data = await ref
         .read(topicRepositoryProvider)
         .getUserReplies(authorid, page);
+    final pageItems = data.topicList.values.toList()
+      ..sort(
+        (a, b) => _replySortTimestamp(b).compareTo(_replySortTimestamp(a)),
+      );
     final items = append
-        ? [
-            ...(ref.mounted ? state.list : const <Topic>[]),
-            ...data.topicList.values,
-          ]
-        : data.topicList.values.toList();
+        ? [...(ref.mounted ? state.list : const <Topic>[]), ...pageItems]
+        : pageItems;
     final next = UserRepliesState(
       size: data.rRows,
       page: page,
@@ -65,6 +66,14 @@ class UserRepliesNotifier extends Notifier<UserRepliesState> {
     );
     if (ref.mounted) state = next;
     return next;
+  }
+
+  /// 对齐官方网页 `commonui.fastPostLoader`：按回复时间（缺失时回退主题时间）倒序。
+  static int _replySortTimestamp(Topic topic) {
+    return topic.reply?.postDateTimestamp ??
+        topic.postDate ??
+        topic.lastPost ??
+        0;
   }
 }
 

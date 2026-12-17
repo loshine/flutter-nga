@@ -48,6 +48,7 @@ class NgaContentParser {
     int? tid,
     int? pid,
     int? postDateTimestamp,
+    bool noImg = false,
   }) {
     if (authorId != null && tid != null && pid != null) {
       _DiceParser.parseSections(
@@ -66,7 +67,7 @@ class NgaContentParser {
       _albumParser,
       _tableParser,
       _headlineParser,
-      _ContentParser(postDateTimestamp: postDateTimestamp),
+      _ContentParser(postDateTimestamp: postDateTimestamp, noImg: noImg),
       _emoticonParser,
       _dictionaryParser,
       _fallbackParser,
@@ -120,6 +121,7 @@ class NgaContentParser {
     int? pid,
     int? postDateTimestamp,
     Map<int, String>? quoteBodyByPid,
+    bool noImg = false,
   }) {
     if (content == null || content.isEmpty) return '';
 
@@ -133,9 +135,10 @@ class NgaContentParser {
       });
       quoteSuffix = '__q${quoteBodyByPid.length}_$digest';
     }
+    final noImgSuffix = noImg ? '__noimg' : '';
     final cacheKey = authorId != null
-        ? '__dice_${authorId}_${tid}_${pid}_$postDateTimestamp${quoteSuffix}__$content'
-        : '__postdate_$postDateTimestamp${quoteSuffix}__$content';
+        ? '__dice_${authorId}_${tid}_${pid}_$postDateTimestamp$quoteSuffix${noImgSuffix}__$content'
+        : '__postdate_$postDateTimestamp$quoteSuffix${noImgSuffix}__$content';
     if (_parseCache.containsKey(cacheKey)) {
       return _parseCache[cacheKey]!;
     }
@@ -154,6 +157,7 @@ class NgaContentParser {
       tid: tid,
       pid: pid,
       postDateTimestamp: postDateTimestamp,
+      noImg: noImg,
     );
     final parseContent = quote == null
         ? sections.single
@@ -869,8 +873,9 @@ class _CommentParser implements Parser {
 class _ContentParser implements Parser {
   static const _ngaAttachmentBase = ngaAttachmentBase;
   final int? postDateTimestamp;
+  final bool noImg;
 
-  _ContentParser({this.postDateTimestamp});
+  _ContentParser({this.postDateTimestamp, this.noImg = false});
 
   // 简单替换（不需要捕获组的标签）。与网页版一致，标签名不区分大小写。
   static const _simpleTagReplacements = {
@@ -1275,9 +1280,13 @@ class _ContentParser implements Parser {
     return '$_ngaAttachmentBase/$value';
   }
 
-  static String _buildMediaElement(String mediaUrl) {
+  String _buildMediaElement(String mediaUrl) {
     if (mediaUrl.isEmpty) return '';
     final escaped = _escapeHtmlAttribute(mediaUrl);
+    if (noImg) {
+      final label = _isVideoUrl(mediaUrl) ? '[视频]' : '[图片]';
+      return "<a href='$escaped'>$label</a>";
+    }
     if (_isVideoUrl(mediaUrl)) {
       return "<video controls src='$escaped'></video>";
     }

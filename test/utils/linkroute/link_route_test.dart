@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/linkroute/link_route.dart';
 
@@ -55,13 +56,81 @@ void main() {
         ),
         const ReplyLinkTarget(pid: 556677, tid: 100),
       );
-      // 同时含 tid 与 pid 且未指定 searchpost=1 时进入帖子
+      // 同时含 tid 与 pid 且未指定 searchpost=1 时进入帖子并定位到该回复
+      final tidAndPid = NgaLinkParser.parse(
+        'https://bbs.nga.cn/read.php?tid=100&pid=556677',
+        allowRelative: false,
+      );
+      expect(tidAndPid, const TopicLinkTarget(tid: 100, pid: 556677));
+      expect(
+        (tidAndPid as TopicLinkTarget).toRouteLocation(),
+        '/topic_detail?tid=100&pid=556677',
+      );
+      // 只看某人视图下不透传 pid 定位
       expect(
         NgaLinkParser.parse(
-          'https://bbs.nga.cn/read.php?tid=100&pid=556677',
+          'https://bbs.nga.cn/read.php?tid=100&pid=556677&authorid=42',
           allowRelative: false,
         ),
-        const TopicLinkTarget(tid: 100),
+        const TopicLinkTarget(tid: 100, authorid: 42),
+      );
+    });
+
+    test('支持官方 to=1 回复定位链接（read.php?pid=...&to=1）', () {
+      final pidOnly = NgaLinkParser.parse(
+        'https://bbs.nga.cn/read.php?pid=556677&to=1',
+        allowRelative: false,
+      );
+      expect(pidOnly, const TopicLinkTarget(pid: 556677));
+      expect(
+        (pidOnly as TopicLinkTarget).toRouteLocation(),
+        '/topic_detail?pid=556677',
+      );
+
+      final withTid = NgaLinkParser.parse(
+        'read.php?tid=100&pid=556677&to=1',
+        allowRelative: true,
+      );
+      expect(withTid, const TopicLinkTarget(tid: 100, pid: 556677));
+      expect(
+        (withTid as TopicLinkTarget).toRouteLocation(),
+        '/topic_detail?tid=100&pid=556677',
+      );
+    });
+
+    test('单条回复模式下 read.php?tid=...&pid=... 启用 onlyPost，to=1 与指定页码仍定位原帖', () {
+      final tidAndPid = NgaLinkParser.parse(
+        'https://bbs.nga.cn/read.php?tid=100&pid=556677',
+        allowRelative: false,
+        replyOpenMode: ReplyOpenMode.singleReply,
+      );
+      expect(
+        tidAndPid,
+        const TopicLinkTarget(tid: 100, pid: 556677, onlyPost: true),
+      );
+      expect(
+        (tidAndPid as TopicLinkTarget).toRouteLocation(),
+        '/topic_detail?tid=100&pid=556677&onlyPost=1',
+      );
+
+      // 显式 to=1 仍直接定位原帖
+      expect(
+        NgaLinkParser.parse(
+          'https://bbs.nga.cn/read.php?tid=100&pid=556677&to=1',
+          allowRelative: false,
+          replyOpenMode: ReplyOpenMode.singleReply,
+        ),
+        const TopicLinkTarget(tid: 100, pid: 556677, onlyPost: false),
+      );
+
+      // 显式指定页码时保持打开对应页
+      expect(
+        NgaLinkParser.parse(
+          'https://bbs.nga.cn/read.php?tid=100&pid=556677&page=2',
+          allowRelative: false,
+          replyOpenMode: ReplyOpenMode.singleReply,
+        ),
+        const TopicLinkTarget(tid: 100, page: 2, pid: 556677, onlyPost: false),
       );
     });
 

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:easy_refresh/easy_refresh.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,12 +13,15 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/hot_replies_section.dart';
+import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 
 class TopicSinglePage extends HookConsumerWidget {
@@ -25,6 +30,8 @@ class TopicSinglePage extends HookConsumerWidget {
     required this.tid,
     required this.page,
     this.authorid,
+    this.targetPid,
+    this.onTargetPidHandled,
     this.onJumpToFloor,
     this.onJumpToPage,
   });
@@ -32,6 +39,12 @@ class TopicSinglePage extends HookConsumerWidget {
   final int tid;
   final int page;
   final int? authorid;
+
+  /// 页面加载完成后需要滚动并高亮定位的楼层 pid。
+  final int? targetPid;
+
+  /// 目标楼层定位触发完成后的回调，用于清除一次性定位状态。
+  final VoidCallback? onTargetPidHandled;
 
   /// 跳转原楼层回调，参数为楼层号（lou）
   final ValueChanged<int>? onJumpToFloor;
@@ -42,9 +55,18 @@ class TopicSinglePage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
+    final scrollController = useScrollController();
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
     final cachedReplyList = useRef<List<Reply>?>(null);
+    final activeLocatePid = useState<int?>(null);
+    final isLocatingTarget = activeLocatePid.value != null;
+    final highlightedPid = useValueNotifier<int?>(null);
+    final floorContexts = useRef(<int, BuildContext>{});
+    final handledTargetPid = useRef<int?>(null);
+    final highlightTimer = useRef<Timer?>(null);
+    final recheckTimers = useRef<List<Timer>>([]);
+    final userScrolledSinceLocate = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
@@ -56,6 +78,160 @@ class TopicSinglePage extends HookConsumerWidget {
     final canPullUp =
         state.replyList.isNotEmpty && (isAtLastPage || onJumpToPage != null);
     final isApple = context.isAppleStyle;
+    final needsInitialLoad =
+        state.replyList.isEmpty || state.syncedEditVersion < currentEditVersion;
+    // 带 targetPid 的首屏不走 EasyRefresh 下拉头回弹，避免回弹动画打断楼层滚动定位。
+    final needsSilentInitialLoad = targetPid != null && needsInitialLoad;
+    final silentInitialLoadStarted = useRef(false);
+    final quoteBodyByPid = useMemoized(() => _quoteBodyCacheFor(state), [
+      state.replyList,
+      state.hotReplyList,
+    ]);
+    final metadataResolver = useMemoized(
+      () => ReplyMetadataResolver(
+        topic: state.topic,
+        users: state.userList,
+        groups: state.groupSet,
+        medals: state.medalSet,
+      ),
+      [state.topic, state.userList, state.groupSet, state.medalSet],
+    );
+
+    void cancelRecheckTimers() {
+      for (final timer in recheckTimers.value) {
+        timer.cancel();
+      }
+      recheckTimers.value.clear();
+    }
+
+    void startHighlight(int pid) {
+      highlightedPid.value = pid;
+      highlightTimer.value?.cancel();
+      highlightTimer.value = Timer(const Duration(milliseconds: 2200), () {
+        if (context.mounted) highlightedPid.value = null;
+      });
+    }
+
+    useEffect(() {
+      return () {
+        highlightTimer.value?.cancel();
+        highlightTimer.value = null;
+        cancelRecheckTimers();
+        floorContexts.value.clear();
+      };
+    }, const []);
+
+    useEffect(() {
+      if (targetPid == null) {
+        handledTargetPid.value = null;
+      }
+      return null;
+    }, [targetPid]);
+
+    usePostFrameEffect(() {
+      final pid = targetPid;
+      if (pid == null ||
+          state.replyList.isEmpty ||
+          handledTargetPid.value == pid) {
+        return;
+      }
+      final targetIndex = state.replyList.indexWhere((r) => r.pid == pid);
+      if (targetIndex < 0) {
+        handledTargetPid.value = pid;
+        activeLocatePid.value = null;
+        onTargetPidHandled?.call();
+        return;
+      }
+
+      if (activeLocatePid.value != pid) {
+        activeLocatePid.value = pid;
+        return;
+      }
+
+      final targetContext = floorContexts.value[pid];
+      if (targetContext == null || !targetContext.mounted) {
+        // 极端超长页（超出 100000px cacheExtent）按比例跳近后高亮目标楼层。
+        if (scrollController.hasClients) {
+          final maxExtent = scrollController.position.maxScrollExtent;
+          final ratio = state.replyList.length <= 1
+              ? 0.0
+              : targetIndex / (state.replyList.length - 1);
+          scrollController.jumpTo((maxExtent * ratio).clamp(0.0, maxExtent));
+        }
+        handledTargetPid.value = pid;
+        activeLocatePid.value = null;
+        startHighlight(pid);
+        onTargetPidHandled?.call();
+        return;
+      }
+
+      handledTargetPid.value = pid;
+      userScrolledSinceLocate.value = false;
+      startHighlight(pid);
+      cancelRecheckTimers();
+      onTargetPidHandled?.call();
+
+      void finishLocate() {
+        if (!context.mounted) return;
+        if (activeLocatePid.value == pid) {
+          activeLocatePid.value = null;
+        }
+      }
+
+      unawaited(
+        Scrollable.ensureVisible(
+          targetContext,
+          duration: Motion.resolveDuration(context, Motion.durationMedium2),
+          curve: Motion.emphasized,
+          alignment: 0.1,
+        ).whenComplete(() {
+          if (!context.mounted ||
+              userScrolledSinceLocate.value ||
+              activeLocatePid.value != pid) {
+            finishLocate();
+            return;
+          }
+          // 上方楼层的网络图片异步解码完成后可能撑高列表并把目标楼层顶出视口，
+          // 在短窗口内做两次轻量二次校准；一旦用户手动滚动则立刻取消。
+          const delays = [
+            Duration(milliseconds: 450),
+            Duration(milliseconds: 1100),
+          ];
+          for (var i = 0; i < delays.length; i++) {
+            final isLast = i == delays.length - 1;
+            recheckTimers.value.add(
+              Timer(delays[i], () {
+                if (!context.mounted ||
+                    userScrolledSinceLocate.value ||
+                    activeLocatePid.value != pid) {
+                  if (isLast) finishLocate();
+                  return;
+                }
+                final ctx = floorContexts.value[pid];
+                if (ctx == null || !ctx.mounted) {
+                  if (isLast) finishLocate();
+                  return;
+                }
+                final future = Scrollable.ensureVisible(
+                  ctx,
+                  duration: Motion.resolveDuration(
+                    context,
+                    Motion.durationShort4,
+                  ),
+                  curve: Curves.easeOut,
+                  alignment: 0.1,
+                );
+                if (isLast) {
+                  unawaited(future.whenComplete(finishLocate));
+                } else {
+                  unawaited(future);
+                }
+              }),
+            );
+          }
+        }),
+      );
+    }, [targetPid, state.replyList, activeLocatePid.value]);
 
     // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
     if (!identical(cachedReplyList.value, state.replyList)) {
@@ -127,6 +303,12 @@ class TopicSinglePage extends HookConsumerWidget {
       }
     }
 
+    usePostFrameEffect(() {
+      if (!needsSilentInitialLoad || silentInitialLoadStarted.value) return;
+      silentInitialLoadStarted.value = true;
+      unawaited(refreshPage());
+    }, [providerKey, needsSilentInitialLoad]);
+
     ref.listen<int>(topicReplyPublishedTickProvider(tid), (previous, next) {
       if (previous != null && next != previous) {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
@@ -147,43 +329,68 @@ class TopicSinglePage extends HookConsumerWidget {
       }
     });
 
-    return EasyRefresh(
-      controller: refreshController,
-      refreshOnStart:
-          state.replyList.isEmpty ||
-          state.syncedEditVersion < currentEditVersion,
-      // 关闭 infiniteOffset，避免滑到底部时自动翻页或循环刷新；仅在主动上拉松手时触发。
-      footer: isApple
-          ? const CupertinoFooter(infiniteOffset: null)
-          : ClassicFooter(
-              infiniteOffset: null,
-              dragText: isAtLastPage ? '上拉刷新当前页' : '上拉加载下一页',
-              armedText: isAtLastPage ? '松开刷新' : '松开加载下一页',
-              readyText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
-              processingText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
-              processedText: isAtLastPage ? '刷新完成' : '已跳转下一页',
-              failedText: '刷新失败',
-              noMoreText: '暂无新回复',
-              showMessage: false,
-            ),
-      onRefresh: handlePullDown,
-      onLoad: canPullUp ? handlePullUp : null,
-      child: ListStatusSwitcher(
-        status: loadStatus,
-        isEmpty: state.replyList.isEmpty,
-        emptyMessage: '暂无回复',
-        emptyIcon: Icons.article_outlined,
-        onRetry: refreshController.callRefreshImmediately,
-        child: ReadableListPadding(
-          builder: (context, padding) => ListView.builder(
-            padding: padding,
-            itemCount: state.replyList.length,
-            itemBuilder: (context, position) => _buildListItem(
-              context,
-              position,
-              state,
-              blockFilter,
-              replyWidgetCache.value,
+    if (needsSilentInitialLoad &&
+        state.replyList.isEmpty &&
+        !loadStatus.loaded &&
+        loadStatus.error == null) {
+      return const Center(child: AppActivityIndicator());
+    }
+
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (notification) {
+        if (notification.direction != ScrollDirection.idle) {
+          userScrolledSinceLocate.value = true;
+          cancelRecheckTimers();
+          if (activeLocatePid.value != null) {
+            activeLocatePid.value = null;
+          }
+        }
+        return false;
+      },
+      child: EasyRefresh(
+        controller: refreshController,
+        refreshOnStart: targetPid == null && needsInitialLoad,
+        // 关闭 infiniteOffset，避免滑到底部时自动翻页或循环刷新；仅在主动上拉松手时触发。
+        footer: isApple
+            ? const CupertinoFooter(infiniteOffset: null)
+            : ClassicFooter(
+                infiniteOffset: null,
+                dragText: isAtLastPage ? '上拉刷新当前页' : '上拉加载下一页',
+                armedText: isAtLastPage ? '松开刷新' : '松开加载下一页',
+                readyText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
+                processingText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
+                processedText: isAtLastPage ? '刷新完成' : '已跳转下一页',
+                failedText: '刷新失败',
+                noMoreText: '暂无新回复',
+                showMessage: false,
+              ),
+        onRefresh: handlePullDown,
+        onLoad: canPullUp ? handlePullUp : null,
+        child: ListStatusSwitcher(
+          status: loadStatus,
+          isEmpty: state.replyList.isEmpty,
+          emptyMessage: '暂无回复',
+          emptyIcon: Icons.article_outlined,
+          onRetry: refreshController.callRefreshImmediately,
+          child: ReadableListPadding(
+            builder: (context, padding) => ListView.builder(
+              controller: scrollController,
+              scrollCacheExtent: isLocatingTarget
+                  ? const ScrollCacheExtent.pixels(100000)
+                  : null,
+              padding: padding,
+              itemCount: state.replyList.length,
+              itemBuilder: (context, position) => _buildListItem(
+                context,
+                position,
+                state,
+                blockFilter,
+                quoteBodyByPid,
+                metadataResolver,
+                replyWidgetCache.value,
+                highlightedPid: highlightedPid,
+                floorContexts: floorContexts.value,
+              ),
             ),
           ),
         ),
@@ -196,10 +403,13 @@ class TopicSinglePage extends HookConsumerWidget {
     int position,
     TopicSinglePageState state,
     BlockFilter blockFilter,
-    Map<String, Widget> replyWidgetCache,
-  ) {
+    Map<int, String> quoteBodyByPid,
+    ReplyMetadataResolver resolver,
+    Map<String, Widget> replyWidgetCache, {
+    required ValueListenable<int?> highlightedPid,
+    required Map<int, BuildContext> floorContexts,
+  }) {
     final reply = state.replyList[position];
-    final quoteBodyByPid = _quoteBodyCacheFor(state);
     // 热点回复是精选区块，被屏蔽的直接移除而不是按屏蔽模式展示
     final hotReplies = position == 0 && page == 1
         ? state.hotReplyList
@@ -207,20 +417,25 @@ class TopicSinglePage extends HookConsumerWidget {
                 (hot) =>
                     blockFilter.replyMode(
                       hot,
-                      username: _findUser(state, hot.authorId)?.username,
+                      username: resolver.findUser(hot.authorId)?.username,
                     ) ==
                     null,
               )
               .toList()
         : const <Reply>[];
-    final replyWidget = _buildReplyWidget(
-      context,
-      position,
-      reply,
-      state,
-      blockFilter,
-      quoteBodyByPid,
-      replyWidgetCache,
+    final replyWidget = _TopicFloorSlot(
+      pid: reply.pid,
+      highlightedPid: highlightedPid,
+      floorContexts: floorContexts,
+      child: _buildReplyWidget(
+        position,
+        reply,
+        state,
+        blockFilter,
+        quoteBodyByPid,
+        resolver,
+        replyWidgetCache,
+      ),
     );
     if (hotReplies.isEmpty) {
       return replyWidget;
@@ -248,15 +463,15 @@ class TopicSinglePage extends HookConsumerWidget {
   }
 
   Widget _buildReplyWidget(
-    BuildContext context,
     int position,
     Reply reply,
     TopicSinglePageState state,
     BlockFilter blockFilter,
     Map<int, String> quoteBodyByPid,
+    ReplyMetadataResolver resolver,
     Map<String, Widget> replyWidgetCache,
   ) {
-    final user = _findUser(state, reply.authorId) ?? User();
+    final user = resolver.findUser(reply.authorId) ?? User();
     // 评论占位楼层（无正文、标题为系统文案）按 pid 找回真实评论
     Reply? commentSource;
     if (reply.isCommentPlaceholder) {
@@ -272,7 +487,7 @@ class TopicSinglePage extends HookConsumerWidget {
       for (final comment in reply.commentList)
         blockFilter.replyMode(
           comment,
-          username: _findUser(state, comment.authorId)?.username,
+          username: resolver.findUser(comment.authorId)?.username,
         ),
     ];
 
@@ -288,73 +503,24 @@ class TopicSinglePage extends HookConsumerWidget {
     var cached = replyWidgetCache[uniqueId];
     if (cached != null) {
       return cached;
-    } else {
-      Group? group;
-      if (user.memberId != null) {
-        for (var g in state.groupSet) {
-          if (g.id == user.memberId) {
-            group = g;
-            break;
-          }
-        }
-      }
-
-      List<Medal> medalList = [];
-      if (user.medal != null && user.medal!.isNotEmpty) {
-        user.medal!.split(",").forEach((id) {
-          for (var m in state.medalSet) {
-            if (id == m.id.toString()) {
-              medalList.add(m);
-              break;
-            }
-          }
-        });
-      }
-
-      List<User> commentUserList = [];
-      if (reply.commentList.isNotEmpty) {
-        for (var comment in reply.commentList) {
-          for (var user in state.userList) {
-            if (user.uid == comment.authorId) {
-              commentUserList.add(user);
-              break;
-            }
-          }
-        }
-      }
-
-      cached = TopicReplyItemWidget(
-        reply: reply,
-        topicTid: tid,
-        topicFid: state.topic?.fid,
-        user: user,
-        group: group,
-        medalList: medalList,
-        userList: commentUserList,
-        quoteBodyByPid: quoteBodyByPid,
-        commentSource: commentSource,
-        blockMode: blockMode,
-        commentBlockModes: commentBlockModes,
-        isTopicAuthor: _isTopicAuthor(state, reply),
-        filterAuthorId: authorid,
-      );
-      replyWidgetCache[uniqueId] = cached;
-      return cached;
     }
-  }
-
-  /// 楼主 uid 取自帖子信息；匿名帖的 authorid 可能是字符串，统一按字符串比较。
-  bool _isTopicAuthor(TopicSinglePageState state, Reply reply) {
-    final topicAuthor = state.topic?.authorId?.toString() ?? '';
-    if (topicAuthor.isEmpty || topicAuthor == '0') return false;
-    return topicAuthor == reply.authorId?.toString();
-  }
-
-  User? _findUser(TopicSinglePageState state, int? uid) {
-    for (final user in state.userList) {
-      if (user.uid == uid) return user;
-    }
-    return null;
+    cached = TopicReplyItemWidget(
+      reply: reply,
+      topicTid: tid,
+      topicFid: state.topic?.fid,
+      user: user,
+      group: resolver.findGroup(user),
+      medalList: resolver.findMedals(user),
+      userList: resolver.findCommentUsers(reply),
+      quoteBodyByPid: quoteBodyByPid,
+      commentSource: commentSource,
+      blockMode: blockMode,
+      commentBlockModes: commentBlockModes,
+      isTopicAuthor: resolver.isTopicAuthor(reply),
+      filterAuthorId: authorid,
+    );
+    replyWidgetCache[uniqueId] = cached;
+    return cached;
   }
 
   /// 在本页所有楼层的评论列表中按 pid 查找真实评论
@@ -366,5 +532,83 @@ class TopicSinglePage extends HookConsumerWidget {
       }
     }
     return null;
+  }
+}
+
+/// 保持楼层树形稳定的定位/高亮壳层：
+/// - 通过 [floorContexts] 注册已挂载楼层的 `BuildContext`，无需动态增删 `KeyedSubtree`；
+/// - 仅在内部订阅 [highlightedPid]，高亮淡入淡出不触发整页和兄弟楼层重建。
+class _TopicFloorSlot extends StatefulWidget {
+  const _TopicFloorSlot({
+    required this.pid,
+    required this.highlightedPid,
+    required this.floorContexts,
+    required this.child,
+  });
+
+  final int? pid;
+  final ValueListenable<int?> highlightedPid;
+  final Map<int, BuildContext> floorContexts;
+  final Widget child;
+
+  @override
+  State<_TopicFloorSlot> createState() => _TopicFloorSlotState();
+}
+
+class _TopicFloorSlotState extends State<_TopicFloorSlot> {
+  @override
+  void initState() {
+    super.initState();
+    _register(widget.pid);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TopicFloorSlot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pid != widget.pid ||
+        !identical(oldWidget.floorContexts, widget.floorContexts)) {
+      _unregister(oldWidget.pid, oldWidget.floorContexts);
+      _register(widget.pid);
+    }
+  }
+
+  @override
+  void dispose() {
+    _unregister(widget.pid, widget.floorContexts);
+    super.dispose();
+  }
+
+  void _register(int? pid) {
+    if (pid != null) {
+      widget.floorContexts[pid] = context;
+    }
+  }
+
+  void _unregister(int? pid, Map<int, BuildContext> map) {
+    if (pid != null && identical(map[pid], context)) {
+      map.remove(pid);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pid = widget.pid;
+    if (pid == null) return widget.child;
+    return ValueListenableBuilder<int?>(
+      valueListenable: widget.highlightedPid,
+      child: widget.child,
+      builder: (context, activePid, child) {
+        final isHighlighted = activePid == pid;
+        return AnimatedContainer(
+          duration: Motion.resolveDuration(context, Motion.durationMedium2),
+          curve: Curves.easeOut,
+          color: isHighlighted
+              ? Theme.of(context).colorScheme.primaryContainer
+                    .withValues(alpha: 0.45)
+              : Colors.transparent,
+          child: child,
+        );
+      },
+    );
   }
 }

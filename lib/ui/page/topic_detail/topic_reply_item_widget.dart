@@ -80,6 +80,9 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
   final int? topicTid;
   final int? topicFid;
 
+  /// 单条回复页隐藏服务端占位的 `[0 楼]` 标记（`read.php?pid=...` 恒返回 `lou == 0`）。
+  final bool hideFloorNumber;
+
   const TopicReplyItemWidget({
     super.key,
     required this.reply,
@@ -95,6 +98,7 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
     this.commentBlockModes,
     this.isTopicAuthor = false,
     this.filterAuthorId,
+    this.hideFloorNumber = false,
   });
 
   @override
@@ -172,7 +176,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     };
     final selected = await showAppActionMenu<ReplyMenuAction>(
       context: context,
-      title: '第 ${widget.reply.lou} 楼',
+      title: widget.hideFloorNumber ? '单条回复' : '第 ${widget.reply.lou} 楼',
       globalPosition: globalPosition,
       actions: [
         for (final action in _actions)
@@ -371,7 +375,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           child: Row(
             children: [
               Text(
-                "[${widget.reply.lou} 楼]",
+                widget.hideFloorNumber ? '[单条回复]' : '[${widget.reply.lou} 楼]',
                 style: textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),

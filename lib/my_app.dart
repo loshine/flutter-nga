@@ -16,6 +16,7 @@ import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/forum/favourite_forum_list_provider.dart';
 import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
@@ -111,12 +112,14 @@ void dispatchDeepLink({
   required NavigatorState? navigatorState,
   required String link,
   String? extraAllowedHost,
+  ReplyOpenMode replyOpenMode = ReplyOpenMode.locateInTopic,
   void Function(Uri uri)? onUnsupportedLink,
 }) {
   final target = NgaLinkParser.parse(
     link,
     allowRelative: false,
     extraAllowedHost: extraAllowedHost,
+    replyOpenMode: replyOpenMode,
   );
   if (target == null) {
     final uri = Uri.tryParse(link.trim());
@@ -228,11 +231,22 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   }
 
   void _handleDeepLink(String link) {
+    unawaited(_dispatchDeepLinkAsync(link));
+  }
+
+  Future<void> _dispatchDeepLinkAsync(String link) async {
+    try {
+      await ref.read(interfaceSettingsProvider.notifier).ensureInitialized();
+    } catch (err, stack) {
+      debugPrint('DeepLink: 读取界面设置失败，回退默认模式: $err\n$stack');
+    }
+    if (!mounted) return;
     dispatchDeepLink(
       router: _router,
       navigatorState: _navigatorKey.currentState,
       link: link,
       extraAllowedHost: Data().domain,
+      replyOpenMode: ref.read(interfaceSettingsProvider).replyOpenMode,
       onUnsupportedLink: (uri) {
         unawaited(
           openInExternalBrowser(uri).then((opened) {

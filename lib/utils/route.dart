@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/ui/page/account_management/account_management_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
@@ -138,10 +140,20 @@ class Routes {
   /// 处理 html 控件中超链接点击事件
   static void onLinkTap(BuildContext context, String? link) {
     debugPrint("User tap link: $link");
+    var replyOpenMode = ReplyOpenMode.locateInTopic;
+    try {
+      replyOpenMode = ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(interfaceSettingsProvider).replyOpenMode;
+    } catch (_) {
+      // 无 ProviderScope 的测试场景回退默认值
+    }
     final target = NgaLinkParser.parse(
       link,
       allowRelative: true,
       extraAllowedHost: Data().domain,
+      replyOpenMode: replyOpenMode,
     );
     if (target != null) {
       target.open(context);
@@ -196,6 +208,8 @@ List<GoRoute> buildRoutes() {
         subject: state.uri.queryParameters["subject"],
         authorid: int.tryParse(state.uri.queryParameters["authorid"] ?? ""),
         initialPage: int.tryParse(state.uri.queryParameters["page"] ?? ""),
+        initialPid: int.tryParse(state.uri.queryParameters["pid"] ?? ""),
+        onlyPost: state.uri.queryParameters["onlyPost"] == "1",
         initiallyFavourited: state.uri.queryParameters["favourited"] == "1",
       ),
     ),

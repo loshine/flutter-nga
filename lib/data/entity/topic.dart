@@ -91,6 +91,7 @@ class Topic {
     this.topicMisc,
     this.page,
     this.parent,
+    this.reply,
   }) : _parsedMiscStyle = null;
 
   const Topic._(
@@ -114,6 +115,7 @@ class Topic {
     this.topicMisc,
     this.page,
     this.parent,
+    this.reply,
   });
 
   final int? tid;
@@ -136,10 +138,15 @@ class Topic {
   final int? page; // 用于记录是收藏的第几页
 
   final TopicParent? parent;
+  final TopicReply? reply;
   final TopicMiscStyle? _parsedMiscStyle;
 
   factory Topic.fromJson(Map<String, dynamic> map) {
     final topicMisc = map["topic_misc"]?.toString();
+    final rawReply = map["__P"];
+    final reply = rawReply is Map
+        ? TopicReply.fromJson(asJsonMap(rawReply, 'Topic.__P'))
+        : null;
     return Topic._(
       TopicMiscStyle.parse(topicMisc),
       tid: asJsonInt(map["tid"]),
@@ -163,6 +170,7 @@ class Topic {
       topicMisc: topicMisc,
       page: asJsonInt(map["page"]),
       parent: TopicParent.parse(map["parent"]),
+      reply: reply,
     );
   }
 
@@ -285,7 +293,7 @@ class TopicReply {
   final String subject;
   final String content;
 
-  TopicReply(
+  const TopicReply(
     this.tid,
     this.pid,
     this.authorid,
@@ -294,6 +302,23 @@ class TopicReply {
     this.subject,
     this.content,
   );
+
+  /// 有效的正整数回复 pid；缺失或非正数时为 null。
+  int? get validPid => pid > 0 ? pid : null;
+
+  /// 秒级 Unix 时间戳；服务端 `postdate` 可能是 int 或数字字符串。
+  int? get postDateTimestamp => asJsonInt(postdate);
+
+  /// 发帖人数字 UID（匿名或异常值时为 null）。
+  int? get authorIdInt => asJsonInt(authorid);
+
+  /// 对齐官方网页 `fastPostLoader`：有回复小标题时拼接 `<br/>` 放在正文前。
+  String get displayContent {
+    final trimmedSubject = subject.trim();
+    if (trimmedSubject.isEmpty) return content;
+    if (content.isEmpty) return trimmedSubject;
+    return '$trimmedSubject<br/>$content';
+  }
 
   factory TopicReply.fromJson(Map<String, dynamic> map) {
     return TopicReply(

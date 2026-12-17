@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/route.dart';
@@ -13,19 +14,30 @@ sealed class NgaLinkTarget {
   void open(BuildContext context);
 }
 
-/// 帖子详情链接（`read.php?tid=...`），支持透传只看某人与目标页码。
+/// 帖子详情链接（`read.php?tid=...`、`read.php?tid=...&pid=...` 或 `read.php?pid=...&to=1`），
+/// 支持透传只看某人、目标页码、目标楼层及 `onlyPost` 单条回复模式。
 final class TopicLinkTarget extends NgaLinkTarget {
-  const TopicLinkTarget({required this.tid, this.authorid, this.page});
+  const TopicLinkTarget({
+    this.tid,
+    this.authorid,
+    this.page,
+    this.pid,
+    this.onlyPost = false,
+  }) : assert(tid != null || pid != null);
 
-  final int tid;
+  final int? tid;
   final int? authorid;
   final int? page;
+  final int? pid;
+  final bool onlyPost;
 
   String toRouteLocation() {
     final params = <String, String>{
-      'tid': '$tid',
+      if (tid != null) 'tid': '$tid',
       if (authorid != null) 'authorid': '$authorid',
       if (page != null && page! > 1) 'page': '$page',
+      if (pid != null) 'pid': '$pid',
+      if (onlyPost && pid != null) 'onlyPost': '1',
     };
     return Uri(path: Routes.TOPIC_DETAIL, queryParameters: params).toString();
   }
@@ -41,14 +53,16 @@ final class TopicLinkTarget extends NgaLinkTarget {
       other is TopicLinkTarget &&
           other.tid == tid &&
           other.authorid == authorid &&
-          other.page == page;
+          other.page == page &&
+          other.pid == pid &&
+          other.onlyPost == onlyPost;
 
   @override
-  int get hashCode => Object.hash(tid, authorid, page);
+  int get hashCode => Object.hash(tid, authorid, page, pid, onlyPost);
 
   @override
   String toString() =>
-      'TopicLinkTarget(tid: $tid, authorid: $authorid, page: $page)';
+      'TopicLinkTarget(tid: $tid, authorid: $authorid, page: $page, pid: $pid, onlyPost: $onlyPost)';
 }
 
 /// 单楼层回复链接（`read.php?pid=...` 或 `read.php?searchpost=1&pid=...`）。
@@ -203,6 +217,7 @@ abstract final class NgaLinkParser {
     String? rawLink, {
     bool allowRelative = true,
     String? extraAllowedHost,
+    ReplyOpenMode replyOpenMode = ReplyOpenMode.locateInTopic,
   }) {
     final trimmed = rawLink?.trim();
     if (trimmed == null || trimmed.isEmpty) return null;
@@ -224,7 +239,7 @@ abstract final class NgaLinkParser {
     final params = _parseQueryParameters(uri.query);
 
     return switch (path) {
-      'read.php' => _parseRead(params),
+      'read.php' => _parseRead(params, replyOpenMode: replyOpenMode),
       'thread.php' => _parseThread(params),
       'nuke.php' => _parseNuke(params),
       _ => null,
@@ -248,9 +263,7 @@ abstract final class NgaLinkParser {
   }
 
   static bool _isAllowedHost(String host, {String? extraAllowedHost}) {
-    if (isNgaHost(host)) return true;
-    final extra = extraAllowedHost?.trim().toLowerCase();
-    return extra != null && extra.isNotEmpty && host.toLowerCase() == extra;
+    return isAllowedNgaHost(host, extraAllowedHost: extraAllowedHost);
   }
 
   static String _normalizePath(String path) {
@@ -261,18 +274,35 @@ abstract final class NgaLinkParser {
     return result;
   }
 
-  static NgaLinkTarget? _parseRead(Map<String, String> params) {
+  static NgaLinkTarget? _parseRead(
+    Map<String, String> params, {
+    required ReplyOpenMode replyOpenMode,
+  }) {
     final tid = _parsePositiveInt(params['tid']);
     final pid = _parsePositiveInt(params['pid']);
     final authorid = _parsePositiveInt(params['authorid']);
     final page = _parsePositiveInt(params['page']);
     final searchPost = params['searchpost'] == '1';
+    final jumpToPost = params['to'] == '1';
 
+    if (pid != null && jumpToPost) {
+      return TopicLinkTarget(tid: tid, page: page, pid: pid);
+    }
     if (pid != null && (searchPost || tid == null)) {
       return ReplyLinkTarget(pid: pid, tid: tid);
     }
     if (tid != null) {
-      return TopicLinkTarget(tid: tid, authorid: authorid, page: page);
+      final targetPid = authorid == null ? pid : null;
+      return TopicLinkTarget(
+        tid: tid,
+        authorid: authorid,
+        page: page,
+        pid: targetPid,
+        onlyPost:
+            targetPid != null &&
+            page == null &&
+            replyOpenMode == ReplyOpenMode.singleReply,
+      );
     }
     return null;
   }

@@ -167,6 +167,23 @@ class InterfaceSettingsPage extends HookConsumerWidget {
         title: "帖子详情",
         dividerIndent: 16,
         children: [
+          M3SettingsTile(
+            title: "回复打开方式",
+            subtitle: state.replyOpenMode == ReplyOpenMode.locateInTopic
+                ? "点击发布的回复或回复链接时，直接进入原帖并定位楼层"
+                : "对齐网页端与 MNGA：先以单条回复页展示，再按需进入主题",
+            showChevron: false,
+            trailing: AppSegmentedControl<ReplyOpenMode>(
+              expand: false,
+              showSelectedIcon: false,
+              segments: [
+                for (final mode in ReplyOpenMode.values)
+                  AppSegment(value: mode, label: mode.label),
+              ],
+              selected: state.replyOpenMode,
+              onChanged: notifier.setReplyOpenMode,
+            ),
+          ),
           M3SettingsSwitchTile(
             title: "楼层底栏快捷操作",
             subtitle: state.replyBottomActionsEnabled

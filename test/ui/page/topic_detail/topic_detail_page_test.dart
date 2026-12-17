@@ -3,13 +3,18 @@ import 'dart:async';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
+import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/data/repository/topic_repository.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
+import 'package:flutter_nga/utils/route.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
@@ -1252,7 +1257,448 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('传入 initialPid 时先定位目标页而不提前请求第 1 页，加载后滚动并高亮目标楼层', (
+      tester,
+    ) async {
+      final harness = _TopicRequestHarness();
+      final locateCompleter = Completer<LocatedReplyTarget?>();
+      final fakeRepo = _LocateTopicRepository((pid) => locateCompleter.future);
+      final container = ProviderContainer(
+        overrides: [
+          topicRepositoryProvider.overrideWithValue(fakeRepo),
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      const page3Key = (tid: 2, page: 3, authorid: null);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(2, 10, subject: '定位原帖', initialPid: 315),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // 定位完成前显示定位态，绝不提前请求第 1 页
+      expect(find.text('正在定位回复...'), findsOneWidget);
+      expect(harness.refreshStarts.containsKey(page1Key), isFalse);
+      expect(fakeRepo.requestedPids, [315]);
+
+      locateCompleter.complete((tid: 2, page: 3));
+      await tester.pump();
+      await tester.pump();
+      await harness.waitForRefreshStart(tester, page3Key);
+      expect(harness.refreshStarts.containsKey(page1Key), isFalse);
+
+      // 构造 16 条较高楼层，目标 pid=315 在末尾区域，验证滚动进入视口
+      final replies = [
+        for (var i = 0; i < 16; i++)
+          Reply.fromJson({
+            'tid': 2,
+            'pid': 300 + i,
+            'lou': 40 + i,
+            'content': List.filled(6, '第${40 + i}楼占位正文内容').join('<br/>'),
+            'postdate': '12:${i.toString().padLeft(2, '0')}',
+          }),
+      ];
+
+      await harness.completeAndSettle(
+        tester,
+        page3Key,
+        TopicSinglePageState(
+          page: 3,
+          maxPage: 5,
+          maxFloor: 100,
+          topic: const Topic(tid: 2, subject: '定位原帖'),
+          replyList: replies,
+        ),
+      );
+
+      expect(find.text('3/5'), findsOneWidget);
+      final targetFinder = find.textContaining(
+        '第55楼占位正文内容',
+        findRichText: true,
+      );
+      expect(targetFinder, findsOneWidget);
+      final viewportHeight = tester.getSize(find.byType(ListView)).height;
+      final targetTop = tester.getTopLeft(targetFinder.first).dy;
+      expect(targetTop, greaterThanOrEqualTo(0));
+      expect(targetTop, lessThan(viewportHeight));
+
+      // 推进高亮淡出计时器，验证无未清理 timer
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('仅传 initialPid（无 tid）时通过定位回填 tid 与页码并打开目标页', (tester) async {
+      final harness = _TopicRequestHarness();
+      final fakeRepo = _LocateTopicRepository(
+        (pid) async => (tid: 88, page: 2),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          topicRepositoryProvider.overrideWithValue(fakeRepo),
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const page2Key = (tid: 88, page: 2, authorid: null);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(null, null, initialPid: 8801),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      await harness.waitForRefreshStart(tester, page2Key);
+      await harness.completeAndSettle(
+        tester,
+        page2Key,
+        TopicSinglePageState(
+          page: 2,
+          maxPage: 4,
+          maxFloor: 80,
+          topic: const Topic(tid: 88, subject: '深链回填主题'),
+          replyList: [
+            Reply.fromJson({
+              'tid': 88,
+              'pid': 8801,
+              'lou': 25,
+              'content': '深链目标回复正文',
+              'postdate': '13:00',
+            }),
+          ],
+        ),
+      );
+
+      expect(find.text('深链回填主题'), findsOneWidget);
+      expect(find.text('2/4'), findsOneWidget);
+      expect(
+        find.textContaining('深链目标回复正文', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('initialPid 定位返回 null 时：有 tid 回退首页，无 tid 展示重试', (tester) async {
+      final harness = _TopicRequestHarness();
+      final fakeRepo = _LocateTopicRepository((_) async => null);
+      final container = ProviderContainer(
+        overrides: [
+          topicRepositoryProvider.overrideWithValue(fakeRepo),
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(2, 10, subject: '兜底主题', initialPid: 999),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      await harness.waitForRefreshStart(tester, page1Key);
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
+        _cachedPageState(maxPage: 2, maxFloor: 30, pid: 1, content: '首页正文'),
+      );
+      expect(find.textContaining('首页正文', findRichText: true), findsOneWidget);
+
+      // 无 tid 且定位失败时展示重试入口
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(null, null, initialPid: 999),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('未找到该回复所在的主题'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
+    });
+
+    testWidgets('onlyPost 模式单栏仅拉单条回复，隐藏 0 楼并点击进入主题跳转完整原帖定位', (tester) async {
+      Uri? enteredUri;
+      final fakeRepo = _LocateTopicRepository(
+        (_) async => (tid: 88, page: 2),
+        onGetTopicReplies: (pid) async => TopicDetailData(
+          userList: {'7': User(uid: 7, username: '单楼作者')},
+          replyList: {
+            '0': Reply.fromJson({
+              'tid': 88,
+              'fid': 10,
+              'pid': pid,
+              'lou': 0,
+              'authorid': 7,
+              'content': '这是单条回复独立视图正文',
+              'postdate': '2026-12-17 12:00',
+            }),
+          },
+          groupList: const {},
+          medalList: const {},
+          reputationList: const {},
+          rows: 1,
+          currentRows: 1,
+          replyPageRows: 20,
+          topic: const Topic(tid: 88, fid: 10, subject: '单条回复原帖标题'),
+          hotReplies: const [],
+        ),
+      );
+
+      final router = GoRouter(
+        initialLocation: '/only',
+        routes: [
+          GoRoute(
+            path: '/only',
+            builder: (_, _) =>
+                const TopicDetailPage(88, 10, initialPid: 8801, onlyPost: true),
+          ),
+          GoRoute(
+            path: Routes.TOPIC_DETAIL,
+            builder: (_, state) {
+              enteredUri = state.uri;
+              return const Scaffold(body: Text('已进入完整主题'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [topicRepositoryProvider.overrideWithValue(fakeRepo)],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // onlyPost 模式不触发 locateReplyPage
+      expect(fakeRepo.requestedPids, isEmpty);
+      expect(
+        find.textContaining('这是单条回复独立视图正文', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('[单条回复]'), findsOneWidget);
+      expect(find.text('单条回复'), findsNothing);
+      expect(find.text('[0 楼]'), findsNothing);
+      expect(find.text('进入主题'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('topic_only_post_enter_topic')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(enteredUri?.path, Routes.TOPIC_DETAIL);
+      expect(enteredUri?.queryParameters['tid'], '88');
+      expect(enteredUri?.queryParameters['pid'], '8801');
+      expect(enteredUri?.queryParameters.containsKey('onlyPost'), isFalse);
+    });
+
+    testWidgets('onlyPost 双栏内嵌模式点击进入主题首帧直接显示定位中，不闪现错误页', (tester) async {
+      final harness = _TopicRequestHarness();
+      final locateCompleter = Completer<LocatedReplyTarget?>();
+      final fakeRepo = _LocateTopicRepository(
+        (_) => locateCompleter.future,
+        onGetTopicReplies: (pid) async => TopicDetailData(
+          userList: {'7': User(uid: 7, username: '单楼作者')},
+          replyList: {
+            '0': Reply.fromJson({
+              'tid': 88,
+              'fid': 10,
+              'pid': pid,
+              'lou': 0,
+              'authorid': 7,
+              'content': '双栏单条回复正文',
+              'postdate': '2026-12-17 12:00',
+            }),
+          },
+          groupList: const {},
+          medalList: const {},
+          reputationList: const {},
+          rows: 1,
+          currentRows: 1,
+          replyPageRows: 20,
+          topic: const Topic(tid: 88, fid: 10, subject: '双栏原帖标题'),
+          hotReplies: const [],
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          topicRepositoryProvider.overrideWithValue(fakeRepo),
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const page2Key = (tid: 88, page: 2, authorid: null);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(
+              88,
+              10,
+              initialPid: 8801,
+              onlyPost: true,
+              embedded: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(fakeRepo.requestedPids, isEmpty);
+      expect(
+        find.textContaining('双栏单条回复正文', findRichText: true),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('topic_only_post_enter_topic')),
+      );
+      // 切换过渡首帧应直接展示「正在定位回复...」，绝不闪现错误占位页
+      await tester.pump();
+      expect(find.text('正在定位回复...'), findsOneWidget);
+      expect(find.text('未找到该回复所在的主题'), findsNothing);
+
+      locateCompleter.complete((tid: 88, page: 2));
+      await tester.pump();
+      await tester.pump();
+
+      expect(fakeRepo.requestedPids, [8801]);
+      await harness.waitForRefreshStart(tester, page2Key);
+      await harness.completeAndSettle(
+        tester,
+        page2Key,
+        TopicSinglePageState(
+          page: 2,
+          maxPage: 3,
+          maxFloor: 50,
+          topic: const Topic(tid: 88, subject: '双栏原帖标题'),
+          replyList: [
+            Reply.fromJson({
+              'tid': 88,
+              'pid': 8801,
+              'lou': 25,
+              'content': '双栏原帖第2页目标楼层',
+              'postdate': '12:00',
+            }),
+          ],
+        ),
+      );
+
+      expect(
+        find.textContaining('双栏原帖第2页目标楼层', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('onlyPost 模式下编辑回复保存后自动重新加载最新内容', (tester) async {
+      var fetchCount = 0;
+      final fakeRepo = _LocateTopicRepository(
+        (_) async => null,
+        onGetTopicReplies: (pid) async {
+          fetchCount++;
+          return TopicDetailData(
+            userList: {'7': User(uid: 7, username: '单楼作者')},
+            replyList: {
+              '0': Reply.fromJson({
+                'tid': 88,
+                'fid': 10,
+                'pid': pid,
+                'lou': 0,
+                'authorid': 7,
+                'content': fetchCount == 1 ? '编辑前单楼正文' : '编辑后最新正文',
+                'postdate': '2026-12-17 12:00',
+              }),
+            },
+            groupList: const {},
+            medalList: const {},
+            reputationList: const {},
+            rows: 1,
+            currentRows: 1,
+            replyPageRows: 20,
+            topic: const Topic(tid: 88, fid: 10, subject: '编辑刷新测试主题'),
+            hotReplies: const [],
+          );
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [topicRepositoryProvider.overrideWithValue(fakeRepo)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: TopicDetailPage(88, 10, initialPid: 8801, onlyPost: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('编辑前单楼正文', findRichText: true),
+        findsOneWidget,
+      );
+
+      container
+          .read(topicReplyEditedTickProvider(88).notifier)
+          .notifyPublished();
+      await tester.pumpAndSettle();
+
+      expect(fetchCount, 2);
+      expect(
+        find.textContaining('编辑后最新正文', findRichText: true),
+        findsOneWidget,
+      );
+    });
   });
+}
+
+class _LocateTopicRepository implements TopicRepository {
+  _LocateTopicRepository(this._onLocate, {this.onGetTopicReplies});
+
+  final Future<LocatedReplyTarget?> Function(int pid) _onLocate;
+  final Future<TopicDetailData> Function(int? pid)? onGetTopicReplies;
+  final List<int> requestedPids = [];
+
+  @override
+  Future<LocatedReplyTarget?> locateReplyPage(int pid) {
+    requestedPids.add(pid);
+    return _onLocate(pid);
+  }
+
+  @override
+  Future<TopicDetailData> getTopicReplies(int? pid) {
+    final handler = onGetTopicReplies;
+    if (handler != null) return handler(pid);
+    throw UnimplementedError('getTopicReplies not stubbed');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _QueuedTopicSinglePageNotifier extends TopicSinglePageNotifier {

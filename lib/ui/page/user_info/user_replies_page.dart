@@ -3,11 +3,12 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/user/user_replies_provider.dart';
+import 'package:flutter_nga/ui/page/user_info/user_reply_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
-import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
@@ -23,7 +24,10 @@ class UserRepliesPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final loadStatus = useListLoadStatus();
-    final selectedTopic = useState<SelectedTopic?>(null);
+    final selectedReply =
+        useValueNotifier<({SelectedTopic topic, int? pid, bool onlyPost})?>(
+          null,
+        );
     final state = ref.watch(userRepliesProvider(uid));
     final notifier = ref.read(userRepliesProvider(uid).notifier);
 
@@ -61,14 +65,20 @@ class UserRepliesPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
-    void selectTopic(Topic topic) {
+    void selectReply(Topic topic, {bool locateReply = true}) {
       final tid = topic.tid;
       if (tid == null) return;
-      selectedTopic.value = (
-        tid: tid,
-        fid: topic.fid,
-        subject: topic.subject,
-        authorid: null,
+      final pid = locateReply ? topic.reply?.validPid : null;
+      final replyOpenMode = ref.read(interfaceSettingsProvider).replyOpenMode;
+      selectedReply.value = (
+        topic: (
+          tid: tid,
+          fid: topic.fid,
+          subject: topic.subject,
+          authorid: null,
+        ),
+        pid: pid,
+        onlyPost: pid != null && replyOpenMode == ReplyOpenMode.singleReply,
       );
     }
 
@@ -91,11 +101,25 @@ class UserRepliesPage extends HookConsumerWidget {
                 itemCount: state.list.length,
                 itemBuilder: (context, index) {
                   final topic = state.list[index];
-                  return TopicListItemWidget(
-                    topic: topic,
-                    selected:
-                        isTwoPane && selectedTopic.value?.tid == topic.tid,
-                    onTap: isTwoPane ? () => selectTopic(topic) : null,
+                  if (!isTwoPane) {
+                    return UserReplyListItemWidget(topic: topic);
+                  }
+                  final itemPid = topic.reply?.validPid;
+                  return ValueListenableBuilder(
+                    valueListenable: selectedReply,
+                    builder: (context, current, _) {
+                      final isSelected =
+                          current != null &&
+                          current.topic.tid == topic.tid &&
+                          current.pid == itemPid;
+                      return UserReplyListItemWidget(
+                        topic: topic,
+                        selected: isSelected,
+                        onTap: () => selectReply(topic),
+                        onOpenTopic: () =>
+                            selectReply(topic, locateReply: false),
+                      );
+                    },
                   );
                 },
               ),
@@ -103,10 +127,16 @@ class UserRepliesPage extends HookConsumerWidget {
           ),
         ),
       ),
-      detailBuilder: (context) => TopicDetailPane(
-        selected: selectedTopic.value,
-        emptySubtitle: '从左侧选择一篇主题查看回复详情',
-        onClose: () => selectedTopic.value = null,
+      detailBuilder: (context) => ValueListenableBuilder(
+        valueListenable: selectedReply,
+        builder: (context, current, _) => TopicDetailPane(
+          selected: current?.topic,
+          initialPage: current != null && current.pid == null ? 1 : null,
+          targetPid: current?.pid,
+          onlyPost: current?.onlyPost ?? false,
+          emptySubtitle: '从左侧选择一条回复查看详情',
+          onClose: () => selectedReply.value = null,
+        ),
       ),
     );
   }
