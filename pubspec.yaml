@@ -30,8 +30,8 @@ dependencies:
   pretty_dio_logger: ^1.4.0
   enough_convert: ^1.7.1
   sembast: ^3.10.3+1
-  flutter_widget_from_html_core: ^0.17.4
-  html: ^0.15.7
+  flutter_widget_from_html_core: ^0.18.0
+  html: ^0.15.8
   html_unescape: ^2.0.0
   timeago: ^3.7.1
   intl: ^0.20.3
