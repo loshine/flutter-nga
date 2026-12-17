@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/linkroute/link_route.dart';
 
@@ -94,6 +95,42 @@ void main() {
       expect(
         (withTid as TopicLinkTarget).toRouteLocation(),
         '/topic_detail?tid=100&pid=556677',
+      );
+    });
+
+    test('单条回复模式下 read.php?tid=...&pid=... 启用 onlyPost，to=1 与指定页码仍定位原帖', () {
+      final tidAndPid = NgaLinkParser.parse(
+        'https://bbs.nga.cn/read.php?tid=100&pid=556677',
+        allowRelative: false,
+        replyOpenMode: ReplyOpenMode.singleReply,
+      );
+      expect(
+        tidAndPid,
+        const TopicLinkTarget(tid: 100, pid: 556677, onlyPost: true),
+      );
+      expect(
+        (tidAndPid as TopicLinkTarget).toRouteLocation(),
+        '/topic_detail?tid=100&pid=556677&onlyPost=1',
+      );
+
+      // 显式 to=1 仍直接定位原帖
+      expect(
+        NgaLinkParser.parse(
+          'https://bbs.nga.cn/read.php?tid=100&pid=556677&to=1',
+          allowRelative: false,
+          replyOpenMode: ReplyOpenMode.singleReply,
+        ),
+        const TopicLinkTarget(tid: 100, pid: 556677, onlyPost: false),
+      );
+
+      // 显式指定页码时保持打开对应页
+      expect(
+        NgaLinkParser.parse(
+          'https://bbs.nga.cn/read.php?tid=100&pid=556677&page=2',
+          allowRelative: false,
+          replyOpenMode: ReplyOpenMode.singleReply,
+        ),
+        const TopicLinkTarget(tid: 100, page: 2, pid: 556677, onlyPost: false),
       );
     });
 

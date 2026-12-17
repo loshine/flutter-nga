@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
+import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/user_info/user_replies_page.dart';
 import 'package:flutter_nga/ui/page/user_info/user_reply_list_item_widget.dart';
@@ -24,6 +26,7 @@ class _FakeUserRepliesRepository implements TopicRepository {
   final TopicListData repliesData;
   final Map<int, LocatedReplyTarget?> locatedByPid;
   final List<int> locatedPids = [];
+  final List<int?> singleReplyPids = [];
 
   @override
   Future<TopicListData> getUserReplies(int authorid, int page) async =>
@@ -33,6 +36,33 @@ class _FakeUserRepliesRepository implements TopicRepository {
   Future<LocatedReplyTarget?> locateReplyPage(int pid) async {
     locatedPids.add(pid);
     return locatedByPid[pid];
+  }
+
+  @override
+  Future<TopicDetailData> getTopicReplies(int? pid) async {
+    singleReplyPids.add(pid);
+    return TopicDetailData(
+      userList: {'42': User(uid: 42, username: '测试用户')},
+      replyList: {
+        '0': Reply.fromJson({
+          'tid': 100,
+          'fid': -7,
+          'pid': pid ?? 0,
+          'lou': 0,
+          'authorid': 42,
+          'content': '单条回复页内容#$pid',
+          'postdate': '12:00',
+        }),
+      },
+      groupList: const {},
+      medalList: const {},
+      reputationList: const {},
+      rows: 1,
+      currentRows: 1,
+      replyPageRows: 20,
+      topic: const Topic(tid: 100, fid: -7, subject: '测试原帖'),
+      hotReplies: const [],
+    );
   }
 
   @override
@@ -446,5 +476,152 @@ void main() {
     final lastLineRect = tester.getRect(lastLineFinder);
     expect(lastLineRect.bottom, lessThanOrEqualTo(itemRect.bottom));
     expect(itemRect.height, greaterThan(148.0));
+  });
+
+  testWidgets('单条回复模式下单栏点击回复带 onlyPost=1，点标题仍进主题首页', (tester) async {
+    Uri? navigatedUri;
+    final repo = _FakeUserRepliesRepository(
+      repliesData: _buildRepliesFixture(),
+    );
+
+    final router = GoRouter(
+      initialLocation: '/replies',
+      routes: [
+        GoRoute(
+          path: '/replies',
+          builder: (_, _) => const UserRepliesPage(uid: 42, username: '测试用户'),
+        ),
+        GoRoute(
+          path: Routes.TOPIC_DETAIL,
+          builder: (_, state) {
+            navigatedUri = state.uri;
+            return const Scaffold(body: Text('目标详情页'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+    container.read(interfaceSettingsProvider.notifier).state =
+        const InterfaceSettingsState(replyOpenMode: ReplyOpenMode.singleReply);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await settleFrames(tester);
+
+    // 点回复区 -> 带 onlyPost=1
+    await tester.tap(
+      find.ancestor(
+        of: find.textContaining('最新回复正文', findRichText: true),
+        matching: find.byKey(const ValueKey('user_reply_preview')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(navigatedUri?.path, Routes.TOPIC_DETAIL);
+    expect(navigatedUri?.queryParameters['tid'], '100');
+    expect(navigatedUri?.queryParameters['pid'], '5002');
+    expect(navigatedUri?.queryParameters['onlyPost'], '1');
+
+    // 返回列表后点标题 -> 仍直接进主题首页，不带 pid 或 onlyPost
+    router.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.ancestor(
+        of: find.textContaining('同一主题的第二条回复', findRichText: true),
+        matching: find.byKey(const ValueKey('user_reply_topic_title')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(navigatedUri?.path, Routes.TOPIC_DETAIL);
+    expect(navigatedUri?.queryParameters['tid'], '100');
+    expect(navigatedUri?.queryParameters.containsKey('pid'), isFalse);
+    expect(navigatedUri?.queryParameters.containsKey('onlyPost'), isFalse);
+  });
+
+  testWidgets('单条回复模式下双栏先展示单条回复，点击进入主题原地定位完整原帖', (tester) async {
+    final repo = _FakeUserRepliesRepository(
+      repliesData: _buildRepliesFixture(),
+      locatedByPid: const {5002: (tid: 100, page: 4)},
+    );
+
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final container = ProviderContainer(
+      overrides: [
+        topicRepositoryProvider.overrideWithValue(repo),
+        topicSinglePageProvider.overrideWith2(
+          (key) => _StaticTopicSinglePageNotifier(
+            key,
+            (k) => TopicSinglePageState(
+              page: k.page,
+              maxPage: 5,
+              maxFloor: 100,
+              topic: const Topic(tid: 100, subject: '测试原帖'),
+              replyList: [
+                Reply.fromJson({
+                  'tid': 100,
+                  'pid': 5002,
+                  'lou': k.page * 20,
+                  'content': '原帖第${k.page}页完整楼层',
+                  'postdate': '12:00',
+                }),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(interfaceSettingsProvider.notifier).state =
+        const InterfaceSettingsState(replyOpenMode: ReplyOpenMode.singleReply);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: UserRepliesPage(uid: 42, username: '测试用户'),
+        ),
+      ),
+    );
+    await settleFrames(tester);
+
+    // 点击回复内容区 -> 右侧以 onlyPost 模式展示单条回复，不触发 locateReplyPage
+    await tester.tap(
+      find.ancestor(
+        of: find.textContaining('最新回复正文', findRichText: true),
+        matching: find.byKey(const ValueKey('user_reply_preview')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repo.singleReplyPids, [5002]);
+    expect(repo.locatedPids, isEmpty);
+    expect(
+      find.textContaining('单条回复页内容#5002', findRichText: true),
+      findsOneWidget,
+    );
+
+    // 点击右侧「进入主题」 -> 原地触发 locateReplyPage 并展示第 4 页完整楼层
+    await tester.tap(find.byKey(const ValueKey('topic_only_post_enter_topic')));
+    await tester.pumpAndSettle();
+    expect(repo.locatedPids, [5002]);
+    expect(
+      find.textContaining('原帖第4页完整楼层', findRichText: true),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
   });
 }

@@ -2,11 +2,13 @@ import 'dart:collection';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 
 class TopicReplyState {
+  final Topic? topic;
   final List<Reply> replyList;
   final List<User> userList;
   final Set<Group> groupSet;
@@ -16,6 +18,7 @@ class TopicReplyState {
   final Object? error;
 
   const TopicReplyState({
+    this.topic,
     this.replyList = const [],
     this.userList = const [],
     this.groupSet = const {},
@@ -47,6 +50,7 @@ class TopicReplyNotifier extends Notifier<TopicReplyState> {
     try {
       final data = await ref.read(topicRepositoryProvider).getTopicReplies(pid);
       final next = TopicReplyState(
+        topic: data.topic,
         replyList: data.replyList.values.toList(),
         userList: data.userList.values.toList(),
         groupSet: data.groupList.values.toSet(),

@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/user/user_replies_provider.dart';
 import 'package:flutter_nga/ui/page/user_info/user_reply_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
@@ -23,9 +24,13 @@ class UserRepliesPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final loadStatus = useListLoadStatus();
-    final selectedReply = useState<({SelectedTopic topic, int? pid})?>(null);
+    final selectedReply =
+        useState<({SelectedTopic topic, int? pid, bool onlyPost})?>(null);
     final state = ref.watch(userRepliesProvider(uid));
     final notifier = ref.read(userRepliesProvider(uid).notifier);
+    final replyOpenMode = ref.watch(
+      interfaceSettingsProvider.select((s) => s.replyOpenMode),
+    );
 
     Future<void> onRefresh() async {
       try {
@@ -74,6 +79,7 @@ class UserRepliesPage extends HookConsumerWidget {
           authorid: null,
         ),
         pid: pid,
+        onlyPost: pid != null && replyOpenMode == ReplyOpenMode.singleReply,
       );
     }
 
@@ -127,6 +133,7 @@ class UserRepliesPage extends HookConsumerWidget {
             ? 1
             : null,
         targetPid: selectedReply.value?.pid,
+        onlyPost: selectedReply.value?.onlyPost ?? false,
         emptySubtitle: '从左侧选择一条回复查看详情',
         onClose: () => selectedReply.value = null,
       ),

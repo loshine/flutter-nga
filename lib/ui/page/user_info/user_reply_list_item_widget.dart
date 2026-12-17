@@ -348,11 +348,16 @@ class UserReplyListItemWidget extends ConsumerWidget {
       return;
     }
     final pid = _replyPid;
+    final onlyPost =
+        pid != null &&
+        ref.read(interfaceSettingsProvider).replyOpenMode ==
+            ReplyOpenMode.singleReply;
     Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
       'tid': '$tid',
       if (topic.fid != null) 'fid': '${topic.fid}',
       if (topic.subject != null) 'subject': topic.subject!,
       if (pid != null) 'pid': '$pid',
+      if (onlyPost) 'onlyPost': '1',
     });
   }
 

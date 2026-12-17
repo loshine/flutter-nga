@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/my_app.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/page/settings/settings_page.dart';
 import 'package:flutter_nga/utils/deep_link_service.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -238,6 +239,50 @@ void main() {
       expect(fallbackUris, [
         Uri.parse('https://bbs.nga.cn/nuke.php?func=message'),
       ]);
+    });
+
+    testWidgets('read.php?tid=...&pid=... 按 replyOpenMode 决定定位原帖或单条回复模式', (
+      tester,
+    ) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      final router = GoRouter(
+        navigatorKey: navigatorKey,
+        initialLocation: Routes.HOME,
+        routes: [
+          GoRoute(
+            path: Routes.HOME,
+            builder: (context, state) => const Text('HOME'),
+          ),
+          GoRoute(
+            path: Routes.TOPIC_DETAIL,
+            builder: (context, state) => Text(
+              'TOPIC:${state.uri.queryParameters['tid']}:${state.uri.queryParameters['pid']}:${state.uri.queryParameters['onlyPost'] ?? '0'}',
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+
+      dispatchDeepLink(
+        router: router,
+        navigatorState: navigatorKey.currentState,
+        link: 'https://bbs.nga.cn/read.php?tid=47983700&pid=890779490',
+        replyOpenMode: ReplyOpenMode.locateInTopic,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('TOPIC:47983700:890779490:0'), findsOneWidget);
+
+      dispatchDeepLink(
+        router: router,
+        navigatorState: navigatorKey.currentState,
+        link: 'https://bbs.nga.cn/read.php?tid=47983700&pid=890779490',
+        replyOpenMode: ReplyOpenMode.singleReply,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('TOPIC:47983700:890779490:1'), findsOneWidget);
     });
   });
 

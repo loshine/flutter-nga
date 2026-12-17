@@ -131,6 +131,7 @@ class TopicDetailPane extends StatelessWidget {
     required this.selected,
     this.initialPage,
     this.targetPid,
+    this.onlyPost = false,
     this.onClose,
     this.emptyTitle = '选择一篇帖子开始阅读',
     this.emptySubtitle,
@@ -144,6 +145,9 @@ class TopicDetailPane extends StatelessWidget {
 
   /// 可选目标楼层 pid（如从「发布的回复」进入时直达对应回复位置）。
   final int? targetPid;
+
+  /// 是否以单条回复模式展示 [targetPid]（对齐网页端与 MNGA `onlyPost`）。
+  final bool onlyPost;
 
   final VoidCallback? onClose;
   final String emptyTitle;
@@ -160,16 +164,18 @@ class TopicDetailPane extends StatelessWidget {
         subtitle: emptySubtitle,
       );
     }
+    final paneSuffix = targetPid == null
+        ? 'home'
+        : (onlyPost ? 'only-$targetPid' : 'locate');
     return TopicDetailPage(
       topic.tid,
       topic.fid,
-      key: ValueKey(
-        'embedded-topic-${topic.tid}-${targetPid == null ? 'home' : 'locate'}',
-      ),
+      key: ValueKey('embedded-topic-${topic.tid}-$paneSuffix'),
       subject: topic.subject,
       authorid: topic.authorid,
       initialPage: initialPage,
       initialPid: targetPid,
+      onlyPost: onlyPost,
       embedded: true,
       onClose: onClose,
       initiallyFavourited: initiallyFavourited,
