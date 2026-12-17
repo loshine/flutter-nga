@@ -106,6 +106,7 @@ void main() {
   group('TopicHistoryListNotifier', () {
     late _FakeHistoryRepository repository;
     late ProviderContainer container;
+    late ProviderSubscription<TopicHistoryListState> subscription;
     late TopicHistoryListNotifier notifier;
 
     setUp(() async {
@@ -113,11 +114,15 @@ void main() {
       container = ProviderContainer(
         overrides: [topicRepositoryProvider.overrideWithValue(repository)],
       );
+      subscription = container.listen(topicHistoryListProvider, (_, _) {});
       notifier = container.read(topicHistoryListProvider.notifier);
       await notifier.refresh();
     });
 
-    tearDown(() => container.dispose());
+    tearDown(() {
+      subscription.close();
+      container.dispose();
+    });
 
     test(
       'undo restores history item at its original position without deleting',

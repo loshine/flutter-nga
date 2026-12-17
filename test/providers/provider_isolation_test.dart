@@ -4,13 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_nga/data/entity/child_forum.dart';
+import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/repository/forum_repository.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/forum/favourite_forum_provider.dart';
 import 'package:flutter_nga/providers/forum/forum_detail_provider.dart';
 import 'package:flutter_nga/providers/forum/forum_tag_list_provider.dart';
+import 'package:flutter_nga/providers/search/search_options_provider.dart';
 
 class _FakeTopicRepository implements TopicRepository {
   final Map<int, Completer<List<TopicTag>>> tagCompleters = {};
@@ -204,4 +207,66 @@ void main() {
       isFalse,
     );
   });
+
+  test('searchOptionsProvider 按 fid 隔离且离页后 autoDispose 重置', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final subAll = container.listen(searchOptionsProvider(null), (_, _) {});
+    final subForum = container.listen(searchOptionsProvider(7), (_, _) {});
+
+    container.read(searchOptionsProvider(7).notifier).checkContent(true);
+    container
+        .read(searchOptionsProvider(7).notifier)
+        .checkFirstRadio(FIRST_RADIO_USER);
+    expect(container.read(searchOptionsProvider(7)).content, isTrue);
+    expect(
+      container.read(searchOptionsProvider(7)).firstRadio,
+      FIRST_RADIO_USER,
+    );
+    expect(container.read(searchOptionsProvider(null)).content, isFalse);
+
+    subAll.close();
+    subForum.close();
+    await container.pump();
+
+    expect(container.read(searchOptionsProvider(null).exists), isFalse);
+    expect(container.read(searchOptionsProvider(7).exists), isFalse);
+    expect(container.read(searchOptionsProvider(7)).content, isFalse);
+    expect(
+      container.read(searchOptionsProvider(7)).topicRadio,
+      TOPIC_RADIO_CURRENT_FORUM,
+    );
+  });
+
+  test(
+    'favouriteForumProvider 与 favouriteForumBusyProvider 离页后 autoDispose',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      const ForumIdentity identity = (id: 7, type: 0);
+      final favSub = container.listen(
+        favouriteForumProvider(identity),
+        (_, _) {},
+      );
+      final busySub = container.listen(
+        favouriteForumBusyProvider(identity),
+        (_, _) {},
+      );
+
+      expect(container.read(favouriteForumProvider(identity)), isFalse);
+      expect(container.read(favouriteForumBusyProvider(identity)), isFalse);
+
+      favSub.close();
+      busySub.close();
+      await container.pump();
+
+      expect(container.read(favouriteForumProvider(identity).exists), isFalse);
+      expect(
+        container.read(favouriteForumBusyProvider(identity).exists),
+        isFalse,
+      );
+    },
+  );
 }

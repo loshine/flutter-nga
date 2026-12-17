@@ -78,6 +78,7 @@ void main() {
   group('FavouriteTopicListNotifier', () {
     late _FakeRepository repository;
     late ProviderContainer container;
+    late ProviderSubscription<FavouriteTopicListState> subscription;
     late FavouriteTopicListNotifier notifier;
 
     setUp(() async {
@@ -85,10 +86,14 @@ void main() {
       container = ProviderContainer(
         overrides: [topicRepositoryProvider.overrideWithValue(repository)],
       );
+      subscription = container.listen(favouriteTopicListProvider, (_, _) {});
       notifier = container.read(favouriteTopicListProvider.notifier);
       await notifier.refresh();
     });
-    tearDown(() => container.dispose());
+    tearDown(() {
+      subscription.close();
+      container.dispose();
+    });
 
     test('undo puts the topic back at its position without a request', () {
       notifier.removeLocally(_topic(2));
@@ -143,6 +148,24 @@ void main() {
       repository.pages[2] = [_topic(3), _topic(4)];
       await notifier.loadMore();
       expect(_tids(container), [1, 2, 3, 4]);
+    });
+
+    test('commitAllDeletions keeps provider alive until finished then auto-disposes', () async {
+      repository.deleteGate = Completer<void>();
+      notifier.removeLocally(_topic(1, page: 1));
+      notifier.removeLocally(_topic(2, page: 1));
+      final commitFuture = notifier.commitAllDeletions();
+      subscription.close();
+      await container.pump();
+
+      expect(container.read(favouriteTopicListProvider.exists), isTrue);
+
+      repository.deleteGate!.complete();
+      expect(await commitFuture, isNull);
+      await container.pump();
+
+      expect(repository.deletes, ['1@1', '2@1']);
+      expect(container.read(favouriteTopicListProvider.exists), isFalse);
     });
   });
 
