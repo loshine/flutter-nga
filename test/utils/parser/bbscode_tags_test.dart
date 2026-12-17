@@ -135,6 +135,285 @@ void main() {
     expect(parsed, contains("<span style='color:bgfoo;'>未知</span>"));
   });
 
+  group('format tag stack', () {
+    test('color supports nested named, hex, rgb/rgba and bg blocks', () {
+      // Issue #102：双重颜色及内层闭合后残留外层颜色文本
+      expect(
+        NgaContentParser.parse('[color=teal][color=green]内层[/color]”[/color]'),
+        "<span style='color:teal;'><span style='color:green;'>内层</span>”</span>",
+      );
+      expect(
+        NgaContentParser.parse(
+          '[color=bgred]底[color=yellow]黄[color=#0f0]三[/color]'
+          '[color=#00ff0080]八[/color]'
+          '[color=rgba(10, 20, 30, 0.5)]透[/color][/color][/color]',
+        ),
+        "<span style='background-color:red;color:white;'>底"
+        "<span style='color:yellow;'>黄"
+        "<span style='color:#0f0;'>三</span>"
+        "<span style='color:#00ff0080;'>八</span>"
+        "<span style='color:rgba(10, 20, 30, 0.5);'>透</span>"
+        '</span></span>',
+      );
+      // 跨 <br/> 的嵌套颜色不断裂
+      expect(
+        NgaContentParser.parse(
+          '[color=teal]一<br/>[color=green]二<br/>三[/color]<br/>四[/color]',
+        ),
+        "<span style='color:teal;'>一<br/>"
+        "<span style='color:green;'>二<br/>三</span><br/>四</span>",
+      );
+      // 参数空白与大小写不敏感
+      expect(
+        NgaContentParser.parse('[COLOR= Teal ][Color=Green]字[/color][/COLOR]'),
+        "<span style='color:teal;'><span style='color:green;'>字</span></span>",
+      );
+    });
+
+    test(
+      'size, font and align support arbitrary nesting and normalization',
+      () {
+        expect(
+          NgaContentParser.parse(
+            '[size=120%]外[size=500%]超大[size=4px]极小[/size][/size]尾[/size]',
+          ),
+          "<span style='font-size:120%;'>外"
+          "<span style='font-size:400%;'>超大"
+          "<span style='font-size:8px;'>极小</span></span>尾</span>",
+        );
+        expect(
+          NgaContentParser.parse('[size= 16 ]a[SIZE=150%]b[/size][/SIZE]'),
+          "<span style='font-size:16px;'>a"
+          "<span style='font-size:150%;'>b</span></span>",
+        );
+        expect(
+          NgaContentParser.parse(
+            '[font=宋体]宋[font=Courier New]等[font=楷体]楷[/font][/font]尾[/font]',
+          ),
+          "<span style='font-family:Times New Roman, SimSun, serif;'>宋"
+          "<span style='font-family:monospace;'>等"
+          "<span style='font-family:Kaiti SC, STKaiti, serif;'>楷</span>"
+          '</span>尾</span>',
+        );
+        expect(
+          NgaContentParser.parse(
+            '[align=left]左[align=center]中[align=right]右'
+            '[align=justify]齐[/align][/align][/align][/align]',
+          ),
+          "<div style='text-align:left;'>左"
+          "<div style='text-align:center;'>中"
+          "<div style='text-align:right;'>右"
+          "<div style='text-align:justify;'>齐</div></div></div></div>",
+        );
+        expect(
+          NgaContentParser.parse('[ALIGN= Center ]中[/Align]'),
+          "<div style='text-align:center;'>中</div>",
+        );
+      },
+    );
+
+    test('all parameterless tags and upup support same-tag nesting', () {
+      for (final tag in ['b', 'i', 'u', 'del', 'sup', 'sub']) {
+        expect(
+          NgaContentParser.parse('[$tag]外[$tag]内[/$tag]尾[/$tag]'),
+          '<$tag>外<$tag>内</$tag>尾</$tag>',
+          reason: 'nested [$tag]',
+        );
+      }
+      expect(
+        NgaContentParser.parse(
+          '[quote]一[quote]二[quote]三[/quote][/quote][/quote]',
+        ),
+        '<blockquote>一<blockquote>二<blockquote>三</blockquote></blockquote></blockquote>',
+      );
+      expect(
+        NgaContentParser.parse(
+          '[upup]外[upup=1]中[upup foo]内[/upup][/upup][/upup]',
+        ),
+        '<b>外<b>中<b>内</b></b></b>',
+      );
+      // 大小写混合全套嵌套
+      expect(
+        NgaContentParser.parse(
+          '[B][i][U][DEL][Sup][sUb][UPUP=1][QuOtE]合[/quote][/upup][/SUB][/SUP][/del][/u][/I][/b]',
+        ),
+        '<b><i><u><del><sup><sub><b><blockquote>合</blockquote></b></sub></sup></del></u></i></b>',
+      );
+    });
+
+    test('invalid args and half-open tags do not break outer tags', () {
+      // 无效 color / size / align 嵌套在内层不误关外层合法标签
+      expect(
+        NgaContentParser.parse('[color=teal][color=123]文本[/color]外[/color]'),
+        "<span style='color:teal;'>文本外</span>",
+      );
+      expect(
+        NgaContentParser.parse(
+          '[color=teal][color=rgb(1,2)]a[/color][color=   ]b[/color]c[/color]',
+        ),
+        "<span style='color:teal;'>abc</span>",
+      );
+      expect(
+        NgaContentParser.parse(
+          '[size=120%][size=abc]a[/size][size=0]b[/size][size=-10%]c[/size]尾[/size]',
+        ),
+        "<span style='font-size:120%;'>abc尾</span>",
+      );
+      expect(
+        NgaContentParser.parse(
+          '[align=center][align=middle]中[/align][align=123]数[/align]尾[/align]',
+        ),
+        "<div style='text-align:center;'>中数尾</div>",
+      );
+      // 未闭合的无效开标签在末尾不产生孤立闭标签
+      expect(
+        NgaContentParser.parse('[color=123][size=abc][align=middle]纯文本'),
+        '纯文本',
+      );
+      // 空参数开标签保留原文（不匹配带参开标签），不误配
+      expect(
+        NgaContentParser.parse(
+          '[color=]a[/color] [size=]b[/size] [align=]c[/align]',
+        ),
+        '[color=]a [size=]b [align=]c',
+      );
+      // 半截开标签套合法内层开标签：排除 `[` 避免吞掉内层标签
+      expect(
+        NgaContentParser.parse('[color=foo[color=red]红[/color]'),
+        "[color=foo<span style='color:red;'>红</span>",
+      );
+    });
+
+    test('tags sharing HTML closing tags never cross-close each other', () {
+      // color / size / font 共用 </span>，孤立闭标签不误关外层
+      expect(
+        NgaContentParser.parse('[color=teal]甲[/size][/font]乙[/color]'),
+        "<span style='color:teal;'>甲乙</span>",
+      );
+      expect(
+        NgaContentParser.parse('[size=120%]甲[/color][/font]乙[/size]'),
+        "<span style='font-size:120%;'>甲乙</span>",
+      );
+      expect(
+        NgaContentParser.parse('[font=宋体]甲[/color][/size]乙[/font]'),
+        "<span style='font-family:Times New Roman, SimSun, serif;'>甲乙</span>",
+      );
+      expect(
+        NgaContentParser.parse(
+          '[color=red][size=120%][font=宋体]全[/font]退f[/size]退s[/color]',
+        ),
+        "<span style='color:red;'><span style='font-size:120%;'>"
+        "<span style='font-family:Times New Roman, SimSun, serif;'>全</span>"
+        '退f</span>退s</span>',
+      );
+      // b 与 upup 共用 </b>，各自按标签名独立配对
+      expect(NgaContentParser.parse('[b]粗[/upup]仍粗[/b]'), '<b>粗仍粗</b>');
+      expect(NgaContentParser.parse('[upup]顶[/b]仍顶[/upup]'), '<b>顶仍顶</b>');
+    });
+
+    test('stray closing tags are dropped and unclosed tags auto-close LIFO', () {
+      // 全部 12 种孤立闭标签均丢弃
+      expect(
+        NgaContentParser.parse(
+          '前[/color][/align][/size][/font][/b][/i][/u][/del][/sup][/sub][/upup][/quote]后',
+        ),
+        '前后',
+      );
+      // 多余闭合标签不影响前面已正确配对的标签
+      expect(
+        NgaContentParser.parse('前[/color][color=red]红[/color][/color]后'),
+        "前<span style='color:red;'>红</span>后",
+      );
+      expect(
+        NgaContentParser.parse('[quote]外[quote]内[/quote]尾[/quote][/quote]'),
+        '<blockquote>外<blockquote>内</blockquote>尾</blockquote>',
+      );
+      // 未闭合多层嵌套严格按 LIFO 顺序补齐
+      expect(
+        NgaContentParser.parse(
+          '[quote][align=center][b][i][u][del][sup][sub][upup]'
+          '[color=red][size=120%][font=宋体]文',
+        ),
+        "<blockquote><div style='text-align:center;'>"
+        '<b><i><u><del><sup><sub><b>'
+        "<span style='color:red;'><span style='font-size:120%;'>"
+        "<span style='font-family:Times New Roman, SimSun, serif;'>文"
+        '</span></span></span></b></sub></sup></del></u></i></b>'
+        '</div></blockquote>',
+      );
+      // 外层未闭合 + 内层已闭合
+      expect(
+        NgaContentParser.parse('[color=teal][color=green]文本[/color]'),
+        "<span style='color:teal;'><span style='color:green;'>文本</span></span>",
+      );
+    });
+
+    test(
+      'cross-nested format tags close independently without leaking UBB',
+      () {
+        expect(
+          NgaContentParser.parse('[b][color=red]甲[/b]乙[/color]'),
+          "<b><span style='color:red;'>甲</b>乙</span>",
+        );
+        expect(
+          NgaContentParser.parse('[size=120%][color=red]甲[/size]乙[/color]'),
+          "<span style='font-size:120%;'><span style='color:red;'>甲</span>乙</span>",
+        );
+        expect(
+          NgaContentParser.parse('[i][u][del]A[/i]B[/u]C[/del]'),
+          '<i><u><del>A</i>B</u>C</del>',
+        );
+        expect(
+          NgaContentParser.parse('[quote][b]A[/quote]B[/b]'),
+          '<blockquote><b>A</blockquote>B</b>',
+        );
+      },
+    );
+
+    test(
+      'truncated format tags in cached quote do not leak into reply body',
+      () {
+        const header =
+            '[b]Reply to [pid=2,1,1]Reply[/pid] Post by '
+            '[uid=3]示例用户[/uid] (2000-01-01 00:00)[/b]';
+        final html = NgaContentParser.parse(
+          '$header<br/>[color=blue]回复[/color]',
+          quoteBodyByPid: const {2: '[color=teal][b][size=120%]被截断的摘要'},
+        );
+        expect(
+          html,
+          contains(
+            "<span style='color:teal;'><b><span style='font-size:120%;'>"
+            '被截断的摘要</span></b></span></nga_quote>'
+            "<br/><span style='color:blue;'>回复</span>",
+          ),
+        );
+      },
+    );
+  });
+
+  test('nested collapse blocks pair inner-to-outer and keep unclosed ones', () {
+    expect(
+      NgaContentParser.parse(
+        '[collapse=外层]外[collapse=内层]内[/collapse]尾[/collapse]',
+      ),
+      "<collapse title='外层'>外<collapse title='内层'>内</collapse>尾</collapse>",
+    );
+    expect(
+      NgaContentParser.parse('[collapse]外[collapse=内]内[/collapse]尾[/collapse]'),
+      "<collapse>外<collapse title='内'>内</collapse>尾</collapse>",
+    );
+    expect(
+      NgaContentParser.parse('[collapse=外]外[collapse]内[/collapse]尾[/collapse]'),
+      "<collapse title='外'>外<collapse>内</collapse>尾</collapse>",
+    );
+    // 外层未闭合保留原文，内层已闭合正常转换
+    expect(
+      NgaContentParser.parse('[collapse=未闭合]前[collapse=内]中[/collapse]后'),
+      "[collapse=未闭合]前<collapse title='内'>中</collapse>后",
+    );
+  });
+
   test('forum link route matches fid and stid', () {
     expect(
       NgaLinkParser.parse('https://bbs.nga.cn/thread.php?fid=7'),
@@ -415,6 +694,66 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('点击展开:用户因此帖中的发言被处罚'), findsOneWidget);
+  });
+
+  testWidgets('nested color tags render inner and outer colors distinctly', (
+    tester,
+  ) async {
+    final parsed = NgaContentParser.parse(
+      '[color=teal][color=green]内层绿色[/color]外层青色[/color]',
+    );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: NgaHtml(parsed))));
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('[color', findRichText: true), findsNothing);
+    expect(find.textContaining('[/color]', findRichText: true), findsNothing);
+
+    final colorsByText = <String, Color?>{};
+    for (final richText in tester.widgetList<RichText>(find.byType(RichText))) {
+      richText.text.visitChildren((span) {
+        if (span is TextSpan && span.text != null) {
+          if (span.text!.contains('内层绿色')) {
+            colorsByText['inner'] = span.style?.color;
+          }
+          if (span.text!.contains('外层青色')) {
+            colorsByText['outer'] = span.style?.color;
+          }
+        }
+        return true;
+      });
+    }
+    expect(colorsByText['inner'], const Color(0xFF008000));
+    expect(colorsByText['outer'], const Color(0xFF008080));
+  });
+
+  testWidgets('nested collapse blocks expand outer then inner content', (
+    tester,
+  ) async {
+    final parsed = NgaContentParser.parse(
+      '[collapse=外层]外层正文[collapse=内层]内层正文[/collapse][/collapse]',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: NgaHtml(parsed))),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('点击展开:外层'), findsOneWidget);
+    expect(find.textContaining('外层正文', findRichText: true), findsNothing);
+    expect(find.text('点击展开:内层'), findsNothing);
+
+    await tester.tap(find.text('点击展开:外层'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('外层正文', findRichText: true), findsOneWidget);
+    expect(find.text('点击展开:内层'), findsOneWidget);
+    expect(find.textContaining('内层正文', findRichText: true), findsNothing);
+
+    await tester.tap(find.text('点击展开:内层'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('内层正文', findRichText: true), findsOneWidget);
   });
 
   test(

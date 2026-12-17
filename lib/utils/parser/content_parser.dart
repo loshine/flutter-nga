@@ -877,18 +877,7 @@ class _ContentParser implements Parser {
 
   _ContentParser({this.postDateTimestamp, this.noImg = false});
 
-  // 简单替换（不需要捕获组的标签）。与网页版一致，标签名不区分大小写。
-  static const _simpleTagReplacements = {
-    '/size': '</span>',
-    '/font': '</span>',
-    'quote': '<blockquote>',
-    '/quote': '</blockquote>',
-    'stripbr': '<br/>',
-  };
-  static final _simpleTagRegex = RegExp(
-    r'\[(/size|/font|/?quote|stripbr)\]',
-    caseSensitive: false,
-  );
+  static final _stripBrRegex = RegExp(r'\[stripbr\]', caseSensitive: false);
 
   // 复杂标签的预编译正则（需要捕获内容的）
   /// `[img0]`、`[img-50]` 等带参数的写法（网页版的缩放 / 对齐参数）按普通
@@ -957,21 +946,21 @@ class _ContentParser implements Parser {
     r'\[code(?:=[^\]]*)?\]([\s\S]*?)\[/code\]',
     caseSensitive: false,
   );
-  static final _collapseWithTitleRegex = RegExp(
-    '\\[collapse=($_collapseTitle)\\]'
-    r'([\s\S]*?)\[/collapse\]',
+  static final _collapseTokenRegex = RegExp(
+    '\\[collapse(?:=($_collapseTitle))?\\]|\\[/collapse\\]',
     caseSensitive: false,
   );
-  static final _collapseRegex = RegExp(
-    r'\[collapse\]([\s\S]*?)\[/collapse\]',
-    caseSensitive: false,
-  );
-  static final _colorRegex = RegExp(
-    r'\[color=([^\]]+?)\]([\s\S]*?)\[/color\]',
-    caseSensitive: false,
-  );
-  static final _alignRegex = RegExp(
-    r'\[align=([a-z]+?)\]([\s\S]*?)\[/align\]',
+
+  /// 格式标签统一 token 正则（对齐网页版 `ubbcode.ubi` 栈式配对）：
+  /// - 闭标签：`[/color]`、`[/align]`、`[/size]`、`[/font]`、`[/b]` 等；
+  /// - 带参开标签：`[color=...]`、`[align=...]`、`[size=...]`、`[font=...]`；
+  /// - `[upup]`（可带参数，降级为加粗）；
+  /// - 无参开标签：`[b]`、`[i]`、`[u]`、`[del]`、`[sup]`、`[sub]`、`[quote]`。
+  static final _formatTokenRegex = RegExp(
+    r'\[/(color|align|size|font|b|i|u|del|sup|sub|upup|quote)\]'
+    r'|\[(color|align|size|font)=([^\[\]]+?)\]'
+    r'|\[(upup)(?:[=\s][^\[\]]*)?\]'
+    r'|\[(b|i|u|del|sup|sub|quote)\]',
     caseSensitive: false,
   );
 
@@ -995,21 +984,6 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _dashTrimRegex = RegExp(r'^-+|-+$');
-  static final _sizeRegex = RegExp(r'\[size=([^\]]+)\]', caseSensitive: false);
-  static final _fontRegex = RegExp(
-    r'\[font=([^\[\]]+)\]',
-    caseSensitive: false,
-  );
-  static final _formatRegex = RegExp(
-    r'\[(/?(?:b|u|i|del|sup|sub))\]',
-    caseSensitive: false,
-  );
-
-  /// `[upup]`：网页版加粗后再挂一个顶贴效果，这里只保留加粗。
-  static final _upupRegex = RegExp(
-    r'\[(/?)upup(?:[=\s][^\]]*)?\]',
-    caseSensitive: false,
-  );
 
   /// 网页版 `[color=bgxxx]` 可用的底色（文字为白色的色块）。
   static const _backgroundColors = {
@@ -1040,10 +1014,7 @@ class _ContentParser implements Parser {
 
     result = result
         .replaceAll('======', '<br/><hr/>')
-        .replaceAllMapped(
-          _simpleTagRegex,
-          (m) => _simpleTagReplacements[m.group(1)!.toLowerCase()]!,
-        );
+        .replaceAll(_stripBrRegex, '<br/>');
     result = _rewriteListSyntax(result);
 
     result = result.replaceAllMapped(_noImgRegex, _noImgReplacer);
@@ -1060,13 +1031,8 @@ class _ContentParser implements Parser {
     result = result.replaceAllMapped(_flashRegex, _flashReplacer);
     result = result.replaceAllMapped(_iframeRegex, _iframeReplacer);
     result = result.replaceAllMapped(_codeRegex, _codeReplacer);
-    result = result.replaceAllMapped(
-      _collapseWithTitleRegex,
-      _collapseWithTitleReplacer,
-    );
-    result = result.replaceAllMapped(_collapseRegex, _collapseReplacer);
-    result = result.replaceAllMapped(_colorRegex, _colorReplacer);
-    result = result.replaceAllMapped(_alignRegex, _alignReplacer);
+    result = _rewriteCollapseSyntax(result);
+    result = _rewriteFormatSyntax(result);
     for (var i = 0; i < 8; i++) {
       final next = result.replaceAllMapped(_lrRegex, _lrReplacer);
       if (next == result) break;
@@ -1075,10 +1041,6 @@ class _ContentParser implements Parser {
     result = result.replaceAllMapped(_hRegex, _hReplacer);
     result = result.replaceAllMapped(_h2Regex, _h2Replacer);
     result = result.replaceAllMapped(_dashTitleRegex, _dashTitleReplacer);
-    result = result.replaceAllMapped(_sizeRegex, _sizeReplacer);
-    result = result.replaceAllMapped(_fontRegex, _fontReplacer);
-    result = result.replaceAllMapped(_formatRegex, _formatReplacer);
-    result = result.replaceAllMapped(_upupRegex, (m) => '<${m.group(1)}b>');
     result = result.replaceAllMapped(_dashRegex, _dashReplacer);
 
     return result;
@@ -1340,31 +1302,137 @@ class _ContentParser implements Parser {
     return true;
   }
 
-  static String _collapseWithTitleReplacer(Match m) =>
-      "<collapse title='${_escapeHtmlAttribute(m.group(1) ?? '')}'>${m.group(2) ?? ''}</collapse>";
+  static String _rewriteCollapseSyntax(String input) {
+    final matches = _collapseTokenRegex.allMatches(input).toList();
+    if (matches.isEmpty) return input;
 
-  static String _collapseReplacer(Match m) =>
-      "<collapse>${m.group(1)}</collapse>";
+    final openStack = <int>[];
+    final replacements = List<String?>.filled(matches.length, null);
+    var hasPair = false;
 
-  static String _colorReplacer(Match m) {
-    final raw = (m.group(1) ?? '').trim().toLowerCase();
-    final content = m.group(2) ?? '';
-    if (raw.startsWith('bg') && _backgroundColors.contains(raw.substring(2))) {
-      return "<span style='background-color:${raw.substring(2)};color:white;'>$content</span>";
+    for (var i = 0; i < matches.length; i++) {
+      final match = matches[i];
+      if (!match.group(0)!.startsWith('[/')) {
+        openStack.add(i);
+      } else if (openStack.isNotEmpty) {
+        final openIndex = openStack.removeLast();
+        final title = matches[openIndex].group(1);
+        replacements[openIndex] = title == null
+            ? '<collapse>'
+            : "<collapse title='${_escapeHtmlAttribute(title)}'>";
+        replacements[i] = '</collapse>';
+        hasPair = true;
+      }
     }
-    final colorValue = _normalizeColorValue(m.group(1) ?? '');
-    if (colorValue == null) return content;
-    return "<span style='color:$colorValue;'>$content</span>";
+
+    if (!hasPair) return input;
+
+    final output = StringBuffer();
+    var cursor = 0;
+    for (var i = 0; i < matches.length; i++) {
+      final replacement = replacements[i];
+      if (replacement == null) continue;
+      final match = matches[i];
+      output.write(input.substring(cursor, match.start));
+      output.write(replacement);
+      cursor = match.end;
+    }
+    output.write(input.substring(cursor));
+    return output.toString();
+  }
+
+  static String _rewriteFormatSyntax(String input) {
+    final matches = _formatTokenRegex.allMatches(input).toList();
+    if (matches.isEmpty) return input;
+
+    final output = StringBuffer();
+    final stack = <({String tag, String? closeTag})>[];
+    var cursor = 0;
+
+    for (final match in matches) {
+      output.write(input.substring(cursor, match.start));
+
+      final closeName = match.group(1);
+      if (closeName != null) {
+        final tag = closeName.toLowerCase();
+        for (var i = stack.length - 1; i >= 0; i--) {
+          if (stack[i].tag == tag) {
+            final entry = stack.removeAt(i);
+            if (entry.closeTag != null) {
+              output.write(entry.closeTag);
+            }
+            break;
+          }
+        }
+      } else if (match.group(2) != null) {
+        final tag = match.group(2)!.toLowerCase();
+        final arg = match.group(3) ?? '';
+        final pair = _openFormatTagWithArg(tag, arg);
+        if (pair != null) {
+          output.write(pair.$1);
+          stack.add((tag: tag, closeTag: pair.$2));
+        } else {
+          stack.add((tag: tag, closeTag: null));
+        }
+      } else if (match.group(4) != null) {
+        output.write('<b>');
+        stack.add((tag: 'upup', closeTag: '</b>'));
+      } else {
+        final tag = match.group(5)!.toLowerCase();
+        if (tag == 'quote') {
+          output.write('<blockquote>');
+          stack.add((tag: 'quote', closeTag: '</blockquote>'));
+        } else {
+          output.write('<$tag>');
+          stack.add((tag: tag, closeTag: '</$tag>'));
+        }
+      }
+
+      cursor = match.end;
+    }
+
+    output.write(input.substring(cursor));
+    for (var i = stack.length - 1; i >= 0; i--) {
+      final closeTag = stack[i].closeTag;
+      if (closeTag != null) {
+        output.write(closeTag);
+      }
+    }
+    return output.toString();
+  }
+
+  static (String, String)? _openFormatTagWithArg(String tag, String rawArg) {
+    switch (tag) {
+      case 'color':
+        final openTag = _colorOpenTag(rawArg);
+        return openTag == null ? null : (openTag, '</span>');
+      case 'align':
+        final align = rawArg.trim().toLowerCase();
+        if (!_supportedAligns.contains(align)) return null;
+        return ("<div style='text-align:$align;'>", '</div>');
+      case 'size':
+        final cssValue = _normalizeFontSize(rawArg.trim().toLowerCase());
+        if (cssValue == null) return null;
+        return ("<span style='font-size:$cssValue;'>", '</span>');
+      case 'font':
+        final family = _resolveFontFamily(rawArg);
+        return ("<span style='font-family:$family;'>", '</span>');
+      default:
+        return null;
+    }
+  }
+
+  static String? _colorOpenTag(String rawArg) {
+    final raw = rawArg.trim().toLowerCase();
+    if (raw.startsWith('bg') && _backgroundColors.contains(raw.substring(2))) {
+      return "<span style='background-color:${raw.substring(2)};color:white;'>";
+    }
+    final colorValue = _normalizeColorValue(rawArg);
+    if (colorValue == null) return null;
+    return "<span style='color:$colorValue;'>";
   }
 
   static const _supportedAligns = {'left', 'center', 'right', 'justify'};
-
-  static String _alignReplacer(Match m) {
-    final align = (m.group(1) ?? '').toLowerCase();
-    final content = m.group(2) ?? '';
-    if (!_supportedAligns.contains(align)) return content;
-    return "<div style='text-align:$align;'>$content</div>";
-  }
 
   static String _lrReplacer(Match m) {
     final align = m.group(1)!.toLowerCase() == 'l' ? 'left' : 'right';
@@ -1379,20 +1447,6 @@ class _ContentParser implements Parser {
     final title = (m.group(2) ?? '').replaceAll(_dashTrimRegex, '').trim();
     return '${m.group(1)}<h5>$title</h5>';
   }
-
-  static String _sizeReplacer(Match m) {
-    final raw = (m.group(1) ?? '').trim().toLowerCase();
-    final cssValue = _normalizeFontSize(raw);
-    if (cssValue == null) return '<span>';
-    return "<span style='font-size:$cssValue;'>";
-  }
-
-  static String _fontReplacer(Match m) {
-    final family = _resolveFontFamily(m.group(1) ?? '');
-    return "<span style='font-family:$family;'>";
-  }
-
-  static String _formatReplacer(Match m) => '<${m.group(1)!.toLowerCase()}>';
 
   static String _dashReplacer(Match m) => '<h5></h5>';
 
