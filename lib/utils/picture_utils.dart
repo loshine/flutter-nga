@@ -3,6 +3,203 @@ const _THUMB_S_SUFFIX = ".thumb_s.jpg";
 const _THUMB_SS_SUFFIX = ".thumb_ss.jpg";
 const _MEDIUM_SUFFIX = ".medium.jpg";
 
+/// 对齐 NGA 网页端 `js_bbscode_core.js` `_ATTACH_LIB.patt`：提取附件主文件名与缩略图后缀。
+final _attachPathRegex = RegExp(
+  r'(?:^|/)([a-zA-Z0-9_\-]+)\.([a-zA-Z0-9_\-]+(?:\.mp4)?)'
+  r'(?:\.(thumb|thumb_s|thumb_ss|medium|org|t)\.[a-zA-Z0-9]+)?$',
+);
+
+/// 对齐 NGA 网页端 `_ATTACH_LIB.pdata`：从附件主文件名解析大小、缩略图位掩码与原图宽高。
+final _attachMetaRegex = RegExp(
+  r'^-?[a-z0-9]+Q[a-z0-9\-]+((?:[KZXM][a-z0-9]+)+)?'
+  r'(?:T([a-z0-9]+))?(?:S([a-z0-9]+)-([a-z0-9]+))?',
+);
+
+final _attachSizeTokenRegex = RegExp(r'([KZXM])([a-z0-9]+)');
+
+/// NGA 附件文件名内编码的元信息（对齐 `js_bbscode_core.js` `_ATTACH_LIB.parseName`）。
+class NgaAttachmentMeta {
+  const NgaAttachmentMeta({
+    this.sizeKb = 0,
+    this.thumb = 0,
+    this.width,
+    this.height,
+    this.thumbKind,
+  });
+
+  /// 附件大致体积（KB），无法解析时为 0。
+  final int sizeKb;
+
+  /// 服务端生成的缩略图位掩码（`64=.medium.jpg`、`32=.thumb.jpg`、`16=.thumb_s.jpg`、`8=.thumb_ss.jpg`）。
+  final int thumb;
+
+  /// 原图宽度（px），无法解析时为 null。
+  final int? width;
+
+  /// 原图高度（px），无法解析时为 null。
+  final int? height;
+
+  /// URL 末尾已携带的缩略图后缀类型（`medium`/`thumb`/`thumb_s`/`thumb_ss`）。
+  final String? thumbKind;
+
+  /// 格式化为 NGA 网页端 `[img0]` 按钮所使用的体积文本（如 `64K`、`1.5M`）。
+  String? formatSizeLabel() {
+    if (sizeKb <= 0) return null;
+    if (sizeKb > 1024) {
+      return '${(sizeKb / 1024).toStringAsFixed(1)}M';
+    }
+    return '${sizeKb}K';
+  }
+}
+
+/// 从 NGA 附件相对路径或完整 URL 中解析文件名编码的元信息。
+NgaAttachmentMeta? parseNgaAttachmentMeta(String url) {
+  final cleaned = url.trim().split('#').first.split('?').first;
+  if (cleaned.isEmpty) return null;
+  final pathMatch = _attachPathRegex.firstMatch(cleaned);
+  if (pathMatch == null) return null;
+
+  final baseName = pathMatch.group(1) ?? '';
+  final thumbKind = pathMatch.group(3);
+  final metaMatch = _attachMetaRegex.firstMatch(baseName);
+  if (metaMatch == null) {
+    if (thumbKind == null) return null;
+    return NgaAttachmentMeta(thumbKind: thumbKind);
+  }
+
+  var sizeKb = 0;
+  final rawSize = metaMatch.group(1);
+  if (rawSize != null) {
+    for (final token in _attachSizeTokenRegex.allMatches(rawSize)) {
+      final unit = token.group(1);
+      final value = int.tryParse(token.group(2) ?? '', radix: 36) ?? 0;
+      switch (unit) {
+        case 'K':
+          sizeKb += value;
+        case 'Z':
+          sizeKb += value * 10;
+        case 'X':
+          sizeKb += value * 100;
+        case 'M':
+          sizeKb += value * 1000;
+      }
+    }
+  }
+
+  final rawThumb = metaMatch.group(2);
+  final thumb = rawThumb == null ? 0 : (int.tryParse(rawThumb, radix: 36) ?? 0);
+  final rawW = metaMatch.group(3);
+  final rawH = metaMatch.group(4);
+  final width = rawW == null ? null : int.tryParse(rawW, radix: 36);
+  final height = rawH == null ? null : int.tryParse(rawH, radix: 36);
+
+  if (sizeKb == 0 &&
+      width != null &&
+      height != null &&
+      width < 64 &&
+      height < 64) {
+    sizeKb = 1;
+  }
+
+  return NgaAttachmentMeta(
+    sizeKb: sizeKb,
+    thumb: thumb,
+    width: width,
+    height: height,
+    thumbKind: thumbKind,
+  );
+}
+
+/// 发图插入正文时可选的图片尺寸档位（对齐 `js_postfunc_v2.js` `getDispThumb`）。
+class NgaImageSizeOption {
+  const NgaImageSizeOption({
+    required this.suffix,
+    required this.label,
+    required this.description,
+  });
+
+  /// 追加在附件路径末尾的后缀（原图为空串）。
+  final String suffix;
+
+  /// 选项标题（对齐网页端：`完整大小` / `640×?` / `320×240` / `130×97` / `60×45`）。
+  final String label;
+
+  /// 副标题说明。
+  final String description;
+
+  /// 生成插入正文的 `[img]...[/img]` UBB 标签。
+  String buildImgTag(String attachmentUrl) {
+    final trimmed = attachmentUrl.trim();
+    final prefixed =
+        trimmed.startsWith('./') ||
+            trimmed.startsWith('http://') ||
+            trimmed.startsWith('https://')
+        ? trimmed
+        : './$trimmed';
+    return '[img]$prefixed$suffix[/img]';
+  }
+}
+
+/// 根据服务端返回的 [thumb] 位掩码（缺省时回退从 [url] 文件名解析）返回可用的尺寸选项列表。
+List<NgaImageSizeOption> resolveNgaImageSizeOptions({
+  required String url,
+  int? thumb,
+}) {
+  final meta = parseNgaAttachmentMeta(url);
+  final effectiveThumb = (thumb != null && thumb > 0)
+      ? thumb
+      : (meta?.thumb ?? 0);
+
+  final originalDesc = (meta?.width != null && meta?.height != null)
+      ? '原图 · ${meta!.width}×${meta.height}'
+      : '原图';
+
+  final options = <NgaImageSizeOption>[
+    NgaImageSizeOption(suffix: '', label: '完整大小', description: originalDesc),
+  ];
+
+  if (effectiveThumb <= 0) return options;
+
+  if ((effectiveThumb & 64) != 0) {
+    options.add(
+      const NgaImageSizeOption(
+        suffix: _MEDIUM_SUFFIX,
+        label: '640×?',
+        description: '中等缩略图（宽 640px）',
+      ),
+    );
+  }
+  if ((effectiveThumb & 32) != 0 || effectiveThumb == 1) {
+    options.add(
+      const NgaImageSizeOption(
+        suffix: _THUMB_SUFFIX,
+        label: '320×240',
+        description: '标准缩略图（最大 320×240）',
+      ),
+    );
+  }
+  if ((effectiveThumb & 16) != 0 || effectiveThumb == 2) {
+    options.add(
+      const NgaImageSizeOption(
+        suffix: _THUMB_S_SUFFIX,
+        label: '130×97',
+        description: '小缩略图（最大 130×97）',
+      ),
+    );
+  }
+  if ((effectiveThumb & 8) != 0 || effectiveThumb == 3) {
+    options.add(
+      const NgaImageSizeOption(
+        suffix: _THUMB_SS_SUFFIX,
+        label: '60×45',
+        description: '微缩略图（最大 60×45）',
+      ),
+    );
+  }
+
+  return options;
+}
+
 /// 是否是原图模式
 bool isOriginalUrl(String url) {
   bool originalMode = true;
