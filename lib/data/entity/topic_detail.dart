@@ -3,6 +3,7 @@ import 'dart:core';
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/json_cast.dart';
 
 /// 解析 NGA `__U` 区块（用户、用户组、勋章、威望）的结果，供 JSON 接口与网页兜底共用。
@@ -412,4 +413,22 @@ class Attachment {
   final dynamic thumb;
 
   String get realUrl => "$ngaAttachmentBase/$attachUrl";
+
+  NgaAttachmentKind get kind => resolveNgaAttachmentKind(
+    type: type,
+    ext: ext,
+    pathOrUrl: attachUrl ?? name,
+  );
+
+  bool get isImage => kind == NgaAttachmentKind.image;
+
+  bool get isAudio => kind == NgaAttachmentKind.audio;
+
+  String get displayName => resolveAttachmentDisplayName(
+    urlUtf8OrgName: urlUtf8OrgName,
+    name: name,
+    attachUrl: attachUrl,
+  );
+
+  String? get formattedSize => formatAttachmentSizeKb(size);
 }

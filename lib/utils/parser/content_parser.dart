@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/emoticon.dart';
+import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dice_roller.dart';
 import 'package:flutter_nga/utils/name_utils.dart';
@@ -1128,7 +1129,18 @@ class _ContentParser implements Parser {
   String _attachReplacer(Match m) {
     final url = _normalizeAttachmentUrl(m.group(1) ?? '');
     if (url.isEmpty) return '[附件]';
-    return "<a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>[附件]</a>";
+    final fileName = _extractUrlFileName(url);
+    final label = fileName.isNotEmpty ? '[$fileName]' : '[附件]';
+    return " <a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>${_escapeHtmlText(label)}</a> ";
+  }
+
+  static String _extractUrlFileName(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri != null && uri.pathSegments.isNotEmpty) {
+      final segment = decodeNgaAttachmentFileName(uri.pathSegments.last);
+      if (segment.isNotEmpty) return segment;
+    }
+    return '';
   }
 
   static String _forumLinkReplacer(Match m) {
