@@ -1174,6 +1174,9 @@ class _ContentParser implements Parser {
       final external = isInternalAttachment ? '0' : '1';
       return "<nga_audio src='$escapedUrl' external='$external'></nga_audio>";
     }
+    if (!isAudio && !noImg && isDirectVideoUrl(url)) {
+      return _buildVideoTag(url, isInternalAttachment: isInternalAttachment);
+    }
     return "<a href='$escapedUrl'>$label</a>";
   }
 
@@ -1265,13 +1268,21 @@ class _ContentParser implements Parser {
 
   String _buildMediaElement(String mediaUrl, {int? imgOpt}) {
     if (mediaUrl.isEmpty) return '';
-    final escaped = _escapeHtmlAttribute(mediaUrl);
+    final isVideo = _isVideoUrl(mediaUrl);
+    final resolvedUrl = isVideo ? stripNgaVideoThumbSuffix(mediaUrl) : mediaUrl;
+    final escaped = _escapeHtmlAttribute(resolvedUrl);
     if (noImg) {
-      final label = _isVideoUrl(mediaUrl) ? '[视频]' : '[图片]';
+      final label = isVideo ? '[视频]' : '[图片]';
       return "<a href='$escaped'>$label</a>";
     }
-    if (_isVideoUrl(mediaUrl)) {
-      return "<video controls src='$escaped'></video>";
+    if (isVideo) {
+      final isInternalAttachment = resolvedUrl.startsWith(
+        '$_ngaAttachmentBase/',
+      );
+      return _buildVideoTag(
+        resolvedUrl,
+        isInternalAttachment: isInternalAttachment,
+      );
     }
     if (imgOpt == 0) {
       final sizeLabel = parseNgaAttachmentMeta(mediaUrl)?.formatSizeLabel();
@@ -1288,13 +1299,40 @@ class _ContentParser implements Parser {
     return "<img src='$escaped' />";
   }
 
-  static bool _isVideoUrl(String url) {
-    final normalized = url.toLowerCase().split('#').first.split('?').first;
-    return normalized.endsWith('.mp4') ||
-        normalized.endsWith('.webm') ||
-        normalized.endsWith('.mov') ||
-        normalized.endsWith('.m4v');
+  static String _buildVideoTag(
+    String rawUrl, {
+    required bool isInternalAttachment,
+  }) {
+    final cleanUrl = stripNgaVideoThumbSuffix(rawUrl);
+    final isExternal = !isInternalAttachment;
+    final meta = isInternalAttachment ? parseNgaAttachmentMeta(cleanUrl) : null;
+    final mode = resolveNgaVideoPlayMode(
+      cleanUrl,
+      isExternal: isExternal,
+      meta: meta,
+    );
+    final poster = isInternalAttachment
+        ? resolveNgaVideoPosterUrl(cleanUrl, meta: meta)
+        : null;
+    final buffer = StringBuffer(
+      "<nga_video src='${_escapeHtmlAttribute(cleanUrl)}' "
+      "external='${isExternal ? '1' : '0'}' "
+      "mode='${mode.htmlAttr}'",
+    );
+    if (poster != null && poster.isNotEmpty) {
+      buffer.write(" poster='${_escapeHtmlAttribute(poster)}'");
+    }
+    if (meta?.width != null && meta!.width! > 0) {
+      buffer.write(" width='${meta.width}'");
+    }
+    if (meta?.height != null && meta!.height! > 0) {
+      buffer.write(" height='${meta.height}'");
+    }
+    buffer.write('></nga_video>');
+    return buffer.toString();
   }
+
+  static bool _isVideoUrl(String url) => isDirectVideoUrl(url);
 
   static bool _isAudioUrl(String url) =>
       ngaAudioExtensions.contains(extractAttachmentExtension(url));

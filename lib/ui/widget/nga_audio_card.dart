@@ -7,37 +7,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/apple_capsule_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
+import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
 /// 格式化音频时长（不足 1 小时为 `MM:SS`，满 1 小时为 `H:MM:SS`）。
-String formatAudioDuration(Duration duration) {
-  final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
-  final hours = totalSeconds ~/ 3600;
-  final minutes = (totalSeconds % 3600) ~/ 60;
-  final seconds = totalSeconds % 60;
-  final mm = minutes.toString().padLeft(2, '0');
-  final ss = seconds.toString().padLeft(2, '0');
-  if (hours > 0) {
-    return '$hours:$mm:$ss';
-  }
-  return '$mm:$ss';
-}
+String formatAudioDuration(Duration duration) => formatMediaDuration(duration);
 
 /// 从音频 URL 中提取紧凑可读标题，优先取 `filename` 查询参数，其次路径文件名。
 String extractAudioDisplayTitle(String url, {required bool isExternal}) {
   final extracted = extractAttachmentFileNameFromUrl(url);
   if (extracted.isNotEmpty) return extracted;
   return isExternal ? '站外音频' : '音频';
-}
-
-bool _hasProviderScope(BuildContext context) {
-  try {
-    ProviderScope.containerOf(context, listen: false);
-    return true;
-  } on StateError {
-    return false;
-  }
 }
 
 /// 帖子楼层内的紧凑型内联音频播放卡片。
@@ -68,7 +52,7 @@ class NgaAudioCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final trimmedUrl = url.trim();
-    if (!_hasProviderScope(context)) {
+    if (maybeProviderContainerOf(context) == null) {
       return _AudioCardView(
         url: trimmedUrl,
         title: extractAudioDisplayTitle(trimmedUrl, isExternal: isExternal),
@@ -135,7 +119,7 @@ class _InteractiveNgaAudioCardState
 
   @override
   Widget build(BuildContext context) {
-    // 仅订阅状态与错误，进度 tick 交由内部 _AudioTimelineSection 局部刷新，避免整卡高频重建。
+    // 仅订阅状态与错误，进度 tick 交由内部 _AudioTimelineScope 局部刷新，避免整卡高频重建。
     final (status, errorMessage) = ref.watch(
       inlineAudioPlayerProvider.select((state) {
         if (state.activeUrl != widget.url) {
@@ -185,16 +169,6 @@ class _AudioCardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isApple = context.isAppleStyle;
-    final isDark = theme.brightness == Brightness.dark;
-    final highContrast = MediaQuery.highContrastOf(context);
-
-    final isError = status == InlineAudioPlaybackStatus.error;
-    final isLoading = status == InlineAudioPlaybackStatus.loading;
-    final isPlaying = status == InlineAudioPlaybackStatus.playing;
-    final isActive = status != InlineAudioPlaybackStatus.idle;
     final buttonTooltip = switch (status) {
       InlineAudioPlaybackStatus.playing => '暂停音频',
       InlineAudioPlaybackStatus.loading => '取消加载',
@@ -204,130 +178,76 @@ class _AudioCardView extends StatelessWidget {
       InlineAudioPlaybackStatus.idle => '播放音频',
     };
 
-    final Color surfaceColor;
-    final Color borderColor;
-    final double borderWidth;
-    final double radius;
-    final EdgeInsetsGeometry padding;
-    final List<BoxShadow>? shadows;
-    final Color titleColor;
-    final Color secondaryTextColor;
-
-    if (isApple) {
-      surfaceColor = isError
-          ? colorScheme.errorContainer.withValues(alpha: isDark ? 0.35 : 0.65)
-          : (isDark
-                ? const Color(0xFF2C2C2E)
-                : Colors.white.withValues(alpha: 0.88));
-      borderColor = isError
-          ? colorScheme.error.withValues(alpha: 0.35)
-          : (highContrast
-                ? colorScheme.outline
-                : isDark
-                ? Colors.white.withValues(alpha: 0.12)
-                : Colors.black.withValues(alpha: 0.08));
-      borderWidth = highContrast ? 1 : 0.6;
-      radius = 16;
-      padding = const EdgeInsets.fromLTRB(12, 10, 8, 10);
-      shadows = isDark || highContrast
-          ? null
-          : [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 2),
-              ),
-            ];
-      titleColor = isError ? colorScheme.error : colorScheme.onSurface;
-      secondaryTextColor = isError
-          ? colorScheme.error
-          : (isDark
-                ? Colors.white.withValues(alpha: 0.6)
-                : Colors.black.withValues(alpha: 0.52));
-    } else {
-      surfaceColor = isError
-          ? colorScheme.errorContainer.withValues(alpha: 0.72)
-          : isActive
-          ? Color.alphaBlend(
-              colorScheme.primaryContainer.withValues(
-                alpha: isDark ? 0.28 : 0.45,
-              ),
-              colorScheme.surfaceContainerHighest,
-            )
-          : colorScheme.surfaceContainerHighest;
-      borderColor = isError
-          ? colorScheme.error.withValues(alpha: 0.55)
-          : isActive
-          ? colorScheme.primary.withValues(alpha: 0.55)
-          : colorScheme.outlineVariant;
-      borderWidth = isActive || isError ? 1.4 : 1.0;
-      radius = 14;
-      padding = const EdgeInsets.fromLTRB(10, 8, 6, 8);
-      shadows = isDark
-          ? null
-          : [
-              BoxShadow(
-                color: colorScheme.shadow.withValues(alpha: 0.06),
-                blurRadius: 6,
-                offset: const Offset(0, 1.5),
-              ),
-            ];
-      titleColor = isError
-          ? colorScheme.onErrorContainer
-          : colorScheme.onSurface;
-      secondaryTextColor = isError
-          ? colorScheme.onErrorContainer
-          : colorScheme.onSurfaceVariant;
+    if (context.isAppleStyle) {
+      return _AppleAudioCardView(
+        url: url,
+        title: title,
+        isExternal: isExternal,
+        status: status,
+        errorMessage: errorMessage,
+        buttonTooltip: buttonTooltip,
+        interactiveTimeline: interactiveTimeline,
+        onTogglePlayPause: onTogglePlayPause,
+        onDownload: onDownload,
+        onOpenExternal: onOpenExternal,
+      );
     }
 
-    final playButton = isApple
-        ? _ApplePlayPauseButton(
-            isLoading: isLoading,
-            isPlaying: isPlaying,
-            isError: isError,
-            tooltip: buttonTooltip,
-            onPressed: onTogglePlayPause,
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isError = status == InlineAudioPlaybackStatus.error;
+    final isActive = status != InlineAudioPlaybackStatus.idle;
+
+    final surfaceColor = isError
+        ? colorScheme.errorContainer.withValues(alpha: 0.72)
+        : isActive
+        ? Color.alphaBlend(
+            colorScheme.primaryContainer.withValues(
+              alpha: isDark ? 0.28 : 0.45,
+            ),
+            colorScheme.surfaceContainerHighest,
           )
-        : _MaterialPlayPauseButton(
-            isLoading: isLoading,
-            isPlaying: isPlaying,
-            isError: isError,
-            tooltip: buttonTooltip,
-            onPressed: onTogglePlayPause,
-          );
+        : colorScheme.surfaceContainerHighest;
+    final borderColor = isError
+        ? colorScheme.error.withValues(alpha: 0.55)
+        : isActive
+        ? colorScheme.primary.withValues(alpha: 0.55)
+        : colorScheme.outlineVariant;
+    final titleColor = isError
+        ? colorScheme.onErrorContainer
+        : colorScheme.onSurface;
+    final secondaryTextColor = isError
+        ? colorScheme.onErrorContainer
+        : colorScheme.onSurfaceVariant;
 
     final contentRow = Padding(
-      padding: padding,
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
       child: Row(
         children: [
-          playButton,
-          SizedBox(width: isApple ? 12 : 10),
-          Expanded(
-            child: interactiveTimeline
-                ? _InteractiveAudioTimeline(
-                    url: url,
-                    title: title,
-                    isExternal: isExternal,
-                    status: status,
-                    errorMessage: errorMessage,
-                    titleColor: titleColor,
-                    secondaryTextColor: secondaryTextColor,
-                  )
-                : _AudioTimelineView(
-                    title: title,
-                    isExternal: isExternal,
-                    status: status,
-                    errorMessage: errorMessage,
-                    position: Duration.zero,
-                    duration: Duration.zero,
-                    draggingMs: null,
-                    titleColor: titleColor,
-                    secondaryTextColor: secondaryTextColor,
-                    onDragChanged: null,
-                    onDragEnd: null,
-                  ),
+          _MaterialPlayPauseButton(
+            status: status,
+            tooltip: buttonTooltip,
+            onPressed: onTogglePlayPause,
           ),
-          SizedBox(width: isApple ? 4 : 2),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _AudioTimelineScope(
+              url: url,
+              status: status,
+              interactive: interactiveTimeline,
+              builder: (context, timeline) => _MaterialAudioTimelineView(
+                title: title,
+                isExternal: isExternal,
+                status: status,
+                errorMessage: errorMessage,
+                timeline: timeline,
+                titleColor: titleColor,
+                secondaryTextColor: secondaryTextColor,
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
           AttachmentMoreMenuButton(
             url: url,
             fileName: title,
@@ -348,13 +268,22 @@ class _AudioCardView extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: surfaceColor,
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(color: borderColor, width: borderWidth),
-              boxShadow: shadows,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: borderColor,
+                width: isActive || isError ? 1.4 : 1.0,
+              ),
+              boxShadow: isDark
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: colorScheme.shadow.withValues(alpha: 0.06),
+                        blurRadius: 6,
+                        offset: const Offset(0, 1.5),
+                      ),
+                    ],
             ),
-            child: isApple
-                ? contentRow
-                : Material(type: MaterialType.transparency, child: contentRow),
+            child: Material(type: MaterialType.transparency, child: contentRow),
           ),
         ),
       ),
@@ -362,36 +291,90 @@ class _AudioCardView extends StatelessWidget {
   }
 }
 
-class _InteractiveAudioTimeline extends ConsumerStatefulWidget {
-  const _InteractiveAudioTimeline({
+/// 统一承载音频进度快照与寻址回调，供 Material 与 Apple 两套时间轴共享。
+class _AudioTimelineSnapshot {
+  const _AudioTimelineSnapshot({
+    required this.canSeek,
+    required this.progress,
+    required this.displayPosition,
+    required this.duration,
+    required this.onTapSeek,
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+  });
+
+  static const idle = _AudioTimelineSnapshot(
+    canSeek: false,
+    progress: 0.0,
+    displayPosition: Duration.zero,
+    duration: Duration.zero,
+    onTapSeek: null,
+    onDragStart: null,
+    onDragUpdate: null,
+    onDragEnd: null,
+  );
+
+  final bool canSeek;
+  final double progress;
+  final Duration displayPosition;
+  final Duration duration;
+  final ValueChanged<double>? onTapSeek;
+  final ValueChanged<double>? onDragStart;
+  final ValueChanged<double>? onDragUpdate;
+  final ValueChanged<double>? onDragEnd;
+}
+
+class _AudioTimelineScope extends StatelessWidget {
+  const _AudioTimelineScope({
     required this.url,
-    required this.title,
-    required this.isExternal,
     required this.status,
-    required this.errorMessage,
-    required this.titleColor,
-    required this.secondaryTextColor,
+    required this.interactive,
+    required this.builder,
   });
 
   final String url;
-  final String title;
-  final bool isExternal;
   final InlineAudioPlaybackStatus status;
-  final String? errorMessage;
-  final Color titleColor;
-  final Color secondaryTextColor;
+  final bool interactive;
+  final Widget Function(BuildContext context, _AudioTimelineSnapshot timeline)
+  builder;
 
   @override
-  ConsumerState<_InteractiveAudioTimeline> createState() =>
-      _InteractiveAudioTimelineState();
+  Widget build(BuildContext context) {
+    if (!interactive) {
+      return builder(context, _AudioTimelineSnapshot.idle);
+    }
+    return _InteractiveAudioTimelineScope(
+      url: url,
+      status: status,
+      builder: builder,
+    );
+  }
 }
 
-class _InteractiveAudioTimelineState
-    extends ConsumerState<_InteractiveAudioTimeline> {
+class _InteractiveAudioTimelineScope extends ConsumerStatefulWidget {
+  const _InteractiveAudioTimelineScope({
+    required this.url,
+    required this.status,
+    required this.builder,
+  });
+
+  final String url;
+  final InlineAudioPlaybackStatus status;
+  final Widget Function(BuildContext context, _AudioTimelineSnapshot timeline)
+  builder;
+
+  @override
+  ConsumerState<_InteractiveAudioTimelineScope> createState() =>
+      _InteractiveAudioTimelineScopeState();
+}
+
+class _InteractiveAudioTimelineScopeState
+    extends ConsumerState<_InteractiveAudioTimelineScope> {
   double? _draggingMs;
 
   @override
-  void didUpdateWidget(covariant _InteractiveAudioTimeline oldWidget) {
+  void didUpdateWidget(covariant _InteractiveAudioTimelineScope oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url ||
         (widget.status != InlineAudioPlaybackStatus.playing &&
@@ -415,86 +398,75 @@ class _InteractiveAudioTimelineState
       }),
     );
 
+    final durationMs = duration.inMilliseconds;
+    final canSeek =
+        durationMs > 0 &&
+        (widget.status == InlineAudioPlaybackStatus.playing ||
+            widget.status == InlineAudioPlaybackStatus.paused ||
+            widget.status == InlineAudioPlaybackStatus.completed);
+    final maxMs = durationMs > 0 ? durationMs.toDouble() : 1.0;
+    final effectiveMs = (_draggingMs ?? position.inMilliseconds.toDouble())
+        .clamp(0.0, maxMs);
     final notifier = ref.read(inlineAudioPlayerProvider.notifier);
-    return _AudioTimelineView(
-      title: widget.title,
-      isExternal: widget.isExternal,
-      status: widget.status,
-      errorMessage: widget.errorMessage,
-      position: position,
+
+    void seekToMs(double ms) {
+      setState(() => _draggingMs = null);
+      unawaited(notifier.seek(widget.url, Duration(milliseconds: ms.round())));
+    }
+
+    final snapshot = _AudioTimelineSnapshot(
+      canSeek: canSeek,
+      progress: durationMs > 0 ? (effectiveMs / maxMs).clamp(0.0, 1.0) : 0.0,
+      displayPosition: Duration(milliseconds: effectiveMs.round()),
       duration: duration,
-      draggingMs: _draggingMs,
-      titleColor: widget.titleColor,
-      secondaryTextColor: widget.secondaryTextColor,
-      onDragChanged: (value) => setState(() => _draggingMs = value),
-      onDragEnd: (value) {
-        setState(() => _draggingMs = null);
-        unawaited(
-          notifier.seek(widget.url, Duration(milliseconds: value.round())),
-        );
-      },
+      onTapSeek: canSeek ? (ratio) => seekToMs(ratio * maxMs) : null,
+      onDragStart: canSeek
+          ? (ratio) => setState(() => _draggingMs = ratio * maxMs)
+          : null,
+      onDragUpdate: canSeek
+          ? (ratio) => setState(() => _draggingMs = ratio * maxMs)
+          : null,
+      onDragEnd: canSeek ? (ratio) => seekToMs(ratio * maxMs) : null,
     );
+
+    return widget.builder(context, snapshot);
   }
 }
 
-class _AudioTimelineView extends StatelessWidget {
-  const _AudioTimelineView({
+class _MaterialAudioTimelineView extends StatelessWidget {
+  const _MaterialAudioTimelineView({
     required this.title,
     required this.isExternal,
     required this.status,
     required this.errorMessage,
-    required this.position,
-    required this.duration,
-    required this.draggingMs,
+    required this.timeline,
     required this.titleColor,
     required this.secondaryTextColor,
-    required this.onDragChanged,
-    required this.onDragEnd,
   });
 
   final String title;
   final bool isExternal;
   final InlineAudioPlaybackStatus status;
   final String? errorMessage;
-  final Duration position;
-  final Duration duration;
-  final double? draggingMs;
+  final _AudioTimelineSnapshot timeline;
   final Color titleColor;
   final Color secondaryTextColor;
-  final ValueChanged<double>? onDragChanged;
-  final ValueChanged<double>? onDragEnd;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isApple = context.isAppleStyle;
-    final isDark = theme.brightness == Brightness.dark;
     final isError = status == InlineAudioPlaybackStatus.error;
-
-    final durationMs = duration.inMilliseconds;
-    final canSeek =
-        onDragChanged != null &&
-        onDragEnd != null &&
-        durationMs > 0 &&
-        (status == InlineAudioPlaybackStatus.playing ||
-            status == InlineAudioPlaybackStatus.paused ||
-            status == InlineAudioPlaybackStatus.completed);
-    final maxMs = durationMs > 0 ? durationMs.toDouble() : 1.0;
-    final effectiveMs = (draggingMs ?? position.inMilliseconds.toDouble())
-        .clamp(0.0, maxMs);
-    final displayPosition = Duration(milliseconds: effectiveMs.round());
-
     final sourceLabel = isExternal ? '站外音频' : '站内音频';
     final timeLabel = switch (status) {
       InlineAudioPlaybackStatus.loading => '加载中…',
       InlineAudioPlaybackStatus.playing ||
       InlineAudioPlaybackStatus.paused ||
       InlineAudioPlaybackStatus.completed =>
-        durationMs > 0
-            ? '${formatAudioDuration(displayPosition)} / ${formatAudioDuration(duration)}'
-            : formatAudioDuration(displayPosition),
-      InlineAudioPlaybackStatus.error => sourceLabel,
+        timeline.duration > Duration.zero
+            ? '${formatAudioDuration(timeline.displayPosition)} / ${formatAudioDuration(timeline.duration)}'
+            : formatAudioDuration(timeline.displayPosition),
+      InlineAudioPlaybackStatus.error ||
       InlineAudioPlaybackStatus.idle => sourceLabel,
     };
 
@@ -511,7 +483,6 @@ class _AudioTimelineView extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
-                  letterSpacing: isApple ? -0.2 : null,
                   color: titleColor,
                 ),
               ),
@@ -526,7 +497,7 @@ class _AudioTimelineView extends StatelessWidget {
             ),
           ],
         ),
-        SizedBox(height: isApple ? 6 : 2),
+        const SizedBox(height: 2),
         if (isError)
           Text(
             errorMessage ?? '无法播放，可尝试外部打开',
@@ -534,138 +505,225 @@ class _AudioTimelineView extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(
               color: colorScheme.error,
-              letterSpacing: isApple ? -0.1 : null,
             ),
-          )
-        else if (isApple)
-          _AppleCapsuleScrubber(
-            progress: durationMs > 0
-                ? (effectiveMs / maxMs).clamp(0.0, 1.0)
-                : 0.0,
-            enabled: canSeek,
-            activeColor: colorScheme.primary,
-            trackColor: isDark
-                ? Colors.white.withValues(alpha: 0.16)
-                : Colors.black.withValues(alpha: 0.12),
-            onChanged: canSeek
-                ? (ratio) => onDragChanged?.call(ratio * maxMs)
-                : null,
-            onChangeEnd: canSeek
-                ? (ratio) => onDragEnd?.call(ratio * maxMs)
-                : null,
           )
         else
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
-              trackShape: const _FlushSliderTrackShape(),
-              thumbShape: RoundSliderThumbShape(
-                enabledThumbRadius: canSeek ? 5.5 : 0,
-                disabledThumbRadius: 0,
-              ),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-              activeTrackColor: colorScheme.primary,
-              inactiveTrackColor: colorScheme.onSurfaceVariant.withValues(
-                alpha: 0.24,
-              ),
-              disabledActiveTrackColor: colorScheme.primary.withValues(
-                alpha: 0.55,
-              ),
-              disabledInactiveTrackColor: colorScheme.onSurfaceVariant
-                  .withValues(alpha: 0.2),
+          MaterialExpressiveProgressSlider(
+            key: const Key('nga_audio_material_progress_slider'),
+            progress: timeline.progress,
+            activeColor: timeline.canSeek
+                ? colorScheme.primary
+                : colorScheme.primary.withValues(alpha: 0.55),
+            inactiveColor: colorScheme.onSurfaceVariant.withValues(
+              alpha: timeline.canSeek ? 0.22 : 0.18,
             ),
-            child: SizedBox(
-              height: 24,
-              child: Slider(
-                value: durationMs > 0 ? effectiveMs : 0,
-                max: maxMs,
-                onChanged: canSeek ? onDragChanged : null,
-                onChangeEnd: canSeek ? onDragEnd : null,
-              ),
-            ),
+            thumbColor: colorScheme.primary,
+            showThumb: timeline.canSeek,
+            enabled: timeline.canSeek,
+            onTapSeek: timeline.onTapSeek,
+            onDragStart: timeline.onDragStart,
+            onDragUpdate: timeline.onDragUpdate,
+            onDragEnd: timeline.onDragEnd,
           ),
       ],
     );
   }
 }
 
-class _ApplePlayPauseButton extends StatefulWidget {
-  const _ApplePlayPauseButton({
-    required this.isLoading,
-    required this.isPlaying,
-    required this.isError,
-    required this.tooltip,
-    required this.onPressed,
+/// Apple (iOS Safari 原生 `<audio>` / QuickLook) 风格紧凑音频卡片（高度约 66px）：
+/// - 外壳使用干净的 iOS 分组实色表面（浅色 `#F2F2F7` / 深色 `#242426` + `0.5px` 极细边框）；
+/// - 第一行：小号波形/音符图标 + 文件名 + 柔和圆底 `⋯` 按钮；
+/// - 第二行：无底框纯色 SF Symbol 播放/暂停钮 + 左侧当前时间 + Apple 胶囊进度条 + 右侧总时长（错误态展示提示与重试钮）。
+class _AppleAudioCardView extends StatelessWidget {
+  const _AppleAudioCardView({
+    required this.url,
+    required this.title,
+    required this.isExternal,
+    required this.status,
+    required this.errorMessage,
+    required this.buttonTooltip,
+    required this.interactiveTimeline,
+    required this.onTogglePlayPause,
+    required this.onDownload,
+    required this.onOpenExternal,
   });
 
-  final bool isLoading;
-  final bool isPlaying;
-  final bool isError;
-  final String tooltip;
-  final VoidCallback? onPressed;
-
-  @override
-  State<_ApplePlayPauseButton> createState() => _ApplePlayPauseButtonState();
-}
-
-class _ApplePlayPauseButtonState extends State<_ApplePlayPauseButton> {
-  bool _pressed = false;
+  final String url;
+  final String title;
+  final bool isExternal;
+  final InlineAudioPlaybackStatus status;
+  final String? errorMessage;
+  final String buttonTooltip;
+  final bool interactiveTimeline;
+  final VoidCallback? onTogglePlayPause;
+  final AttachmentDownloadHandler? onDownload;
+  final Future<bool> Function(Uri uri)? onOpenExternal;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final fillColor = widget.isError ? colorScheme.error : colorScheme.primary;
-    final iconColor = widget.isError
-        ? colorScheme.onError
-        : colorScheme.onPrimary;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final isError = status == InlineAudioPlaybackStatus.error;
+    final isPlaying = status == InlineAudioPlaybackStatus.playing;
+    final isLoading = status == InlineAudioPlaybackStatus.loading;
 
-    final Widget icon;
-    if (widget.isLoading) {
-      icon = AppActivityIndicator(radius: 9, color: iconColor);
-    } else if (widget.isPlaying) {
-      icon = Icon(CupertinoIcons.pause_fill, size: 17, color: iconColor);
-    } else if (widget.isError) {
-      icon = Icon(CupertinoIcons.arrow_clockwise, size: 17, color: iconColor);
+    final appleRed = isDark ? const Color(0xFFFF453A) : const Color(0xFFFF3B30);
+    final primaryLabel = isDark ? Colors.white : const Color(0xFF1C1C1E);
+    final secondaryLabel = isDark
+        ? Colors.white.withValues(alpha: 0.56)
+        : const Color(0xFF3C3C43).withValues(alpha: 0.62);
+
+    final surfaceColor = isError
+        ? (isDark ? const Color(0xFF331D1F) : const Color(0xFFFFF1F0))
+        : (isDark ? const Color(0xFF242426) : const Color(0xFFF2F2F7));
+    final borderColor = isError
+        ? appleRed.withValues(alpha: isDark ? 0.36 : 0.24)
+        : (highContrast
+              ? colorScheme.outline
+              : isDark
+              ? Colors.white.withValues(alpha: 0.10)
+              : Colors.black.withValues(alpha: 0.06));
+
+    final Widget primaryIcon;
+    if (isLoading) {
+      primaryIcon = AppActivityIndicator(radius: 8.5, color: primaryLabel);
+    } else if (isPlaying) {
+      primaryIcon = Icon(
+        CupertinoIcons.pause_fill,
+        size: 18,
+        color: primaryLabel,
+      );
+    } else if (isError) {
+      primaryIcon = Icon(
+        CupertinoIcons.arrow_clockwise,
+        size: 17,
+        color: appleRed,
+      );
     } else {
-      icon = Padding(
-        padding: const EdgeInsets.only(left: 2),
-        child: Icon(CupertinoIcons.play_fill, size: 17, color: iconColor),
+      primaryIcon = Padding(
+        padding: const EdgeInsets.only(left: 1.5),
+        child: Icon(CupertinoIcons.play_fill, size: 18, color: primaryLabel),
       );
     }
 
-    return Tooltip(
-      message: widget.tooltip,
-      child: Semantics(
-        button: true,
-        label: widget.tooltip,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          onTapDown: widget.onPressed == null
-              ? null
-              : (_) => setState(() => _pressed = true),
-          onTapUp: widget.onPressed == null
-              ? null
-              : (_) => setState(() => _pressed = false),
-          onTapCancel: widget.onPressed == null
-              ? null
-              : () => setState(() => _pressed = false),
-          child: AnimatedScale(
-            scale: _pressed ? 0.9 : 1.0,
-            duration: const Duration(milliseconds: 110),
-            curve: Curves.easeOut,
-            child: AnimatedOpacity(
-              opacity: _pressed ? 0.78 : 1.0,
-              duration: const Duration(milliseconds: 110),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: fillColor,
-                  shape: BoxShape.circle,
-                ),
-                child: SizedBox.square(
-                  dimension: 36,
-                  child: Center(child: icon),
-                ),
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: DecoratedBox(
+            key: const Key('nga_audio_apple_surface'),
+            decoration: BoxDecoration(
+              color: surfaceColor,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: borderColor,
+                width: highContrast ? 1.0 : 0.5,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // 第一行：精简图标 + 标题 + 圆底更多按钮
+                  Row(
+                    children: [
+                      Icon(
+                        isError
+                            ? CupertinoIcons.exclamationmark_triangle_fill
+                            : (isPlaying
+                                  ? CupertinoIcons.waveform
+                                  : CupertinoIcons.music_note),
+                        size: 14,
+                        color: isError
+                            ? appleRed
+                            : (isPlaying
+                                  ? colorScheme.primary
+                                  : secondaryLabel),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.2,
+                            height: 1.2,
+                            color: isError ? appleRed : primaryLabel,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: (isDark ? Colors.white : Colors.black)
+                              .withValues(alpha: isDark ? 0.10 : 0.055),
+                          shape: BoxShape.circle,
+                        ),
+                        child: AttachmentMoreMenuButton(
+                          url: url,
+                          fileName: title,
+                          onDownload: onDownload,
+                          onOpenExternal: onOpenExternal,
+                          iconColor: isError ? appleRed : secondaryLabel,
+                          iconSize: 15,
+                          buttonSize: 26,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  // 第二行：播放钮置身进度订阅之外，仅时间与胶囊进度条随进度局部刷新
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Row(
+                      key: const Key('nga_audio_apple_control_row'),
+                      children: [
+                        _AppleTransportButton(
+                          tooltip: buttonTooltip,
+                          onPressed: onTogglePlayPause,
+                          child: primaryIcon,
+                        ),
+                        const SizedBox(width: 6),
+                        if (isError)
+                          Expanded(
+                            child: Text(
+                              errorMessage ?? '无法播放，可尝试外部打开',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                letterSpacing: -0.1,
+                                color: appleRed,
+                              ),
+                            ),
+                          )
+                        else
+                          Expanded(
+                            child: _AudioTimelineScope(
+                              url: url,
+                              status: status,
+                              interactive: interactiveTimeline,
+                              builder: (context, timeline) =>
+                                  _AppleAudioTimelineRow(
+                                    isExternal: isExternal,
+                                    status: status,
+                                    timeline: timeline,
+                                    secondaryLabel: secondaryLabel,
+                                  ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -675,115 +733,116 @@ class _ApplePlayPauseButtonState extends State<_ApplePlayPauseButton> {
   }
 }
 
-/// Apple 风格细胶囊进度条：常规 4px 细轨，拖动时平滑增粗至 6px，支持点按与拖动。
-class _AppleCapsuleScrubber extends StatefulWidget {
-  const _AppleCapsuleScrubber({
-    required this.progress,
-    required this.enabled,
-    required this.activeColor,
-    required this.trackColor,
-    required this.onChanged,
-    required this.onChangeEnd,
+class _AppleAudioTimelineRow extends StatelessWidget {
+  const _AppleAudioTimelineRow({
+    required this.isExternal,
+    required this.status,
+    required this.timeline,
+    required this.secondaryLabel,
   });
 
-  final double progress;
-  final bool enabled;
-  final Color activeColor;
-  final Color trackColor;
-  final ValueChanged<double>? onChanged;
-  final ValueChanged<double>? onChangeEnd;
-
-  @override
-  State<_AppleCapsuleScrubber> createState() => _AppleCapsuleScrubberState();
-}
-
-class _AppleCapsuleScrubberState extends State<_AppleCapsuleScrubber> {
-  bool _dragging = false;
-  double? _lastRatio;
-
-  double _ratioFromLocalDx(double dx) {
-    final width = (context.findRenderObject() as RenderBox?)?.size.width ?? 0;
-    if (width <= 0) return 0;
-    return (dx / width).clamp(0.0, 1.0);
-  }
+  final bool isExternal;
+  final InlineAudioPlaybackStatus status;
+  final _AudioTimelineSnapshot timeline;
+  final Color secondaryLabel;
 
   @override
   Widget build(BuildContext context) {
-    final trackHeight = _dragging ? 6.0 : 4.0;
-    final clamped = widget.progress.clamp(0.0, 1.0);
-    final radius = BorderRadius.circular(trackHeight / 2);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final leftTime = timeline.canSeek
+        ? formatAudioDuration(timeline.displayPosition)
+        : '00:00';
+    final rightLabel = switch (status) {
+      InlineAudioPlaybackStatus.loading => '加载中…',
+      _ when timeline.duration > Duration.zero => formatAudioDuration(
+        timeline.duration,
+      ),
+      _ => isExternal ? '站外' : '站内',
+    };
+    final timeStyle = TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w500,
+      color: secondaryLabel,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: widget.enabled
-          ? (details) {
-              final ratio = _ratioFromLocalDx(details.localPosition.dx);
-              widget.onChanged?.call(ratio);
-              widget.onChangeEnd?.call(ratio);
-            }
-          : null,
-      onHorizontalDragStart: widget.enabled
-          ? (details) {
-              final ratio = _ratioFromLocalDx(details.localPosition.dx);
-              _lastRatio = ratio;
-              setState(() => _dragging = true);
-              widget.onChanged?.call(ratio);
-            }
-          : null,
-      onHorizontalDragUpdate: widget.enabled
-          ? (details) {
-              final ratio = _ratioFromLocalDx(details.localPosition.dx);
-              _lastRatio = ratio;
-              widget.onChanged?.call(ratio);
-            }
-          : null,
-      onHorizontalDragEnd: widget.enabled
-          ? (_) {
-              final ratio = _lastRatio ?? clamped;
-              _lastRatio = null;
-              setState(() => _dragging = false);
-              widget.onChangeEnd?.call(ratio);
-            }
-          : null,
-      onHorizontalDragCancel: widget.enabled
-          ? () {
-              _lastRatio = null;
-              setState(() => _dragging = false);
-            }
-          : null,
-      child: SizedBox(
-        height: 20,
-        width: double.infinity,
-        child: Center(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
-            height: trackHeight,
-            width: double.infinity,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: widget.trackColor,
-                    borderRadius: radius,
-                  ),
+    return Row(
+      children: [
+        Text(leftTime, style: timeStyle),
+        const SizedBox(width: 8),
+        Expanded(
+          child: AppleCapsuleProgressSlider(
+            key: const Key('nga_audio_apple_progress_slider'),
+            progress: timeline.progress,
+            enabled: timeline.canSeek,
+            activeColor: isDark
+                ? Colors.white.withValues(alpha: 0.78)
+                : const Color(0xFF1C1C1E).withValues(alpha: 0.56),
+            draggingActiveColor: isDark
+                ? Colors.white
+                : const Color(0xFF1C1C1E).withValues(alpha: 0.88),
+            trackColor: isDark
+                ? Colors.white.withValues(alpha: 0.16)
+                : Colors.black.withValues(alpha: 0.10),
+            onTapSeek: timeline.onTapSeek,
+            onDragStart: timeline.onDragStart,
+            onDragUpdate: timeline.onDragUpdate,
+            onDragEnd: timeline.onDragEnd,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(rightLabel, style: timeStyle),
+      ],
+    );
+  }
+}
+
+class _AppleTransportButton extends StatefulWidget {
+  const _AppleTransportButton({
+    required this.tooltip,
+    required this.onPressed,
+    required this.child,
+  });
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Widget child;
+
+  @override
+  State<_AppleTransportButton> createState() => _AppleTransportButtonState();
+}
+
+class _AppleTransportButtonState extends State<_AppleTransportButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    return Tooltip(
+      message: widget.tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: widget.tooltip,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+          onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
+          child: SizedBox.square(
+            dimension: 28,
+            child: Center(
+              child: AnimatedScale(
+                scale: _pressed ? 0.84 : 1.0,
+                duration: const Duration(milliseconds: 110),
+                curve: Curves.easeOut,
+                child: AnimatedOpacity(
+                  opacity: _pressed ? 0.58 : 1.0,
+                  duration: const Duration(milliseconds: 110),
+                  child: widget.child,
                 ),
-                if (clamped > 0)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: FractionallySizedBox(
-                      widthFactor: clamped,
-                      heightFactor: 1,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: widget.activeColor,
-                          borderRadius: radius,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
         ),
@@ -794,22 +853,21 @@ class _AppleCapsuleScrubberState extends State<_AppleCapsuleScrubber> {
 
 class _MaterialPlayPauseButton extends StatelessWidget {
   const _MaterialPlayPauseButton({
-    required this.isLoading,
-    required this.isPlaying,
-    required this.isError,
+    required this.status,
     required this.tooltip,
     required this.onPressed,
   });
 
-  final bool isLoading;
-  final bool isPlaying;
-  final bool isError;
+  final InlineAudioPlaybackStatus status;
   final String tooltip;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isError = status == InlineAudioPlaybackStatus.error;
+    final isLoading = status == InlineAudioPlaybackStatus.loading;
+    final isPlaying = status == InlineAudioPlaybackStatus.playing;
     final background = isError ? colorScheme.error : colorScheme.primary;
     final foreground = isError ? colorScheme.onError : colorScheme.onPrimary;
 
@@ -824,39 +882,15 @@ class _MaterialPlayPauseButton extends StatelessWidget {
       icon = Icon(Icons.play_arrow_rounded, size: 22, color: foreground);
     }
 
-    return Tooltip(
-      message: tooltip,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: background, shape: BoxShape.circle),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onPressed,
-            child: SizedBox.square(dimension: 40, child: Center(child: icon)),
-          ),
-        ),
-      ),
+    return MaterialExpressiveMorphButton(
+      surfaceKey: const Key('nga_audio_material_play_button_surface'),
+      tooltip: tooltip,
+      size: 40,
+      borderRadius: isPlaying ? 12 : 20,
+      backgroundColor: background,
+      foregroundColor: foreground,
+      onTap: onPressed,
+      child: icon,
     );
-  }
-}
-
-/// 去掉 M3 [Slider] 默认左右缩进，使进度轨道与上方标题和时间戳边缘对齐。
-class _FlushSliderTrackShape extends RoundedRectSliderTrackShape {
-  const _FlushSliderTrackShape();
-
-  @override
-  Rect getPreferredRect({
-    required RenderBox parentBox,
-    Offset offset = Offset.zero,
-    required SliderThemeData sliderTheme,
-    bool isEnabled = false,
-    bool isDiscrete = false,
-  }) {
-    final trackHeight = sliderTheme.trackHeight ?? 3;
-    final trackLeft = offset.dx;
-    final trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
-    final trackWidth = parentBox.size.width;
-    return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
   }
 }

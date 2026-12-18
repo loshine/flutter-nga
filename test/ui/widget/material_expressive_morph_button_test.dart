@@ -1,0 +1,88 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
+
+void main() {
+  testWidgets(
+    'clips InkWell ripple dynamically with animated ClipRRect across morph transitions',
+    (tester) async {
+      var playing = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  return MaterialExpressiveMorphButton(
+                    key: const Key('morph_button'),
+                    surfaceKey: const Key('morph_surface'),
+                    size: 56,
+                    borderRadius: playing ? 16 : 28,
+                    backgroundColor: Theme.of(context)
+                        .colorScheme
+                        .primaryContainer,
+                    foregroundColor: Theme.of(context)
+                        .colorScheme
+                        .onPrimaryContainer,
+                    onTap: () => setState(() => playing = !playing),
+                    child: Icon(
+                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final surfaceFinder = find.byKey(const Key('morph_surface'));
+      final inkWellFinder = find.descendant(
+        of: surfaceFinder,
+        matching: find.byType(InkWell),
+      );
+      final materialFinder = find.descendant(
+        of: surfaceFinder,
+        matching: find.byType(Material),
+      );
+
+      // InkWell 与透明 Material 均位于动态 ClipRRect 和背景层内部，且不冻结静态 borderRadius
+      expect(inkWellFinder, findsOneWidget);
+      expect(materialFinder, findsOneWidget);
+      final inkWell = tester.widget<InkWell>(inkWellFinder);
+      expect(inkWell.borderRadius, isNull);
+      expect(inkWell.customBorder, isNull);
+
+      double readRadius() {
+        final br =
+            tester.widget<ClipRRect>(surfaceFinder).borderRadius
+                as BorderRadius;
+        return br.topLeft.x;
+      }
+
+      expect(readRadius(), 28.0);
+
+      // 点击触发 圆形(28) -> 圆角方形(16) 变形：中间帧应平滑插值，终点为 16
+      await tester.tap(find.byKey(const Key('morph_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(readRadius(), greaterThan(16.0));
+      expect(readRadius(), lessThan(28.0));
+
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(readRadius(), 16.0);
+
+      // 再次点击触发 圆角方形(16) -> 圆形(28) 变形：中间帧平滑回到 28
+      await tester.tap(find.byKey(const Key('morph_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(readRadius(), greaterThan(16.0));
+      expect(readRadius(), lessThan(28.0));
+
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(readRadius(), 28.0);
+    },
+  );
+}

@@ -8,6 +8,7 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
+import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
@@ -91,8 +92,12 @@ class TopicDetailPage extends HookConsumerWidget {
         ? initialPid
         : null;
     final audioNotifier = ref.read(inlineAudioPlayerProvider.notifier);
+    final videoNotifier = ref.read(inlineVideoPlaybackProvider.notifier);
     useEffect(() {
-      return audioNotifier.scheduleStop;
+      return () {
+        audioNotifier.scheduleStop();
+        videoNotifier.schedulePauseAll();
+      };
     }, [tid ?? normalizedPid]);
     final showingOnlyPost = useState(onlyPost && normalizedPid != null);
     useEffect(() {

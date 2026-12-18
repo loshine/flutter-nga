@@ -1,0 +1,1475 @@
+import 'dart:async';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:chewie/chewie.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
+
+import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
+import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
+import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
+import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
+import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/picture_utils.dart';
+
+const double _defaultVideoAspectRatio = 16 / 9;
+const double _minVideoAspectRatio = 0.35;
+const double _maxVideoAspectRatio = 3.0;
+const double _maxInlineVideoHeight = 420.0;
+const double _enterViewportThreshold = 0.4;
+const double _exitViewportThreshold = 0.15;
+const Duration _loopPauseButtonAutoHideDelay = Duration(milliseconds: 2500);
+
+/// 根据父容器可用宽度与视频原始比例计算受限后的有限尺寸，避免：
+/// 1. 竖屏长视频占满整个阅读视口；
+/// 2. `Chewie` 在无限高度的列表容器中因无界约束抛出布局异常。
+@visibleForTesting
+Size resolveNgaVideoBoxSize({
+  required double maxWidth,
+  double? aspectRatio,
+  double maxHeight = _maxInlineVideoHeight,
+}) {
+  final safeMaxWidth = maxWidth.isFinite && maxWidth > 0 ? maxWidth : 320.0;
+  final rawRatio =
+      (aspectRatio != null && aspectRatio.isFinite && aspectRatio > 0)
+      ? aspectRatio
+      : _defaultVideoAspectRatio;
+  final clampedRatio = rawRatio.clamp(
+    _minVideoAspectRatio,
+    _maxVideoAspectRatio,
+  );
+
+  var width = safeMaxWidth;
+  var height = width / clampedRatio;
+  if (height > maxHeight) {
+    height = maxHeight;
+    width = (height * clampedRatio).clamp(160.0, safeMaxWidth);
+  }
+  return Size(width, height);
+}
+
+/// 从视频 URL 提取展示名称。
+String extractVideoDisplayTitle(String url, {required bool isExternal}) {
+  final extracted = extractAttachmentFileNameFromUrl(url);
+  if (extracted.isNotEmpty) return extracted;
+  return isExternal ? '站外视频' : '视频';
+}
+
+/// 帖子楼层内联视频播放组件，对齐 NGA 网页端两类显示形态：
+/// 1. **无控制条、滚入视口自动播**：
+///    - [NgaVideoPlayMode.autoplayLoop]（`*.gif.mp4`）：静音循环播放，点击画面呼出轻量暂停/继续按钮（2.5 秒无操作自动收起）；
+///    - [NgaVideoPlayMode.autoplayOnce]（`*.mp.mp4` 或 `<1MB` 短视频）：静音自动播放一次，点击后升级为常驻 Chewie 控制栏。
+/// 2. **标准带控制条播放器**（[NgaVideoPlayMode.standardPlayer]）：先以封面占位，
+///    点击后初始化 `video_player` + `Chewie` 标准播放器（支持进度条、音量、倍速、全屏）。
+///
+/// Linux 端（无 `video_player` 原生后端）自动降级为封面/卡片 + 外部打开。
+class NgaVideoPlayer extends StatefulWidget {
+  const NgaVideoPlayer({
+    super.key,
+    required this.url,
+    this.mode = NgaVideoPlayMode.standardPlayer,
+    this.isExternal = false,
+    this.posterUrl,
+    this.initialWidth,
+    this.initialHeight,
+    this.onDownload,
+    this.onOpenExternal,
+    @visibleForTesting this.platformSupportedOverride,
+  });
+
+  final String url;
+  final NgaVideoPlayMode mode;
+  final bool isExternal;
+  final String? posterUrl;
+  final int? initialWidth;
+  final int? initialHeight;
+
+  /// 自定义下载处理（默认走 `ResourceRepository.downloadAttachment`，测试可注入）。
+  final AttachmentDownloadHandler? onDownload;
+
+  /// 自定义外部打开处理（默认走 [openInExternalBrowser]，测试可注入）。
+  final Future<bool> Function(Uri uri)? onOpenExternal;
+
+  /// 仅用于测试覆盖平台是否支持内联视频播放。
+  final bool? platformSupportedOverride;
+
+  @override
+  State<NgaVideoPlayer> createState() => _NgaVideoPlayerState();
+}
+
+enum _VideoLoadState { idle, initializing, ready, error }
+
+enum _ChromelessOverlayMode { none, loopPause, loopPlay, replay }
+
+class _NgaVideoPlayerState extends State<NgaVideoPlayer>
+    with WidgetsBindingObserver {
+  static int _instanceCounter = 0;
+
+  late final String _token;
+  late String _title;
+  String? _resolvedPosterUrl;
+  double? _aspectRatio;
+
+  VideoPlayerController? _videoController;
+  ChewieController? _chewieController;
+  _VideoLoadState _loadState = _VideoLoadState.idle;
+  String? _errorMessage;
+
+  ScrollableState? _scrollableState;
+  ScrollPosition? _scrollPosition;
+  bool _inViewport = false;
+  bool _visibilityScheduled = false;
+  bool _hasAutoPlayedOnce = false;
+  bool _pausedByViewport = false;
+  bool _pausedByUser = false;
+  bool _showLoopPauseButton = false;
+  bool _showChewieControls = false;
+  bool _wasAudiblePlaying = false;
+  bool _pauseRequestedDuringInit = false;
+  int _initEpoch = 0;
+  Timer? _loopPauseHideTimer;
+  bool? _lastIsAppleStyle;
+
+  final ValueNotifier<_ChromelessOverlayMode> _overlayMode = ValueNotifier(
+    _ChromelessOverlayMode.none,
+  );
+
+  InlineVideoPlaybackNotifier? _coordinator;
+  ProviderSubscription<InlineVideoPlaybackState>? _coordinatorSub;
+
+  bool get _isPlatformSupported =>
+      widget.platformSupportedOverride ?? isInlineVideoSupportedPlatform();
+
+  bool get _isAutoplayMode => widget.mode.isAutoplay;
+
+  @override
+  void initState() {
+    super.initState();
+    _token = 'nga_video_${++_instanceCounter}';
+    WidgetsBinding.instance.addObserver(this);
+    _syncMetadata();
+    _scheduleVisibilityCheck();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _attachScrollPosition();
+    _attachCoordinator();
+    _syncChewieStyleIfNeeded();
+    _scheduleVisibilityCheck();
+  }
+
+  @override
+  void didUpdateWidget(covariant NgaVideoPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final urlChanged = oldWidget.url.trim() != widget.url.trim();
+    final modeChanged = oldWidget.mode != widget.mode;
+    final platformChanged =
+        oldWidget.platformSupportedOverride != widget.platformSupportedOverride;
+    if (urlChanged ||
+        oldWidget.isExternal != widget.isExternal ||
+        oldWidget.posterUrl != widget.posterUrl ||
+        oldWidget.initialWidth != widget.initialWidth ||
+        oldWidget.initialHeight != widget.initialHeight) {
+      _syncMetadata();
+    }
+    if (urlChanged || modeChanged || platformChanged) {
+      _resetPlaybackState();
+      _attachScrollPosition();
+      _scheduleVisibilityCheck();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      _pauseSilently();
+    }
+  }
+
+  @override
+  void dispose() {
+    _initEpoch++;
+    _loopPauseHideTimer?.cancel();
+    _detachScrollPosition();
+    _coordinatorSub?.close();
+    _coordinatorSub = null;
+    if (_wasAudiblePlaying) {
+      _wasAudiblePlaying = false;
+      _coordinator?.releaseAudibleVideo(_token);
+    }
+    _coordinator = null;
+    WidgetsBinding.instance.removeObserver(this);
+    _disposeControllers();
+    _overlayMode.dispose();
+    super.dispose();
+  }
+
+  void _syncMetadata() {
+    final trimmedUrl = widget.url.trim();
+    _title = extractVideoDisplayTitle(
+      trimmedUrl,
+      isExternal: widget.isExternal,
+    );
+    final meta = widget.isExternal ? null : parseNgaAttachmentMeta(trimmedUrl);
+    final explicitPoster = widget.posterUrl?.trim();
+    _resolvedPosterUrl = explicitPoster != null && explicitPoster.isNotEmpty
+        ? explicitPoster
+        : (widget.isExternal
+              ? null
+              : resolveNgaVideoPosterUrl(trimmedUrl, meta: meta));
+
+    if (widget.initialWidth != null &&
+        widget.initialHeight != null &&
+        widget.initialWidth! > 0 &&
+        widget.initialHeight! > 0) {
+      _aspectRatio = widget.initialWidth! / widget.initialHeight!;
+    } else if (meta?.width != null &&
+        meta?.height != null &&
+        meta!.width! > 0 &&
+        meta.height! > 0) {
+      _aspectRatio = meta.width! / meta.height!;
+    } else {
+      _aspectRatio = null;
+    }
+  }
+
+  void _detachScrollPosition() {
+    _scrollPosition?.removeListener(_onScrollChanged);
+    _scrollPosition = null;
+    _scrollableState = null;
+  }
+
+  void _attachScrollPosition() {
+    if (!_isPlatformSupported || !_isAutoplayMode) {
+      _detachScrollPosition();
+      return;
+    }
+    final nextScrollable = Scrollable.maybeOf(context);
+    final nextPosition = nextScrollable?.position;
+    if (identical(nextPosition, _scrollPosition) &&
+        identical(nextScrollable, _scrollableState)) {
+      return;
+    }
+    _scrollPosition?.removeListener(_onScrollChanged);
+    _scrollableState = nextScrollable;
+    _scrollPosition = nextPosition;
+    _scrollPosition?.addListener(_onScrollChanged);
+  }
+
+  void _attachCoordinator() {
+    final container = maybeProviderContainerOf(context);
+    if (container == null) {
+      _coordinatorSub?.close();
+      _coordinatorSub = null;
+      _coordinator = null;
+      return;
+    }
+    _coordinator = container.read(inlineVideoPlaybackProvider.notifier);
+    if (_coordinatorSub != null) return;
+    _coordinatorSub = container.listen<InlineVideoPlaybackState>(
+      inlineVideoPlaybackProvider,
+      (previous, next) {
+        if (!mounted) return;
+        if (previous != null && next.pauseAllEpoch != previous.pauseAllEpoch) {
+          _pauseSilently();
+          return;
+        }
+        final activeToken = next.activeAudibleToken;
+        if (activeToken != null && activeToken != _token) {
+          final controller = _videoController;
+          final isPlayingAudible =
+              controller != null &&
+              controller.value.isInitialized &&
+              controller.value.isPlaying &&
+              (controller.value.volume > 0 || !widget.mode.isAutoplay);
+          final isInitializingAudible =
+              _loadState == _VideoLoadState.initializing && _wasAudiblePlaying;
+          if (isPlayingAudible || isInitializingAudible) {
+            _pauseSilently();
+          }
+        }
+      },
+    );
+  }
+
+  void _syncChewieStyleIfNeeded() {
+    final isApple = context.isAppleStyle;
+    final changed = _lastIsAppleStyle != null && _lastIsAppleStyle != isApple;
+    _lastIsAppleStyle = isApple;
+
+    if (!changed) return;
+    final existingChewie = _chewieController;
+    final video = _videoController;
+    if (existingChewie == null ||
+        video == null ||
+        !video.value.isInitialized ||
+        existingChewie.isFullScreen) {
+      return;
+    }
+    // 设计风格切换时仅重建 ChewieController，复用同一 VideoPlayerController 不断播。
+    existingChewie.dispose();
+    _chewieController = null;
+    _ensureChewieController(video);
+  }
+
+  void _resetPlaybackState() {
+    _initEpoch++;
+    _loopPauseHideTimer?.cancel();
+    _disposeControllers();
+    _loadState = _VideoLoadState.idle;
+    _errorMessage = null;
+    _inViewport = false;
+    _hasAutoPlayedOnce = false;
+    _pausedByViewport = false;
+    _pausedByUser = false;
+    _showLoopPauseButton = false;
+    _showChewieControls = false;
+    _pauseRequestedDuringInit = false;
+    _overlayMode.value = _ChromelessOverlayMode.none;
+  }
+
+  void _disposeControllers() {
+    final chewie = _chewieController;
+    final video = _videoController;
+    _chewieController = null;
+    _videoController = null;
+    if (_wasAudiblePlaying) {
+      _wasAudiblePlaying = false;
+      _coordinator?.releaseAudibleVideo(_token);
+    }
+    video?.removeListener(_onVideoValueChanged);
+    chewie?.dispose();
+    if (video != null) {
+      unawaited(video.dispose());
+    }
+  }
+
+  void _onScrollChanged() {
+    _scheduleVisibilityCheck();
+  }
+
+  void _scheduleVisibilityCheck() {
+    if (!mounted || !_isPlatformSupported || !_isAutoplayMode) return;
+    if (_visibilityScheduled) return;
+    _visibilityScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityScheduled = false;
+      if (!mounted) return;
+      _evaluateViewportVisibility();
+    });
+  }
+
+  void _evaluateViewportVisibility() {
+    if (!_isPlatformSupported || !_isAutoplayMode) return;
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox ||
+        !renderObject.attached ||
+        !renderObject.hasSize) {
+      return;
+    }
+    final size = renderObject.size;
+    if (size.height <= 0 || size.width <= 0) return;
+
+    final topLeft = renderObject.localToGlobal(Offset.zero);
+    final itemRect = topLeft & size;
+
+    Rect viewportRect;
+    final scrollableRender = _scrollableState?.mounted == true
+        ? _scrollableState!.context.findRenderObject()
+        : null;
+    if (scrollableRender is RenderBox &&
+        scrollableRender.attached &&
+        scrollableRender.hasSize) {
+      viewportRect =
+          scrollableRender.localToGlobal(Offset.zero) & scrollableRender.size;
+    } else {
+      viewportRect = Offset.zero & MediaQuery.sizeOf(context);
+    }
+
+    final intersection = itemRect.intersect(viewportRect);
+    final visibleFraction = (intersection.isEmpty || intersection.height <= 0)
+        ? 0.0
+        : (intersection.height / itemRect.height).clamp(0.0, 1.0);
+
+    if (!_inViewport && visibleFraction >= _enterViewportThreshold) {
+      _inViewport = true;
+      _onEnterViewport();
+    } else if (_inViewport && visibleFraction < _exitViewportThreshold) {
+      _inViewport = false;
+      _onExitViewport();
+    }
+  }
+
+  void _onEnterViewport() {
+    if (!_isAutoplayMode || !mounted) return;
+    if (_loadState == _VideoLoadState.idle) {
+      if (widget.mode == NgaVideoPlayMode.autoplayLoop) {
+        unawaited(_initializeAndPlay(muted: true, showControls: false));
+      } else if (!_hasAutoPlayedOnce) {
+        _hasAutoPlayedOnce = true;
+        unawaited(_initializeAndPlay(muted: true, showControls: false));
+      }
+      return;
+    }
+    final controller = _videoController;
+    if (_loadState == _VideoLoadState.ready &&
+        controller != null &&
+        _pausedByViewport &&
+        !_pausedByUser &&
+        !controller.value.isPlaying) {
+      _pausedByViewport = false;
+      if (widget.mode == NgaVideoPlayMode.autoplayLoop ||
+          !isVideoPositionAtEnd(controller.value)) {
+        unawaited(controller.play());
+      }
+    }
+  }
+
+  void _onExitViewport() {
+    final controller = _videoController;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (_chewieController?.isFullScreen == true) return;
+    if (controller.value.isPlaying) {
+      _pausedByViewport = true;
+      unawaited(controller.pause());
+    }
+  }
+
+  void _pauseSilently() {
+    if (_loadState == _VideoLoadState.initializing) {
+      _pauseRequestedDuringInit = true;
+    }
+    final controller = _videoController;
+    if (controller != null &&
+        controller.value.isInitialized &&
+        controller.value.isPlaying) {
+      unawaited(controller.pause());
+    }
+    _wasAudiblePlaying = false;
+    _coordinator?.releaseAudibleVideo(_token);
+  }
+
+  void _playOrReplay(VideoPlayerController controller) {
+    if (isVideoPositionAtEnd(controller.value)) {
+      unawaited(
+        controller.seekTo(Duration.zero).then((_) {
+          if (mounted) {
+            unawaited(controller.play());
+          }
+        }),
+      );
+    } else {
+      unawaited(controller.play());
+    }
+  }
+
+  void _syncChromelessOverlayMode() {
+    final controller = _videoController;
+    final value = controller?.value;
+    final _ChromelessOverlayMode next;
+    if (value == null || !value.isInitialized || _showChewieControls) {
+      next = _ChromelessOverlayMode.none;
+    } else if (widget.mode.isLooping) {
+      if (value.isPlaying) {
+        next = _showLoopPauseButton
+            ? _ChromelessOverlayMode.loopPause
+            : _ChromelessOverlayMode.none;
+      } else {
+        next = _ChromelessOverlayMode.loopPlay;
+      }
+    } else if (!value.isPlaying && isVideoPositionAtEnd(value)) {
+      next = _ChromelessOverlayMode.replay;
+    } else {
+      next = _ChromelessOverlayMode.none;
+    }
+    if (_overlayMode.value != next) {
+      _overlayMode.value = next;
+    }
+  }
+
+  void _setShowLoopPauseButton(bool visible) {
+    if (_showLoopPauseButton == visible) return;
+    _showLoopPauseButton = visible;
+    _syncChromelessOverlayMode();
+  }
+
+  Future<void> _initializeAndPlay({
+    required bool muted,
+    required bool showControls,
+  }) async {
+    final trimmedUrl = widget.url.trim();
+    final uri = Uri.tryParse(trimmedUrl);
+    if (uri == null ||
+        (uri.scheme.toLowerCase() != 'http' &&
+            uri.scheme.toLowerCase() != 'https')) {
+      setState(() {
+        _loadState = _VideoLoadState.error;
+        _errorMessage = '视频地址无效';
+      });
+      return;
+    }
+
+    final epoch = ++_initEpoch;
+    _disposeControllers();
+    _pauseRequestedDuringInit = false;
+    setState(() {
+      _loadState = _VideoLoadState.initializing;
+      _errorMessage = null;
+      _showChewieControls = showControls;
+    });
+
+    if (!muted || !widget.mode.isAutoplay) {
+      _wasAudiblePlaying = true;
+      _coordinator?.activateAudibleVideo(_token);
+    }
+
+    VideoPlayerController? controller;
+    try {
+      controller = VideoPlayerController.networkUrl(uri);
+      await controller.initialize();
+      if (!mounted || epoch != _initEpoch) {
+        await controller.dispose();
+        return;
+      }
+
+      await controller.setLooping(widget.mode.isLooping);
+      await controller.setVolume(muted ? 0.0 : 1.0);
+
+      if (!mounted || epoch != _initEpoch) {
+        await controller.dispose();
+        return;
+      }
+
+      final videoSize = controller.value.size;
+      if (videoSize.width > 0 && videoSize.height > 0) {
+        _aspectRatio = controller.value.aspectRatio;
+      }
+
+      controller.addListener(_onVideoValueChanged);
+      _videoController = controller;
+
+      if (showControls) {
+        _ensureChewieController(controller);
+      }
+
+      setState(() {
+        _loadState = _VideoLoadState.ready;
+      });
+      _syncChromelessOverlayMode();
+
+      final pausedDuringInit = _pauseRequestedDuringInit;
+      _pauseRequestedDuringInit = false;
+      final shouldPlayNow =
+          !pausedDuringInit &&
+          (!widget.mode.isAutoplay || _inViewport || showControls);
+      if (shouldPlayNow) {
+        await controller.play();
+      } else {
+        if (!pausedDuringInit) {
+          _pausedByViewport = true;
+        }
+        if (_wasAudiblePlaying) {
+          _wasAudiblePlaying = false;
+          _coordinator?.releaseAudibleVideo(_token);
+        }
+      }
+    } catch (err) {
+      if (controller != null && !identical(controller, _videoController)) {
+        unawaited(controller.dispose());
+      }
+      if (!mounted || epoch != _initEpoch) return;
+      if (_wasAudiblePlaying) {
+        _wasAudiblePlaying = false;
+        _coordinator?.releaseAudibleVideo(_token);
+      }
+      setState(() {
+        _loadState = _VideoLoadState.error;
+        _errorMessage = '视频加载失败，可重试或使用外部浏览器打开';
+      });
+    }
+  }
+
+  Widget _buildChewieControls(BuildContext context) {
+    if (context.isAppleStyle) {
+      return const AppleVideoControls();
+    }
+    return const MaterialExpressiveVideoControls();
+  }
+
+  ChewieController _ensureChewieController(VideoPlayerController controller) {
+    final existing = _chewieController;
+    if (existing != null) return existing;
+
+    final ratio =
+        controller.value.size.width > 0 && controller.value.size.height > 0
+        ? controller.value.aspectRatio
+        : (_aspectRatio ?? _defaultVideoAspectRatio);
+
+    final chewie = ChewieController(
+      videoPlayerController: controller,
+      aspectRatio: ratio,
+      autoPlay: false,
+      looping: widget.mode.isLooping,
+      showControls: true,
+      showControlsOnInitialize: true,
+      customControls: _buildChewieControls(context),
+      allowFullScreen: true,
+      allowMuting: true,
+      allowPlaybackSpeedChanging: true,
+      allowedScreenSleep: false,
+      optionsTranslation: OptionsTranslation(
+        playbackSpeedButtonText: '倍速播放',
+        subtitlesButtonText: '字幕',
+        cancelButtonText: '取消',
+      ),
+      additionalOptions: (context) => [
+        OptionItem(
+          onTap: (optionContext) {
+            Navigator.of(optionContext).pop();
+            unawaited(_handleDownload());
+          },
+          iconData: AppIcons.download(context),
+          title: '下载视频',
+        ),
+        OptionItem(
+          onTap: (optionContext) {
+            Navigator.of(optionContext).pop();
+            unawaited(_handleOpenExternal());
+          },
+          iconData: AppIcons.openInNew(context),
+          title: '使用外部浏览器打开',
+        ),
+      ],
+      errorBuilder: (context, errorMessage) =>
+          _buildErrorSurface(context, message: '视频播放失败'),
+    );
+    _chewieController = chewie;
+    return chewie;
+  }
+
+  void _onVideoValueChanged() {
+    if (!mounted) return;
+    final controller = _videoController;
+    if (controller == null) return;
+    final value = controller.value;
+
+    if (value.hasError && _loadState != _VideoLoadState.error) {
+      if (_wasAudiblePlaying) {
+        _wasAudiblePlaying = false;
+        _coordinator?.releaseAudibleVideo(_token);
+      }
+      setState(() {
+        _loadState = _VideoLoadState.error;
+        _errorMessage = '视频播放出错，请重试或外部打开';
+      });
+      return;
+    }
+
+    final isAudiblePlaying =
+        value.isPlaying && (value.volume > 0 || !widget.mode.isAutoplay);
+    if (isAudiblePlaying && !_wasAudiblePlaying) {
+      _wasAudiblePlaying = true;
+      _coordinator?.activateAudibleVideo(_token);
+    } else if (!isAudiblePlaying && _wasAudiblePlaying) {
+      _wasAudiblePlaying = false;
+      _coordinator?.releaseAudibleVideo(_token);
+    }
+
+    if (!_showChewieControls) {
+      _syncChromelessOverlayMode();
+    }
+  }
+
+  void _scheduleHideLoopPauseButton() {
+    _loopPauseHideTimer?.cancel();
+    _loopPauseHideTimer = Timer(_loopPauseButtonAutoHideDelay, () {
+      if (!mounted) return;
+      _setShowLoopPauseButton(false);
+    });
+  }
+
+  void _handleLoopPauseButtonTap() {
+    final controller = _videoController;
+    if (controller == null || !controller.value.isInitialized) {
+      unawaited(_initializeAndPlay(muted: true, showControls: false));
+      return;
+    }
+    _loopPauseHideTimer?.cancel();
+    if (controller.value.isPlaying) {
+      _pausedByUser = true;
+      _pausedByViewport = false;
+      _setShowLoopPauseButton(false);
+      unawaited(controller.pause());
+    } else {
+      _pausedByUser = false;
+      _pausedByViewport = false;
+      _setShowLoopPauseButton(false);
+      _playOrReplay(controller);
+    }
+  }
+
+  void _handleAutoplaySurfaceTap() {
+    final controller = _videoController;
+    if (widget.mode == NgaVideoPlayMode.autoplayLoop) {
+      if (controller == null || !controller.value.isInitialized) {
+        unawaited(_initializeAndPlay(muted: true, showControls: false));
+        return;
+      }
+      if (!controller.value.isPlaying) {
+        _handleLoopPauseButtonTap();
+        return;
+      }
+      // 循环播放中点击画面：切换显示暂停按钮，2.5 秒无操作自动收起。
+      if (_showLoopPauseButton) {
+        _loopPauseHideTimer?.cancel();
+        _setShowLoopPauseButton(false);
+      } else {
+        _setShowLoopPauseButton(true);
+        _scheduleHideLoopPauseButton();
+      }
+      return;
+    }
+
+    if (controller == null || !controller.value.isInitialized) {
+      unawaited(_initializeAndPlay(muted: true, showControls: true));
+      return;
+    }
+    _ensureChewieController(controller);
+    setState(() {
+      _showChewieControls = true;
+    });
+    _syncChromelessOverlayMode();
+
+    if (!controller.value.isPlaying) {
+      _playOrReplay(controller);
+    }
+  }
+
+  void _handleStandardPlayTap() {
+    unawaited(_initializeAndPlay(muted: false, showControls: true));
+  }
+
+  Future<void> _handleDownload() => downloadAttachmentWithToast(
+    url: widget.url,
+    fileName: _title,
+    onDownload: widget.onDownload,
+    isMounted: () => mounted,
+  );
+
+  Future<void> _handleOpenExternal() => openExternalAttachmentUrl(
+    url: widget.url,
+    onOpenExternal: widget.onOpenExternal,
+  );
+
+  Widget _buildSizedVideoBox(BuildContext context, {required Widget child}) {
+    final radius = context.isAppleStyle ? 16.0 : 12.0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final boxSize = resolveNgaVideoBoxSize(
+            maxWidth: constraints.maxWidth,
+            aspectRatio: _aspectRatio,
+          );
+          return Align(
+            alignment: Alignment.centerLeft,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: SizedBox(
+                width: boxSize.width,
+                height: boxSize.height,
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmedUrl = widget.url.trim();
+    if (trimmedUrl.isEmpty) {
+      return Text(widget.isExternal ? '[站外视频]' : '[视频]');
+    }
+
+    if (!_isPlatformSupported) {
+      return _buildLinuxFallback(context);
+    }
+
+    return _buildSizedVideoBox(context, child: _buildPlayerBody(context));
+  }
+
+  Widget _buildPlayerBody(BuildContext context) {
+    switch (_loadState) {
+      case _VideoLoadState.idle:
+        return _buildPosterPlaceholder(
+          context,
+          showPlayButton: !_isAutoplayMode,
+          onTap: _isAutoplayMode
+              ? _handleAutoplaySurfaceTap
+              : _handleStandardPlayTap,
+        );
+      case _VideoLoadState.initializing:
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            _buildPosterBackground(context),
+            const ColoredBox(color: Color(0x52000000)),
+            const Center(
+              child: AppActivityIndicator(
+                radius: 14,
+                strokeWidth: 2.6,
+                color: Colors.white,
+              ),
+            ),
+            _buildTopRightMoreMenu(),
+          ],
+        );
+      case _VideoLoadState.error:
+        return _buildErrorSurface(context, message: _errorMessage ?? '视频加载失败');
+      case _VideoLoadState.ready:
+        final controller = _videoController;
+        if (controller == null || !controller.value.isInitialized) {
+          return _buildPosterPlaceholder(
+            context,
+            showPlayButton: true,
+            onTap: _handleStandardPlayTap,
+          );
+        }
+        if (_showChewieControls) {
+          final chewie = _ensureChewieController(controller);
+          return ColoredBox(
+            color: Colors.black,
+            child: Chewie(key: ObjectKey(chewie), controller: chewie),
+          );
+        }
+        return _buildChromelessAutoplayView(context, controller);
+    }
+  }
+
+  Widget _buildChromelessAutoplayView(
+    BuildContext context,
+    VideoPlayerController controller,
+  ) {
+    final badgeText = widget.mode.isLooping ? 'GIF' : '静音';
+    final isApple = context.isAppleStyle;
+    return GestureDetector(
+      key: const Key('nga_video_chromeless_surface'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _handleAutoplaySurfaceTap,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const ColoredBox(color: Colors.black),
+          Center(
+            child: AspectRatio(
+              aspectRatio: controller.value.aspectRatio,
+              child: VideoPlayer(controller),
+            ),
+          ),
+          ValueListenableBuilder<_ChromelessOverlayMode>(
+            valueListenable: _overlayMode,
+            builder: (context, overlayMode, _) {
+              if (overlayMode == _ChromelessOverlayMode.none) {
+                return const SizedBox.shrink();
+              }
+
+              final colorScheme = Theme.of(context).colorScheme;
+              final isPauseAction =
+                  overlayMode == _ChromelessOverlayMode.loopPause;
+              final (IconData icon, String tooltip) = switch (overlayMode) {
+                _ChromelessOverlayMode.loopPause => (
+                  isApple ? CupertinoIcons.pause_fill : Icons.pause_rounded,
+                  '暂停循环播放',
+                ),
+                _ChromelessOverlayMode.loopPlay => (
+                  isApple ? CupertinoIcons.play_fill : Icons.play_arrow_rounded,
+                  '继续循环播放',
+                ),
+                _ChromelessOverlayMode.replay => (
+                  isApple
+                      ? CupertinoIcons.arrow_counterclockwise
+                      : Icons.replay_rounded,
+                  '重播',
+                ),
+                _ChromelessOverlayMode.none => (Icons.play_arrow_rounded, ''),
+              };
+
+              final buttonKey = widget.mode.isLooping
+                  ? const Key('nga_video_loop_toggle_button')
+                  : const Key('nga_video_replay_button');
+              final onButtonTap = widget.mode.isLooping
+                  ? _handleLoopPauseButtonTap
+                  : _handleAutoplaySurfaceTap;
+              final shadows = [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ];
+
+              if (!isApple) {
+                return Center(
+                  child: MaterialExpressiveMorphButton(
+                    key: buttonKey,
+                    surfaceKey: widget.mode.isLooping
+                        ? const Key('nga_video_loop_toggle_button_surface')
+                        : null,
+                    tooltip: tooltip,
+                    size: 48,
+                    borderRadius: isPauseAction ? 14 : 24,
+                    backgroundColor: colorScheme.primaryContainer.withValues(
+                      alpha: 0.92,
+                    ),
+                    foregroundColor: colorScheme.onPrimaryContainer,
+                    boxShadow: shadows,
+                    onTap: onButtonTap,
+                    child: Icon(
+                      icon,
+                      color: colorScheme.onPrimaryContainer,
+                      size: 24,
+                    ),
+                  ),
+                );
+              }
+
+              return Center(
+                child: Tooltip(
+                  message: tooltip,
+                  child: GestureDetector(
+                    key: buttonKey,
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onButtonTap,
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: const Color(0xA6000000),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.65),
+                          width: 1.2,
+                        ),
+                        boxShadow: shadows,
+                      ),
+                      child: Icon(icon, color: Colors.white, size: 24),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          Positioned(
+            left: 8,
+            bottom: 8,
+            child: IgnorePointer(
+              child: _VideoBadge(
+                icon: widget.mode.isLooping
+                    ? null
+                    : (isApple
+                          ? CupertinoIcons.volume_off
+                          : Icons.volume_off_rounded),
+                label: badgeText,
+              ),
+            ),
+          ),
+          _buildTopRightMoreMenu(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPosterPlaceholder(
+    BuildContext context, {
+    required bool showPlayButton,
+    required VoidCallback onTap,
+    String? bottomHint,
+  }) {
+    final isApple = context.isAppleStyle;
+    final badgeLabel = switch (widget.mode) {
+      NgaVideoPlayMode.autoplayLoop => 'GIF',
+      NgaVideoPlayMode.autoplayOnce => '短视频',
+      NgaVideoPlayMode.standardPlayer => widget.isExternal ? '站外视频' : '视频',
+    };
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          key: const Key('nga_video_poster_surface'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _buildPosterBackground(context),
+              const ColoredBox(color: Color(0x38000000)),
+              if (showPlayButton)
+                Center(
+                  child: Container(
+                    width: isApple ? 54 : 56,
+                    height: isApple ? 54 : 56,
+                    decoration: BoxDecoration(
+                      color: isApple
+                          ? const Color(0x88242428)
+                          : Theme.of(context).colorScheme.primaryContainer
+                                .withValues(alpha: 0.92),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: isApple
+                            ? Colors.white.withValues(alpha: 0.72)
+                            : Theme.of(context).colorScheme.onPrimaryContainer
+                                  .withValues(alpha: 0.18),
+                        width: isApple ? 1.2 : 1.5,
+                      ),
+                    ),
+                    child: Icon(
+                      isApple
+                          ? CupertinoIcons.play_fill
+                          : Icons.play_arrow_rounded,
+                      color: isApple
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onPrimaryContainer,
+                      size: isApple ? 26 : 32,
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: 8,
+                top: 8,
+                child: _VideoBadge(label: badgeLabel),
+              ),
+              if (bottomHint != null || !widget.mode.isAutoplay)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(10, 18, 10, 8),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Color(0xB8000000)],
+                      ),
+                    ),
+                    child: Text(
+                      bottomHint ?? _title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        _buildTopRightMoreMenu(),
+      ],
+    );
+  }
+
+  Widget _buildPosterBackground(BuildContext context) {
+    final fallbackIcon = Center(
+      child: Icon(
+        AppIcons.video(context),
+        size: 40,
+        color: Colors.white.withValues(alpha: 0.25),
+      ),
+    );
+    final poster = _resolvedPosterUrl;
+    return ColoredBox(
+      color: const Color(0xFF1E1E22),
+      child: poster == null || poster.isEmpty
+          ? fallbackIcon
+          : CachedNetworkImage(
+              imageUrl: poster,
+              fit: BoxFit.contain,
+              fadeInDuration: const Duration(milliseconds: 120),
+              placeholder: (_, _) => const SizedBox.expand(),
+              errorWidget: (_, _, _) => fallbackIcon,
+            ),
+    );
+  }
+
+  Widget _buildTopRightMoreMenu() {
+    return Positioned(
+      top: 6,
+      right: 6,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0x8A000000),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: AttachmentMoreMenuButton(
+          url: widget.url.trim(),
+          fileName: _title,
+          onDownload: widget.onDownload,
+          onOpenExternal: widget.onOpenExternal,
+          iconColor: Colors.white,
+          iconSize: 18,
+          buttonSize: 32,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorSurface(BuildContext context, {required String message}) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Color(0xFF1B1B1F)),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  context.isAppleStyle
+                      ? CupertinoIcons.exclamationmark_triangle
+                      : Icons.error_outline_rounded,
+                  color: Colors.white70,
+                  size: 30,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: () => unawaited(
+                        _initializeAndPlay(
+                          muted: _isAutoplayMode,
+                          showControls: !_isAutoplayMode,
+                        ),
+                      ),
+                      child: const Text('重试'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => unawaited(_handleOpenExternal()),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white38),
+                      ),
+                      child: const Text('外部打开'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        _buildTopRightMoreMenu(),
+      ],
+    );
+  }
+
+  Widget _buildLinuxFallback(BuildContext context) {
+    final hasPoster =
+        _resolvedPosterUrl != null && _resolvedPosterUrl!.isNotEmpty;
+    if (hasPoster) {
+      return _buildSizedVideoBox(
+        context,
+        child: _buildPosterPlaceholder(
+          context,
+          showPlayButton: true,
+          onTap: () => unawaited(_handleOpenExternal()),
+          bottomHint: '$_title · 点击使用外部播放器打开',
+        ),
+      );
+    }
+
+    if (context.isAppleStyle) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: _AppleFallbackCard(
+            key: const Key('nga_video_linux_fallback_card'),
+            title: _title,
+            url: widget.url.trim(),
+            onTap: () => unawaited(_handleOpenExternal()),
+            onDownload: widget.onDownload,
+            onOpenExternal: widget.onOpenExternal,
+          ),
+        ),
+      );
+    }
+
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: colorScheme.outlineVariant, width: 1),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: const Key('nga_video_linux_fallback_card'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => unawaited(_handleOpenExternal()),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        AppIcons.video(context),
+                        size: 20,
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '点击使用外部浏览器打开视频',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    AttachmentMoreMenuButton(
+                      url: widget.url.trim(),
+                      fileName: _title,
+                      onDownload: widget.onDownload,
+                      onOpenExternal: widget.onOpenExternal,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AppleFallbackCard extends StatefulWidget {
+  const _AppleFallbackCard({
+    super.key,
+    required this.title,
+    required this.url,
+    required this.onTap,
+    required this.onDownload,
+    required this.onOpenExternal,
+  });
+
+  final String title;
+  final String url;
+  final VoidCallback onTap;
+  final AttachmentDownloadHandler? onDownload;
+  final Future<bool> Function(Uri uri)? onOpenExternal;
+
+  @override
+  State<_AppleFallbackCard> createState() => _AppleFallbackCardState();
+}
+
+class _AppleFallbackCardState extends State<_AppleFallbackCard> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final primaryLabel = isDark ? Colors.white : const Color(0xFF1C1C1E);
+    final secondaryLabel = isDark
+        ? Colors.white.withValues(alpha: 0.56)
+        : const Color(0xFF3C3C43).withValues(alpha: 0.62);
+    final accentColor = colorScheme.primary;
+    final surfaceColor = isDark
+        ? (_pressed ? const Color(0xFF2E2E32) : const Color(0xFF242426))
+        : (_pressed ? const Color(0xFFE5E5EA) : const Color(0xFFF2F2F7));
+    final borderColor = highContrast
+        ? colorScheme.outline
+        : isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.black.withValues(alpha: 0.06);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: surfaceColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: borderColor,
+            width: highContrast ? 1.0 : 0.5,
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        child: Row(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: isDark ? 0.22 : 0.13),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: accentColor.withValues(alpha: isDark ? 0.24 : 0.16),
+                  width: 0.5,
+                ),
+              ),
+              child: SizedBox.square(
+                dimension: 38,
+                child: Icon(
+                  CupertinoIcons.play_rectangle_fill,
+                  size: 19,
+                  color: accentColor,
+                ),
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: primaryLabel,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '点击使用外部浏览器打开视频',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      letterSpacing: -0.1,
+                      color: secondaryLabel,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: (isDark ? Colors.white : Colors.black).withValues(
+                  alpha: isDark ? 0.10 : 0.055,
+                ),
+                shape: BoxShape.circle,
+              ),
+              child: AttachmentMoreMenuButton(
+                url: widget.url,
+                fileName: widget.title,
+                onDownload: widget.onDownload,
+                onOpenExternal: widget.onOpenExternal,
+                iconColor: secondaryLabel,
+                iconSize: 15,
+                buttonSize: 28,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VideoBadge extends StatelessWidget {
+  const _VideoBadge({required this.label, this.icon});
+
+  final String label;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0x99000000),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: Colors.white),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              height: 1.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

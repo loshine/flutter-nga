@@ -1,0 +1,512 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
+import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
+
+/// Material 3 Expressive 风格视频控制栏：
+/// - 上下柔和渐变遮罩，中段画面通透；
+/// - 居中主播放/暂停钮带 M3 Expressive 形态变形（暂停圆形 ↔ 播放圆角方）与主题色；
+/// - 顶部右侧悬浮倍速胶囊、静音与更多菜单（M3 圆角 BottomSheet）；
+/// - 底部独立宽进度条（M3 Expressive 竖胶囊滑块）+ 时间与全屏操作行。
+class MaterialExpressiveVideoControls extends StatefulWidget {
+  const MaterialExpressiveVideoControls({super.key});
+
+  @override
+  State<MaterialExpressiveVideoControls> createState() =>
+      _MaterialExpressiveVideoControlsState();
+}
+
+class _MaterialExpressiveVideoControlsState
+    extends State<MaterialExpressiveVideoControls>
+    with VideoControlsStateMixin<MaterialExpressiveVideoControls> {
+  Future<void> _openSpeedSheet() async {
+    final video = videoController;
+    if (video == null) return;
+    cancelHideTimer();
+    final speeds = chewie.playbackSpeeds;
+    final current = latestValue.playbackSpeed;
+    final titleText =
+        chewie.optionsTranslation?.playbackSpeedButtonText ?? '倍速播放';
+
+    final selected = await showModalBottomSheet<double>(
+      context: context,
+      useRootNavigator: chewie.useRootNavigator,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final colorScheme = theme.colorScheme;
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  titleText,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final speed in speeds)
+                      ChoiceChip(
+                        label: Text(formatPlaybackSpeed(speed)),
+                        selected: (speed - current).abs() < 0.01,
+                        selectedColor: colorScheme.primaryContainer,
+                        labelStyle: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: (speed - current).abs() < 0.01
+                              ? colorScheme.onPrimaryContainer
+                              : colorScheme.onSurface,
+                        ),
+                        shape: const StadiumBorder(),
+                        onSelected: (_) =>
+                            Navigator.of(sheetContext).pop(speed),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (selected != null && mounted) {
+      await video.setPlaybackSpeed(selected);
+    }
+    restartHideTimerIfPlaying();
+  }
+
+  Future<void> _openOptionsSheet() async {
+    final extra = chewie.additionalOptions?.call(context) ?? const [];
+    if (extra.isEmpty) return;
+    cancelHideTimer();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: chewie.useRootNavigator,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) {
+        final colorScheme = Theme.of(sheetContext).colorScheme;
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in extra)
+                  ListTile(
+                    leading: Icon(
+                      item.iconData,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    title: Text(item.title),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    onTap: () => item.onTap(sheetContext),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    restartHideTimerIfPlaying();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (latestValue.hasError) {
+      return buildControlsErrorFallback(
+        context,
+        fallbackIcon: Icons.error_outline_rounded,
+      );
+    }
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final isFullScreen = chewie.isFullScreen;
+    final duration = latestValue.duration;
+
+    return MouseRegion(
+      onHover: (_) => onControlsHover(),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: toggleControlsVisibility,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (latestValue.isBuffering && !dragging)
+              Center(
+                child: SizedBox.square(
+                  dimension: 34,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3,
+                    color: colorScheme.primaryContainer,
+                  ),
+                ),
+              ),
+            AnimatedOpacity(
+              opacity: hideControls ? 0.0 : 1.0,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: IgnorePointer(
+                ignoring: hideControls,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // 顶部柔和渐变
+                    const Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 68,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0x9E000000), Colors.transparent],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // 底部柔和渐变
+                    const Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      height: 92,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                              colors: [Color(0xC2000000), Colors.transparent],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // 居中 Expressive 主操作组
+                    Center(child: _buildCenterExpressiveActions(colorScheme)),
+                    // 顶部右上浮岛
+                    Positioned(
+                      top: isFullScreen ? 12 : 8,
+                      right: 10,
+                      child: _buildTopFloatingCluster(
+                        colorScheme: colorScheme,
+                        showMore: hasMoreOptions,
+                      ),
+                    ),
+                    // 底部进度条 + 时间/全屏栏
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      bottom: isFullScreen ? 14 : 6,
+                      child: _buildBottomExpressiveBar(
+                        colorScheme: colorScheme,
+                        isFullScreen: isFullScreen,
+                        displayedPosition: displayedPosition,
+                        totalDuration: duration,
+                        progressFraction: progressFraction,
+                        bufferedFraction: bufferedFraction,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCenterExpressiveActions(ColorScheme colorScheme) {
+    final isPlaying = latestValue.isPlaying;
+    final playIcon = isPlaying
+        ? Icons.pause_rounded
+        : (isCompleted ? Icons.replay_rounded : Icons.play_arrow_rounded);
+
+    return Row(
+      key: const Key('m3_video_controls_center_actions'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ExpressiveSecondaryCircleButton(
+          tooltip: '快退 10 秒',
+          icon: Icons.replay_10_rounded,
+          onTap: () => unawaited(seekBy(const Duration(seconds: -10))),
+        ),
+        const SizedBox(width: 18),
+        MaterialExpressiveMorphButton(
+          key: const Key('m3_video_play_pause_button'),
+          surfaceKey: const Key('m3_video_play_pause_button_surface'),
+          tooltip: isPlaying ? '暂停' : (isCompleted ? '重播' : '播放'),
+          size: 56,
+          borderRadius: isPlaying ? 16 : 28,
+          backgroundColor: colorScheme.primaryContainer.withValues(alpha: 0.94),
+          foregroundColor: colorScheme.onPrimaryContainer,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
+            ),
+          ],
+          onTap: () => unawaited(togglePlayPause()),
+          child: Icon(
+            playIcon,
+            color: colorScheme.onPrimaryContainer,
+            size: 32,
+          ),
+        ),
+        const SizedBox(width: 18),
+        _ExpressiveSecondaryCircleButton(
+          tooltip: '快进 10 秒',
+          icon: Icons.forward_10_rounded,
+          onTap: () => unawaited(seekBy(const Duration(seconds: 10))),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTopFloatingCluster({
+    required ColorScheme colorScheme,
+    required bool showMore,
+  }) {
+    final isMuted = latestValue.volume <= 0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0x88141418),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (chewie.allowPlaybackSpeedChanging)
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => unawaited(_openSpeedSheet()),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    child: Text(
+                      formatPlaybackSpeed(latestValue.playbackSpeed),
+                      style: TextStyle(
+                        color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
+                            ? colorScheme.primaryContainer
+                            : Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (chewie.allowMuting)
+              _ExpressiveSmallIconButton(
+                tooltip: isMuted ? '取消静音' : '静音',
+                icon: isMuted
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
+                onTap: () => unawaited(toggleMute()),
+              ),
+            if (showMore)
+              _ExpressiveSmallIconButton(
+                tooltip: '更多操作',
+                icon: Icons.more_vert_rounded,
+                onTap: () => unawaited(_openOptionsSheet()),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomExpressiveBar({
+    required ColorScheme colorScheme,
+    required bool isFullScreen,
+    required Duration displayedPosition,
+    required Duration totalDuration,
+    required double progressFraction,
+    required double bufferedFraction,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MaterialExpressiveProgressSlider(
+          key: const Key('m3_video_controls_progress_slider'),
+          progress: progressFraction,
+          buffered: bufferedFraction,
+          activeColor: colorScheme.primary,
+          inactiveColor: Colors.white.withValues(alpha: 0.24),
+          bufferedColor: Colors.white.withValues(alpha: 0.44),
+          thumbColor: colorScheme.primary,
+          dragging: dragging,
+          enabled: chewie.draggableProgressBar && totalDuration > Duration.zero,
+          onTapSeek: (f) => unawaited(onSeekTap(f)),
+          onDragStart: onSeekDragStart,
+          onDragUpdate: onSeekDragUpdate,
+          onDragEnd: (f) => unawaited(onSeekDragEnd(f)),
+        ),
+        Row(
+          key: const Key('m3_video_controls_meta_row'),
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0x66141418),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: formatMediaDuration(displayedPosition),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    TextSpan(
+                      text: ' / ${formatMediaDuration(totalDuration)}',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const Spacer(),
+            if (chewie.allowFullScreen)
+              _ExpressiveSmallIconButton(
+                tooltip: isFullScreen ? '退出全屏' : '全屏播放',
+                icon: isFullScreen
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.fullscreen_rounded,
+                iconSize: 22,
+                onTap: () {
+                  chewie.toggleFullScreen();
+                  restartHideTimerIfPlaying();
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ExpressiveSecondaryCircleButton extends StatelessWidget {
+  const _ExpressiveSecondaryCircleButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: ClipOval(
+        child: ColoredBox(
+          color: const Color(0x7A141418),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              overlayColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.pressed)) {
+                  return Colors.white.withValues(alpha: 0.16);
+                }
+                if (states.contains(WidgetState.hovered)) {
+                  return Colors.white.withValues(alpha: 0.08);
+                }
+                return null;
+              }),
+              onTap: onTap,
+              child: SizedBox(
+                width: 42,
+                height: 42,
+                child: Icon(icon, color: Colors.white, size: 22),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExpressiveSmallIconButton extends StatelessWidget {
+  const _ExpressiveSmallIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+    this.iconSize = 19,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: SizedBox(
+            width: 34,
+            height: 32,
+            child: Center(
+              child: Icon(icon, color: Colors.white, size: iconSize),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

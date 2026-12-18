@@ -1,7 +1,80 @@
 import 'package:path/path.dart' as p;
 
+import 'package:flutter_nga/utils/picture_utils.dart';
+
+export 'package:flutter_nga/utils/picture_utils.dart' show ngaVideoExtensions;
+
 /// NGA 附件类型分类（用于发帖上传、插入标签与楼层附件渲染）。
 enum NgaAttachmentKind { image, audio, file }
+
+/// 帖子内联视频的播放模式（对齐 NGA 网页端 `js_bbscode_core.js` `parseFlash` 分流规则）。
+enum NgaVideoPlayMode {
+  /// 动图转 MP4（`*.gif.mp4`）：无控制条、静音、滚入视口自动循环播放。
+  autoplayLoop,
+
+  /// 实况图（`*.mp.mp4`）或 `< 1024 KB` 的站内短视频：无控制条、静音、滚入视口自动播放一次，点击可呼出控制条。
+  autoplayOnce,
+
+  /// `>= 1024 KB` 站内视频或外链直链视频：标准带控制条播放器，不自动播放。
+  standardPlayer;
+
+  bool get isAutoplay => this == autoplayLoop || this == autoplayOnce;
+  bool get isLooping => this == autoplayLoop;
+
+  String get htmlAttr => switch (this) {
+    NgaVideoPlayMode.autoplayLoop => 'loop',
+    NgaVideoPlayMode.autoplayOnce => 'auto',
+    NgaVideoPlayMode.standardPlayer => 'controls',
+  };
+
+  static NgaVideoPlayMode fromHtmlAttr(String? value) {
+    return switch (value?.trim().toLowerCase()) {
+      'loop' => NgaVideoPlayMode.autoplayLoop,
+      'auto' => NgaVideoPlayMode.autoplayOnce,
+      _ => NgaVideoPlayMode.standardPlayer,
+    };
+  }
+}
+
+/// 判断 [url] 是否为可直接交给原生视频播放器播放的视频直链。
+bool isDirectVideoUrl(String? url) {
+  if (url == null || url.trim().isEmpty) return false;
+  final cleaned = stripNgaVideoThumbSuffix(url);
+  final ext = extractAttachmentExtension(cleaned);
+  return ngaVideoExtensions.contains(ext);
+}
+
+/// 按 NGA 规则决定内联视频的播放模式：
+/// - 站外视频：统一走 [NgaVideoPlayMode.standardPlayer]；
+/// - 站内 `*.gif.mp4`：[NgaVideoPlayMode.autoplayLoop]；
+/// - 站内 `*.mp.mp4` 或 `< 1024 KB` 的视频：[NgaVideoPlayMode.autoplayOnce]；
+/// - 其余（`>= 1024 KB` 或无法解析体积）：[NgaVideoPlayMode.standardPlayer]。
+NgaVideoPlayMode resolveNgaVideoPlayMode(
+  String url, {
+  required bool isExternal,
+  NgaAttachmentMeta? meta,
+}) {
+  if (isExternal) return NgaVideoPlayMode.standardPlayer;
+  final cleaned = stripNgaVideoThumbSuffix(url)
+      .split('#')
+      .first
+      .split('?')
+      .first;
+  final lower = cleaned.toLowerCase();
+  if (lower.endsWith('.gif.mp4')) {
+    return NgaVideoPlayMode.autoplayLoop;
+  }
+  if (lower.endsWith('.mp.mp4')) {
+    return NgaVideoPlayMode.autoplayOnce;
+  }
+  final resolvedMeta = meta ?? parseNgaAttachmentMeta(cleaned);
+  if (resolvedMeta != null &&
+      resolvedMeta.sizeKb > 0 &&
+      resolvedMeta.sizeKb < 1024) {
+    return NgaVideoPlayMode.autoplayOnce;
+  }
+  return NgaVideoPlayMode.standardPlayer;
+}
 
 const Set<String> ngaImageExtensions = {
   'jpg',

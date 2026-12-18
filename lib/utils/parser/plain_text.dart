@@ -88,6 +88,12 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
     case 'img' || 'nga_img_button':
       buffer.write('[图片]');
       return;
+    case 'nga_audio':
+      buffer.write('[音频]');
+      return;
+    case 'nga_video':
+      buffer.write('[视频]');
+      return;
     case 'nga_emoticon':
       buffer.write('[表情]');
       return;

@@ -1,0 +1,758 @@
+import 'dart:async';
+
+import 'package:chewie/chewie.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
+import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
+import 'package:flutter_nga/ui/widget/nga_video_player.dart';
+import 'package:flutter_nga/utils/attachment_utils.dart';
+
+class _FakePlayerRecord {
+  _FakePlayerRecord({
+    required this.id,
+    required this.uri,
+    required this.controller,
+  });
+
+  final int id;
+  final String uri;
+  final StreamController<VideoEvent> controller;
+  bool looping = false;
+  double volume = 1.0;
+  bool isPlaying = false;
+  int playCalls = 0;
+  int pauseCalls = 0;
+  bool disposed = false;
+  Duration position = Duration.zero;
+}
+
+class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
+  int _nextId = 1;
+  bool shouldFailCreate = false;
+  Completer<void>? initGate;
+  Size videoSize = const Size(640, 360);
+  Duration videoDuration = const Duration(seconds: 10);
+  final Map<int, _FakePlayerRecord> players = {};
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> create(DataSource dataSource) async {
+    if (shouldFailCreate) {
+      throw Exception('mock create failure');
+    }
+    final id = _nextId++;
+    final gate = initGate;
+    late final StreamController<VideoEvent> streamController;
+    streamController = StreamController<VideoEvent>.broadcast(
+      onListen: () {
+        Future<void> emitInit() async {
+          if (gate != null) {
+            await gate.future;
+          }
+          if (!streamController.isClosed) {
+            streamController.add(
+              VideoEvent(
+                eventType: VideoEventType.initialized,
+                duration: videoDuration,
+                size: videoSize,
+              ),
+            );
+          }
+        }
+
+        unawaited(Future<void>.microtask(emitInit));
+      },
+    );
+    final record = _FakePlayerRecord(
+      id: id,
+      uri: dataSource.uri ?? '',
+      controller: streamController,
+    );
+    players[id] = record;
+    return id;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) {
+    return players[playerId]!.controller.stream;
+  }
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {
+    players[playerId]?.looping = looping;
+  }
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async {
+    players[playerId]?.volume = volume;
+  }
+
+  @override
+  Future<void> play(int playerId) async {
+    final record = players[playerId];
+    if (record == null) return;
+    record.isPlaying = true;
+    record.playCalls++;
+  }
+
+  @override
+  Future<void> pause(int playerId) async {
+    final record = players[playerId];
+    if (record == null) return;
+    record.isPlaying = false;
+    record.pauseCalls++;
+  }
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async {
+    players[playerId]?.position = position;
+  }
+
+  @override
+  Future<Duration> getPosition(int playerId) async {
+    return players[playerId]?.position ?? Duration.zero;
+  }
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Future<void> dispose(int playerId) async {
+    final record = players[playerId];
+    if (record == null) return;
+    record.disposed = true;
+    record.isPlaying = false;
+    await record.controller.close();
+  }
+
+  @override
+  Widget buildView(int playerId) {
+    return SizedBox.expand(key: Key('fake_video_view_$playerId'));
+  }
+
+  Future<void> disposeAll() async {
+    for (final record in players.values) {
+      if (!record.controller.isClosed) {
+        await record.controller.close();
+      }
+    }
+  }
+}
+
+Widget _wrapApp(Widget child) {
+  return ProviderScope(
+    child: MaterialApp(home: Scaffold(body: child)),
+  );
+}
+
+void main() {
+  late VideoPlayerPlatform originalPlatform;
+  late _FakeVideoPlayerPlatform fakePlatform;
+
+  setUp(() {
+    originalPlatform = VideoPlayerPlatform.instance;
+    fakePlatform = _FakeVideoPlayerPlatform();
+    VideoPlayerPlatform.instance = fakePlatform;
+  });
+
+  tearDown(() async {
+    await fakePlatform.disposeAll();
+    VideoPlayerPlatform.instance = originalPlatform;
+  });
+
+  group('resolveNgaVideoBoxSize', () {
+    test('respects landscape ratio and clamps tall portrait videos', () {
+      final landscape = resolveNgaVideoBoxSize(
+        maxWidth: 400,
+        aspectRatio: 16 / 9,
+      );
+      expect(landscape.width, 400);
+      expect(landscape.height, closeTo(225, 0.5));
+
+      final portrait = resolveNgaVideoBoxSize(
+        maxWidth: 400,
+        aspectRatio: 9 / 16,
+        maxHeight: 420,
+      );
+      expect(portrait.height, 420);
+      expect(portrait.width, closeTo(236.25, 0.5));
+    });
+  });
+
+  group('NgaVideoPlayer', () {
+    testWidgets(
+      'mode 1 (autoplayLoop): auto-plays muted & looping in viewport and pauses when scrolled out',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            SingleChildScrollView(
+              controller: scrollController,
+              child: const Column(
+                children: [
+                  SizedBox(height: 1200),
+                  NgaVideoPlayer(
+                    url: 'https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4',
+                    mode: NgaVideoPlayMode.autoplayLoop,
+                    platformSupportedOverride: true,
+                  ),
+                  SizedBox(height: 1200),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        // 初始在视口之外：不应创建解码器
+        expect(fakePlatform.players, isEmpty);
+
+        // 滚动使视频进入视口
+        scrollController.jumpTo(1100);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        expect(fakePlatform.players.length, 1);
+        final player = fakePlatform.players.values.single;
+        expect(player.volume, 0.0);
+        expect(player.looping, isTrue);
+        expect(player.isPlaying, isTrue);
+        expect(find.byType(VideoPlayer), findsOneWidget);
+        expect(find.byType(Chewie), findsNothing);
+
+        // 滚出视口后自动暂停
+        scrollController.jumpTo(0);
+        await tester.pump();
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+        expect(player.pauseCalls, greaterThanOrEqualTo(1));
+
+        // 再次滚入视口自动恢复播放
+        scrollController.jumpTo(1100);
+        await tester.pump();
+        await tester.pump();
+        expect(player.isPlaying, isTrue);
+
+        // 点击无控制条循环动图：不弹出 Chewie 控制条，但呼出轻量暂停按钮（2.5s 自动收起）
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
+        await tester.pump();
+        expect(find.byType(Chewie), findsNothing);
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+        expect(player.isPlaying, isTrue);
+
+        // 点击暂停按钮：暂停循环播放，按钮变为播放提示，且滚出再滚回尊重用户暂停
+        await tester.tap(find.byKey(const Key('nga_video_loop_toggle_button')));
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+
+        scrollController.jumpTo(0);
+        await tester.pump();
+        await tester.pump();
+        scrollController.jumpTo(1100);
+        await tester.pump();
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+
+        // 暂停态再次点击按钮或画面：恢复循环播放并收起按钮
+        await tester.tap(find.byKey(const Key('nga_video_loop_toggle_button')));
+        await tester.pump();
+        expect(find.byType(Chewie), findsNothing);
+        expect(player.isPlaying, isTrue);
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsNothing,
+        );
+
+        // 呼出暂停按钮后不操作，2.5 秒自动收起
+        await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
+        await tester.pump();
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pump();
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsNothing,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'mode 1 (autoplayOnce): plays muted once in viewport, tap upgrades to persistent Chewie controls for pause/resume/seek',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrapApp(
+            const SingleChildScrollView(
+              child: NgaVideoPlayer(
+                url: 'https://img.nga.cn/attachments/mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4',
+                mode: NgaVideoPlayMode.autoplayOnce,
+                platformSupportedOverride: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        expect(fakePlatform.players.length, 1);
+        final player = fakePlatform.players.values.single;
+        expect(player.volume, 0.0);
+        expect(player.looping, isFalse);
+        expect(player.isPlaying, isTrue);
+        expect(find.byType(Chewie), findsNothing);
+
+        // 点击无控制条视频，升级为常驻 Chewie 控制条
+        await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
+        await tester.pump();
+        expect(find.byType(Chewie), findsOneWidget);
+
+        // 暂停后控制条保持存在，支持自由调整进度与继续播放
+        final chewieWidget = tester.widget<Chewie>(find.byType(Chewie));
+        final vpc = chewieWidget.controller.videoPlayerController;
+        await vpc.pause();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump();
+        expect(find.byType(Chewie), findsOneWidget);
+        expect(player.isPlaying, isFalse);
+
+        await vpc.seekTo(const Duration(seconds: 4));
+        expect(player.position, const Duration(seconds: 4));
+
+        await vpc.play();
+        await tester.pump();
+        expect(player.isPlaying, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'switches Chewie controls between Material and Cupertino with AppDesignStyleScope',
+      (tester) async {
+        final styleNotifier = ValueNotifier<AppDesignStyle>(
+          AppDesignStyle.material,
+        );
+        addTearDown(styleNotifier.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: ValueListenableBuilder<AppDesignStyle>(
+              valueListenable: styleNotifier,
+              builder: (context, style, _) {
+                return AppDesignStyleScope(
+                  style: style,
+                  nativeLiquidGlassSupported: false,
+                  macTitlebarInset: 0,
+                  child: const MaterialApp(
+                    home: Scaffold(
+                      body: SingleChildScrollView(
+                        child: NgaVideoPlayer(
+                          url: 'https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4',
+                          mode: NgaVideoPlayMode.standardPlayer,
+                          platformSupportedOverride: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final materialChewie = tester.widget<Chewie>(find.byType(Chewie));
+        expect(
+          materialChewie.controller.customControls,
+          isA<MaterialExpressiveVideoControls>(),
+        );
+        expect(
+          find.byKey(const Key('m3_video_controls_center_actions')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('m3_video_controls_progress_slider')),
+          findsOneWidget,
+        );
+
+        // 播放中主按钮为圆角方形 (16)，点击暂停后外层 ClipRRect 变形为圆形 (28)，
+        // 且内层 InkWell 位于 ClipRRect 内且未固化静态 borderRadius，避免水波纹停留在旧形状
+        final videoPlaySurface = find.byKey(
+          const Key('m3_video_play_pause_button_surface'),
+        );
+        expect(
+          tester.widget<ClipRRect>(videoPlaySurface).borderRadius,
+          BorderRadius.circular(16),
+        );
+        final videoInkWell = tester.widget<InkWell>(
+          find.descendant(of: videoPlaySurface, matching: find.byType(InkWell)),
+        );
+        expect(videoInkWell.borderRadius, isNull);
+        expect(videoInkWell.customBorder, isNull);
+
+        await tester.tap(find.byKey(const Key('m3_video_play_pause_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(
+          tester.widget<ClipRRect>(videoPlaySurface).borderRadius,
+          BorderRadius.circular(28),
+        );
+
+        // 运行时切为 Apple 风格：保留同一视频播放器，控制栏切为双行 AppleVideoControls
+        styleNotifier.value = AppDesignStyle.apple;
+        await tester.pump();
+        await tester.pump();
+
+        expect(fakePlatform.players.length, 1);
+        final appleChewie = tester.widget<Chewie>(find.byType(Chewie));
+        expect(
+          appleChewie.controller.customControls,
+          isA<AppleVideoControls>(),
+        );
+        expect(
+          find.byKey(const Key('apple_video_controls_action_row')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('apple_video_controls_progress_row')),
+          findsOneWidget,
+        );
+        // 第二行位于第一行下方
+        final actionRowRect = tester.getRect(
+          find.byKey(const Key('apple_video_controls_action_row')),
+        );
+        final progressRowRect = tester.getRect(
+          find.byKey(const Key('apple_video_controls_progress_row')),
+        );
+        expect(progressRowRect.top, greaterThanOrEqualTo(actionRowRect.bottom));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'mode 2 (standardPlayer): stays idle with poster until tapped, then opens Chewie with sound',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrapApp(
+            const SingleChildScrollView(
+              child: NgaVideoPlayer(
+                url: 'https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4',
+                mode: NgaVideoPlayMode.standardPlayer,
+                platformSupportedOverride: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        // 标准播放器模式不会自动初始化播放
+        expect(fakePlatform.players, isEmpty);
+        expect(
+          find.byKey(const Key('nga_video_poster_surface')),
+          findsOneWidget,
+        );
+        expect(find.byType(Chewie), findsNothing);
+
+        // 点击封面播放
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        expect(fakePlatform.players.length, 1);
+        final player = fakePlatform.players.values.single;
+        expect(player.volume, 1.0);
+        expect(player.looping, isFalse);
+        expect(player.isPlaying, isTrue);
+        expect(find.byType(Chewie), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'Linux fallback: does not initialize video player and opens externally on tap',
+      (tester) async {
+        Uri? openedUri;
+        await tester.pumpWidget(
+          _wrapApp(
+            NgaVideoPlayer(
+              url: 'https://example.com/demo.mp4',
+              mode: NgaVideoPlayMode.standardPlayer,
+              isExternal: true,
+              platformSupportedOverride: false,
+              onOpenExternal: (uri) async {
+                openedUri = uri;
+                return true;
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(fakePlatform.players, isEmpty);
+        expect(
+          find.byKey(const Key('nga_video_linux_fallback_card')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const Key('nga_video_linux_fallback_card')),
+        );
+        await tester.pump();
+
+        expect(openedUri, Uri.parse('https://example.com/demo.mp4'));
+        expect(fakePlatform.players, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'Linux fallback renders Apple style card without InkWell ripple when Apple design is active',
+      (tester) async {
+        Uri? openedUri;
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: ThemeData(useMaterial3: true),
+              home: AppDesignStyleScope(
+                style: AppDesignStyle.apple,
+                nativeLiquidGlassSupported: false,
+                macTitlebarInset: 0,
+                child: Scaffold(
+                  body: NgaVideoPlayer(
+                    url: 'https://example.com/apple_demo.mp4',
+                    mode: NgaVideoPlayMode.standardPlayer,
+                    isExternal: true,
+                    platformSupportedOverride: false,
+                    onOpenExternal: (uri) async {
+                      openedUri = uri;
+                      return true;
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final cardFinder = find.byKey(
+          const Key('nga_video_linux_fallback_card'),
+        );
+        expect(cardFinder, findsOneWidget);
+        expect(tester.widget(cardFinder), isNot(isA<InkWell>()));
+        expect(find.byIcon(CupertinoIcons.play_rectangle_fill), findsOneWidget);
+
+        await tester.tap(cardFinder);
+        await tester.pump();
+        expect(openedUri, Uri.parse('https://example.com/apple_demo.mp4'));
+      },
+    );
+
+    testWidgets(
+      'shows error fallback with retry and external open when initialization fails',
+      (tester) async {
+        fakePlatform.shouldFailCreate = true;
+        Uri? openedUri;
+
+        await tester.pumpWidget(
+          _wrapApp(
+            NgaVideoPlayer(
+              url: 'https://example.com/broken.mp4',
+              mode: NgaVideoPlayMode.standardPlayer,
+              isExternal: true,
+              platformSupportedOverride: true,
+              onOpenExternal: (uri) async {
+                openedUri = uri;
+                return true;
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('重试'), findsOneWidget);
+        expect(find.text('外部打开'), findsOneWidget);
+
+        await tester.tap(find.text('外部打开'));
+        await tester.pump();
+        expect(openedUri, Uri.parse('https://example.com/broken.mp4'));
+      },
+    );
+
+    testWidgets('NgaHtml renders nga_video block tag into NgaVideoPlayer', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrapApp(
+          const SingleChildScrollView(
+            child: NgaHtml(
+              "<nga_video src='https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4' "
+              "external='0' mode='controls' "
+              "poster='https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4.medium.jpg' "
+              "width='320' height='229'></nga_video>",
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final playerFinder = find.byType(NgaVideoPlayer);
+      expect(playerFinder, findsOneWidget);
+      final playerWidget = tester.widget<NgaVideoPlayer>(playerFinder);
+      expect(playerWidget.mode, NgaVideoPlayMode.standardPlayer);
+      expect(playerWidget.initialWidth, 320);
+      expect(playerWidget.initialHeight, 229);
+      expect(playerWidget.isExternal, isFalse);
+    });
+
+    testWidgets(
+      'preserves pauseAll received during initialization and does not auto-start playback',
+      (tester) async {
+        final gate = Completer<void>();
+        fakePlatform.initGate = gate;
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: ThemeData(useMaterial3: true),
+              home: const Scaffold(
+                body: NgaVideoPlayer(
+                  url: 'https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4',
+                  mode: NgaVideoPlayMode.standardPlayer,
+                  platformSupportedOverride: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // 点击封面开始初始化，此时 initGate 尚未完成
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        expect(fakePlatform.players.length, 1);
+
+        // 初始化期间触发全局暂停（例如离开页面、音频开播或切后台）
+        container.read(inlineVideoPlaybackProvider.notifier).pauseAll();
+        await tester.pump();
+
+        // 初始化完成后应保持暂停，不自动起播，也不重新抢占活跃有声令牌
+        gate.complete();
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final player = fakePlatform.players.values.single;
+        expect(player.playCalls, 0);
+        expect(player.isPlaying, isFalse);
+        expect(
+          container.read(inlineVideoPlaybackProvider).activeAudibleToken,
+          isNull,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'resets viewport membership and auto-plays replacement video when url changes',
+      (tester) async {
+        final urlNotifier = ValueNotifier<String>(
+          'https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4',
+        );
+        addTearDown(urlNotifier.dispose);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            SingleChildScrollView(
+              child: ValueListenableBuilder<String>(
+                valueListenable: urlNotifier,
+                builder: (context, url, _) {
+                  return NgaVideoPlayer(
+                    url: url,
+                    mode: NgaVideoPlayMode.autoplayLoop,
+                    platformSupportedOverride: true,
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        expect(fakePlatform.players.length, 1);
+        final firstPlayer = fakePlatform.players.values.first;
+        expect(firstPlayer.isPlaying, isTrue);
+
+        // 在仍处于视口内的情况下直接替换视频 URL：应释放旧播放器并自动重新进入视口起播新视频
+        urlNotifier.value =
+            'https://img.nga.cn/attachments/mon_202511/10/other.gif.mp4';
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+
+        expect(firstPlayer.disposed, isTrue);
+        expect(fakePlatform.players.length, 2);
+        final secondPlayer = fakePlatform.players.values.last;
+        expect(secondPlayer.uri, urlNotifier.value);
+        expect(secondPlayer.isPlaying, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+  });
+}
