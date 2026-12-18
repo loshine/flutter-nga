@@ -18,6 +18,7 @@ import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_comment_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
+import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/blocked_content.dart';
 import 'package:flutter_nga/ui/widget/dash.dart';
@@ -964,44 +965,184 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     );
     columnWidgets.add(button);
     if (_attachmentsExpanded) {
-      List<Widget> attachmentWidgets = [];
-      attachmentWidgets.addAll(
-        widget.reply.attachmentList.map((attachment) {
-          return Padding(
-            padding: EdgeInsets.only(right: 16),
-            child: SizedBox(
-              width: 120,
-              height: 120,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CachedNetworkImage(
-                    imageUrl: attachment.realUrl,
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) =>
-                        const AttachmentPlaceholder(),
-                    errorWidget: (context, url, err) =>
-                        const AttachmentPlaceholder(failed: true),
+      final imageAttachments = <Attachment>[];
+      final nonImageAttachments = <Attachment>[];
+      for (final attachment in widget.reply.attachmentList) {
+        if (attachment.isImage) {
+          imageAttachments.add(attachment);
+        } else {
+          nonImageAttachments.add(attachment);
+        }
+      }
+
+      if (imageAttachments.isNotEmpty) {
+        columnWidgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: imageAttachments.map((attachment) {
+                return SizedBox(
+                  width: 120,
+                  height: 120,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CachedNetworkImage(
+                        imageUrl: attachment.realUrl,
+                        fit: BoxFit.cover,
+                        placeholder: (context, url) =>
+                            const AttachmentPlaceholder(),
+                        errorWidget: (context, url, err) =>
+                            const AttachmentPlaceholder(failed: true),
+                      ),
+                      // 水波纹盖在图片上方，点击查看大图。
+                      Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          onTap: () => Routes.openPhotoPreview(
+                            context,
+                            attachment.realUrl,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  // 水波纹盖在图片上方，点击查看大图。
-                  Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      onTap: () =>
-                          Routes.openPhotoPreview(context, attachment.realUrl),
-                    ),
-                  ),
-                ],
-              ),
+                );
+              }).toList(),
             ),
-          );
-        }),
-      );
-      columnWidgets.add(Wrap(children: attachmentWidgets));
+          ),
+        );
+      }
+
+      if (nonImageAttachments.isNotEmpty) {
+        columnWidgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: nonImageAttachments
+                  .map(
+                    (attachment) => _ReplyFileAttachmentCard(
+                      attachment: attachment,
+                      onTap: () =>
+                          Routes.onLinkTap(context, attachment.realUrl),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        );
+      }
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: columnWidgets,
+    );
+  }
+}
+
+class _ReplyFileAttachmentCard extends StatelessWidget {
+  const _ReplyFileAttachmentCard({
+    required this.attachment,
+    required this.onTap,
+  });
+
+  final Attachment attachment;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isApple = context.isAppleStyle;
+    final colorScheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(isApple ? 10 : 8);
+    final sizeText = attachment.formattedSize;
+    final dscp = attachment.dscp?.trim() ?? '';
+    final tail = [
+      if (sizeText != null) '($sizeText)',
+      if (dscp.isNotEmpty) dscp,
+    ].join(' ');
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: isApple
+              ? colorScheme.surfaceContainerLow
+              : colorScheme.surfaceContainerHighest,
+          borderRadius: radius,
+          border: Border.all(
+            color: colorScheme.outlineVariant,
+            width: isApple ? 0.5 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: radius,
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 7, 4, 7),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          attachment.isAudio
+                              ? AppIcons.audio(context)
+                              : AppIcons.attachmentFile(context),
+                          size: 16,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            attachment.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        if (tail.isNotEmpty) ...[
+                          const SizedBox(width: 5),
+                          Text(
+                            tail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: AttachmentMoreMenuButton(
+                url: attachment.realUrl,
+                fileName: attachment.displayName,
+                iconSize: 16,
+                buttonSize: 28,
+                iconColor: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,7 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart';
 import 'package:sembast/sembast.dart';
+
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
@@ -12,6 +14,7 @@ import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/parser/topic_web_html_parser.dart';
 import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
+import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/json_cast.dart';
 
@@ -59,8 +62,11 @@ abstract class TopicRepository {
   Future<Map<String, dynamic>> uploadAttachment(
     int? fid,
     String? authCode,
-    String filePath,
-  );
+    String filePath, {
+    String? fileName,
+    Uint8List? bytes,
+    bool? isImage,
+  });
 
   Future<String?> checkCreateTopic(int fid);
 
@@ -544,39 +550,78 @@ class TopicDataRepository implements TopicRepository {
   Future<Map<String, dynamic>> uploadAttachment(
     int? fid,
     String? authCode,
-    String filePath,
-  ) async {
-    try {
-      final fileName = basename(filePath);
-      final formData = FormData.fromMap({
-        "attachment_file1": await MultipartFile.fromFile(
-          filePath,
-          filename: fileName,
-        ),
-        "attachment_file1_url_utf8_name": fileName,
-        "fid": "$fid",
-        "auth": authCode,
-        "func": "upload",
-        // "v2": "1",
-        "__output": "11",
+    String filePath, {
+    String? fileName,
+    Uint8List? bytes,
+    bool? isImage,
+  }) async {
+    final resolvedName = resolveLocalAttachmentFileName(
+      fileName: fileName,
+      filePath: filePath,
+      fallback: 'attachment',
+    );
+    final treatAsImage =
+        isImage ??
+        resolveNgaAttachmentKind(pathOrUrl: resolvedName) ==
+            NgaAttachmentKind.image;
+    final multipartFile = bytes != null
+        ? MultipartFile.fromBytes(bytes, filename: resolvedName)
+        : await MultipartFile.fromFile(filePath, filename: resolvedName);
+    final formMap = <String, dynamic>{
+      "attachment_file1": multipartFile,
+      "attachment_file1_url_utf8_name": encodeNgaAttachmentFileName(
+        resolvedName,
+      ),
+      "fid": "$fid",
+      "auth": authCode,
+      "func": "upload",
+      // "v2": "1",
+      "__output": "11",
+      "attachment_file1_dscp": "",
+      "origin_domain": _resolveUploadOriginDomain(),
+      "noprefix": "",
+      if (treatAsImage) ...{
         // 1 是自动缩图
         "attachment_file1_auto_size": "",
-        //水印位置tl/tr/bl/br 左上右上左下右下 不设为无水印
+        // 水印位置 tl/tr/bl/br 左上右上左下右下，不设为无水印
         "attachment_file1_watermark": "",
-        "attachment_file1_dscp": "",
         "attachment_file1_img": "1",
-        "origin_domain": "bbs.ngacn.cc",
-        "noprefix": "",
-      });
-      Response<Map<String, dynamic>> response = await _dio.post(
-        "https://img8.nga.cn/attach.php",
-        data: formData,
-      );
-      debugPrint(response.toString());
-      return response.data!;
-    } catch (err) {
-      rethrow;
+      },
+    };
+    final formData = FormData.fromMap(formMap);
+    final Response<Map<String, dynamic>> response = await _dio.post(
+      "https://img8.nga.cn/attach.php",
+      data: formData,
+      options: Options(
+        sendTimeout: const Duration(seconds: 60),
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('附件上传响应为空');
     }
+    final rawUrl = data['url']?.toString().trim() ?? '';
+    if (rawUrl.isEmpty) {
+      final serverError =
+          mapNgaAttachUploadErrorCode(asJsonInt(data['error_code'])) ??
+          data['error']?.toString().trim();
+      if (serverError != null && serverError.isNotEmpty) {
+        throw NgaDioException(
+          requestOptions: response.requestOptions,
+          response: response,
+          error: serverError,
+          kind: NgaDioErrorKind.serverError,
+        );
+      }
+      throw const FormatException('附件上传结果缺少文件地址');
+    }
+    return data;
+  }
+
+  String _resolveUploadOriginDomain() {
+    final host = Uri.tryParse(_dio.options.baseUrl)?.host.trim() ?? '';
+    return host.isNotEmpty ? host : 'bbs.nga.cn';
   }
 
   @override

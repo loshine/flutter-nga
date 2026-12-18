@@ -331,4 +331,150 @@ void main() {
       );
     });
   });
+
+  group('ResourceDataRepository.downloadAttachment', () {
+    test(
+      'attachmentFileNameFromUrl and mimeTypeFromFileName derive metadata',
+      () {
+        expect(
+          attachmentFileNameFromUrl(
+            'https://img.nga.cn/attachments/mon_202612/18/7nQ64-dom1Zo.mp3',
+          ),
+          '7nQ64-dom1Zo.mp3',
+        );
+        expect(
+          attachmentFileNameFromUrl(
+            'https://img.nga.cn/attachments/mon_202612/18/a.zip',
+            preferredName: '../bad:name?.zip',
+          ),
+          '_bad_name_.zip',
+        );
+        expect(attachmentFileNameFromUrl('https://a.com/'), 'nga_attachment');
+        expect(mimeTypeFromFileName('7nQ64-dom1Zo.mp3'), 'audio/mpeg');
+        expect(mimeTypeFromFileName('7nQ64-5hkwK0.zip'), 'application/zip');
+        expect(mimeTypeFromFileName('unknown.bin'), 'application/octet-stream');
+      },
+    );
+
+    test(
+      'downloads raw bytes and passes fileName and mimeType to saver',
+      () async {
+        final sampleBytes = Uint8List.fromList([0x49, 0x44, 0x33, 0x03]);
+        String? savedFileName;
+        String? savedMimeType;
+        Uint8List? savedBytes;
+
+        final repository = ResourceDataRepository(
+          Dio(),
+          downloadBytes: (_) async => sampleBytes,
+          saveAttachmentBytes:
+              ({
+                required fileName,
+                required mimeType,
+                required loadBytes,
+              }) async {
+                savedFileName = fileName;
+                savedMimeType = mimeType;
+                savedBytes = await loadBytes();
+                return '已保存到下载目录：$fileName';
+              },
+        );
+
+        final result = await repository.downloadAttachment(
+          'https://img.nga.cn/attachments/mon_202612/18/7nQ64-dom1Zo.mp3',
+        );
+
+        expect(result, '已保存到下载目录：7nQ64-dom1Zo.mp3');
+        expect(savedFileName, '7nQ64-dom1Zo.mp3');
+        expect(savedMimeType, 'audio/mpeg');
+        expect(savedBytes, sampleBytes);
+      },
+    );
+
+    test(
+      'returns null without downloading when user cancels save dialog',
+      () async {
+        var downloads = 0;
+        final repository = ResourceDataRepository(
+          Dio(),
+          downloadBytes: (_) async {
+            downloads++;
+            return _gifBytes;
+          },
+          saveAttachmentBytes: ({
+            required fileName,
+            required mimeType,
+            required loadBytes,
+          }) async => null,
+        );
+
+        final result = await repository.downloadAttachment(
+          'https://img.nga.cn/attachments/mon_202612/18/7nQ64-5hkwK0.zip',
+        );
+
+        expect(result, isNull);
+        expect(downloads, 0);
+      },
+    );
+
+    test(
+      'throws DownloadAttachmentException on empty download or Dio error',
+      () async {
+        final emptyRepo = ResourceDataRepository(
+          Dio(),
+          downloadBytes: (_) async => Uint8List(0),
+          saveAttachmentBytes:
+              ({
+                required fileName,
+                required mimeType,
+                required loadBytes,
+              }) async {
+                await loadBytes();
+                return 'ok';
+              },
+        );
+        await expectLater(
+          emptyRepo.downloadAttachment(
+            'https://img.nga.cn/attachments/mon_202612/18/7nQ64-5hkwK0.zip',
+          ),
+          throwsA(
+            isA<DownloadAttachmentException>().having(
+              (e) => e.message,
+              'message',
+              '附件下载失败',
+            ),
+          ),
+        );
+
+        final dioErrorRepo = ResourceDataRepository(
+          Dio(),
+          downloadBytes: (url) async => throw DioException(
+            requestOptions: RequestOptions(path: url),
+            error: '网络错误，请稍候重试。',
+          ),
+          saveAttachmentBytes:
+              ({
+                required fileName,
+                required mimeType,
+                required loadBytes,
+              }) async {
+                await loadBytes();
+                return 'ok';
+              },
+        );
+        await expectLater(
+          dioErrorRepo.downloadAttachment(
+            'https://img.nga.cn/attachments/mon_202612/18/7nQ64-5hkwK0.zip',
+          ),
+          throwsA(
+            isA<DownloadAttachmentException>().having(
+              (e) => e.message,
+              'message',
+              '网络错误，请稍候重试。',
+            ),
+          ),
+        );
+      },
+    );
+  });
 }

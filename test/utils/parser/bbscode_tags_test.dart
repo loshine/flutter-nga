@@ -88,7 +88,12 @@ void main() {
       '[flash=video]./mon_202611/17/abc.mp4[/flash]',
     );
     expect(parsed, contains("href='https://example.com/a.mp4'>[站外视频]</a>"));
-    expect(parsed, contains("href='https://example.com/b'>[站外音频]</a>"));
+    expect(
+      parsed,
+      contains(
+        "<nga_audio src='https://example.com/b' external='1'></nga_audio>",
+      ),
+    );
     expect(
       parsed,
       contains(
@@ -96,6 +101,56 @@ void main() {
       ),
     );
     expect(parsed, isNot(contains('[media')));
+  });
+
+  test('flash/media audio outputs nga_audio tag with external attribute', () {
+    final parsed = NgaContentParser.parse(
+      '[flash=audio]./mon_202611/17/bgm.mp3[/flash] '
+      '[flash]./mon_202611/17/sfx.aac?filename=sfx.aac[/flash] '
+      '[flash=audio]https://img.nga.178.com/attachments/mon_202611/17/old.mp3[/flash] '
+      '[flash]https://cdn.example.com/song.mp3[/flash]',
+    );
+    expect(
+      parsed,
+      contains(
+        "<nga_audio src='https://img.nga.cn/attachments/mon_202611/17/bgm.mp3' external='0'></nga_audio>",
+      ),
+    );
+    expect(
+      parsed,
+      contains(
+        "<nga_audio src='https://img.nga.cn/attachments/mon_202611/17/sfx.aac?filename=sfx.aac' external='0'></nga_audio>",
+      ),
+    );
+    expect(
+      parsed,
+      contains(
+        "<nga_audio src='https://img.nga.cn/attachments/mon_202611/17/old.mp3' external='0'></nga_audio>",
+      ),
+    );
+    expect(
+      parsed,
+      contains(
+        "<nga_audio src='https://cdn.example.com/song.mp3' external='1'></nga_audio>",
+      ),
+    );
+
+    final previewParsed = NgaContentParser.parse(
+      '[flash=audio]./mon_202611/17/bgm.mp3[/flash] '
+      '[media=audio]https://example.com/b.mp3[/media]',
+      noImg: true,
+    );
+    expect(
+      previewParsed,
+      contains(
+        "href='https://img.nga.cn/attachments/mon_202611/17/bgm.mp3'>[音频]</a>",
+      ),
+    );
+    expect(
+      previewParsed,
+      contains("href='https://example.com/b.mp3'>[站外音频]</a>"),
+    );
+    expect(previewParsed, isNot(contains('<nga_audio')));
   });
 
   test('tag names are case insensitive', () {

@@ -2,6 +2,7 @@ package io.github.loshine.flutternga
 
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,17 +12,28 @@ import android.content.pm.verify.domain.DomainVerificationUserState
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var deepLinkChannel: MethodChannel? = null
     private var textUndoChannel: MethodChannel? = null
+    private var downloadChannel: MethodChannel? = null
     private var pendingInitialLink: String? = null
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,13 +121,63 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             TEXT_UNDO_CHANNEL,
         )
+        downloadChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DOWNLOAD_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "saveToDownloads" -> {
+                        val fileName = call.argument<String>("fileName")
+                        val mimeType = call.argument<String>("mimeType")
+                        val sourcePath = call.argument<String>("sourcePath")
+                        if (fileName.isNullOrBlank() || sourcePath.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "缺少下载文件名或源文件", null)
+                            return@setMethodCallHandler
+                        }
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        val appContext = applicationContext
+                        downloadExecutor.execute {
+                            try {
+                                val savedName = Api29.saveToDownloads(
+                                    appContext,
+                                    fileName,
+                                    mimeType,
+                                    File(sourcePath),
+                                )
+                                mainHandler.post { result.success(savedName) }
+                            } catch (e: Exception) {
+                                mainHandler.post {
+                                    result.error(
+                                        "SAVE_FAILED",
+                                        e.message ?: "保存到下载目录失败",
+                                        null,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        downloadChannel?.setMethodCallHandler(null)
+        downloadChannel = null
         textUndoChannel = null
         deepLinkChannel?.setMethodCallHandler(null)
         deepLinkChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onDestroy() {
+        downloadExecutor.shutdown()
+        super.onDestroy()
     }
 
     /**
@@ -268,6 +330,57 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** 隔离 Android 10+（API 29+）MediaStore.Downloads，无需存储权限直存系统下载目录。 */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private object Api29 {
+        fun saveToDownloads(
+            context: Context,
+            fileName: String,
+            mimeType: String?,
+            sourceFile: File,
+        ): String {
+            if (!sourceFile.isFile || sourceFile.length() <= 0L) {
+                throw IOException("下载文件为空")
+            }
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                if (!mimeType.isNullOrBlank()) {
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                }
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("无法创建下载文件")
+            try {
+                resolver.openOutputStream(uri)?.use { output ->
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(output)
+                    }
+                    output.flush()
+                } ?: throw IOException("无法写入下载文件")
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(uri, doneValues, null, null)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+            val actualName = resolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+            return actualName?.takeIf { it.isNotBlank() } ?: fileName
+        }
+    }
+
     /** 隔离 Android 12+（API 31+）专用 API，避免低版本 ART 预验证新类。 */
     @RequiresApi(Build.VERSION_CODES.S)
     private object Api31 {
@@ -337,5 +450,7 @@ class MainActivity : FlutterActivity() {
             "io.github.loshine.flutternga/deep_link"
         private const val TEXT_UNDO_CHANNEL =
             "io.github.loshine.flutternga/text_undo"
+        private const val DOWNLOAD_CHANNEL =
+            "io.github.loshine.flutternga/download"
     }
 }

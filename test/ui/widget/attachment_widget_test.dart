@@ -1,19 +1,24 @@
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/attachment_widget.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 void main() {
   Future<void> pumpAttachmentWidget(
     WidgetTester tester, {
-    required Future<XFile?> Function() picker,
+    Future<XFile?> Function()? imagePicker,
+    Future<XFile?> Function()? audioPicker,
+    Future<XFile?> Function()? filePicker,
     required AttachmentUploader uploader,
     required List<String> insertedTags,
+    AppDesignStyle designStyle = AppDesignStyle.material,
     Size surfaceSize = const Size(390, 844),
   }) async {
     tester.view.physicalSize = surfaceSize;
@@ -23,18 +28,25 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: Scaffold(
-            body: SizedBox(
-              height: 260,
-              child: AttachmentWidget(
-                fid: -7,
-                callback: (startTag, endTag, hasEnd) {
-                  insertedTags.add(startTag);
-                },
-                imagePickerOverride: picker,
-                uploaderOverride: uploader,
+        child: AppDesignStyleScope(
+          style: designStyle,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp(
+            theme: ThemeBuilder.buildLightTheme(Colors.brown),
+            home: Scaffold(
+              body: SizedBox(
+                height: 260,
+                child: AttachmentWidget(
+                  fid: -7,
+                  callback: (startTag, endTag, hasEnd) {
+                    insertedTags.add(startTag);
+                  },
+                  imagePickerOverride: imagePicker,
+                  audioPickerOverride: audioPicker,
+                  filePickerOverride: filePicker,
+                  uploaderOverride: uploader,
+                ),
               ),
             ),
           ),
@@ -52,7 +64,7 @@ void main() {
 
       await pumpAttachmentWidget(
         tester,
-        picker: () async => XFile('/nonexistent/photo.jpg'),
+        imagePicker: () async => XFile('/nonexistent/photo.jpg'),
         uploader: (_) async => {
           'url': uploadedUrl,
           'attachments': 'att_1',
@@ -105,7 +117,7 @@ void main() {
 
       await pumpAttachmentWidget(
         tester,
-        picker: () async => XFile('/nonexistent/photo.jpg'),
+        imagePicker: () async => XFile('/nonexistent/photo.jpg'),
         uploader: (_) async => {
           'url': uploadedUrl,
           'attachments': 'att_2',
@@ -139,7 +151,7 @@ void main() {
 
     await pumpAttachmentWidget(
       tester,
-      picker: () async => XFile('/nonexistent/tiny.png'),
+      imagePicker: () async => XFile('/nonexistent/tiny.png'),
       uploader: (_) async => {
         'url': uploadedUrl,
         'attachments': 'att_3',
@@ -167,7 +179,7 @@ void main() {
 
     await pumpAttachmentWidget(
       tester,
-      picker: () async => XFile('/nonexistent/pending.jpg'),
+      imagePicker: () async => XFile('/nonexistent/pending.jpg'),
       uploader: (_) => completer.future,
       insertedTags: inserted,
     );
@@ -188,5 +200,129 @@ void main() {
       'thumb': 64,
     });
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('uploads audio and lets user insert flash=audio or attach tag', (
+    tester,
+  ) async {
+    final inserted = <String>[];
+    const uploadedUrl = 'mon_202612/18/nga_audio_test.mp3';
+
+    await pumpAttachmentWidget(
+      tester,
+      audioPicker: () async => XFile('/nonexistent/nga_audio_test.mp3'),
+      uploader: (_) async => {
+        'url': uploadedUrl,
+        'attachments': 'att_audio',
+        'attachments_check': 'chk_audio',
+        'isImg': 0,
+      },
+      insertedTags: inserted,
+    );
+
+    await tester.tap(find.text('音频'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('nga_audio_test.mp3'), findsOneWidget);
+    expect(find.text('MP3'), findsOneWidget);
+
+    await tester.tap(find.text('nga_audio_test.mp3'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('插入音频'), findsOneWidget);
+    await tester.tap(find.text('音频播放器'));
+    await tester.pumpAndSettle();
+
+    expect(inserted, ['[flash=audio]./$uploadedUrl[/flash]']);
+
+    await tester.tap(find.text('nga_audio_test.mp3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('附件链接'));
+    await tester.pumpAndSettle();
+
+    expect(inserted, [
+      '[flash=audio]./$uploadedUrl[/flash]',
+      '[attach]./$uploadedUrl[/attach]',
+    ]);
+  });
+
+  testWidgets('uploads generic file and inserts [attach] directly on tap', (
+    tester,
+  ) async {
+    final inserted = <String>[];
+    const uploadedUrl = 'mon_202612/18/logs.zip';
+
+    await pumpAttachmentWidget(
+      tester,
+      filePicker: () async => XFile('/nonexistent/logs.zip'),
+      uploader: (_) async => {
+        'url': uploadedUrl,
+        'attachments': 'att_zip',
+        'attachments_check': 'chk_zip',
+        'isImg': 0,
+      },
+      insertedTags: inserted,
+    );
+
+    await tester.tap(find.text('文件'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('logs.zip'), findsOneWidget);
+    expect(find.text('ZIP'), findsOneWidget);
+
+    await tester.tap(find.text('logs.zip'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('插入音频'), findsNothing);
+    expect(inserted, ['[attach]./$uploadedUrl[/attach]']);
+  });
+
+  testWidgets('auto-detects audio chosen from generic file picker', (
+    tester,
+  ) async {
+    final inserted = <String>[];
+    const uploadedUrl = 'mon_202612/18/voice.aac';
+
+    await pumpAttachmentWidget(
+      tester,
+      filePicker: () async => XFile('/nonexistent/voice.aac'),
+      uploader: (_) async => {
+        'url': uploadedUrl,
+        'attachments': 'att_aac',
+        'attachments_check': 'chk_aac',
+        'isImg': 0,
+      },
+      insertedTags: inserted,
+    );
+
+    await tester.tap(find.text('文件'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('voice.aac'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('插入音频'), findsOneWidget);
+    await tester.tap(find.text('音频播放器'));
+    await tester.pumpAndSettle();
+
+    expect(inserted, ['[flash=audio]./$uploadedUrl[/flash]']);
+  });
+
+  testWidgets('renders all three picker entries in Apple style', (
+    tester,
+  ) async {
+    await pumpAttachmentWidget(
+      tester,
+      designStyle: AppDesignStyle.apple,
+      uploader: (_) async => const {},
+      insertedTags: const [],
+    );
+
+    expect(find.byIcon(CupertinoIcons.photo_on_rectangle), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.music_note), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.doc), findsOneWidget);
+    expect(find.text('图片'), findsOneWidget);
+    expect(find.text('音频'), findsOneWidget);
+    expect(find.text('文件'), findsOneWidget);
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/emoticon.dart';
+import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dice_roller.dart';
 import 'package:flutter_nga/utils/name_utils.dart';
@@ -1128,7 +1129,12 @@ class _ContentParser implements Parser {
   String _attachReplacer(Match m) {
     final url = _normalizeAttachmentUrl(m.group(1) ?? '');
     if (url.isEmpty) return '[附件]';
-    return "<a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>[附件]</a>";
+    final fileName = extractAttachmentFileNameFromUrl(
+      url,
+      checkQueryFilename: false,
+    );
+    final label = fileName.isNotEmpty ? '[$fileName]' : '[附件]';
+    return " <a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>${_escapeHtmlText(label)}</a> ";
   }
 
   static String _forumLinkReplacer(Match m) {
@@ -1145,7 +1151,7 @@ class _ContentParser implements Parser {
   }
 
   /// `[flash]` / `[media]`：站内附件（`./mon_…`）按附件地址拼接，其余视为站外链接。
-  static String _flashReplacer(Match m) {
+  String _flashReplacer(Match m) {
     final flashType = (m.group(2) ?? '').toLowerCase();
     final raw = (m.group(3) ?? '').trim();
     final isAttachment =
@@ -1157,11 +1163,18 @@ class _ContentParser implements Parser {
         : _normalizeGeneralUrl(raw);
     final mediaType = _resolveFlashMediaType(flashType: flashType, url: url);
     final isAudio = mediaType == _FlashMediaType.audio;
-    final label = isAttachment
+    final isInternalAttachment =
+        isAttachment || url.startsWith('$_ngaAttachmentBase/');
+    final label = isInternalAttachment
         ? (isAudio ? '[音频]' : '[视频]')
         : (isAudio ? '[站外音频]' : '[站外视频]');
     if (url.isEmpty) return label;
-    return "<a href='${_escapeHtmlAttribute(url)}'>$label</a>";
+    final escapedUrl = _escapeHtmlAttribute(url);
+    if (isAudio && !noImg) {
+      final external = isInternalAttachment ? '0' : '1';
+      return "<nga_audio src='$escapedUrl' external='$external'></nga_audio>";
+    }
+    return "<a href='$escapedUrl'>$label</a>";
   }
 
   static String _iframeReplacer(Match m) {
@@ -1283,15 +1296,8 @@ class _ContentParser implements Parser {
         normalized.endsWith('.m4v');
   }
 
-  static bool _isAudioUrl(String url) {
-    final normalized = url.toLowerCase().split('#').first.split('?').first;
-    return normalized.endsWith('.mp3') ||
-        normalized.endsWith('.wav') ||
-        normalized.endsWith('.aac') ||
-        normalized.endsWith('.m4a') ||
-        normalized.endsWith('.flac') ||
-        normalized.endsWith('.ogg');
-  }
+  static bool _isAudioUrl(String url) =>
+      ngaAudioExtensions.contains(extractAttachmentExtension(url));
 
   static _FlashMediaType _resolveFlashMediaType({
     String? flashType,
