@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:enough_convert/gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -872,6 +874,140 @@ void main() {
       expect(topic.tid, 100);
       expect(topic.reply?.pid, 5001);
       expect(topic.reply?.content, '我的回复内容');
+    });
+  });
+
+  group('TopicDataRepository.uploadAttachment', () {
+    late Database database;
+
+    setUp(() async {
+      database = await databaseFactoryMemory.openDatabase(
+        'topic-upload-test-${DateTime.now().microsecondsSinceEpoch}.db',
+      );
+    });
+
+    tearDown(() async {
+      await database.close();
+    });
+
+    test('上传图片携带 attachment_file1_img=1 与 URL 编码文件名', () async {
+      FormData? capturedForm;
+      final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              capturedForm = options.data as FormData;
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  data: {
+                    'url': 'mon_202612/18/photo.jpg',
+                    'attachments': 'att_img',
+                    'attachments_check': 'chk_img',
+                    'isImg': 1,
+                    'thumb': 64,
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      final repo = TopicDataRepository(database, dio);
+
+      final result = await repo.uploadAttachment(
+        275,
+        'auth-token',
+        '',
+        fileName: '截图 1.jpg',
+        bytes: Uint8List.fromList([0xFF, 0xD8, 0xFF]),
+      );
+
+      expect(result['url'], 'mon_202612/18/photo.jpg');
+      final fields = Map.fromEntries(capturedForm!.fields);
+      expect(fields['attachment_file1_img'], '1');
+      expect(fields.containsKey('attachment_file1_auto_size'), isTrue);
+      expect(fields.containsKey('attachment_file1_watermark'), isTrue);
+      expect(
+        fields['attachment_file1_url_utf8_name'],
+        '%E6%88%AA%E5%9B%BE%201%2ejpg',
+      );
+      expect(fields['origin_domain'], 'bbs.nga.cn');
+      expect(capturedForm!.files.single.value.filename, '截图 1.jpg');
+    });
+
+    test('上传音频与普通附件不携带 attachment_file1_img', () async {
+      FormData? capturedForm;
+      final dio = Dio(BaseOptions(baseUrl: 'https://ngabbs.com/'))
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              capturedForm = options.data as FormData;
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  data: {
+                    'url': 'mon_202612/18/clip.mp3',
+                    'attachments': 'att_audio',
+                    'attachments_check': 'chk_audio',
+                    'isImg': 0,
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      final repo = TopicDataRepository(database, dio);
+
+      final result = await repo.uploadAttachment(
+        275,
+        'auth-token',
+        '',
+        fileName: '测试音频.mp3',
+        bytes: Uint8List.fromList([0x49, 0x44, 0x33]),
+      );
+
+      expect(result['url'], 'mon_202612/18/clip.mp3');
+      final fields = Map.fromEntries(capturedForm!.fields);
+      expect(fields.containsKey('attachment_file1_img'), isFalse);
+      expect(fields.containsKey('attachment_file1_auto_size'), isFalse);
+      expect(fields.containsKey('attachment_file1_watermark'), isFalse);
+      expect(
+        fields['attachment_file1_url_utf8_name'],
+        '%E6%B5%8B%E8%AF%95%E9%9F%B3%E9%A2%91%2emp3',
+      );
+      expect(fields['origin_domain'], 'ngabbs.com');
+    });
+
+    test('服务端返回 error_code 时抛出中文提示的 NgaDioException', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              handler.resolve(
+                Response<Map<String, dynamic>>(
+                  requestOptions: options,
+                  data: {'error_code': 6},
+                ),
+              );
+            },
+          ),
+        );
+      final repo = TopicDataRepository(database, dio);
+
+      await expectLater(
+        repo.uploadAttachment(
+          275,
+          'auth-token',
+          '',
+          fileName: 'bad.exe',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+        throwsA(
+          isA<NgaDioException>()
+              .having((e) => e.kind, 'kind', NgaDioErrorKind.serverError)
+              .having((e) => e.error, 'error', '不支持的文件类型'),
+        ),
+      );
     });
   });
 }
