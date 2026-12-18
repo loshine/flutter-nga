@@ -132,11 +132,23 @@ class Dimen {
   /// 大圆角: 16dp (FAB)
   static const double radiusL = 16;
 
+  /// 大增强圆角: 20dp (M3 Expressive CornerLargeIncreased)
+  static const double radiusLargeIncreased = 20;
+
   /// 超大圆角: 28dp (Dialog)
   static const double radiusXL = 28;
 
-  /// 完全圆角 (用于 Chip, Button)
+  /// 超大增强圆角: 32dp (M3 Expressive CornerExtraLargeIncreased)
+  static const double radiusXLIncreased = 32;
+
+  /// 特大圆角: 48dp (M3 Expressive CornerExtraExtraLarge)
+  static const double radiusXXL = 48;
+
+  /// 完全圆角 (优先使用 [shapeFull] 即 [StadiumBorder])
   static const double radiusFull = 100;
+
+  /// M3 完全圆角形状（替代硬编码 100dp 圆角）
+  static const OutlinedBorder shapeFull = StadiumBorder();
 
   // ============ 辅助方法 ============
 

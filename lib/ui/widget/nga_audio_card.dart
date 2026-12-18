@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 /// 格式化音频时长（不足 1 小时为 `MM:SS`，满 1 小时为 `H:MM:SS`）。
 String formatAudioDuration(Duration duration) => formatMediaDuration(duration);
@@ -268,7 +269,7 @@ class _AudioCardView extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: surfaceColor,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(Dimen.radiusL),
               border: Border.all(
                 color: borderColor,
                 width: isActive || isError ? 1.4 : 1.0,
