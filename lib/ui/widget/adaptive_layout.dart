@@ -14,17 +14,22 @@ const double kExpandedBreakpoint = 840.0;
 /// Material 3 Large 断点：宽屏桌面窗口，允许更宽的主栏与更多列数
 const double kLargeBreakpoint = 1200.0;
 
+/// Material 3 Extra-large 断点：超宽屏桌面窗口（1600dp+），提供更充裕的主栏与阅读区空间
+const double kExtraLargeBreakpoint = 1600.0;
+
 /// 大屏永久展开侧边导航栏宽度
 const double kExpandedNavDrawerWidth = 240.0;
 
-/// Material 3 窗口尺寸分级
+/// Material 3 Expressive 5 档窗口尺寸分级
 enum WindowSizeClass {
   compact,
   medium,
   expanded,
-  large;
+  large,
+  extraLarge;
 
   static WindowSizeClass fromWidth(double width) {
+    if (width >= kExtraLargeBreakpoint) return WindowSizeClass.extraLarge;
     if (width >= kLargeBreakpoint) return WindowSizeClass.large;
     if (width >= kExpandedBreakpoint) return WindowSizeClass.expanded;
     if (width >= kCompactBreakpoint) return WindowSizeClass.medium;
@@ -37,11 +42,16 @@ enum WindowSizeClass {
   bool get isCompact => this == WindowSizeClass.compact;
   bool get isMediumOrLarger => index >= WindowSizeClass.medium.index;
   bool get isExpandedOrLarger => index >= WindowSizeClass.expanded.index;
+  bool get isLargeOrLarger => index >= WindowSizeClass.large.index;
   bool get isLarge => this == WindowSizeClass.large;
+  bool get isExtraLarge => this == WindowSizeClass.extraLarge;
 }
 
 /// 根据容器可用宽度计算双栏布局中左侧列表栏的合适宽度。
 double masterPaneWidthFor(double availableWidth) {
+  if (availableWidth >= kExtraLargeBreakpoint) {
+    return (availableWidth * 0.30).clamp(420.0, 480.0);
+  }
   if (availableWidth >= kLargeBreakpoint) {
     return (availableWidth * 0.34).clamp(380.0, 440.0);
   }

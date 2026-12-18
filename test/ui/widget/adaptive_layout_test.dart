@@ -355,4 +355,25 @@ void main() {
       );
     },
   );
+
+  test('WindowSizeClass covers all 5 M3 Expressive breakpoints and scales master pane width', () {
+    expect(WindowSizeClass.fromWidth(599), WindowSizeClass.compact);
+    expect(WindowSizeClass.fromWidth(600), WindowSizeClass.medium);
+    expect(WindowSizeClass.fromWidth(839), WindowSizeClass.medium);
+    expect(WindowSizeClass.fromWidth(840), WindowSizeClass.expanded);
+    expect(WindowSizeClass.fromWidth(1199), WindowSizeClass.expanded);
+    expect(WindowSizeClass.fromWidth(1200), WindowSizeClass.large);
+    expect(WindowSizeClass.fromWidth(1599), WindowSizeClass.large);
+    expect(WindowSizeClass.fromWidth(1600), WindowSizeClass.extraLarge);
+
+    expect(WindowSizeClass.large.isLargeOrLarger, isTrue);
+    expect(WindowSizeClass.large.isExtraLarge, isFalse);
+    expect(WindowSizeClass.extraLarge.isLargeOrLarger, isTrue);
+    expect(WindowSizeClass.extraLarge.isExtraLarge, isTrue);
+    expect(WindowSizeClass.extraLarge.isExpandedOrLarger, isTrue);
+
+    expect(masterPaneWidthFor(900), inInclusiveRange(340.0, 380.0));
+    expect(masterPaneWidthFor(1300), inInclusiveRange(380.0, 440.0));
+    expect(masterPaneWidthFor(1800), inInclusiveRange(420.0, 480.0));
+  });
 }
