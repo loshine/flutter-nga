@@ -295,12 +295,24 @@ void main() {
     },
   );
 
-  test('NavigationBar and NavigationDrawer themes use expected M3 colors', () {
-    final theme = ThemeBuilder.buildLightTheme(Colors.brown);
+  test('NavigationBar, NavigationRail, and NavigationDrawer themes use consistent M3E colors', () {
+    final theme = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.brown),
+      isAppleStyle: false,
+    );
     expect(
       theme.navigationBarTheme.backgroundColor,
       theme.colorScheme.surfaceContainer,
     );
+    expect(
+      theme.navigationRailTheme.backgroundColor,
+      theme.colorScheme.surfaceContainer,
+    );
+    expect(
+      theme.navigationDrawerTheme.backgroundColor,
+      theme.colorScheme.surfaceContainer,
+    );
+    expect(theme.navigationDrawerTheme.tileHeight, 56);
     expect(
       theme.navigationDrawerTheme.indicatorColor,
       theme.colorScheme.secondaryContainer,

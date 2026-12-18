@@ -322,7 +322,53 @@ class ThemeBuilder {
       isHighContrast: isHighContrast,
     );
     if (!isAppleStyle) {
-      return base.copyWith(cupertinoOverrideTheme: cupertinoTheme);
+      final colorScheme = base.colorScheme;
+      final isDark = base.brightness == Brightness.dark;
+      final expressiveTypography = Typography.material2025(
+        platform: base.platform,
+        colorScheme: colorScheme,
+      );
+      final expressiveTextTheme = isDark
+          ? expressiveTypography.white
+          : expressiveTypography.black;
+      return base.copyWith(
+        typography: expressiveTypography,
+        textTheme: expressiveTextTheme,
+        primaryTextTheme: expressiveTextTheme,
+        filledButtonTheme: const FilledButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        outlinedButtonTheme: const OutlinedButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        textButtonTheme: const TextButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        elevatedButtonTheme: const ElevatedButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        iconButtonTheme: const IconButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        floatingActionButtonTheme: FloatingActionButtonThemeData(
+          backgroundColor: colorScheme.primaryContainer,
+          foregroundColor: colorScheme.onPrimaryContainer,
+          elevation: 2,
+          variant: StyleVariant.material3Expressive,
+        ),
+        navigationRailTheme: base.navigationRailTheme.copyWith(
+          backgroundColor: colorScheme.surfaceContainer,
+        ),
+        navigationDrawerTheme: base.navigationDrawerTheme.copyWith(
+          backgroundColor: colorScheme.surfaceContainer,
+          tileHeight: 56,
+        ),
+        loadingIndicatorTheme: LoadingIndicatorThemeData(
+          color: colorScheme.primary,
+          containerColor: colorScheme.primaryContainer,
+        ),
+        cupertinoOverrideTheme: cupertinoTheme,
+      );
     }
 
     final isDark = base.brightness == Brightness.dark;

@@ -79,12 +79,16 @@ class _HomePageContent extends HookConsumerWidget {
       ),
       NavigationDestination(
         icon: Icon(AppIcons.bookmark(context)),
-        selectedIcon: Icon(AppIcons.bookmark(context)),
+        selectedIcon: Icon(
+          AppIcons.bookmark(context, filled: !context.isAppleStyle),
+        ),
         label: '收藏',
       ),
       NavigationDestination(
         icon: withBadge(Icon(AppIcons.mail(context))),
-        selectedIcon: withBadge(Icon(AppIcons.mail(context))),
+        selectedIcon: withBadge(
+          Icon(AppIcons.mail(context, filled: !context.isAppleStyle)),
+        ),
         label: '消息',
       ),
       NavigationDestination(
@@ -505,13 +509,13 @@ class _HomePageContent extends HookConsumerWidget {
           width: kExpandedNavDrawerWidth,
           elevation: 0,
           shape: const RoundedRectangleBorder(),
-          backgroundColor: colorScheme.surface,
+          backgroundColor: colorScheme.surfaceContainer,
         ),
         child: NavigationDrawerTheme(
           data: drawerTheme.copyWith(
             indicatorSize: Size(
               kExpandedNavDrawerWidth - tileHorizontalPadding * 2,
-              drawerTheme.tileHeight ?? 52,
+              drawerTheme.tileHeight ?? 56,
             ),
           ),
           child: NavigationDrawer(

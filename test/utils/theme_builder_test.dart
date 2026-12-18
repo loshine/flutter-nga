@@ -146,6 +146,68 @@ void main() {
       );
     }
   });
+
+  test('Material design style enables M3 Expressive typography, buttons, navigation, and loading indicator', () {
+    for (final isDark in [false, true]) {
+      final base = isDark
+          ? ThemeBuilder.buildDarkTheme(Colors.brown)
+          : ThemeBuilder.buildLightTheme(Colors.brown);
+      final material = ThemeBuilder.applyDesignStyle(base, isAppleStyle: false);
+
+      expect(material.textTheme.titleMediumEmphasized, isNotNull);
+      expect(material.textTheme.bodyLargeEmphasized, isNotNull);
+      expect(material.textTheme.labelLargeEmphasized, isNotNull);
+
+      expect(
+        material.filledButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.outlinedButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.textButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.elevatedButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.iconButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.floatingActionButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+
+      // 导航区域在所有断点下保持一致的 surfaceContainer 角色与 56dp 指示高度
+      expect(
+        material.navigationBarTheme.backgroundColor,
+        material.colorScheme.surfaceContainer,
+      );
+      expect(
+        material.navigationRailTheme.backgroundColor,
+        material.colorScheme.surfaceContainer,
+      );
+      expect(
+        material.navigationDrawerTheme.backgroundColor,
+        material.colorScheme.surfaceContainer,
+      );
+      expect(material.navigationDrawerTheme.tileHeight, 56);
+
+      expect(
+        material.loadingIndicatorTheme.color,
+        material.colorScheme.primary,
+      );
+      expect(
+        material.loadingIndicatorTheme.containerColor,
+        material.colorScheme.primaryContainer,
+      );
+    }
+  });
 }
 
 double _contrastRatio(Color first, Color second) {

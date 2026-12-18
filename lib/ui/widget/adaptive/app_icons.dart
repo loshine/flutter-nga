@@ -101,8 +101,14 @@ abstract final class AppIcons {
   static IconData history(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.clock : Icons.history_outlined;
 
-  static IconData mail(BuildContext context) =>
-      context.isAppleStyle ? CupertinoIcons.chat_bubble_2 : Icons.mail_outlined;
+  static IconData mail(BuildContext context, {bool filled = false}) {
+    if (context.isAppleStyle) {
+      return filled
+          ? CupertinoIcons.chat_bubble_2_fill
+          : CupertinoIcons.chat_bubble_2;
+    }
+    return filled ? Icons.mail : Icons.mail_outlined;
+  }
 
   static IconData notifications(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.bell : Icons.notifications_outlined;
