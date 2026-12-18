@@ -60,6 +60,7 @@ class AppScaffold extends StatelessWidget {
     this.primaryAction,
     this.backgroundColor,
     this.extendBody = false,
+    this.resizeToAvoidBottomInset,
     this.showAppBar = true,
     this.embedded = false,
     this.includeMacTitlebarInset = true,
@@ -79,6 +80,7 @@ class AppScaffold extends StatelessWidget {
   final AppPrimaryAction? primaryAction;
   final Color? backgroundColor;
   final bool extendBody;
+  final bool? resizeToAvoidBottomInset;
   final bool showAppBar;
   final bool embedded;
   final bool includeMacTitlebarInset;
@@ -91,6 +93,7 @@ class AppScaffold extends StatelessWidget {
       return Scaffold(
         backgroundColor: backgroundColor,
         extendBody: extendBody,
+        resizeToAvoidBottomInset: resizeToAvoidBottomInset,
         appBar: showAppBar
             ? AppBar(
                 leading: leading,
@@ -126,6 +129,7 @@ class AppScaffold extends StatelessWidget {
     return Scaffold(
       backgroundColor: backgroundColor,
       extendBody: extendBody,
+      resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       appBar: showAppBar
           ? AppTopBar(
               title: title,

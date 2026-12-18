@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_nga/ui/page/publish/publish_page.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/text_undo_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
@@ -164,6 +166,23 @@ Future<void> _tapBack(WidgetTester tester) async {
 }
 
 Finder get _contentField => find.widgetWithText(TextField, '回复内容');
+
+void _setPhoneViewport(
+  WidgetTester tester, {
+  FakeViewPadding? viewPadding,
+  FakeViewPadding? padding,
+  FakeViewPadding? viewInsets,
+}) {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = const Size(390, 844);
+  if (viewPadding != null) tester.view.viewPadding = viewPadding;
+  if (padding != null) tester.view.padding = padding;
+  if (viewInsets != null) tester.view.viewInsets = viewInsets;
+  addTearDown(tester.view.reset);
+}
+
+Iterable<String> _textInputMethods(WidgetTester tester) =>
+    tester.testTextInput.log.map((c) => c.method);
 
 void main() {
   testWidgets('未编辑时直接返回', (tester) async {
@@ -698,5 +717,178 @@ void main() {
     final field = tester.widget<TextField>(_contentField);
     expect(field.controller?.text, contains('[tid=100]Topic[/tid]'));
     await cleanUpToasts(tester);
+  });
+
+  testWidgets('发帖页插入格式标签后可通过撤销/重做桥接恢复', (tester) async {
+    _setPhoneViewport(tester);
+
+    await _openPublishPage(tester);
+    await tester.tap(_contentField);
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.enterText(_contentField, '测试正文');
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('加粗'));
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final field = tester.widget<TextField>(_contentField);
+    expect(field.controller?.text, '测试正文[b][/b]');
+
+    // 重新聚焦正文框后触发撤销与重做
+    await tester.tap(_contentField);
+    await tester.pump();
+    TextUndoService.dispatchToPrimaryFocus(UndoDirection.undo);
+    await tester.pump();
+    expect(field.controller?.text, '测试正文');
+
+    TextUndoService.dispatchToPrimaryFocus(UndoDirection.redo);
+    await tester.pump();
+    expect(field.controller?.text, '测试正文[b][/b]');
+  });
+
+  testWidgets('聚焦输入框时再次点击已展开的底部面板按钮会收起面板并重新打开键盘', (tester) async {
+    _setPhoneViewport(tester);
+
+    await _openPublishPage(tester);
+    await tester.tap(_contentField);
+    await tester.pump();
+
+    // 模拟键盘已弹起
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    tester.testTextInput.log.clear();
+
+    // 第一次点击格式按钮：关闭键盘并打开面板
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('加粗'), findsOneWidget);
+    expect(_textInputMethods(tester), contains('TextInput.hide'));
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    tester.testTextInput.log.clear();
+
+    // 再次点击格式按钮：收起面板并自动重新拉起键盘
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('加粗'), findsNothing);
+    expect(_textInputMethods(tester), contains('TextInput.show'));
+    expect(tester.widget<TextField>(_contentField).focusNode?.hasFocus, isTrue);
+  });
+
+  testWidgets('未聚焦输入框时再次点击已展开的底部面板按钮会聚焦正文并打开键盘', (tester) async {
+    _setPhoneViewport(tester);
+
+    await _openPublishPage(tester);
+    tester.testTextInput.log.clear();
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('加粗'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('加粗'), findsNothing);
+    expect(tester.widget<TextField>(_contentField).focusNode?.hasFocus, isTrue);
+    expect(_textInputMethods(tester), contains('TextInput.show'));
+  });
+
+  testWidgets('聚焦标题框时再次点击底部面板按钮保持焦点在标题框并打开键盘', (tester) async {
+    _setPhoneViewport(tester);
+
+    await _openPublishPage(tester);
+    final subjectField = find.widgetWithText(TextField, '标题(可选)');
+    await tester.tap(subjectField);
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    tester.testTextInput.log.clear();
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(subjectField).focusNode?.hasFocus, isTrue);
+    expect(_textInputMethods(tester), contains('TextInput.show'));
+  });
+
+  testWidgets('在不同底部面板间切换时不触发打开键盘', (tester) async {
+    _setPhoneViewport(tester);
+
+    await _openPublishPage(tester);
+    await tester.tap(_contentField);
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    tester.testTextInput.log.clear();
+
+    await tester.tap(find.byTooltip('附件'));
+    await tester.pumpAndSettle();
+    expect(_textInputMethods(tester), isNot(contains('TextInput.show')));
+  });
+
+  testWidgets('输入法逐帧弹出和收起经过手势条时，工具栏位置严格同步无二次动画抖动', (tester) async {
+    const viewPadding = FakeViewPadding(top: 32, bottom: 24);
+    _setPhoneViewport(tester, viewPadding: viewPadding, padding: viewPadding);
+
+    await _openPublishPage(tester);
+    final bar = find.byType(BottomAppBar);
+
+    for (final inset in const <double>[0, 12, 24, 150, 300, 150, 24, 12, 0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      tester.view.padding = FakeViewPadding(
+        top: 32,
+        bottom: inset >= 24 ? 0 : 24 - inset,
+      );
+      await tester.pump();
+
+      final expectedBottomSpace = inset > 24 ? inset : 24.0;
+      expect(
+        tester.getTopLeft(bar).dy,
+        844 - kToolbarHeight - expectedBottomSpace,
+        reason: 'viewInsets=$inset 时工具栏顶边应严格紧贴安全区/键盘上沿',
+      );
+    }
+  });
+
+  testWidgets('键盘与底部面板互切时不叠加高度，切回键盘前保高不下坠', (tester) async {
+    _setPhoneViewport(
+      tester,
+      viewPadding: const FakeViewPadding(top: 32, bottom: 24),
+      padding: const FakeViewPadding(top: 32),
+      viewInsets: const FakeViewPadding(bottom: 300),
+    );
+
+    await _openPublishPage(tester);
+    await tester.tap(_contentField);
+    await tester.pump();
+    final bar = find.byType(BottomAppBar);
+    expect(tester.getBottomLeft(bar).dy, 844 - 300);
+
+    // 键盘打开状态点击格式按钮：不叠加键盘与面板高度（仍保持 300）
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pump();
+    expect(tester.getBottomLeft(bar).dy, 844 - 300);
+
+    // 键盘完全收起后稳稳停在面板高度（240 + 24）
+    tester.view.viewInsets = FakeViewPadding.zero;
+    tester.view.padding = const FakeViewPadding(top: 32, bottom: 24);
+    await tester.pumpAndSettle();
+    const panelTotalHeight = Dimen.bottomPanelHeight + 24;
+    expect(tester.getBottomLeft(bar).dy, 844 - panelTotalHeight);
+
+    // 再次点击格式按钮切回键盘：键盘未弹出前保住面板高度，不下坠到 0
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pump();
+    expect(tester.getBottomLeft(bar).dy, 844 - panelTotalHeight);
+
+    // 键盘升至 300 接管后无缝跟随键盘高度
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    tester.view.padding = const FakeViewPadding(top: 32);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(bar).dy, 844 - 300);
   });
 }

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -65,6 +68,7 @@ class PublishPage extends HookConsumerWidget {
             action == PostAction.reply);
 
     final subjectController = useTextEditingController();
+    final subjectFocusNode = useFocusNode();
     final initialText = content ?? "";
     final contentController = useTextEditingController.fromValue(
       TextEditingValue(
@@ -72,8 +76,8 @@ class PublishPage extends HookConsumerWidget {
         selection: TextSelection.collapsed(offset: initialText.length),
       ),
     );
+    final contentFocusNode = useFocusNode();
     final isAnonymous = useState(false);
-    final openPanel = useState<_BottomPanel?>(null);
     final selectedTags = useState(<String>[]);
     final tagList = useRef(<TopicTag>[]);
     final selection = useRef((
@@ -82,7 +86,6 @@ class PublishPage extends HookConsumerWidget {
     ));
     final attachments = useRef(StringBuffer());
     final attachmentsCheck = useRef(StringBuffer());
-    final wasKeyboardVisible = useRef(false);
     final submitting = useState(false);
     final pageRoute = ModalRoute.of(context);
     final hasAttachments = useState(false);
@@ -152,18 +155,18 @@ class PublishPage extends HookConsumerWidget {
         prepareError.value == null &&
         (textEdited || selectedTags.value.isNotEmpty || hasAttachments.value);
 
-    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final viewBottomPadding = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final keyboardVisible = viewInsetsBottom > 0;
     final isWide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
-
-    // 键盘弹出时收起底部面板
-    if (keyboardVisible &&
-        !wasKeyboardVisible.value &&
-        openPanel.value != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        openPanel.value = null;
-      });
-    }
-    wasKeyboardVisible.value = keyboardVisible;
+    final panelSlot = _useBottomPanelSlot(
+      context,
+      viewInsetsBottom: viewInsetsBottom,
+      viewBottomPadding: viewBottomPadding,
+      subjectFocusNode: subjectFocusNode,
+      contentFocusNode: contentFocusNode,
+    );
 
     useEffect(() {
       void listener() {
@@ -184,40 +187,29 @@ class PublishPage extends HookConsumerWidget {
     }, [contentController]);
 
     void inputCallback(startTag, endTag, hasEnd) {
-      final start = selection.value.start;
-      final end = selection.value.end;
       final text = contentController.text;
+      final start = selection.value.start.clamp(0, text.length);
+      final end = selection.value.end.clamp(start, text.length);
       final left = text.substring(0, start);
       final right = text.substring(end, text.length);
-      if (start == end) {
-        contentController.text = "$left$startTag${hasEnd ? endTag : ""}$right";
-        final position = left.length + (startTag.length as int);
-        contentController.selection = TextSelection(
-          extentOffset: position,
-          baseOffset: position,
-        );
-      } else {
+      final String newText;
+      final int position;
+      if (hasEnd && start != end) {
         final selected = text.substring(start, end);
-        if (hasEnd) {
-          contentController.text = "$left$startTag$selected$endTag$right";
-          final position =
-              left.length +
-              (startTag.length as int) +
-              selected.length +
-              (endTag.length as int);
-          contentController.selection = TextSelection(
-            extentOffset: position,
-            baseOffset: position,
-          );
-        } else {
-          contentController.text = "$left$startTag$right";
-          final position = left.length + (startTag.length as int);
-          contentController.selection = TextSelection(
-            extentOffset: position,
-            baseOffset: position,
-          );
-        }
+        newText = "$left$startTag$selected$endTag$right";
+        position =
+            left.length +
+            (startTag.length as int) +
+            selected.length +
+            (endTag.length as int);
+      } else {
+        newText = "$left$startTag${hasEnd ? endTag : ""}$right";
+        position = left.length + (startTag.length as int);
       }
+      contentController.value = TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: position),
+      );
     }
 
     void attachmentCallback(att, attCheck) {
@@ -243,16 +235,33 @@ class PublishPage extends HookConsumerWidget {
       ),
     };
 
-    void togglePanel(_BottomPanel panel) {
-      if (keyboardVisible) {
-        SystemChannels.textInput.invokeMethod('TextInput.hide');
-      }
-      if (openPanel.value == panel) {
-        openPanel.value = null;
-      } else {
-        openPanel.value = panel;
-      }
-    }
+    // 缓存当前面板子树，避免面板展开/收起及键盘退场期间逐帧重建重型网格面板。
+    final cachedPanelWidget = useMemoized<Widget?>(
+      () {
+        final activePanel = panelSlot.activePanel;
+        if (activePanel == null) return null;
+        return ClipRect(
+          child: OverflowBox(
+            alignment: Alignment.topCenter,
+            minHeight: panelSlot.panelTotalHeight,
+            maxHeight: panelSlot.panelTotalHeight,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: viewBottomPadding),
+              child: panelChild(activePanel),
+            ),
+          ),
+        );
+      },
+      [
+        panelSlot.activePanel,
+        tid,
+        effectiveFid,
+        pid,
+        effectiveAction,
+        prefetchedAuth,
+        viewBottomPadding,
+      ],
+    );
 
     void openPanelAction(_BottomPanel panel, String title) {
       if (isWide) {
@@ -261,7 +270,7 @@ class PublishPage extends HookConsumerWidget {
           builder: (_) => _PanelDialog(title: title, child: panelChild(panel)),
         );
       } else {
-        togglePanel(panel);
+        panelSlot.toggle(panel);
       }
     }
 
@@ -382,10 +391,9 @@ class PublishPage extends HookConsumerWidget {
       if (discard == true && context.mounted) Navigator.of(context).pop();
     }
 
-    final bottomPadding = MediaQuery.paddingOf(context).bottom;
     final colorScheme = Theme.of(context).colorScheme;
     final isApple = context.isAppleStyle;
-    final panelOpen = openPanel.value != null;
+    final panelOpen = panelSlot.isOpen;
     final isMacOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
     final toolbarBg = isApple
         ? colorScheme.surfaceContainerLow
@@ -431,6 +439,39 @@ class PublishPage extends HookConsumerWidget {
       }
 
       final contentHint = isModify && modifyAppend ? '输入要追加至原帖末尾的内容' : '回复内容';
+      final toolbarChild = isApple
+          ? ReadableWidth(
+              maxWidth: _contentMaxWidth,
+              alignment: Alignment.center,
+              child: _buildAppleToolbar(
+                context,
+                asDialog: asDialog,
+                isMacOS: isMacOS,
+                showAnonymous: !isModify,
+                isAnonymous: isAnonymous.value,
+                openPanel: panelSlot.openPanel,
+                onToggleAnonymous: toggleAnonymous,
+                onOpenPanel: openPanelAction,
+              ),
+            )
+          : BottomAppBar(
+              padding: asDialog ? EdgeInsets.zero : null,
+              child: ReadableWidth(
+                maxWidth: _contentMaxWidth,
+                alignment: Alignment.center,
+                child: _buildMaterialToolbar(
+                  asDialog: asDialog,
+                  showAnonymous: !isModify,
+                  isAnonymous: isAnonymous.value,
+                  openPanel: panelSlot.openPanel,
+                  canSubmit: canSubmit,
+                  submitting: submitting.value,
+                  onToggleAnonymous: toggleAnonymous,
+                  onOpenPanel: openPanelAction,
+                  onPublish: publish,
+                ),
+              ),
+            );
       return Column(
         children: [
           if (isModify && modifyAppend && !keyboardVisible && !panelOpen)
@@ -457,148 +498,88 @@ class PublishPage extends HookConsumerWidget {
               ),
             ),
           Expanded(
-            child: ReadableWidth(
-              maxWidth: _contentMaxWidth,
-              child: isApple
-                  ? _buildAppleEditor(
-                      context,
-                      subjectController: subjectController,
-                      contentController: contentController,
-                      contentHint: contentHint,
-                      selectedTags: selectedTags,
-                      onShowTags: onShowTags,
-                    )
-                  : _buildMaterialEditor(
-                      subjectController: subjectController,
-                      contentController: contentController,
-                      contentHint: contentHint,
-                      selectedTags: selectedTags,
-                      onShowTags: onShowTags,
-                    ),
+            child: MediaQuery.removeViewInsets(
+              context: context,
+              removeBottom: !asDialog,
+              child: ReadableWidth(
+                maxWidth: _contentMaxWidth,
+                child: isApple
+                    ? _buildAppleEditor(
+                        context,
+                        subjectController: subjectController,
+                        subjectFocusNode: subjectFocusNode,
+                        contentController: contentController,
+                        contentFocusNode: contentFocusNode,
+                        contentHint: contentHint,
+                        selectedTags: selectedTags,
+                        onShowTags: onShowTags,
+                      )
+                    : _buildMaterialEditor(
+                        subjectController: subjectController,
+                        subjectFocusNode: subjectFocusNode,
+                        contentController: contentController,
+                        contentFocusNode: contentFocusNode,
+                        contentHint: contentHint,
+                        selectedTags: selectedTags,
+                        onShowTags: onShowTags,
+                      ),
+              ),
             ),
           ),
-          AnimatedSize(
-            duration: Motion.resolveDuration(context, Motion.durationMedium2),
-            curve: Motion.emphasized,
-            alignment: Alignment.topCenter,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (isApple)
-                  Container(
-                    width: double.infinity,
-                    height:
-                        (asDialog ? 44.0 : kToolbarHeight) +
-                        (panelOpen ? 0 : bottomPadding),
-                    padding: EdgeInsets.only(
-                      bottom: panelOpen ? 0 : bottomPadding,
-                    ),
-                    decoration: BoxDecoration(
-                      color: toolbarBg,
-                      border: Border(
-                        top: BorderSide(
-                          color: colorScheme.outlineVariant,
-                          width: 0.5,
+          AnimatedBuilder(
+            animation: panelSlot.animation,
+            child: toolbarChild,
+            builder: (context, cachedToolbar) {
+              final hasBottomSlot = panelSlot.hasBottomSlot;
+              final slotHeight = panelSlot.slotHeight(
+                asDialog: asDialog,
+                viewInsetsBottom: viewInsetsBottom,
+                viewBottomPadding: viewBottomPadding,
+              );
+
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isApple)
+                    Container(
+                      width: double.infinity,
+                      height:
+                          (asDialog ? 44.0 : kToolbarHeight) +
+                          (hasBottomSlot ? 0 : bottomPadding),
+                      padding: EdgeInsets.only(
+                        bottom: hasBottomSlot ? 0 : bottomPadding,
+                      ),
+                      decoration: BoxDecoration(
+                        color: toolbarBg,
+                        border: Border(
+                          top: BorderSide(
+                            color: colorScheme.outlineVariant,
+                            width: 0.5,
+                          ),
                         ),
                       ),
+                      child: cachedToolbar,
+                    )
+                  else
+                    // 面板展开或切换保高期间由底槽承担底部安全区；纯键盘进出时工具栏直接跟随安全区无二次动画。
+                    MediaQuery.removePadding(
+                      context: context,
+                      removeTop: true,
+                      removeBottom: hasBottomSlot,
+                      child: cachedToolbar!,
                     ),
-                    child: ReadableWidth(
-                      maxWidth: _contentMaxWidth,
-                      alignment: Alignment.center,
-                      child: _buildAppleToolbar(
-                        context,
-                        asDialog: asDialog,
-                        isMacOS: isMacOS,
-                        showAnonymous: !isModify,
-                        isAnonymous: isAnonymous.value,
-                        openPanel: openPanel.value,
-                        onToggleAnonymous: toggleAnonymous,
-                        onOpenPanel: openPanelAction,
-                      ),
+                  if (slotHeight > 0)
+                    Container(
+                      width: double.infinity,
+                      height: slotHeight,
+                      color: hasBottomSlot ? toolbarBg : Colors.transparent,
+                      child: panelSlot.hasPanelVisual
+                          ? cachedPanelWidget
+                          : null,
                     ),
-                  )
-                else
-                  // 面板展开时由面板处理底部安全区。
-                  MediaQuery.removePadding(
-                    context: context,
-                    removeTop: true,
-                    removeBottom: panelOpen,
-                    child: BottomAppBar(
-                      padding: asDialog ? EdgeInsets.zero : null,
-                      child: ReadableWidth(
-                        maxWidth: _contentMaxWidth,
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisAlignment: asDialog
-                              ? MainAxisAlignment.spaceEvenly
-                              : MainAxisAlignment.start,
-                          children: [
-                            if (!isModify)
-                              IconButton(
-                                tooltip: isAnonymous.value ? '关闭匿名' : '开启匿名',
-                                isSelected: isAnonymous.value,
-                                icon: const Icon(Icons.visibility_outlined),
-                                selectedIcon: const Icon(Icons.visibility_off),
-                                onPressed: toggleAnonymous,
-                              ),
-                            IconButton(
-                              tooltip: '表情',
-                              isSelected:
-                                  openPanel.value == _BottomPanel.emoticon,
-                              icon: const Icon(Icons.emoji_emotions_outlined),
-                              onPressed: () =>
-                                  openPanelAction(_BottomPanel.emoticon, '表情'),
-                            ),
-                            IconButton(
-                              tooltip: '格式',
-                              isSelected: openPanel.value == _BottomPanel.font,
-                              icon: const Icon(Icons.text_fields),
-                              onPressed: () =>
-                                  openPanelAction(_BottomPanel.font, '格式'),
-                            ),
-                            IconButton(
-                              tooltip: '附件',
-                              isSelected:
-                                  openPanel.value == _BottomPanel.attachment,
-                              icon: const Icon(Icons.attach_file),
-                              onPressed: () => openPanelAction(
-                                _BottomPanel.attachment,
-                                '附件',
-                              ),
-                            ),
-                            if (!asDialog) ...[
-                              const Spacer(),
-                              IconButton.filledTonal(
-                                tooltip: '发送',
-                                onPressed: canSubmit ? publish : null,
-                                icon: submitting.value
-                                    ? const SizedBox.square(
-                                        dimension: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.send),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                Container(
-                  width: double.infinity,
-                  color: toolbarBg,
-                  height: panelOpen
-                      ? Dimen.bottomPanelHeight + bottomPadding
-                      : 0,
-                  padding: EdgeInsets.only(
-                    bottom: panelOpen ? bottomPadding : 0,
-                  ),
-                  child: panelOpen ? panelChild(openPanel.value!) : null,
-                ),
-              ],
-            ),
+                ],
+              );
+            },
           ),
         ],
       );
@@ -610,7 +591,7 @@ class PublishPage extends HookConsumerWidget {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop || submitting.value) return;
         if (panelOpen) {
-          openPanel.value = null;
+          panelSlot.closeWithoutKeyboard();
         } else {
           confirmDiscard();
         }
@@ -625,6 +606,7 @@ class PublishPage extends HookConsumerWidget {
         },
         child: AppScaffold(
           embedded: asDialog,
+          resizeToAvoidBottomInset: asDialog ? null : false,
           leading: asDialog
               ? IconButton(
                   tooltip: '关闭',
@@ -674,7 +656,9 @@ class PublishPage extends HookConsumerWidget {
   Widget _buildAppleEditor(
     BuildContext context, {
     required TextEditingController subjectController,
+    required FocusNode subjectFocusNode,
     required TextEditingController contentController,
+    required FocusNode contentFocusNode,
     required String contentHint,
     required ValueNotifier<List<String>> selectedTags,
     required VoidCallback? onShowTags,
@@ -693,6 +677,7 @@ class PublishPage extends HookConsumerWidget {
                 child: TextField(
                   maxLines: 1,
                   controller: subjectController,
+                  focusNode: subjectFocusNode,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
@@ -781,6 +766,7 @@ class PublishPage extends HookConsumerWidget {
               expands: true,
               textAlignVertical: TextAlignVertical.top,
               controller: contentController,
+              focusNode: contentFocusNode,
               style: TextStyle(
                 fontSize: 14.5,
                 height: 1.55,
@@ -806,7 +792,9 @@ class PublishPage extends HookConsumerWidget {
 
   Widget _buildMaterialEditor({
     required TextEditingController subjectController,
+    required FocusNode subjectFocusNode,
     required TextEditingController contentController,
+    required FocusNode contentFocusNode,
     required String contentHint,
     required ValueNotifier<List<String>> selectedTags,
     required VoidCallback? onShowTags,
@@ -818,6 +806,7 @@ class PublishPage extends HookConsumerWidget {
           TextField(
             maxLines: 1,
             controller: subjectController,
+            focusNode: subjectFocusNode,
             decoration: InputDecoration(
               labelText: "标题(可选)",
               suffixIcon: onShowTags != null
@@ -854,6 +843,7 @@ class PublishPage extends HookConsumerWidget {
               expands: true,
               textAlignVertical: TextAlignVertical.top,
               controller: contentController,
+              focusNode: contentFocusNode,
               decoration: InputDecoration(
                 labelText: contentHint,
                 alignLabelWithHint: true,
@@ -863,6 +853,66 @@ class PublishPage extends HookConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// Material 风格底部工具栏。
+  Widget _buildMaterialToolbar({
+    required bool asDialog,
+    required bool showAnonymous,
+    required bool isAnonymous,
+    required _BottomPanel? openPanel,
+    required bool canSubmit,
+    required bool submitting,
+    required VoidCallback onToggleAnonymous,
+    required void Function(_BottomPanel panel, String title) onOpenPanel,
+    required VoidCallback onPublish,
+  }) {
+    return Row(
+      mainAxisAlignment: asDialog
+          ? MainAxisAlignment.spaceEvenly
+          : MainAxisAlignment.start,
+      children: [
+        if (showAnonymous)
+          IconButton(
+            tooltip: isAnonymous ? '关闭匿名' : '开启匿名',
+            isSelected: isAnonymous,
+            icon: const Icon(Icons.visibility_outlined),
+            selectedIcon: const Icon(Icons.visibility_off),
+            onPressed: onToggleAnonymous,
+          ),
+        IconButton(
+          tooltip: '表情',
+          isSelected: openPanel == _BottomPanel.emoticon,
+          icon: const Icon(Icons.emoji_emotions_outlined),
+          onPressed: () => onOpenPanel(_BottomPanel.emoticon, '表情'),
+        ),
+        IconButton(
+          tooltip: '格式',
+          isSelected: openPanel == _BottomPanel.font,
+          icon: const Icon(Icons.text_fields),
+          onPressed: () => onOpenPanel(_BottomPanel.font, '格式'),
+        ),
+        IconButton(
+          tooltip: '附件',
+          isSelected: openPanel == _BottomPanel.attachment,
+          icon: const Icon(Icons.attach_file),
+          onPressed: () => onOpenPanel(_BottomPanel.attachment, '附件'),
+        ),
+        if (!asDialog) ...[
+          const Spacer(),
+          IconButton.filledTonal(
+            tooltip: '发送',
+            onPressed: canSubmit ? onPublish : null,
+            icon: submitting
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.send),
+          ),
+        ],
+      ],
     );
   }
 
@@ -1127,4 +1177,145 @@ class _PanelDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 底部面板与软键盘互斥底槽的视图状态与操作接口。
+class _BottomPanelSlot {
+  const _BottomPanelSlot({
+    required this.openPanel,
+    required this.activePanel,
+    required this.animation,
+    required this.holdHeight,
+    required this.panelTotalHeight,
+    required this.toggle,
+    required this.closeWithoutKeyboard,
+  });
+
+  final _BottomPanel? openPanel;
+  final _BottomPanel? activePanel;
+  final Animation<double> animation;
+  final double holdHeight;
+  final double panelTotalHeight;
+  final void Function(_BottomPanel panel) toggle;
+  final VoidCallback closeWithoutKeyboard;
+
+  bool get isOpen => openPanel != null;
+  bool get hasPanelVisual => isOpen || animation.value > 0;
+  bool get hasBottomSlot => hasPanelVisual || holdHeight > 0;
+
+  double slotHeight({
+    required bool asDialog,
+    required double viewInsetsBottom,
+    required double viewBottomPadding,
+  }) {
+    if (asDialog) return 0;
+    final panelSlotHeight = hasPanelVisual
+        ? viewBottomPadding +
+              Dimen.bottomPanelHeight *
+                  Motion.emphasized.transform(animation.value)
+        : 0.0;
+    return math.max(viewInsetsBottom, math.max(panelSlotHeight, holdHeight));
+  }
+}
+
+/// 协调发帖页底部面板展开/收起动画与软键盘进出时的底槽保高，避免高度叠加或下坠抖动。
+_BottomPanelSlot _useBottomPanelSlot(
+  BuildContext context, {
+  required double viewInsetsBottom,
+  required double viewBottomPadding,
+  required FocusNode subjectFocusNode,
+  required FocusNode contentFocusNode,
+}) {
+  final openPanel = useState<_BottomPanel?>(null);
+  final lastPanel = useRef<_BottomPanel?>(null);
+  final panelAnim = useAnimationController(
+    duration: Motion.resolveDuration(context, Motion.durationShort4),
+  );
+  final holdBottomHeight = useState(0.0);
+  final holdTimer = useRef<Timer?>(null);
+  final wasKeyboardVisible = useRef(false);
+
+  useEffect(
+    () =>
+        () => holdTimer.value?.cancel(),
+    const [],
+  );
+
+  final panelTotalHeight = Dimen.bottomPanelHeight + viewBottomPadding;
+  final keyboardVisible = viewInsetsBottom > 0;
+
+  void cancelHold() {
+    holdTimer.value?.cancel();
+    holdTimer.value = null;
+    holdBottomHeight.value = 0;
+  }
+
+  void startHold() {
+    holdTimer.value?.cancel();
+    holdBottomHeight.value = panelTotalHeight;
+    holdTimer.value = Timer(const Duration(milliseconds: 350), () {
+      if (context.mounted) cancelHold();
+    });
+  }
+
+  void dismissToKeyboardHold({required bool hold}) {
+    if (hold) startHold();
+    openPanel.value = null;
+    panelAnim.value = 0.0;
+  }
+
+  // 键盘弹出时收起底部面板；若键盘尚未升过面板高度，暂保底槽高度避免闪跳。
+  if (keyboardVisible && !wasKeyboardVisible.value && openPanel.value != null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      dismissToKeyboardHold(hold: viewInsetsBottom < panelTotalHeight);
+    });
+  }
+  if (holdBottomHeight.value > 0 &&
+      viewInsetsBottom >= holdBottomHeight.value) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      cancelHold();
+    });
+  }
+  wasKeyboardVisible.value = keyboardVisible;
+
+  void closeWithoutKeyboard() {
+    cancelHold();
+    openPanel.value = null;
+    panelAnim.reverse();
+  }
+
+  void toggle(_BottomPanel panel) {
+    if (openPanel.value == panel) {
+      dismissToKeyboardHold(hold: true);
+      if (subjectFocusNode.hasFocus || contentFocusNode.hasFocus) {
+        SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      } else {
+        contentFocusNode.requestFocus();
+      }
+    } else {
+      cancelHold();
+      final wasPanelOpen = openPanel.value != null;
+      lastPanel.value = panel;
+      openPanel.value = panel;
+      if (keyboardVisible) {
+        SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+        // 键盘退场时面板直接在背后就位，由底槽取 max 高度自然衔接，避免叠加抖动。
+        panelAnim.value = 1.0;
+      } else if (!wasPanelOpen) {
+        panelAnim.forward();
+      }
+    }
+  }
+
+  return _BottomPanelSlot(
+    openPanel: openPanel.value,
+    activePanel: openPanel.value ?? lastPanel.value,
+    animation: panelAnim,
+    holdHeight: holdBottomHeight.value,
+    panelTotalHeight: panelTotalHeight,
+    toggle: toggle,
+    closeWithoutKeyboard: closeWithoutKeyboard,
+  );
 }
