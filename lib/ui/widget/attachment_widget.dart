@@ -15,6 +15,7 @@ import 'package:flutter_nga/ui/widget/font_style_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/json_cast.dart';
 import 'package:flutter_nga/utils/picture_utils.dart';
 
@@ -377,19 +378,23 @@ class _AttachmentState extends State<AttachmentWidget> {
     required String label,
     required VoidCallback onTap,
   }) {
-    final radius = BorderRadius.circular(isApple ? 10 : 12);
+    final textTheme = Theme.of(context).textTheme;
+    final radius = BorderRadius.circular(isApple ? 10 : Dimen.radiusM);
     final bgColor = isApple
         ? colorScheme.surfaceContainerLow
         : colorScheme.surfaceContainerHigh;
-    final borderColor = colorScheme.outlineVariant.withValues(
-      alpha: isApple ? 0.9 : 0.7,
-    );
+    final border = isApple
+        ? Border.all(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.9),
+            width: 0.5,
+          )
+        : null;
 
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: radius,
-        border: Border.all(color: borderColor, width: isApple ? 0.5 : 1),
+        border: border,
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -403,11 +408,15 @@ class _AttachmentState extends State<AttachmentWidget> {
               const SizedBox(height: 6),
               Text(
                 label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: colorScheme.onSurfaceVariant,
-                ),
+                style: isApple
+                    ? TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: colorScheme.onSurfaceVariant,
+                      )
+                    : textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
               ),
             ],
           ),
@@ -422,7 +431,8 @@ class _AttachmentState extends State<AttachmentWidget> {
     bool isApple,
     ColorScheme colorScheme,
   ) {
-    final radius = BorderRadius.circular(isApple ? 10 : 12);
+    final textTheme = Theme.of(context).textTheme;
+    final radius = BorderRadius.circular(isApple ? 10 : Dimen.radiusM);
 
     if (item.kind == NgaAttachmentKind.image) {
       final Widget preview;
@@ -482,7 +492,7 @@ class _AttachmentState extends State<AttachmentWidget> {
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: radius,
-        border: Border.all(color: borderColor, width: isApple ? 0.5 : 1),
+        border: isApple ? Border.all(color: borderColor, width: 0.5) : null,
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -510,23 +520,35 @@ class _AttachmentState extends State<AttachmentWidget> {
                         ext,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: iconColor,
-                        ),
+                        style: isApple
+                            ? TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: iconColor,
+                              )
+                            : textTheme.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: iconColor,
+                              ),
                       ),
                     ],
                     const SizedBox(height: 2),
-                    Text(
-                      item.displayName,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        height: 1.2,
-                        color: colorScheme.onSurface,
+                    Flexible(
+                      child: Text(
+                        item.displayName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: isApple
+                            ? TextStyle(
+                                fontSize: 10.5,
+                                height: 1.2,
+                                color: colorScheme.onSurface,
+                              )
+                            : textTheme.labelSmall?.copyWith(
+                                height: 1.2,
+                                color: colorScheme.onSurface,
+                              ),
                       ),
                     ),
                   ],
