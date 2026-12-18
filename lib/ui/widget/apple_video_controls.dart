@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:chewie/chewie.dart';
 import 'package:cupertino_ui/cupertino_ui.dart'
     show
         CupertinoActionSheet,
@@ -9,9 +8,9 @@ import 'package:cupertino_ui/cupertino_ui.dart'
         CupertinoIcons,
         showCupertinoModalPopup;
 import 'package:material_ui/material_ui.dart';
-import 'package:video_player/video_player.dart';
 
 import 'package:flutter_nga/ui/widget/apple_capsule_progress_slider.dart';
+import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 
 const _appleBarBg = Color.fromRGBO(28, 28, 32, 0.78);
 const _appleBarBorder = Color.fromRGBO(255, 255, 255, 0.14);
@@ -28,171 +27,21 @@ class AppleVideoControls extends StatefulWidget {
   State<AppleVideoControls> createState() => _AppleVideoControlsState();
 }
 
-class _AppleVideoControlsState extends State<AppleVideoControls> {
-  ChewieController? _chewieController;
-  VideoPlayerController? _controller;
-  VideoPlayerValue _latestValue = const VideoPlayerValue.uninitialized();
-
-  bool _hideControls = false;
-  bool _dragging = false;
-  double? _dragFraction;
-  bool _wasPlayingBeforeDrag = false;
-  double _lastNonZeroVolume = 1.0;
-  Timer? _hideTimer;
-
-  ChewieController get _chewie => _chewieController!;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final nextChewie = ChewieController.of(context);
-    if (!identical(nextChewie, _chewieController)) {
-      _detachController();
-      _chewieController = nextChewie;
-      _attachController(nextChewie);
-    }
-  }
-
-  @override
-  void dispose() {
-    _hideTimer?.cancel();
-    _detachController();
-    super.dispose();
-  }
-
-  void _attachController(ChewieController chewie) {
-    final video = chewie.videoPlayerController;
-    _controller = video;
-    _latestValue = video.value;
-    if (_latestValue.volume > 0) {
-      _lastNonZeroVolume = _latestValue.volume;
-    }
-    video.addListener(_onVideoUpdate);
-    _hideControls = !chewie.showControlsOnInitialize;
-    if (!_hideControls && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
-  void _detachController() {
-    _controller?.removeListener(_onVideoUpdate);
-    _controller = null;
-  }
-
-  void _onVideoUpdate() {
-    if (!mounted) return;
-    final video = _controller;
-    if (video == null) return;
-    final next = video.value;
-    if (next.volume > 0) {
-      _lastNonZeroVolume = next.volume;
-    }
-    final wasPlaying = _latestValue.isPlaying;
-    setState(() {
-      _latestValue = next;
-      if (!next.isPlaying && !_dragging) {
-        _hideControls = false;
-      }
-    });
-    if (!next.isPlaying) {
-      _hideTimer?.cancel();
-    } else if (!wasPlaying && !_hideControls && !_dragging) {
-      _restartHideTimer();
-    }
-  }
-
-  void _restartHideTimer() {
-    _hideTimer?.cancel();
-    final duration = _chewie.hideControlsTimer;
-    _hideTimer = Timer(duration, () {
-      if (!mounted || _dragging) return;
-      if (!_latestValue.isPlaying) return;
-      setState(() {
-        _hideControls = true;
-      });
-    });
-  }
-
-  void _toggleControlsVisibility() {
-    if (_hideControls) {
-      setState(() => _hideControls = false);
-      if (_latestValue.isPlaying) {
-        _restartHideTimer();
-      }
-    } else if (_latestValue.isPlaying) {
-      _hideTimer?.cancel();
-      setState(() => _hideControls = true);
-    }
-  }
-
-  bool get _isCompleted {
-    final duration = _latestValue.duration;
-    if (duration <= Duration.zero) return false;
-    return _latestValue.position >=
-        duration - const Duration(milliseconds: 120);
-  }
-
-  Future<void> _togglePlayPause() async {
-    final video = _controller;
-    if (video == null) return;
-    _hideTimer?.cancel();
-    if (_latestValue.isPlaying) {
-      await video.pause();
-      if (mounted) {
-        setState(() => _hideControls = false);
-      }
-    } else {
-      if (_isCompleted) {
-        await video.seekTo(Duration.zero);
-      }
-      await video.play();
-      if (mounted) {
-        setState(() => _hideControls = false);
-        _restartHideTimer();
-      }
-    }
-  }
-
-  Future<void> _seekBy(Duration delta) async {
-    final video = _controller;
-    if (video == null || _latestValue.duration <= Duration.zero) return;
-    final targetMs = (_latestValue.position + delta).inMilliseconds.clamp(
-      0,
-      _latestValue.duration.inMilliseconds,
-    );
-    await video.seekTo(Duration(milliseconds: targetMs));
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
-  Future<void> _toggleMute() async {
-    final video = _controller;
-    if (video == null) return;
-    if (_latestValue.volume > 0) {
-      _lastNonZeroVolume = _latestValue.volume;
-      await video.setVolume(0.0);
-    } else {
-      await video.setVolume(_lastNonZeroVolume > 0 ? _lastNonZeroVolume : 1.0);
-    }
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
+class _AppleVideoControlsState extends State<AppleVideoControls>
+    with VideoControlsStateMixin<AppleVideoControls> {
   Future<void> _openSpeedSheet() async {
-    final video = _controller;
+    final video = videoController;
     if (video == null) return;
-    _hideTimer?.cancel();
-    final speeds = _chewie.playbackSpeeds;
-    final current = _latestValue.playbackSpeed;
-    final cancelText = _chewie.optionsTranslation?.cancelButtonText ?? '取消';
+    cancelHideTimer();
+    final speeds = chewie.playbackSpeeds;
+    final current = latestValue.playbackSpeed;
+    final cancelText = chewie.optionsTranslation?.cancelButtonText ?? '取消';
     final titleText =
-        _chewie.optionsTranslation?.playbackSpeedButtonText ?? '倍速播放';
+        chewie.optionsTranslation?.playbackSpeedButtonText ?? '倍速播放';
 
     final selected = await showCupertinoModalPopup<double>(
       context: context,
-      useRootNavigator: _chewie.useRootNavigator,
+      useRootNavigator: chewie.useRootNavigator,
       builder: (sheetContext) => CupertinoActionSheet(
         title: Text(titleText),
         actions: [
@@ -200,7 +49,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
             CupertinoActionSheetAction(
               onPressed: () => Navigator.of(sheetContext).pop(speed),
               child: Text(
-                '${_formatSpeed(speed)}${(speed - current).abs() < 0.01 ? ' ✓' : ''}',
+                '${formatPlaybackSpeed(speed)}${(speed - current).abs() < 0.01 ? ' ✓' : ''}',
               ),
             ),
         ],
@@ -214,20 +63,18 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
     if (selected != null && mounted) {
       await video.setPlaybackSpeed(selected);
     }
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
+    restartHideTimerIfPlaying();
   }
 
   Future<void> _openOptionsSheet() async {
-    final extra = _chewie.additionalOptions?.call(context) ?? const [];
+    final extra = chewie.additionalOptions?.call(context) ?? const [];
     if (extra.isEmpty) return;
-    _hideTimer?.cancel();
-    final cancelText = _chewie.optionsTranslation?.cancelButtonText ?? '取消';
+    cancelHideTimer();
+    final cancelText = chewie.optionsTranslation?.cancelButtonText ?? '取消';
 
     await showCupertinoModalPopup<void>(
       context: context,
-      useRootNavigator: _chewie.useRootNavigator,
+      useRootNavigator: chewie.useRootNavigator,
       builder: (sheetContext) => CupertinoActionSheet(
         actions: [
           for (final item in extra)
@@ -243,132 +90,30 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
         ),
       ),
     );
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
-  void _onSeekDragStart(double fraction) {
-    final video = _controller;
-    if (video == null || _latestValue.duration <= Duration.zero) return;
-    _hideTimer?.cancel();
-    _wasPlayingBeforeDrag = _latestValue.isPlaying;
-    if (_wasPlayingBeforeDrag) {
-      unawaited(video.pause());
-    }
-    setState(() {
-      _dragging = true;
-      _dragFraction = fraction.clamp(0.0, 1.0);
-    });
-  }
-
-  void _onSeekDragUpdate(double fraction) {
-    if (!_dragging) return;
-    setState(() {
-      _dragFraction = fraction.clamp(0.0, 1.0);
-    });
-  }
-
-  Future<void> _onSeekDragEnd() async {
-    final video = _controller;
-    final fraction = _dragFraction;
-    final shouldResume = _wasPlayingBeforeDrag;
-    setState(() {
-      _dragging = false;
-      _dragFraction = null;
-      _wasPlayingBeforeDrag = false;
-    });
-    if (video == null ||
-        fraction == null ||
-        _latestValue.duration <= Duration.zero) {
-      return;
-    }
-    final targetMs = (_latestValue.duration.inMilliseconds * fraction).round();
-    await video.seekTo(Duration(milliseconds: targetMs));
-    if (shouldResume && mounted) {
-      await video.play();
-      if (mounted) _restartHideTimer();
-    }
-  }
-
-  Future<void> _onSeekTap(double fraction) async {
-    final video = _controller;
-    if (video == null || _latestValue.duration <= Duration.zero) return;
-    final clamped = fraction.clamp(0.0, 1.0);
-    final targetMs = (_latestValue.duration.inMilliseconds * clamped).round();
-    await video.seekTo(Duration(milliseconds: targetMs));
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
-  static String _formatSpeed(double speed) {
-    if (speed == speed.roundToDouble()) return '${speed.toInt()}x';
-    return '${speed}x';
-  }
-
-  static String _formatDuration(Duration duration) {
-    final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
-    final hours = totalSeconds ~/ 3600;
-    final minutes = (totalSeconds % 3600) ~/ 60;
-    final seconds = totalSeconds % 60;
-    final mm = minutes.toString().padLeft(2, '0');
-    final ss = seconds.toString().padLeft(2, '0');
-    if (hours > 0) return '$hours:$mm:$ss';
-    return '$mm:$ss';
+    restartHideTimerIfPlaying();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_latestValue.hasError) {
-      return _chewie.errorBuilder?.call(
-            context,
-            _latestValue.errorDescription ?? '视频播放失败',
-          ) ??
-          const Center(
-            child: Icon(
-              CupertinoIcons.exclamationmark_triangle,
-              color: Colors.white,
-              size: 36,
-            ),
-          );
+    if (latestValue.hasError) {
+      return buildControlsErrorFallback(
+        context,
+        fallbackIcon: CupertinoIcons.exclamationmark_triangle,
+      );
     }
 
-    final isFullScreen = _chewie.isFullScreen;
-    final extraOptions = _chewie.additionalOptions?.call(context) ?? const [];
-    final duration = _latestValue.duration;
-    final displayedPosition = _dragFraction != null && duration > Duration.zero
-        ? Duration(
-            milliseconds: (duration.inMilliseconds * _dragFraction!).round(),
-          )
-        : _latestValue.position;
-    final progressFraction = duration > Duration.zero
-        ? (_dragFraction ??
-              (displayedPosition.inMilliseconds / duration.inMilliseconds)
-                  .clamp(0.0, 1.0))
-        : 0.0;
-    var bufferedFraction = 0.0;
-    if (duration > Duration.zero && _latestValue.buffered.isNotEmpty) {
-      final endMs = _latestValue.buffered.last.end.inMilliseconds;
-      bufferedFraction = (endMs / duration.inMilliseconds).clamp(0.0, 1.0);
-    }
+    final isFullScreen = chewie.isFullScreen;
+    final duration = latestValue.duration;
 
     return MouseRegion(
-      onHover: (_) {
-        if (_hideControls) {
-          setState(() => _hideControls = false);
-        }
-        if (_latestValue.isPlaying) {
-          _restartHideTimer();
-        }
-      },
+      onHover: (_) => onControlsHover(),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _toggleControlsVisibility,
+        onTap: toggleControlsVisibility,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (_latestValue.isBuffering && !_dragging)
+            if (latestValue.isBuffering && !dragging)
               const Center(
                 child: CupertinoActivityIndicator(
                   radius: 14,
@@ -376,10 +121,10 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
                 ),
               ),
             AnimatedOpacity(
-              opacity: _hideControls ? 0.0 : 1.0,
+              opacity: hideControls ? 0.0 : 1.0,
               duration: const Duration(milliseconds: 220),
               child: IgnorePointer(
-                ignoring: _hideControls,
+                ignoring: hideControls,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
                     10,
@@ -392,7 +137,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
                     children: [
                       _buildTopBar(
                         isFullScreen: isFullScreen,
-                        hasMoreOptions: extraOptions.isNotEmpty,
+                        showMore: hasMoreOptions,
                       ),
                       _buildBottomDualRowBar(
                         displayedPosition: displayedPosition,
@@ -411,15 +156,12 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
     );
   }
 
-  Widget _buildTopBar({
-    required bool isFullScreen,
-    required bool hasMoreOptions,
-  }) {
-    final isMuted = _latestValue.volume <= 0;
+  Widget _buildTopBar({required bool isFullScreen, required bool showMore}) {
+    final isMuted = latestValue.volume <= 0;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        if (_chewie.allowFullScreen)
+        if (chewie.allowFullScreen)
           _AppleCapsule(
             child: _AppleIconButton(
               tooltip: isFullScreen ? '退出全屏' : '全屏播放',
@@ -428,10 +170,8 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
                   : CupertinoIcons.arrow_up_left_arrow_down_right,
               size: 16,
               onTap: () {
-                _chewie.toggleFullScreen();
-                if (mounted && _latestValue.isPlaying) {
-                  _restartHideTimer();
-                }
+                chewie.toggleFullScreen();
+                restartHideTimerIfPlaying();
               },
             ),
           )
@@ -441,16 +181,16 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (_chewie.allowMuting)
+              if (chewie.allowMuting)
                 _AppleIconButton(
                   tooltip: isMuted ? '取消静音' : '静音',
                   icon: isMuted
                       ? CupertinoIcons.volume_off
                       : CupertinoIcons.volume_up,
                   size: 17,
-                  onTap: () => unawaited(_toggleMute()),
+                  onTap: () => unawaited(toggleMute()),
                 ),
-              if (hasMoreOptions)
+              if (showMore)
                 _AppleIconButton(
                   tooltip: '更多操作',
                   icon: CupertinoIcons.ellipsis,
@@ -470,9 +210,9 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
     required double progressFraction,
     required double bufferedFraction,
   }) {
-    final playIcon = _latestValue.isPlaying
+    final playIcon = latestValue.isPlaying
         ? CupertinoIcons.pause_fill
-        : (_isCompleted
+        : (isCompleted
               ? CupertinoIcons.arrow_counterclockwise
               : CupertinoIcons.play_fill);
 
@@ -495,25 +235,25 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
                   tooltip: '快退 10 秒',
                   icon: CupertinoIcons.gobackward_10,
                   size: 18,
-                  onTap: () => unawaited(_seekBy(const Duration(seconds: -10))),
+                  onTap: () => unawaited(seekBy(const Duration(seconds: -10))),
                 ),
                 const SizedBox(width: 2),
                 _AppleIconButton(
                   key: const Key('apple_video_play_pause_button'),
-                  tooltip: _latestValue.isPlaying ? '暂停' : '播放',
+                  tooltip: latestValue.isPlaying ? '暂停' : '播放',
                   icon: playIcon,
                   size: 20,
-                  onTap: () => unawaited(_togglePlayPause()),
+                  onTap: () => unawaited(togglePlayPause()),
                 ),
                 const SizedBox(width: 2),
                 _AppleIconButton(
                   tooltip: '快进 10 秒',
                   icon: CupertinoIcons.goforward_10,
                   size: 18,
-                  onTap: () => unawaited(_seekBy(const Duration(seconds: 10))),
+                  onTap: () => unawaited(seekBy(const Duration(seconds: 10))),
                 ),
                 const Spacer(),
-                if (_chewie.allowPlaybackSpeedChanging)
+                if (chewie.allowPlaybackSpeedChanging)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => unawaited(_openSpeedSheet()),
@@ -527,7 +267,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        _formatSpeed(_latestValue.playbackSpeed),
+                        formatPlaybackSpeed(latestValue.playbackSpeed),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 12,
@@ -545,7 +285,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
               key: const Key('apple_video_controls_progress_row'),
               children: [
                 Text(
-                  _formatDuration(displayedPosition),
+                  formatMediaDuration(displayedPosition),
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 11,
@@ -559,23 +299,23 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
                     key: const Key('apple_video_controls_progress_slider'),
                     progress: progressFraction,
                     buffered: bufferedFraction,
-                    dragging: _dragging,
+                    dragging: dragging,
                     activeColor: Colors.white.withValues(alpha: 0.84),
                     draggingActiveColor: Colors.white,
                     trackColor: Colors.white.withValues(alpha: 0.22),
                     bufferedColor: Colors.white.withValues(alpha: 0.40),
                     enabled:
-                        _chewie.draggableProgressBar &&
+                        chewie.draggableProgressBar &&
                         totalDuration > Duration.zero,
-                    onTapSeek: (f) => unawaited(_onSeekTap(f)),
-                    onDragStart: _onSeekDragStart,
-                    onDragUpdate: _onSeekDragUpdate,
-                    onDragEnd: (_) => unawaited(_onSeekDragEnd()),
+                    onTapSeek: (f) => unawaited(onSeekTap(f)),
+                    onDragStart: onSeekDragStart,
+                    onDragUpdate: onSeekDragUpdate,
+                    onDragEnd: (f) => unawaited(onSeekDragEnd(f)),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  _formatDuration(totalDuration),
+                  formatMediaDuration(totalDuration),
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.78),
                     fontSize: 11,

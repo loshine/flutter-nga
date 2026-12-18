@@ -1305,10 +1305,14 @@ class _ContentParser implements Parser {
   }) {
     final cleanUrl = stripNgaVideoThumbSuffix(rawUrl);
     final isExternal = !isInternalAttachment;
-    final mode = resolveNgaVideoPlayMode(cleanUrl, isExternal: isExternal);
     final meta = isInternalAttachment ? parseNgaAttachmentMeta(cleanUrl) : null;
+    final mode = resolveNgaVideoPlayMode(
+      cleanUrl,
+      isExternal: isExternal,
+      meta: meta,
+    );
     final poster = isInternalAttachment
-        ? resolveNgaVideoPosterUrl(cleanUrl)
+        ? resolveNgaVideoPosterUrl(cleanUrl, meta: meta)
         : null;
     final buffer = StringBuffer(
       "<nga_video src='${_escapeHtmlAttribute(cleanUrl)}' "

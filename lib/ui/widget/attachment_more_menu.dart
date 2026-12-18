@@ -18,6 +18,50 @@ typedef AttachmentDownloadHandler = Future<String?> Function(
   String? fileName,
 });
 
+/// 执行附件下载并通过 Toast 反馈结果（音频/视频卡片与附件「更多」菜单共用）。
+Future<void> downloadAttachmentWithToast({
+  required String url,
+  String? fileName,
+  AttachmentDownloadHandler? onDownload,
+  bool Function()? isMounted,
+}) async {
+  try {
+    final downloader =
+        onDownload ??
+        (String targetUrl, {String? fileName}) => Data().resourceRepository
+            .downloadAttachment(targetUrl, fileName: fileName);
+    final message = await downloader(url.trim(), fileName: fileName);
+    if (isMounted != null && !isMounted()) return;
+    if (message != null && message.trim().isNotEmpty) {
+      AppToast.success(message);
+    }
+  } catch (err) {
+    if (isMounted != null && !isMounted()) return;
+    AppToast.error(err);
+  }
+}
+
+/// 校验 http/https 地址并在外部浏览器打开，失败时弹错误 Toast。
+Future<void> openExternalAttachmentUrl({
+  required String url,
+  Future<bool> Function(Uri uri)? onOpenExternal,
+}) async {
+  final uri = Uri.tryParse(url.trim());
+  final scheme = uri?.scheme.toLowerCase();
+  if (uri == null || (scheme != 'http' && scheme != 'https')) {
+    AppToast.error('无法打开外部链接');
+    return;
+  }
+  try {
+    final opened = await (onOpenExternal ?? openInExternalBrowser)(uri);
+    if (!opened) {
+      AppToast.error('无法打开外部链接');
+    }
+  } catch (_) {
+    AppToast.error('无法打开外部链接');
+  }
+}
+
 /// 附件与音频卡片通用的紧凑「更多」菜单按钮（内含「下载」与「使用外部浏览器打开」）。
 class AttachmentMoreMenuButton extends StatefulWidget {
   const AttachmentMoreMenuButton({
@@ -97,21 +141,12 @@ class _AttachmentMoreMenuButtonState extends State<AttachmentMoreMenuButton> {
     if (_downloading) return;
     setState(() => _downloading = true);
     try {
-      final downloader =
-          widget.onDownload ??
-          (String url, {String? fileName}) => Data().resourceRepository
-              .downloadAttachment(url, fileName: fileName);
-      final message = await downloader(
-        widget.url.trim(),
+      await downloadAttachmentWithToast(
+        url: widget.url,
         fileName: widget.fileName,
+        onDownload: widget.onDownload,
+        isMounted: () => mounted,
       );
-      if (!mounted) return;
-      if (message != null && message.trim().isNotEmpty) {
-        AppToast.success(message);
-      }
-    } catch (err) {
-      if (!mounted) return;
-      AppToast.error(err);
     } finally {
       if (mounted) {
         setState(() => _downloading = false);
@@ -119,24 +154,10 @@ class _AttachmentMoreMenuButtonState extends State<AttachmentMoreMenuButton> {
     }
   }
 
-  Future<void> _handleOpenExternal() async {
-    final uri = Uri.tryParse(widget.url.trim());
-    final scheme = uri?.scheme.toLowerCase();
-    if (uri == null || (scheme != 'http' && scheme != 'https')) {
-      AppToast.error('无法打开外部链接');
-      return;
-    }
-    try {
-      final opened = await (widget.onOpenExternal ?? openInExternalBrowser)(
-        uri,
-      );
-      if (!opened) {
-        AppToast.error('无法打开外部链接');
-      }
-    } catch (_) {
-      AppToast.error('无法打开外部链接');
-    }
-  }
+  Future<void> _handleOpenExternal() => openExternalAttachmentUrl(
+    url: widget.url,
+    onOpenExternal: widget.onOpenExternal,
+  );
 
   @override
   Widget build(BuildContext context) {

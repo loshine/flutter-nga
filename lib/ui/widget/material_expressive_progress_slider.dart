@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/ui/widget/media_progress_scrub_host.dart';
+
 /// Material 3 Expressive 断开式竖胶囊滑块进度条（音视频共用）：
 /// - 竖向圆角胶囊手柄两侧留出透明间隙，左侧仅绘制已播段，右侧从刻度间隙之后开始绘制未播与缓冲段；
 /// - 末端附带 M3 Expressive 小止点，拖动时轨道与手柄平滑放大；
 /// - [showThumb] 为 `false`（例如音频未开始播放态）时退化为整条柔和轨道。
-class MaterialExpressiveProgressSlider extends StatefulWidget {
+class MaterialExpressiveProgressSlider extends StatelessWidget {
   const MaterialExpressiveProgressSlider({
     super.key,
     required this.progress,
@@ -17,19 +19,19 @@ class MaterialExpressiveProgressSlider extends StatefulWidget {
     this.showThumb = true,
     this.enabled = true,
     this.dragging,
-    this.height = 24.0,
-    this.trackHeight = 4.5,
-    this.draggingTrackHeight = 6.0,
-    this.thumbWidth = 4.0,
-    this.thumbHeight = 16.0,
-    this.draggingThumbHeight = 20.0,
-    this.thumbGap = 4.0,
-    this.thumbShadows,
     this.onTapSeek,
     this.onDragStart,
     this.onDragUpdate,
     this.onDragEnd,
   });
+
+  static const _height = 24.0;
+  static const _trackHeight = 4.5;
+  static const _draggingTrackHeight = 6.0;
+  static const _thumbWidth = 4.0;
+  static const _thumbHeight = 16.0;
+  static const _draggingThumbHeight = 20.0;
+  static const _thumbGap = 4.0;
 
   final double progress;
   final double buffered;
@@ -44,129 +46,62 @@ class MaterialExpressiveProgressSlider extends StatefulWidget {
   /// 外部可显式控制拖拽态；为空时组件内部自动跟踪水平拖拽状态。
   final bool? dragging;
 
-  final double height;
-  final double trackHeight;
-  final double draggingTrackHeight;
-  final double thumbWidth;
-  final double thumbHeight;
-  final double draggingThumbHeight;
-  final double thumbGap;
-  final List<BoxShadow>? thumbShadows;
-
   final ValueChanged<double>? onTapSeek;
   final ValueChanged<double>? onDragStart;
   final ValueChanged<double>? onDragUpdate;
   final ValueChanged<double>? onDragEnd;
 
   @override
-  State<MaterialExpressiveProgressSlider> createState() =>
-      _MaterialExpressiveProgressSliderState();
-}
-
-class _MaterialExpressiveProgressSliderState
-    extends State<MaterialExpressiveProgressSlider> {
-  bool _internalDragging = false;
-  double? _lastRatio;
-
-  bool get _isDragging => widget.dragging ?? _internalDragging;
-
-  @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final trackWidth = constraints.maxWidth > 0
-            ? constraints.maxWidth
-            : 1.0;
-        double fractionFor(double dx) => (dx / trackWidth).clamp(0.0, 1.0);
+    final clampedProgress = progress.clamp(0.0, 1.0);
+    final clampedBuffered = buffered.clamp(0.0, 1.0);
+    final stopColor = stopIndicatorColor ?? thumbColor.withValues(alpha: 0.72);
 
-        final isDragging = _isDragging;
-        final trackHeight = isDragging
-            ? widget.draggingTrackHeight
-            : widget.trackHeight;
-        final thumbWidth = widget.thumbWidth;
-        final thumbHeight = isDragging
-            ? widget.draggingThumbHeight
-            : widget.thumbHeight;
-        final thumbGap = widget.thumbGap;
-        final clampedProgress = widget.progress.clamp(0.0, 1.0);
-        final clampedBuffered = widget.buffered.clamp(0.0, 1.0);
-        final stopColor =
-            widget.stopIndicatorColor ??
-            widget.thumbColor.withValues(alpha: 0.72);
+    return MediaProgressScrubHost(
+      progress: clampedProgress,
+      enabled: enabled,
+      height: _height,
+      dragging: dragging,
+      onTapSeek: onTapSeek,
+      onDragStart: onDragStart,
+      onDragUpdate: onDragUpdate,
+      onDragEnd: onDragEnd,
+      builder: (context, isDragging) {
+        final trackHeight = isDragging ? _draggingTrackHeight : _trackHeight;
+        final thumbHeight = isDragging ? _draggingThumbHeight : _thumbHeight;
 
-        final maxThumbLeft = (trackWidth - thumbWidth).clamp(0.0, trackWidth);
-        final thumbLeft = (trackWidth * clampedProgress - thumbWidth / 2).clamp(
-          0.0,
-          maxThumbLeft,
-        );
-        final thumbRight = thumbLeft + thumbWidth;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final trackWidth = constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : 1.0;
 
-        // 左侧已播轨道：严格止于刻度左侧间隙之前，避免与底轨叠色。
-        final activeWidth = widget.showThumb
-            ? (thumbLeft - thumbGap).clamp(0.0, trackWidth)
-            : (trackWidth * clampedProgress).clamp(0.0, trackWidth);
-        // 右侧未播与缓冲轨道：严格从刻度右侧间隙之后开始绘制，不穿过刻度下方。
-        final inactiveLeft = widget.showThumb
-            ? (thumbRight + thumbGap).clamp(0.0, trackWidth)
-            : 0.0;
-        final inactiveWidth = (trackWidth - inactiveLeft).clamp(
-          0.0,
-          trackWidth,
-        );
-        final bufferedEnd = trackWidth * clampedBuffered;
-        final bufferedRightWidth = widget.bufferedColor == null
-            ? 0.0
-            : (bufferedEnd - inactiveLeft).clamp(0.0, inactiveWidth);
+            final maxThumbLeft = (trackWidth - _thumbWidth).clamp(
+              0.0,
+              trackWidth,
+            );
+            final thumbLeft = (trackWidth * clampedProgress - _thumbWidth / 2)
+                .clamp(0.0, maxThumbLeft);
+            final thumbRight = thumbLeft + _thumbWidth;
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: widget.enabled
-              ? (details) {
-                  final ratio = fractionFor(details.localPosition.dx);
-                  widget.onTapSeek?.call(ratio);
-                }
-              : null,
-          onHorizontalDragStart: widget.enabled
-              ? (details) {
-                  final ratio = fractionFor(details.localPosition.dx);
-                  _lastRatio = ratio;
-                  if (widget.dragging == null) {
-                    setState(() => _internalDragging = true);
-                  }
-                  widget.onDragStart?.call(ratio);
-                }
-              : null,
-          onHorizontalDragUpdate: widget.enabled
-              ? (details) {
-                  final ratio = fractionFor(details.localPosition.dx);
-                  _lastRatio = ratio;
-                  widget.onDragUpdate?.call(ratio);
-                }
-              : null,
-          onHorizontalDragEnd: widget.enabled
-              ? (_) {
-                  final ratio = _lastRatio ?? clampedProgress;
-                  _lastRatio = null;
-                  if (widget.dragging == null) {
-                    setState(() => _internalDragging = false);
-                  }
-                  widget.onDragEnd?.call(ratio);
-                }
-              : null,
-          onHorizontalDragCancel: widget.enabled
-              ? () {
-                  final ratio = _lastRatio ?? clampedProgress;
-                  _lastRatio = null;
-                  if (widget.dragging == null) {
-                    setState(() => _internalDragging = false);
-                  }
-                  widget.onDragEnd?.call(ratio);
-                }
-              : null,
-          child: SizedBox(
-            height: widget.height,
-            width: double.infinity,
-            child: Stack(
+            // 左侧已播轨道：严格止于刻度左侧间隙之前，避免与底轨叠色。
+            final activeWidth = showThumb
+                ? (thumbLeft - _thumbGap).clamp(0.0, trackWidth)
+                : (trackWidth * clampedProgress).clamp(0.0, trackWidth);
+            // 右侧未播与缓冲轨道：严格从刻度右侧间隙之后开始绘制，不穿过刻度下方。
+            final inactiveLeft = showThumb
+                ? (thumbRight + _thumbGap).clamp(0.0, trackWidth)
+                : 0.0;
+            final inactiveWidth = (trackWidth - inactiveLeft).clamp(
+              0.0,
+              trackWidth,
+            );
+            final bufferedEnd = trackWidth * clampedBuffered;
+            final bufferedRightWidth = bufferedColor == null
+                ? 0.0
+                : (bufferedEnd - inactiveLeft).clamp(0.0, inactiveWidth);
+
+            return Stack(
               alignment: Alignment.centerLeft,
               clipBehavior: Clip.none,
               children: [
@@ -178,12 +113,12 @@ class _MaterialExpressiveProgressSliderState
                       duration: const Duration(milliseconds: 120),
                       height: trackHeight,
                       decoration: BoxDecoration(
-                        color: widget.inactiveColor,
+                        color: inactiveColor,
                         borderRadius: BorderRadius.circular(trackHeight / 2),
                       ),
                     ),
                   ),
-                if (bufferedRightWidth > 0 && widget.bufferedColor != null)
+                if (bufferedRightWidth > 0 && bufferedColor != null)
                   Positioned(
                     left: inactiveLeft,
                     width: bufferedRightWidth,
@@ -191,7 +126,7 @@ class _MaterialExpressiveProgressSliderState
                       duration: const Duration(milliseconds: 120),
                       height: trackHeight,
                       decoration: BoxDecoration(
-                        color: widget.bufferedColor,
+                        color: bufferedColor,
                         borderRadius: BorderRadius.circular(trackHeight / 2),
                       ),
                     ),
@@ -204,12 +139,12 @@ class _MaterialExpressiveProgressSliderState
                       duration: const Duration(milliseconds: 120),
                       height: trackHeight,
                       decoration: BoxDecoration(
-                        color: widget.activeColor,
+                        color: activeColor,
                         borderRadius: BorderRadius.circular(trackHeight / 2),
                       ),
                     ),
                   ),
-                if (widget.showThumb && inactiveWidth >= 10)
+                if (showThumb && inactiveWidth >= 10)
                   Positioned(
                     right: 2,
                     child: Container(
@@ -221,23 +156,22 @@ class _MaterialExpressiveProgressSliderState
                       ),
                     ),
                   ),
-                if (widget.showThumb)
+                if (showThumb)
                   Positioned(
                     left: thumbLeft,
-                    width: thumbWidth,
+                    width: _thumbWidth,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 120),
                       height: thumbHeight,
                       decoration: BoxDecoration(
-                        color: widget.thumbColor,
-                        borderRadius: BorderRadius.circular(thumbWidth / 2),
-                        boxShadow: widget.thumbShadows,
+                        color: thumbColor,
+                        borderRadius: BorderRadius.circular(_thumbWidth / 2),
                       ),
                     ),
                   ),
               ],
-            ),
-          ),
+            );
+          },
         );
       },
     );

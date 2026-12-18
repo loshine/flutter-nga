@@ -11,36 +11,17 @@ import 'package:flutter_nga/ui/widget/apple_capsule_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
+import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
 /// 格式化音频时长（不足 1 小时为 `MM:SS`，满 1 小时为 `H:MM:SS`）。
-String formatAudioDuration(Duration duration) {
-  final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
-  final hours = totalSeconds ~/ 3600;
-  final minutes = (totalSeconds % 3600) ~/ 60;
-  final seconds = totalSeconds % 60;
-  final mm = minutes.toString().padLeft(2, '0');
-  final ss = seconds.toString().padLeft(2, '0');
-  if (hours > 0) {
-    return '$hours:$mm:$ss';
-  }
-  return '$mm:$ss';
-}
+String formatAudioDuration(Duration duration) => formatMediaDuration(duration);
 
 /// 从音频 URL 中提取紧凑可读标题，优先取 `filename` 查询参数，其次路径文件名。
 String extractAudioDisplayTitle(String url, {required bool isExternal}) {
   final extracted = extractAttachmentFileNameFromUrl(url);
   if (extracted.isNotEmpty) return extracted;
   return isExternal ? '站外音频' : '音频';
-}
-
-bool _hasProviderScope(BuildContext context) {
-  try {
-    ProviderScope.containerOf(context, listen: false);
-    return true;
-  } on StateError {
-    return false;
-  }
 }
 
 /// 帖子楼层内的紧凑型内联音频播放卡片。
@@ -71,7 +52,7 @@ class NgaAudioCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final trimmedUrl = url.trim();
-    if (!_hasProviderScope(context)) {
+    if (maybeProviderContainerOf(context) == null) {
       return _AudioCardView(
         url: trimmedUrl,
         title: extractAudioDisplayTitle(trimmedUrl, isExternal: isExternal),
@@ -138,7 +119,7 @@ class _InteractiveNgaAudioCardState
 
   @override
   Widget build(BuildContext context) {
-    // 仅订阅状态与错误，进度 tick 交由内部 _AudioTimelineSection 局部刷新，避免整卡高频重建。
+    // 仅订阅状态与错误，进度 tick 交由内部 _AudioTimelineScope 局部刷新，避免整卡高频重建。
     final (status, errorMessage) = ref.watch(
       inlineAudioPlayerProvider.select((state) {
         if (state.activeUrl != widget.url) {
@@ -188,15 +169,6 @@ class _AudioCardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isApple = context.isAppleStyle;
-    final isDark = theme.brightness == Brightness.dark;
-
-    final isError = status == InlineAudioPlaybackStatus.error;
-    final isLoading = status == InlineAudioPlaybackStatus.loading;
-    final isPlaying = status == InlineAudioPlaybackStatus.playing;
-    final isActive = status != InlineAudioPlaybackStatus.idle;
     final buttonTooltip = switch (status) {
       InlineAudioPlaybackStatus.playing => '暂停音频',
       InlineAudioPlaybackStatus.loading => '取消加载',
@@ -206,7 +178,7 @@ class _AudioCardView extends StatelessWidget {
       InlineAudioPlaybackStatus.idle => '播放音频',
     };
 
-    if (isApple) {
+    if (context.isAppleStyle) {
       return _AppleAudioCardView(
         url: url,
         title: title,
@@ -220,6 +192,12 @@ class _AudioCardView extends StatelessWidget {
         onOpenExternal: onOpenExternal,
       );
     }
+
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final isError = status == InlineAudioPlaybackStatus.error;
+    final isActive = status != InlineAudioPlaybackStatus.idle;
 
     final surfaceColor = isError
         ? colorScheme.errorContainer.withValues(alpha: 0.72)
@@ -236,16 +214,6 @@ class _AudioCardView extends StatelessWidget {
         : isActive
         ? colorScheme.primary.withValues(alpha: 0.55)
         : colorScheme.outlineVariant;
-    final borderWidth = isActive || isError ? 1.4 : 1.0;
-    final shadows = isDark
-        ? null
-        : [
-            BoxShadow(
-              color: colorScheme.shadow.withValues(alpha: 0.06),
-              blurRadius: 6,
-              offset: const Offset(0, 1.5),
-            ),
-          ];
     final titleColor = isError
         ? colorScheme.onErrorContainer
         : colorScheme.onSurface;
@@ -258,37 +226,26 @@ class _AudioCardView extends StatelessWidget {
       child: Row(
         children: [
           _MaterialPlayPauseButton(
-            isLoading: isLoading,
-            isPlaying: isPlaying,
-            isError: isError,
+            status: status,
             tooltip: buttonTooltip,
             onPressed: onTogglePlayPause,
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: interactiveTimeline
-                ? _InteractiveAudioTimeline(
-                    url: url,
-                    title: title,
-                    isExternal: isExternal,
-                    status: status,
-                    errorMessage: errorMessage,
-                    titleColor: titleColor,
-                    secondaryTextColor: secondaryTextColor,
-                  )
-                : _AudioTimelineView(
-                    title: title,
-                    isExternal: isExternal,
-                    status: status,
-                    errorMessage: errorMessage,
-                    position: Duration.zero,
-                    duration: Duration.zero,
-                    draggingMs: null,
-                    titleColor: titleColor,
-                    secondaryTextColor: secondaryTextColor,
-                    onDragChanged: null,
-                    onDragEnd: null,
-                  ),
+            child: _AudioTimelineScope(
+              url: url,
+              status: status,
+              interactive: interactiveTimeline,
+              builder: (context, timeline) => _MaterialAudioTimelineView(
+                title: title,
+                isExternal: isExternal,
+                status: status,
+                errorMessage: errorMessage,
+                timeline: timeline,
+                titleColor: titleColor,
+                secondaryTextColor: secondaryTextColor,
+              ),
+            ),
           ),
           const SizedBox(width: 2),
           AttachmentMoreMenuButton(
@@ -312,8 +269,19 @@ class _AudioCardView extends StatelessWidget {
             decoration: BoxDecoration(
               color: surfaceColor,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: borderColor, width: borderWidth),
-              boxShadow: shadows,
+              border: Border.all(
+                color: borderColor,
+                width: isActive || isError ? 1.4 : 1.0,
+              ),
+              boxShadow: isDark
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: colorScheme.shadow.withValues(alpha: 0.06),
+                        blurRadius: 6,
+                        offset: const Offset(0, 1.5),
+                      ),
+                    ],
             ),
             child: Material(type: MaterialType.transparency, child: contentRow),
           ),
@@ -323,36 +291,90 @@ class _AudioCardView extends StatelessWidget {
   }
 }
 
-class _InteractiveAudioTimeline extends ConsumerStatefulWidget {
-  const _InteractiveAudioTimeline({
+/// 统一承载音频进度快照与寻址回调，供 Material 与 Apple 两套时间轴共享。
+class _AudioTimelineSnapshot {
+  const _AudioTimelineSnapshot({
+    required this.canSeek,
+    required this.progress,
+    required this.displayPosition,
+    required this.duration,
+    required this.onTapSeek,
+    required this.onDragStart,
+    required this.onDragUpdate,
+    required this.onDragEnd,
+  });
+
+  static const idle = _AudioTimelineSnapshot(
+    canSeek: false,
+    progress: 0.0,
+    displayPosition: Duration.zero,
+    duration: Duration.zero,
+    onTapSeek: null,
+    onDragStart: null,
+    onDragUpdate: null,
+    onDragEnd: null,
+  );
+
+  final bool canSeek;
+  final double progress;
+  final Duration displayPosition;
+  final Duration duration;
+  final ValueChanged<double>? onTapSeek;
+  final ValueChanged<double>? onDragStart;
+  final ValueChanged<double>? onDragUpdate;
+  final ValueChanged<double>? onDragEnd;
+}
+
+class _AudioTimelineScope extends StatelessWidget {
+  const _AudioTimelineScope({
     required this.url,
-    required this.title,
-    required this.isExternal,
     required this.status,
-    required this.errorMessage,
-    required this.titleColor,
-    required this.secondaryTextColor,
+    required this.interactive,
+    required this.builder,
   });
 
   final String url;
-  final String title;
-  final bool isExternal;
   final InlineAudioPlaybackStatus status;
-  final String? errorMessage;
-  final Color titleColor;
-  final Color secondaryTextColor;
+  final bool interactive;
+  final Widget Function(BuildContext context, _AudioTimelineSnapshot timeline)
+  builder;
 
   @override
-  ConsumerState<_InteractiveAudioTimeline> createState() =>
-      _InteractiveAudioTimelineState();
+  Widget build(BuildContext context) {
+    if (!interactive) {
+      return builder(context, _AudioTimelineSnapshot.idle);
+    }
+    return _InteractiveAudioTimelineScope(
+      url: url,
+      status: status,
+      builder: builder,
+    );
+  }
 }
 
-class _InteractiveAudioTimelineState
-    extends ConsumerState<_InteractiveAudioTimeline> {
+class _InteractiveAudioTimelineScope extends ConsumerStatefulWidget {
+  const _InteractiveAudioTimelineScope({
+    required this.url,
+    required this.status,
+    required this.builder,
+  });
+
+  final String url;
+  final InlineAudioPlaybackStatus status;
+  final Widget Function(BuildContext context, _AudioTimelineSnapshot timeline)
+  builder;
+
+  @override
+  ConsumerState<_InteractiveAudioTimelineScope> createState() =>
+      _InteractiveAudioTimelineScopeState();
+}
+
+class _InteractiveAudioTimelineScopeState
+    extends ConsumerState<_InteractiveAudioTimelineScope> {
   double? _draggingMs;
 
   @override
-  void didUpdateWidget(covariant _InteractiveAudioTimeline oldWidget) {
+  void didUpdateWidget(covariant _InteractiveAudioTimelineScope oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url ||
         (widget.status != InlineAudioPlaybackStatus.playing &&
@@ -376,84 +398,75 @@ class _InteractiveAudioTimelineState
       }),
     );
 
+    final durationMs = duration.inMilliseconds;
+    final canSeek =
+        durationMs > 0 &&
+        (widget.status == InlineAudioPlaybackStatus.playing ||
+            widget.status == InlineAudioPlaybackStatus.paused ||
+            widget.status == InlineAudioPlaybackStatus.completed);
+    final maxMs = durationMs > 0 ? durationMs.toDouble() : 1.0;
+    final effectiveMs = (_draggingMs ?? position.inMilliseconds.toDouble())
+        .clamp(0.0, maxMs);
     final notifier = ref.read(inlineAudioPlayerProvider.notifier);
-    return _AudioTimelineView(
-      title: widget.title,
-      isExternal: widget.isExternal,
-      status: widget.status,
-      errorMessage: widget.errorMessage,
-      position: position,
+
+    void seekToMs(double ms) {
+      setState(() => _draggingMs = null);
+      unawaited(notifier.seek(widget.url, Duration(milliseconds: ms.round())));
+    }
+
+    final snapshot = _AudioTimelineSnapshot(
+      canSeek: canSeek,
+      progress: durationMs > 0 ? (effectiveMs / maxMs).clamp(0.0, 1.0) : 0.0,
+      displayPosition: Duration(milliseconds: effectiveMs.round()),
       duration: duration,
-      draggingMs: _draggingMs,
-      titleColor: widget.titleColor,
-      secondaryTextColor: widget.secondaryTextColor,
-      onDragChanged: (value) => setState(() => _draggingMs = value),
-      onDragEnd: (value) {
-        setState(() => _draggingMs = null);
-        unawaited(
-          notifier.seek(widget.url, Duration(milliseconds: value.round())),
-        );
-      },
+      onTapSeek: canSeek ? (ratio) => seekToMs(ratio * maxMs) : null,
+      onDragStart: canSeek
+          ? (ratio) => setState(() => _draggingMs = ratio * maxMs)
+          : null,
+      onDragUpdate: canSeek
+          ? (ratio) => setState(() => _draggingMs = ratio * maxMs)
+          : null,
+      onDragEnd: canSeek ? (ratio) => seekToMs(ratio * maxMs) : null,
     );
+
+    return widget.builder(context, snapshot);
   }
 }
 
-class _AudioTimelineView extends StatelessWidget {
-  const _AudioTimelineView({
+class _MaterialAudioTimelineView extends StatelessWidget {
+  const _MaterialAudioTimelineView({
     required this.title,
     required this.isExternal,
     required this.status,
     required this.errorMessage,
-    required this.position,
-    required this.duration,
-    required this.draggingMs,
+    required this.timeline,
     required this.titleColor,
     required this.secondaryTextColor,
-    required this.onDragChanged,
-    required this.onDragEnd,
   });
 
   final String title;
   final bool isExternal;
   final InlineAudioPlaybackStatus status;
   final String? errorMessage;
-  final Duration position;
-  final Duration duration;
-  final double? draggingMs;
+  final _AudioTimelineSnapshot timeline;
   final Color titleColor;
   final Color secondaryTextColor;
-  final ValueChanged<double>? onDragChanged;
-  final ValueChanged<double>? onDragEnd;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isError = status == InlineAudioPlaybackStatus.error;
-
-    final durationMs = duration.inMilliseconds;
-    final canSeek =
-        onDragChanged != null &&
-        onDragEnd != null &&
-        durationMs > 0 &&
-        (status == InlineAudioPlaybackStatus.playing ||
-            status == InlineAudioPlaybackStatus.paused ||
-            status == InlineAudioPlaybackStatus.completed);
-    final maxMs = durationMs > 0 ? durationMs.toDouble() : 1.0;
-    final effectiveMs = (draggingMs ?? position.inMilliseconds.toDouble())
-        .clamp(0.0, maxMs);
-    final displayPosition = Duration(milliseconds: effectiveMs.round());
-
     final sourceLabel = isExternal ? '站外音频' : '站内音频';
     final timeLabel = switch (status) {
       InlineAudioPlaybackStatus.loading => '加载中…',
       InlineAudioPlaybackStatus.playing ||
       InlineAudioPlaybackStatus.paused ||
       InlineAudioPlaybackStatus.completed =>
-        durationMs > 0
-            ? '${formatAudioDuration(displayPosition)} / ${formatAudioDuration(duration)}'
-            : formatAudioDuration(displayPosition),
-      InlineAudioPlaybackStatus.error => sourceLabel,
+        timeline.duration > Duration.zero
+            ? '${formatAudioDuration(timeline.displayPosition)} / ${formatAudioDuration(timeline.duration)}'
+            : formatAudioDuration(timeline.displayPosition),
+      InlineAudioPlaybackStatus.error ||
       InlineAudioPlaybackStatus.idle => sourceLabel,
     };
 
@@ -497,35 +510,20 @@ class _AudioTimelineView extends StatelessWidget {
         else
           MaterialExpressiveProgressSlider(
             key: const Key('nga_audio_material_progress_slider'),
-            progress: durationMs > 0
-                ? (effectiveMs / maxMs).clamp(0.0, 1.0)
-                : 0.0,
-            activeColor: canSeek
+            progress: timeline.progress,
+            activeColor: timeline.canSeek
                 ? colorScheme.primary
                 : colorScheme.primary.withValues(alpha: 0.55),
             inactiveColor: colorScheme.onSurfaceVariant.withValues(
-              alpha: canSeek ? 0.22 : 0.18,
+              alpha: timeline.canSeek ? 0.22 : 0.18,
             ),
             thumbColor: colorScheme.primary,
-            stopIndicatorColor: colorScheme.primary.withValues(alpha: 0.72),
-            showThumb: canSeek,
-            enabled: canSeek,
-            onTapSeek: canSeek
-                ? (ratio) {
-                    final ms = ratio * maxMs;
-                    onDragChanged?.call(ms);
-                    onDragEnd?.call(ms);
-                  }
-                : null,
-            onDragStart: canSeek
-                ? (ratio) => onDragChanged?.call(ratio * maxMs)
-                : null,
-            onDragUpdate: canSeek
-                ? (ratio) => onDragChanged?.call(ratio * maxMs)
-                : null,
-            onDragEnd: canSeek
-                ? (ratio) => onDragEnd?.call(ratio * maxMs)
-                : null,
+            showThumb: timeline.canSeek,
+            enabled: timeline.canSeek,
+            onTapSeek: timeline.onTapSeek,
+            onDragStart: timeline.onDragStart,
+            onDragUpdate: timeline.onDragUpdate,
+            onDragEnd: timeline.onDragEnd,
           ),
       ],
     );
@@ -587,6 +585,28 @@ class _AppleAudioCardView extends StatelessWidget {
               : isDark
               ? Colors.white.withValues(alpha: 0.10)
               : Colors.black.withValues(alpha: 0.06));
+
+    final Widget primaryIcon;
+    if (isLoading) {
+      primaryIcon = AppActivityIndicator(radius: 8.5, color: primaryLabel);
+    } else if (isPlaying) {
+      primaryIcon = Icon(
+        CupertinoIcons.pause_fill,
+        size: 18,
+        color: primaryLabel,
+      );
+    } else if (isError) {
+      primaryIcon = Icon(
+        CupertinoIcons.arrow_clockwise,
+        size: 17,
+        color: appleRed,
+      );
+    } else {
+      primaryIcon = Padding(
+        padding: const EdgeInsets.only(left: 1.5),
+        child: Icon(CupertinoIcons.play_fill, size: 18, color: primaryLabel),
+      );
+    }
 
     return Align(
       alignment: AlignmentDirectional.centerStart,
@@ -660,41 +680,49 @@ class _AppleAudioCardView extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  // 第二行：iOS Safari 风格单行音频条（仅此处订阅高频进度更新）
-                  if (interactiveTimeline)
-                    _InteractiveAppleAudioBody(
-                      url: url,
-                      isExternal: isExternal,
-                      status: status,
-                      errorMessage: errorMessage,
-                      isLoading: isLoading,
-                      isPlaying: isPlaying,
-                      isError: isError,
-                      buttonTooltip: buttonTooltip,
-                      primaryLabel: primaryLabel,
-                      secondaryLabel: secondaryLabel,
-                      appleRed: appleRed,
-                      onTogglePlayPause: onTogglePlayPause,
-                    )
-                  else
-                    _AppleAudioBodyView(
-                      isExternal: isExternal,
-                      status: status,
-                      errorMessage: errorMessage,
-                      isLoading: isLoading,
-                      isPlaying: isPlaying,
-                      isError: isError,
-                      buttonTooltip: buttonTooltip,
-                      position: Duration.zero,
-                      duration: Duration.zero,
-                      draggingMs: null,
-                      primaryLabel: primaryLabel,
-                      secondaryLabel: secondaryLabel,
-                      appleRed: appleRed,
-                      onTogglePlayPause: onTogglePlayPause,
-                      onDragChanged: null,
-                      onDragEnd: null,
+                  // 第二行：播放钮置身进度订阅之外，仅时间与胶囊进度条随进度局部刷新
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Row(
+                      key: const Key('nga_audio_apple_control_row'),
+                      children: [
+                        _AppleTransportButton(
+                          tooltip: buttonTooltip,
+                          onPressed: onTogglePlayPause,
+                          child: primaryIcon,
+                        ),
+                        const SizedBox(width: 6),
+                        if (isError)
+                          Expanded(
+                            child: Text(
+                              errorMessage ?? '无法播放，可尝试外部打开',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                letterSpacing: -0.1,
+                                color: appleRed,
+                              ),
+                            ),
+                          )
+                        else
+                          Expanded(
+                            child: _AudioTimelineScope(
+                              url: url,
+                              status: status,
+                              interactive: interactiveTimeline,
+                              builder: (context, timeline) =>
+                                  _AppleAudioTimelineRow(
+                                    isExternal: isExternal,
+                                    status: status,
+                                    timeline: timeline,
+                                    secondaryLabel: secondaryLabel,
+                                  ),
+                            ),
+                          ),
+                      ],
                     ),
+                  ),
                 ],
               ),
             ),
@@ -705,156 +733,32 @@ class _AppleAudioCardView extends StatelessWidget {
   }
 }
 
-class _InteractiveAppleAudioBody extends ConsumerStatefulWidget {
-  const _InteractiveAppleAudioBody({
-    required this.url,
+class _AppleAudioTimelineRow extends StatelessWidget {
+  const _AppleAudioTimelineRow({
     required this.isExternal,
     required this.status,
-    required this.errorMessage,
-    required this.isLoading,
-    required this.isPlaying,
-    required this.isError,
-    required this.buttonTooltip,
-    required this.primaryLabel,
+    required this.timeline,
     required this.secondaryLabel,
-    required this.appleRed,
-    required this.onTogglePlayPause,
-  });
-
-  final String url;
-  final bool isExternal;
-  final InlineAudioPlaybackStatus status;
-  final String? errorMessage;
-  final bool isLoading;
-  final bool isPlaying;
-  final bool isError;
-  final String buttonTooltip;
-  final Color primaryLabel;
-  final Color secondaryLabel;
-  final Color appleRed;
-  final VoidCallback? onTogglePlayPause;
-
-  @override
-  ConsumerState<_InteractiveAppleAudioBody> createState() =>
-      _InteractiveAppleAudioBodyState();
-}
-
-class _InteractiveAppleAudioBodyState
-    extends ConsumerState<_InteractiveAppleAudioBody> {
-  double? _draggingMs;
-
-  @override
-  void didUpdateWidget(covariant _InteractiveAppleAudioBody oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url ||
-        (widget.status != InlineAudioPlaybackStatus.playing &&
-            widget.status != InlineAudioPlaybackStatus.paused &&
-            widget.status != InlineAudioPlaybackStatus.completed)) {
-      _draggingMs = null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final (position, duration) = ref.watch(
-      inlineAudioPlayerProvider.select((state) {
-        if (state.activeUrl != widget.url) {
-          return (Duration.zero, Duration.zero);
-        }
-        return (
-          _draggingMs != null ? Duration.zero : state.position,
-          state.duration,
-        );
-      }),
-    );
-
-    final notifier = ref.read(inlineAudioPlayerProvider.notifier);
-    return _AppleAudioBodyView(
-      isExternal: widget.isExternal,
-      status: widget.status,
-      errorMessage: widget.errorMessage,
-      isLoading: widget.isLoading,
-      isPlaying: widget.isPlaying,
-      isError: widget.isError,
-      buttonTooltip: widget.buttonTooltip,
-      position: position,
-      duration: duration,
-      draggingMs: _draggingMs,
-      primaryLabel: widget.primaryLabel,
-      secondaryLabel: widget.secondaryLabel,
-      appleRed: widget.appleRed,
-      onTogglePlayPause: widget.onTogglePlayPause,
-      onDragChanged: (value) => setState(() => _draggingMs = value),
-      onDragEnd: (value) {
-        setState(() => _draggingMs = null);
-        unawaited(
-          notifier.seek(widget.url, Duration(milliseconds: value.round())),
-        );
-      },
-    );
-  }
-}
-
-class _AppleAudioBodyView extends StatelessWidget {
-  const _AppleAudioBodyView({
-    required this.isExternal,
-    required this.status,
-    required this.errorMessage,
-    required this.isLoading,
-    required this.isPlaying,
-    required this.isError,
-    required this.buttonTooltip,
-    required this.position,
-    required this.duration,
-    required this.draggingMs,
-    required this.primaryLabel,
-    required this.secondaryLabel,
-    required this.appleRed,
-    required this.onTogglePlayPause,
-    required this.onDragChanged,
-    required this.onDragEnd,
   });
 
   final bool isExternal;
   final InlineAudioPlaybackStatus status;
-  final String? errorMessage;
-  final bool isLoading;
-  final bool isPlaying;
-  final bool isError;
-  final String buttonTooltip;
-  final Duration position;
-  final Duration duration;
-  final double? draggingMs;
-  final Color primaryLabel;
+  final _AudioTimelineSnapshot timeline;
   final Color secondaryLabel;
-  final Color appleRed;
-  final VoidCallback? onTogglePlayPause;
-  final ValueChanged<double>? onDragChanged;
-  final ValueChanged<double>? onDragEnd;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final durationMs = duration.inMilliseconds;
-    final canSeek =
-        onDragChanged != null &&
-        onDragEnd != null &&
-        durationMs > 0 &&
-        (status == InlineAudioPlaybackStatus.playing ||
-            status == InlineAudioPlaybackStatus.paused ||
-            status == InlineAudioPlaybackStatus.completed);
-    final maxMs = durationMs > 0 ? durationMs.toDouble() : 1.0;
-    final effectiveMs = (draggingMs ?? position.inMilliseconds.toDouble())
-        .clamp(0.0, maxMs);
-    final displayPosition = Duration(milliseconds: effectiveMs.round());
-
-    final leftTime = canSeek ? formatAudioDuration(displayPosition) : '00:00';
+    final leftTime = timeline.canSeek
+        ? formatAudioDuration(timeline.displayPosition)
+        : '00:00';
     final rightLabel = switch (status) {
       InlineAudioPlaybackStatus.loading => '加载中…',
-      _ when durationMs > 0 => formatAudioDuration(duration),
+      _ when timeline.duration > Duration.zero => formatAudioDuration(
+        timeline.duration,
+      ),
       _ => isExternal ? '站外' : '站内',
     };
-
     final timeStyle = TextStyle(
       fontSize: 11,
       fontWeight: FontWeight.w500,
@@ -862,95 +766,33 @@ class _AppleAudioBodyView extends StatelessWidget {
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
-    final Widget primaryIcon;
-    if (isLoading) {
-      primaryIcon = AppActivityIndicator(radius: 8.5, color: primaryLabel);
-    } else if (isPlaying) {
-      primaryIcon = Icon(
-        CupertinoIcons.pause_fill,
-        size: 18,
-        color: primaryLabel,
-      );
-    } else if (isError) {
-      primaryIcon = Icon(
-        CupertinoIcons.arrow_clockwise,
-        size: 17,
-        color: appleRed,
-      );
-    } else {
-      primaryIcon = Padding(
-        padding: const EdgeInsets.only(left: 1.5),
-        child: Icon(CupertinoIcons.play_fill, size: 18, color: primaryLabel),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(right: 4),
-      child: Row(
-        key: const Key('nga_audio_apple_control_row'),
-        children: [
-          _AppleTransportButton(
-            tooltip: buttonTooltip,
-            size: 28,
-            onPressed: onTogglePlayPause,
-            child: primaryIcon,
+    return Row(
+      children: [
+        Text(leftTime, style: timeStyle),
+        const SizedBox(width: 8),
+        Expanded(
+          child: AppleCapsuleProgressSlider(
+            key: const Key('nga_audio_apple_progress_slider'),
+            progress: timeline.progress,
+            enabled: timeline.canSeek,
+            activeColor: isDark
+                ? Colors.white.withValues(alpha: 0.78)
+                : const Color(0xFF1C1C1E).withValues(alpha: 0.56),
+            draggingActiveColor: isDark
+                ? Colors.white
+                : const Color(0xFF1C1C1E).withValues(alpha: 0.88),
+            trackColor: isDark
+                ? Colors.white.withValues(alpha: 0.16)
+                : Colors.black.withValues(alpha: 0.10),
+            onTapSeek: timeline.onTapSeek,
+            onDragStart: timeline.onDragStart,
+            onDragUpdate: timeline.onDragUpdate,
+            onDragEnd: timeline.onDragEnd,
           ),
-          const SizedBox(width: 6),
-          if (isError)
-            Expanded(
-              child: Text(
-                errorMessage ?? '无法播放，可尝试外部打开',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  letterSpacing: -0.1,
-                  color: appleRed,
-                ),
-              ),
-            )
-          else ...[
-            Text(leftTime, style: timeStyle),
-            const SizedBox(width: 8),
-            Expanded(
-              child: AppleCapsuleProgressSlider(
-                key: const Key('nga_audio_apple_progress_slider'),
-                progress: durationMs > 0
-                    ? (effectiveMs / maxMs).clamp(0.0, 1.0)
-                    : 0.0,
-                enabled: canSeek,
-                activeColor: isDark
-                    ? Colors.white.withValues(alpha: 0.78)
-                    : const Color(0xFF1C1C1E).withValues(alpha: 0.56),
-                draggingActiveColor: isDark
-                    ? Colors.white
-                    : const Color(0xFF1C1C1E).withValues(alpha: 0.88),
-                trackColor: isDark
-                    ? Colors.white.withValues(alpha: 0.16)
-                    : Colors.black.withValues(alpha: 0.10),
-                onTapSeek: canSeek
-                    ? (ratio) {
-                        final ms = ratio * maxMs;
-                        onDragChanged?.call(ms);
-                        onDragEnd?.call(ms);
-                      }
-                    : null,
-                onDragStart: canSeek
-                    ? (ratio) => onDragChanged?.call(ratio * maxMs)
-                    : null,
-                onDragUpdate: canSeek
-                    ? (ratio) => onDragChanged?.call(ratio * maxMs)
-                    : null,
-                onDragEnd: canSeek
-                    ? (ratio) => onDragEnd?.call(ratio * maxMs)
-                    : null,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(rightLabel, style: timeStyle),
-          ],
-        ],
-      ),
+        ),
+        const SizedBox(width: 8),
+        Text(rightLabel, style: timeStyle),
+      ],
     );
   }
 }
@@ -960,13 +802,11 @@ class _AppleTransportButton extends StatefulWidget {
     required this.tooltip,
     required this.onPressed,
     required this.child,
-    this.size = 28,
   });
 
   final String tooltip;
   final VoidCallback? onPressed;
   final Widget child;
-  final double size;
 
   @override
   State<_AppleTransportButton> createState() => _AppleTransportButtonState();
@@ -991,7 +831,7 @@ class _AppleTransportButtonState extends State<_AppleTransportButton> {
           onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
           onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
           child: SizedBox.square(
-            dimension: widget.size,
+            dimension: 28,
             child: Center(
               child: AnimatedScale(
                 scale: _pressed ? 0.84 : 1.0,
@@ -1013,22 +853,21 @@ class _AppleTransportButtonState extends State<_AppleTransportButton> {
 
 class _MaterialPlayPauseButton extends StatelessWidget {
   const _MaterialPlayPauseButton({
-    required this.isLoading,
-    required this.isPlaying,
-    required this.isError,
+    required this.status,
     required this.tooltip,
     required this.onPressed,
   });
 
-  final bool isLoading;
-  final bool isPlaying;
-  final bool isError;
+  final InlineAudioPlaybackStatus status;
   final String tooltip;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isError = status == InlineAudioPlaybackStatus.error;
+    final isLoading = status == InlineAudioPlaybackStatus.loading;
+    final isPlaying = status == InlineAudioPlaybackStatus.playing;
     final background = isError ? colorScheme.error : colorScheme.primary;
     final foreground = isError ? colorScheme.onError : colorScheme.onPrimary;
 

@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:chewie/chewie.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:video_player/video_player.dart';
 
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
+import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 
 /// Material 3 Expressive 风格视频控制栏：
 /// - 上下柔和渐变遮罩，中段画面通透；
@@ -21,167 +20,20 @@ class MaterialExpressiveVideoControls extends StatefulWidget {
 }
 
 class _MaterialExpressiveVideoControlsState
-    extends State<MaterialExpressiveVideoControls> {
-  ChewieController? _chewieController;
-  VideoPlayerController? _controller;
-  VideoPlayerValue _latestValue = const VideoPlayerValue.uninitialized();
-
-  bool _hideControls = false;
-  bool _dragging = false;
-  double? _dragFraction;
-  bool _wasPlayingBeforeDrag = false;
-  double _lastNonZeroVolume = 1.0;
-  Timer? _hideTimer;
-
-  ChewieController get _chewie => _chewieController!;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final nextChewie = ChewieController.of(context);
-    if (!identical(nextChewie, _chewieController)) {
-      _detachController();
-      _chewieController = nextChewie;
-      _attachController(nextChewie);
-    }
-  }
-
-  @override
-  void dispose() {
-    _hideTimer?.cancel();
-    _detachController();
-    super.dispose();
-  }
-
-  void _attachController(ChewieController chewie) {
-    final video = chewie.videoPlayerController;
-    _controller = video;
-    _latestValue = video.value;
-    if (_latestValue.volume > 0) {
-      _lastNonZeroVolume = _latestValue.volume;
-    }
-    video.addListener(_onVideoUpdate);
-    _hideControls = !chewie.showControlsOnInitialize;
-    if (!_hideControls && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
-  void _detachController() {
-    _controller?.removeListener(_onVideoUpdate);
-    _controller = null;
-  }
-
-  void _onVideoUpdate() {
-    if (!mounted) return;
-    final video = _controller;
-    if (video == null) return;
-    final next = video.value;
-    if (next.volume > 0) {
-      _lastNonZeroVolume = next.volume;
-    }
-    final wasPlaying = _latestValue.isPlaying;
-    setState(() {
-      _latestValue = next;
-      if (!next.isPlaying && !_dragging) {
-        _hideControls = false;
-      }
-    });
-    if (!next.isPlaying) {
-      _hideTimer?.cancel();
-    } else if (!wasPlaying && !_hideControls && !_dragging) {
-      _restartHideTimer();
-    }
-  }
-
-  void _restartHideTimer() {
-    _hideTimer?.cancel();
-    _hideTimer = Timer(_chewie.hideControlsTimer, () {
-      if (!mounted || _dragging) return;
-      if (!_latestValue.isPlaying) return;
-      setState(() => _hideControls = true);
-    });
-  }
-
-  void _toggleControlsVisibility() {
-    if (_hideControls) {
-      setState(() => _hideControls = false);
-      if (_latestValue.isPlaying) {
-        _restartHideTimer();
-      }
-    } else if (_latestValue.isPlaying) {
-      _hideTimer?.cancel();
-      setState(() => _hideControls = true);
-    }
-  }
-
-  bool get _isCompleted {
-    final duration = _latestValue.duration;
-    if (duration <= Duration.zero) return false;
-    return _latestValue.position >=
-        duration - const Duration(milliseconds: 120);
-  }
-
-  Future<void> _togglePlayPause() async {
-    final video = _controller;
-    if (video == null) return;
-    _hideTimer?.cancel();
-    if (_latestValue.isPlaying) {
-      await video.pause();
-      if (mounted) {
-        setState(() => _hideControls = false);
-      }
-    } else {
-      if (_isCompleted) {
-        await video.seekTo(Duration.zero);
-      }
-      await video.play();
-      if (mounted) {
-        setState(() => _hideControls = false);
-        _restartHideTimer();
-      }
-    }
-  }
-
-  Future<void> _seekBy(Duration delta) async {
-    final video = _controller;
-    if (video == null || _latestValue.duration <= Duration.zero) return;
-    final targetMs = (_latestValue.position + delta).inMilliseconds.clamp(
-      0,
-      _latestValue.duration.inMilliseconds,
-    );
-    await video.seekTo(Duration(milliseconds: targetMs));
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
-  Future<void> _toggleMute() async {
-    final video = _controller;
-    if (video == null) return;
-    if (_latestValue.volume > 0) {
-      _lastNonZeroVolume = _latestValue.volume;
-      await video.setVolume(0.0);
-    } else {
-      await video.setVolume(_lastNonZeroVolume > 0 ? _lastNonZeroVolume : 1.0);
-    }
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
+    extends State<MaterialExpressiveVideoControls>
+    with VideoControlsStateMixin<MaterialExpressiveVideoControls> {
   Future<void> _openSpeedSheet() async {
-    final video = _controller;
+    final video = videoController;
     if (video == null) return;
-    _hideTimer?.cancel();
-    final speeds = _chewie.playbackSpeeds;
-    final current = _latestValue.playbackSpeed;
+    cancelHideTimer();
+    final speeds = chewie.playbackSpeeds;
+    final current = latestValue.playbackSpeed;
     final titleText =
-        _chewie.optionsTranslation?.playbackSpeedButtonText ?? '倍速播放';
+        chewie.optionsTranslation?.playbackSpeedButtonText ?? '倍速播放';
 
     final selected = await showModalBottomSheet<double>(
       context: context,
-      useRootNavigator: _chewie.useRootNavigator,
+      useRootNavigator: chewie.useRootNavigator,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -210,7 +62,7 @@ class _MaterialExpressiveVideoControlsState
                   children: [
                     for (final speed in speeds)
                       ChoiceChip(
-                        label: Text(_formatSpeed(speed)),
+                        label: Text(formatPlaybackSpeed(speed)),
                         selected: (speed - current).abs() < 0.01,
                         selectedColor: colorScheme.primaryContainer,
                         labelStyle: TextStyle(
@@ -235,19 +87,17 @@ class _MaterialExpressiveVideoControlsState
     if (selected != null && mounted) {
       await video.setPlaybackSpeed(selected);
     }
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
+    restartHideTimerIfPlaying();
   }
 
   Future<void> _openOptionsSheet() async {
-    final extra = _chewie.additionalOptions?.call(context) ?? const [];
+    final extra = chewie.additionalOptions?.call(context) ?? const [];
     if (extra.isEmpty) return;
-    _hideTimer?.cancel();
+    cancelHideTimer();
 
     await showModalBottomSheet<void>(
       context: context,
-      useRootNavigator: _chewie.useRootNavigator,
+      useRootNavigator: chewie.useRootNavigator,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -280,133 +130,31 @@ class _MaterialExpressiveVideoControlsState
       },
     );
 
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
-  void _onSeekDragStart(double fraction) {
-    final video = _controller;
-    if (video == null || _latestValue.duration <= Duration.zero) return;
-    _hideTimer?.cancel();
-    _wasPlayingBeforeDrag = _latestValue.isPlaying;
-    if (_wasPlayingBeforeDrag) {
-      unawaited(video.pause());
-    }
-    setState(() {
-      _dragging = true;
-      _dragFraction = fraction.clamp(0.0, 1.0);
-    });
-  }
-
-  void _onSeekDragUpdate(double fraction) {
-    if (!_dragging) return;
-    setState(() {
-      _dragFraction = fraction.clamp(0.0, 1.0);
-    });
-  }
-
-  Future<void> _onSeekDragEnd() async {
-    final video = _controller;
-    final fraction = _dragFraction;
-    final shouldResume = _wasPlayingBeforeDrag;
-    setState(() {
-      _dragging = false;
-      _dragFraction = null;
-      _wasPlayingBeforeDrag = false;
-    });
-    if (video == null ||
-        fraction == null ||
-        _latestValue.duration <= Duration.zero) {
-      return;
-    }
-    final targetMs = (_latestValue.duration.inMilliseconds * fraction).round();
-    await video.seekTo(Duration(milliseconds: targetMs));
-    if (shouldResume && mounted) {
-      await video.play();
-      if (mounted) _restartHideTimer();
-    }
-  }
-
-  Future<void> _onSeekTap(double fraction) async {
-    final video = _controller;
-    if (video == null || _latestValue.duration <= Duration.zero) return;
-    final clamped = fraction.clamp(0.0, 1.0);
-    final targetMs = (_latestValue.duration.inMilliseconds * clamped).round();
-    await video.seekTo(Duration(milliseconds: targetMs));
-    if (mounted && _latestValue.isPlaying) {
-      _restartHideTimer();
-    }
-  }
-
-  static String _formatSpeed(double speed) {
-    if (speed == speed.roundToDouble()) return '${speed.toInt()}x';
-    return '${speed}x';
-  }
-
-  static String _formatDuration(Duration duration) {
-    final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
-    final hours = totalSeconds ~/ 3600;
-    final minutes = (totalSeconds % 3600) ~/ 60;
-    final seconds = totalSeconds % 60;
-    final mm = minutes.toString().padLeft(2, '0');
-    final ss = seconds.toString().padLeft(2, '0');
-    if (hours > 0) return '$hours:$mm:$ss';
-    return '$mm:$ss';
+    restartHideTimerIfPlaying();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_latestValue.hasError) {
-      return _chewie.errorBuilder?.call(
-            context,
-            _latestValue.errorDescription ?? '视频播放失败',
-          ) ??
-          const Center(
-            child: Icon(
-              Icons.error_outline_rounded,
-              color: Colors.white,
-              size: 36,
-            ),
-          );
+    if (latestValue.hasError) {
+      return buildControlsErrorFallback(
+        context,
+        fallbackIcon: Icons.error_outline_rounded,
+      );
     }
 
     final colorScheme = Theme.of(context).colorScheme;
-    final isFullScreen = _chewie.isFullScreen;
-    final extraOptions = _chewie.additionalOptions?.call(context) ?? const [];
-    final duration = _latestValue.duration;
-    final displayedPosition = _dragFraction != null && duration > Duration.zero
-        ? Duration(
-            milliseconds: (duration.inMilliseconds * _dragFraction!).round(),
-          )
-        : _latestValue.position;
-    final progressFraction = duration > Duration.zero
-        ? (_dragFraction ??
-              (displayedPosition.inMilliseconds / duration.inMilliseconds)
-                  .clamp(0.0, 1.0))
-        : 0.0;
-    var bufferedFraction = 0.0;
-    if (duration > Duration.zero && _latestValue.buffered.isNotEmpty) {
-      final endMs = _latestValue.buffered.last.end.inMilliseconds;
-      bufferedFraction = (endMs / duration.inMilliseconds).clamp(0.0, 1.0);
-    }
+    final isFullScreen = chewie.isFullScreen;
+    final duration = latestValue.duration;
 
     return MouseRegion(
-      onHover: (_) {
-        if (_hideControls) {
-          setState(() => _hideControls = false);
-        }
-        if (_latestValue.isPlaying) {
-          _restartHideTimer();
-        }
-      },
+      onHover: (_) => onControlsHover(),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _toggleControlsVisibility,
+        onTap: toggleControlsVisibility,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (_latestValue.isBuffering && !_dragging)
+            if (latestValue.isBuffering && !dragging)
               Center(
                 child: SizedBox.square(
                   dimension: 34,
@@ -417,11 +165,11 @@ class _MaterialExpressiveVideoControlsState
                 ),
               ),
             AnimatedOpacity(
-              opacity: _hideControls ? 0.0 : 1.0,
+              opacity: hideControls ? 0.0 : 1.0,
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               child: IgnorePointer(
-                ignoring: _hideControls,
+                ignoring: hideControls,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -469,7 +217,7 @@ class _MaterialExpressiveVideoControlsState
                       right: 10,
                       child: _buildTopFloatingCluster(
                         colorScheme: colorScheme,
-                        hasMoreOptions: extraOptions.isNotEmpty,
+                        showMore: hasMoreOptions,
                       ),
                     ),
                     // 底部进度条 + 时间/全屏栏
@@ -497,10 +245,10 @@ class _MaterialExpressiveVideoControlsState
   }
 
   Widget _buildCenterExpressiveActions(ColorScheme colorScheme) {
-    final isPlaying = _latestValue.isPlaying;
+    final isPlaying = latestValue.isPlaying;
     final playIcon = isPlaying
         ? Icons.pause_rounded
-        : (_isCompleted ? Icons.replay_rounded : Icons.play_arrow_rounded);
+        : (isCompleted ? Icons.replay_rounded : Icons.play_arrow_rounded);
 
     return Row(
       key: const Key('m3_video_controls_center_actions'),
@@ -509,13 +257,13 @@ class _MaterialExpressiveVideoControlsState
         _ExpressiveSecondaryCircleButton(
           tooltip: '快退 10 秒',
           icon: Icons.replay_10_rounded,
-          onTap: () => unawaited(_seekBy(const Duration(seconds: -10))),
+          onTap: () => unawaited(seekBy(const Duration(seconds: -10))),
         ),
         const SizedBox(width: 18),
         MaterialExpressiveMorphButton(
           key: const Key('m3_video_play_pause_button'),
           surfaceKey: const Key('m3_video_play_pause_button_surface'),
-          tooltip: isPlaying ? '暂停' : (_isCompleted ? '重播' : '播放'),
+          tooltip: isPlaying ? '暂停' : (isCompleted ? '重播' : '播放'),
           size: 56,
           borderRadius: isPlaying ? 16 : 28,
           backgroundColor: colorScheme.primaryContainer.withValues(alpha: 0.94),
@@ -527,7 +275,7 @@ class _MaterialExpressiveVideoControlsState
               offset: const Offset(0, 3),
             ),
           ],
-          onTap: () => unawaited(_togglePlayPause()),
+          onTap: () => unawaited(togglePlayPause()),
           child: Icon(
             playIcon,
             color: colorScheme.onPrimaryContainer,
@@ -538,7 +286,7 @@ class _MaterialExpressiveVideoControlsState
         _ExpressiveSecondaryCircleButton(
           tooltip: '快进 10 秒',
           icon: Icons.forward_10_rounded,
-          onTap: () => unawaited(_seekBy(const Duration(seconds: 10))),
+          onTap: () => unawaited(seekBy(const Duration(seconds: 10))),
         ),
       ],
     );
@@ -546,9 +294,9 @@ class _MaterialExpressiveVideoControlsState
 
   Widget _buildTopFloatingCluster({
     required ColorScheme colorScheme,
-    required bool hasMoreOptions,
+    required bool showMore,
   }) {
-    final isMuted = _latestValue.volume <= 0;
+    final isMuted = latestValue.volume <= 0;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0x88141418),
@@ -559,7 +307,7 @@ class _MaterialExpressiveVideoControlsState
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_chewie.allowPlaybackSpeedChanging)
+            if (chewie.allowPlaybackSpeedChanging)
               Material(
                 type: MaterialType.transparency,
                 child: InkWell(
@@ -571,9 +319,9 @@ class _MaterialExpressiveVideoControlsState
                       vertical: 5,
                     ),
                     child: Text(
-                      _formatSpeed(_latestValue.playbackSpeed),
+                      formatPlaybackSpeed(latestValue.playbackSpeed),
                       style: TextStyle(
-                        color: (_latestValue.playbackSpeed - 1.0).abs() > 0.01
+                        color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
                             ? colorScheme.primaryContainer
                             : Colors.white,
                         fontSize: 12,
@@ -584,15 +332,15 @@ class _MaterialExpressiveVideoControlsState
                   ),
                 ),
               ),
-            if (_chewie.allowMuting)
+            if (chewie.allowMuting)
               _ExpressiveSmallIconButton(
                 tooltip: isMuted ? '取消静音' : '静音',
                 icon: isMuted
                     ? Icons.volume_off_rounded
                     : Icons.volume_up_rounded,
-                onTap: () => unawaited(_toggleMute()),
+                onTap: () => unawaited(toggleMute()),
               ),
-            if (hasMoreOptions)
+            if (showMore)
               _ExpressiveSmallIconButton(
                 tooltip: '更多操作',
                 icon: Icons.more_vert_rounded,
@@ -623,14 +371,12 @@ class _MaterialExpressiveVideoControlsState
           inactiveColor: Colors.white.withValues(alpha: 0.24),
           bufferedColor: Colors.white.withValues(alpha: 0.44),
           thumbColor: colorScheme.primary,
-          stopIndicatorColor: colorScheme.primary.withValues(alpha: 0.72),
-          dragging: _dragging,
-          enabled:
-              _chewie.draggableProgressBar && totalDuration > Duration.zero,
-          onTapSeek: (f) => unawaited(_onSeekTap(f)),
-          onDragStart: _onSeekDragStart,
-          onDragUpdate: _onSeekDragUpdate,
-          onDragEnd: (_) => unawaited(_onSeekDragEnd()),
+          dragging: dragging,
+          enabled: chewie.draggableProgressBar && totalDuration > Duration.zero,
+          onTapSeek: (f) => unawaited(onSeekTap(f)),
+          onDragStart: onSeekDragStart,
+          onDragUpdate: onSeekDragUpdate,
+          onDragEnd: (f) => unawaited(onSeekDragEnd(f)),
         ),
         Row(
           key: const Key('m3_video_controls_meta_row'),
@@ -645,14 +391,14 @@ class _MaterialExpressiveVideoControlsState
                 TextSpan(
                   children: [
                     TextSpan(
-                      text: _formatDuration(displayedPosition),
+                      text: formatMediaDuration(displayedPosition),
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     TextSpan(
-                      text: ' / ${_formatDuration(totalDuration)}',
+                      text: ' / ${formatMediaDuration(totalDuration)}',
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.72),
                         fontWeight: FontWeight.w500,
@@ -667,7 +413,7 @@ class _MaterialExpressiveVideoControlsState
               ),
             ),
             const Spacer(),
-            if (_chewie.allowFullScreen)
+            if (chewie.allowFullScreen)
               _ExpressiveSmallIconButton(
                 tooltip: isFullScreen ? '退出全屏' : '全屏播放',
                 icon: isFullScreen
@@ -675,10 +421,8 @@ class _MaterialExpressiveVideoControlsState
                     : Icons.fullscreen_rounded,
                 iconSize: 22,
                 onTap: () {
-                  _chewie.toggleFullScreen();
-                  if (mounted && _latestValue.isPlaying) {
-                    _restartHideTimer();
-                  }
+                  chewie.toggleFullScreen();
+                  restartHideTimerIfPlaying();
                 },
               ),
           ],

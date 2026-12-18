@@ -2,6 +2,8 @@ import 'package:path/path.dart' as p;
 
 import 'package:flutter_nga/utils/picture_utils.dart';
 
+export 'package:flutter_nga/utils/picture_utils.dart' show ngaVideoExtensions;
+
 /// NGA 附件类型分类（用于发帖上传、插入标签与楼层附件渲染）。
 enum NgaAttachmentKind { image, audio, file }
 
@@ -34,9 +36,6 @@ enum NgaVideoPlayMode {
   }
 }
 
-/// 常见视频直链扩展名集合。
-const Set<String> ngaVideoExtensions = {'mp4', 'webm', 'mov', 'm4v', 'ogg'};
-
 /// 判断 [url] 是否为可直接交给原生视频播放器播放的视频直链。
 bool isDirectVideoUrl(String? url) {
   if (url == null || url.trim().isEmpty) return false;
@@ -53,6 +52,7 @@ bool isDirectVideoUrl(String? url) {
 NgaVideoPlayMode resolveNgaVideoPlayMode(
   String url, {
   required bool isExternal,
+  NgaAttachmentMeta? meta,
 }) {
   if (isExternal) return NgaVideoPlayMode.standardPlayer;
   final cleaned = stripNgaVideoThumbSuffix(url)
@@ -67,13 +67,11 @@ NgaVideoPlayMode resolveNgaVideoPlayMode(
   if (lower.endsWith('.mp.mp4')) {
     return NgaVideoPlayMode.autoplayOnce;
   }
-  final meta = parseNgaAttachmentMeta(cleaned);
-  if (meta != null) {
-    if (meta.ext == 'gif.mp4') return NgaVideoPlayMode.autoplayLoop;
-    if (meta.ext == 'mp.mp4') return NgaVideoPlayMode.autoplayOnce;
-    if (meta.sizeKb > 0 && meta.sizeKb < 1024) {
-      return NgaVideoPlayMode.autoplayOnce;
-    }
+  final resolvedMeta = meta ?? parseNgaAttachmentMeta(cleaned);
+  if (resolvedMeta != null &&
+      resolvedMeta.sizeKb > 0 &&
+      resolvedMeta.sizeKb < 1024) {
+    return NgaVideoPlayMode.autoplayOnce;
   }
   return NgaVideoPlayMode.standardPlayer;
 }

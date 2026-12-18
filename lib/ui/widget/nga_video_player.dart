@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
-import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
@@ -16,9 +15,8 @@ import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
-import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/picture_utils.dart';
 
 const double _defaultVideoAspectRatio = 16 / 9;
@@ -64,19 +62,10 @@ String extractVideoDisplayTitle(String url, {required bool isExternal}) {
   return isExternal ? '站外视频' : '视频';
 }
 
-bool _hasProviderScope(BuildContext context) {
-  try {
-    ProviderScope.containerOf(context, listen: false);
-    return true;
-  } on StateError {
-    return false;
-  }
-}
-
 /// 帖子楼层内联视频播放组件，对齐 NGA 网页端两类显示形态：
-/// 1. **无控制条、滚入视口自动播**（[NgaVideoPlayMode.autoplayLoop] /
-///    [NgaVideoPlayMode.autoplayOnce]）：静音加载、滚入视口自动播放、滚出自动暂停；
-///    点击画面临时呼出 Chewie 控制条，暂停或播完 2 秒后自动隐藏。
+/// 1. **无控制条、滚入视口自动播**：
+///    - [NgaVideoPlayMode.autoplayLoop]（`*.gif.mp4`）：静音循环播放，点击画面呼出轻量暂停/继续按钮（2.5 秒无操作自动收起）；
+///    - [NgaVideoPlayMode.autoplayOnce]（`*.mp.mp4` 或 `<1MB` 短视频）：静音自动播放一次，点击后升级为常驻 Chewie 控制栏。
 /// 2. **标准带控制条播放器**（[NgaVideoPlayMode.standardPlayer]）：先以封面占位，
 ///    点击后初始化 `video_player` + `Chewie` 标准播放器（支持进度条、音量、倍速、全屏）。
 ///
@@ -117,6 +106,8 @@ class NgaVideoPlayer extends StatefulWidget {
 
 enum _VideoLoadState { idle, initializing, ready, error }
 
+enum _ChromelessOverlayMode { none, loopPause, loopPlay, replay }
+
 class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     with WidgetsBindingObserver {
   static int _instanceCounter = 0;
@@ -131,6 +122,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   _VideoLoadState _loadState = _VideoLoadState.idle;
   String? _errorMessage;
 
+  ScrollableState? _scrollableState;
   ScrollPosition? _scrollPosition;
   bool _inViewport = false;
   bool _visibilityScheduled = false;
@@ -139,12 +131,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   bool _pausedByUser = false;
   bool _showLoopPauseButton = false;
   bool _showChewieControls = false;
-  bool _disposed = false;
+  bool _wasAudiblePlaying = false;
   int _initEpoch = 0;
   Timer? _loopPauseHideTimer;
   bool? _lastIsAppleStyle;
-  int? _lastPrimaryColorValue;
 
+  final ValueNotifier<_ChromelessOverlayMode> _overlayMode = ValueNotifier(
+    _ChromelessOverlayMode.none,
+  );
+
+  InlineVideoPlaybackNotifier? _coordinator;
   ProviderSubscription<InlineVideoPlaybackState>? _coordinatorSub;
 
   bool get _isPlatformSupported =>
@@ -186,6 +182,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
     if (urlChanged || modeChanged || platformChanged) {
       _resetPlaybackState();
+      _attachScrollPosition();
       _scheduleVisibilityCheck();
     }
   }
@@ -201,15 +198,19 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   @override
   void dispose() {
-    _disposed = true;
     _initEpoch++;
     _loopPauseHideTimer?.cancel();
-    _scrollPosition?.removeListener(_onScrollChanged);
-    _scrollPosition = null;
+    _detachScrollPosition();
     _coordinatorSub?.close();
     _coordinatorSub = null;
+    if (_wasAudiblePlaying) {
+      _wasAudiblePlaying = false;
+      _coordinator?.releaseAudibleVideo(_token);
+    }
+    _coordinator = null;
     WidgetsBinding.instance.removeObserver(this);
     _disposeControllers();
+    _overlayMode.dispose();
     super.dispose();
   }
 
@@ -219,54 +220,66 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       trimmedUrl,
       isExternal: widget.isExternal,
     );
-    _resolvedPosterUrl = _normalizePosterUrl(widget.posterUrl, trimmedUrl);
+    final meta = widget.isExternal ? null : parseNgaAttachmentMeta(trimmedUrl);
+    final explicitPoster = widget.posterUrl?.trim();
+    _resolvedPosterUrl = explicitPoster != null && explicitPoster.isNotEmpty
+        ? explicitPoster
+        : (widget.isExternal
+              ? null
+              : resolveNgaVideoPosterUrl(trimmedUrl, meta: meta));
+
     if (widget.initialWidth != null &&
         widget.initialHeight != null &&
         widget.initialWidth! > 0 &&
         widget.initialHeight! > 0) {
       _aspectRatio = widget.initialWidth! / widget.initialHeight!;
+    } else if (meta?.width != null &&
+        meta?.height != null &&
+        meta!.width! > 0 &&
+        meta.height! > 0) {
+      _aspectRatio = meta.width! / meta.height!;
     } else {
-      final meta = widget.isExternal
-          ? null
-          : parseNgaAttachmentMeta(trimmedUrl);
-      if (meta?.width != null &&
-          meta?.height != null &&
-          meta!.width! > 0 &&
-          meta.height! > 0) {
-        _aspectRatio = meta.width! / meta.height!;
-      } else {
-        _aspectRatio = null;
-      }
+      _aspectRatio = null;
     }
   }
 
-  String? _normalizePosterUrl(String? explicitPoster, String videoUrl) {
-    final trimmed = explicitPoster?.trim();
-    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
-    if (widget.isExternal) return null;
-    return resolveNgaVideoPosterUrl(videoUrl);
+  void _detachScrollPosition() {
+    _scrollPosition?.removeListener(_onScrollChanged);
+    _scrollPosition = null;
+    _scrollableState = null;
   }
 
   void _attachScrollPosition() {
-    final nextPosition = Scrollable.maybeOf(context)?.position;
-    if (identical(nextPosition, _scrollPosition)) return;
+    if (!_isPlatformSupported || !_isAutoplayMode) {
+      _detachScrollPosition();
+      return;
+    }
+    final nextScrollable = Scrollable.maybeOf(context);
+    final nextPosition = nextScrollable?.position;
+    if (identical(nextPosition, _scrollPosition) &&
+        identical(nextScrollable, _scrollableState)) {
+      return;
+    }
     _scrollPosition?.removeListener(_onScrollChanged);
+    _scrollableState = nextScrollable;
     _scrollPosition = nextPosition;
     _scrollPosition?.addListener(_onScrollChanged);
   }
 
   void _attachCoordinator() {
-    if (!_hasProviderScope(context)) {
+    final container = maybeProviderContainerOf(context);
+    if (container == null) {
       _coordinatorSub?.close();
       _coordinatorSub = null;
+      _coordinator = null;
       return;
     }
+    _coordinator = container.read(inlineVideoPlaybackProvider.notifier);
     if (_coordinatorSub != null) return;
-    final container = ProviderScope.containerOf(context, listen: false);
     _coordinatorSub = container.listen<InlineVideoPlaybackState>(
       inlineVideoPlaybackProvider,
       (previous, next) {
-        if (_disposed) return;
+        if (!mounted) return;
         if (previous != null && next.pauseAllEpoch != previous.pauseAllEpoch) {
           _pauseSilently();
           return;
@@ -285,23 +298,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     );
   }
 
-  InlineVideoPlaybackNotifier? _readCoordinatorNotifier() {
-    if (!_hasProviderScope(context)) return null;
-    return ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(inlineVideoPlaybackProvider.notifier);
-  }
-
   void _syncChewieStyleIfNeeded() {
     final isApple = context.isAppleStyle;
-    final primaryValue = Theme.of(context).colorScheme.primary.toARGB32();
-    final changed =
-        _lastIsAppleStyle != null &&
-        (_lastIsAppleStyle != isApple ||
-            _lastPrimaryColorValue != primaryValue);
+    final changed = _lastIsAppleStyle != null && _lastIsAppleStyle != isApple;
     _lastIsAppleStyle = isApple;
-    _lastPrimaryColorValue = primaryValue;
 
     if (!changed) return;
     final existingChewie = _chewieController;
@@ -312,7 +312,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         existingChewie.isFullScreen) {
       return;
     }
-    // 设计风格或主题色切换时仅重建 ChewieController，复用同一 VideoPlayerController 不断播。
+    // 设计风格切换时仅重建 ChewieController，复用同一 VideoPlayerController 不断播。
     existingChewie.dispose();
     _chewieController = null;
     _ensureChewieController(video);
@@ -329,6 +329,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _pausedByUser = false;
     _showLoopPauseButton = false;
     _showChewieControls = false;
+    _overlayMode.value = _ChromelessOverlayMode.none;
   }
 
   void _disposeControllers() {
@@ -336,6 +337,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final video = _videoController;
     _chewieController = null;
     _videoController = null;
+    if (_wasAudiblePlaying) {
+      _wasAudiblePlaying = false;
+      _coordinator?.releaseAudibleVideo(_token);
+    }
     video?.removeListener(_onVideoValueChanged);
     chewie?.dispose();
     if (video != null) {
@@ -348,12 +353,12 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _scheduleVisibilityCheck() {
-    if (_disposed || !_isPlatformSupported || !_isAutoplayMode) return;
+    if (!mounted || !_isPlatformSupported || !_isAutoplayMode) return;
     if (_visibilityScheduled) return;
     _visibilityScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _visibilityScheduled = false;
-      if (_disposed || !mounted) return;
+      if (!mounted) return;
       _evaluateViewportVisibility();
     });
   }
@@ -373,8 +378,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final itemRect = topLeft & size;
 
     Rect viewportRect;
-    final scrollableRender = Scrollable.maybeOf(context)?.context
-        .findRenderObject();
+    final scrollableRender = _scrollableState?.mounted == true
+        ? _scrollableState!.context.findRenderObject()
+        : null;
     if (scrollableRender is RenderBox &&
         scrollableRender.attached &&
         scrollableRender.hasSize) {
@@ -399,7 +405,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _onEnterViewport() {
-    if (!_isAutoplayMode || _disposed) return;
+    if (!_isAutoplayMode || !mounted) return;
     if (_loadState == _VideoLoadState.idle) {
       if (widget.mode == NgaVideoPlayMode.autoplayLoop) {
         unawaited(_initializeAndPlay(muted: true, showControls: false));
@@ -416,8 +422,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         !_pausedByUser &&
         !controller.value.isPlaying) {
       _pausedByViewport = false;
-      final isEnded = _isAtEnd(controller.value);
-      if (widget.mode == NgaVideoPlayMode.autoplayLoop || !isEnded) {
+      if (widget.mode == NgaVideoPlayMode.autoplayLoop ||
+          !isVideoPositionAtEnd(controller.value)) {
         unawaited(controller.play());
       }
     }
@@ -433,12 +439,6 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
   }
 
-  bool _isAtEnd(VideoPlayerValue value) {
-    final duration = value.duration;
-    if (duration <= Duration.zero) return false;
-    return value.position >= duration - const Duration(milliseconds: 120);
-  }
-
   void _pauseSilently() {
     final controller = _videoController;
     if (controller != null &&
@@ -446,7 +446,52 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         controller.value.isPlaying) {
       unawaited(controller.pause());
     }
-    _readCoordinatorNotifier()?.releaseAudibleVideo(_token);
+    _wasAudiblePlaying = false;
+    _coordinator?.releaseAudibleVideo(_token);
+  }
+
+  void _playOrReplay(VideoPlayerController controller) {
+    if (isVideoPositionAtEnd(controller.value)) {
+      unawaited(
+        controller.seekTo(Duration.zero).then((_) {
+          if (mounted) {
+            unawaited(controller.play());
+          }
+        }),
+      );
+    } else {
+      unawaited(controller.play());
+    }
+  }
+
+  void _syncChromelessOverlayMode() {
+    final controller = _videoController;
+    final value = controller?.value;
+    final _ChromelessOverlayMode next;
+    if (value == null || !value.isInitialized || _showChewieControls) {
+      next = _ChromelessOverlayMode.none;
+    } else if (widget.mode.isLooping) {
+      if (value.isPlaying) {
+        next = _showLoopPauseButton
+            ? _ChromelessOverlayMode.loopPause
+            : _ChromelessOverlayMode.none;
+      } else {
+        next = _ChromelessOverlayMode.loopPlay;
+      }
+    } else if (!value.isPlaying && isVideoPositionAtEnd(value)) {
+      next = _ChromelessOverlayMode.replay;
+    } else {
+      next = _ChromelessOverlayMode.none;
+    }
+    if (_overlayMode.value != next) {
+      _overlayMode.value = next;
+    }
+  }
+
+  void _setShowLoopPauseButton(bool visible) {
+    if (_showLoopPauseButton == visible) return;
+    _showLoopPauseButton = visible;
+    _syncChromelessOverlayMode();
   }
 
   Future<void> _initializeAndPlay({
@@ -474,14 +519,15 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     });
 
     if (!muted || !widget.mode.isAutoplay) {
-      _readCoordinatorNotifier()?.activateAudibleVideo(_token);
+      _wasAudiblePlaying = true;
+      _coordinator?.activateAudibleVideo(_token);
     }
 
     VideoPlayerController? controller;
     try {
       controller = VideoPlayerController.networkUrl(uri);
       await controller.initialize();
-      if (_disposed || !mounted || epoch != _initEpoch) {
+      if (!mounted || epoch != _initEpoch) {
         await controller.dispose();
         return;
       }
@@ -489,7 +535,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       await controller.setLooping(widget.mode.isLooping);
       await controller.setVolume(muted ? 0.0 : 1.0);
 
-      if (_disposed || !mounted || epoch != _initEpoch) {
+      if (!mounted || epoch != _initEpoch) {
         await controller.dispose();
         return;
       }
@@ -509,6 +555,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       setState(() {
         _loadState = _VideoLoadState.ready;
       });
+      _syncChromelessOverlayMode();
 
       final shouldPlayNow =
           !widget.mode.isAutoplay || _inViewport || showControls;
@@ -521,7 +568,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       if (controller != null && !identical(controller, _videoController)) {
         unawaited(controller.dispose());
       }
-      if (_disposed || !mounted || epoch != _initEpoch) return;
+      if (!mounted || epoch != _initEpoch) return;
+      if (_wasAudiblePlaying) {
+        _wasAudiblePlaying = false;
+        _coordinator?.releaseAudibleVideo(_token);
+      }
       setState(() {
         _loadState = _VideoLoadState.error;
         _errorMessage = '视频加载失败，可重试或使用外部浏览器打开';
@@ -544,20 +595,6 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         controller.value.size.width > 0 && controller.value.size.height > 0
         ? controller.value.aspectRatio
         : (_aspectRatio ?? _defaultVideoAspectRatio);
-    final colorScheme = Theme.of(context).colorScheme;
-    final primary = colorScheme.primary;
-    final progressColors = ChewieProgressColors(
-      playedColor: primary,
-      handleColor: primary,
-      bufferedColor: Colors.white.withValues(alpha: 0.45),
-      backgroundColor: Colors.white.withValues(alpha: 0.24),
-    );
-    final cupertinoProgressColors = ChewieProgressColors(
-      playedColor: Colors.white,
-      handleColor: Colors.white,
-      bufferedColor: Colors.white.withValues(alpha: 0.45),
-      backgroundColor: Colors.white.withValues(alpha: 0.22),
-    );
 
     final chewie = ChewieController(
       videoPlayerController: controller,
@@ -567,8 +604,6 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       showControls: true,
       showControlsOnInitialize: true,
       customControls: _buildChewieControls(context),
-      materialProgressColors: progressColors,
-      cupertinoProgressColors: cupertinoProgressColors,
       allowFullScreen: true,
       allowMuting: true,
       allowPlaybackSpeedChanging: true,
@@ -604,12 +639,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _onVideoValueChanged() {
-    if (_disposed || !mounted) return;
+    if (!mounted) return;
     final controller = _videoController;
     if (controller == null) return;
     final value = controller.value;
 
     if (value.hasError && _loadState != _VideoLoadState.error) {
+      if (_wasAudiblePlaying) {
+        _wasAudiblePlaying = false;
+        _coordinator?.releaseAudibleVideo(_token);
+      }
       setState(() {
         _loadState = _VideoLoadState.error;
         _errorMessage = '视频播放出错，请重试或外部打开';
@@ -617,18 +656,26 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       return;
     }
 
-    if (value.isPlaying && (value.volume > 0 || !widget.mode.isAutoplay)) {
-      _readCoordinatorNotifier()?.activateAudibleVideo(_token);
+    final isAudiblePlaying =
+        value.isPlaying && (value.volume > 0 || !widget.mode.isAutoplay);
+    if (isAudiblePlaying && !_wasAudiblePlaying) {
+      _wasAudiblePlaying = true;
+      _coordinator?.activateAudibleVideo(_token);
+    } else if (!isAudiblePlaying && _wasAudiblePlaying) {
+      _wasAudiblePlaying = false;
+      _coordinator?.releaseAudibleVideo(_token);
+    }
+
+    if (!_showChewieControls) {
+      _syncChromelessOverlayMode();
     }
   }
 
   void _scheduleHideLoopPauseButton() {
     _loopPauseHideTimer?.cancel();
     _loopPauseHideTimer = Timer(_loopPauseButtonAutoHideDelay, () {
-      if (_disposed || !mounted) return;
-      setState(() {
-        _showLoopPauseButton = false;
-      });
+      if (!mounted) return;
+      _setShowLoopPauseButton(false);
     });
   }
 
@@ -642,27 +689,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (controller.value.isPlaying) {
       _pausedByUser = true;
       _pausedByViewport = false;
-      setState(() {
-        _showLoopPauseButton = false;
-      });
+      _setShowLoopPauseButton(false);
       unawaited(controller.pause());
     } else {
       _pausedByUser = false;
       _pausedByViewport = false;
-      setState(() {
-        _showLoopPauseButton = false;
-      });
-      if (_isAtEnd(controller.value)) {
-        unawaited(
-          controller.seekTo(Duration.zero).then((_) {
-            if (!_disposed && mounted) {
-              unawaited(controller.play());
-            }
-          }),
-        );
-      } else {
-        unawaited(controller.play());
-      }
+      _setShowLoopPauseButton(false);
+      _playOrReplay(controller);
     }
   }
 
@@ -680,9 +713,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       // 循环播放中点击画面：切换显示暂停按钮，2.5 秒无操作自动收起。
       if (_showLoopPauseButton) {
         _loopPauseHideTimer?.cancel();
-        setState(() => _showLoopPauseButton = false);
+        _setShowLoopPauseButton(false);
       } else {
-        setState(() => _showLoopPauseButton = true);
+        _setShowLoopPauseButton(true);
         _scheduleHideLoopPauseButton();
       }
       return;
@@ -696,19 +729,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     setState(() {
       _showChewieControls = true;
     });
+    _syncChromelessOverlayMode();
 
     if (!controller.value.isPlaying) {
-      if (_isAtEnd(controller.value)) {
-        unawaited(
-          controller.seekTo(Duration.zero).then((_) {
-            if (!_disposed && mounted) {
-              unawaited(controller.play());
-            }
-          }),
-        );
-      } else {
-        unawaited(controller.play());
-      }
+      _playOrReplay(controller);
     }
   }
 
@@ -716,53 +740,19 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     unawaited(_initializeAndPlay(muted: false, showControls: true));
   }
 
-  Future<void> _handleDownload() async {
-    try {
-      final downloader =
-          widget.onDownload ??
-          (String url, {String? fileName}) => Data().resourceRepository
-              .downloadAttachment(url, fileName: fileName);
-      final message = await downloader(widget.url.trim(), fileName: _title);
-      if (!mounted) return;
-      if (message != null && message.trim().isNotEmpty) {
-        AppToast.success(message);
-      }
-    } catch (err) {
-      if (!mounted) return;
-      AppToast.error(err);
-    }
-  }
+  Future<void> _handleDownload() => downloadAttachmentWithToast(
+    url: widget.url,
+    fileName: _title,
+    onDownload: widget.onDownload,
+    isMounted: () => mounted,
+  );
 
-  Future<void> _handleOpenExternal() async {
-    final uri = Uri.tryParse(widget.url.trim());
-    final scheme = uri?.scheme.toLowerCase();
-    if (uri == null || (scheme != 'http' && scheme != 'https')) {
-      AppToast.error('无法打开外部链接');
-      return;
-    }
-    try {
-      final opened = await (widget.onOpenExternal ?? openInExternalBrowser)(
-        uri,
-      );
-      if (!opened) {
-        AppToast.error('无法打开外部链接');
-      }
-    } catch (_) {
-      AppToast.error('无法打开外部链接');
-    }
-  }
+  Future<void> _handleOpenExternal() => openExternalAttachmentUrl(
+    url: widget.url,
+    onOpenExternal: widget.onOpenExternal,
+  );
 
-  @override
-  Widget build(BuildContext context) {
-    final trimmedUrl = widget.url.trim();
-    if (trimmedUrl.isEmpty) {
-      return Text(widget.isExternal ? '[站外视频]' : '[视频]');
-    }
-
-    if (!_isPlatformSupported) {
-      return _buildLinuxFallback(context);
-    }
-
+  Widget _buildSizedVideoBox(BuildContext context, {required Widget child}) {
     final radius = context.isAppleStyle ? 16.0 : 12.0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -779,13 +769,27 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               child: SizedBox(
                 width: boxSize.width,
                 height: boxSize.height,
-                child: _buildPlayerBody(context),
+                child: child,
               ),
             ),
           );
         },
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmedUrl = widget.url.trim();
+    if (trimmedUrl.isEmpty) {
+      return Text(widget.isExternal ? '[站外视频]' : '[视频]');
+    }
+
+    if (!_isPlatformSupported) {
+      return _buildLinuxFallback(context);
+    }
+
+    return _buildSizedVideoBox(context, child: _buildPlayerBody(context));
   }
 
   Widget _buildPlayerBody(BuildContext context) {
@@ -856,49 +860,33 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               child: VideoPlayer(controller),
             ),
           ),
-          ValueListenableBuilder<VideoPlayerValue>(
-            valueListenable: controller,
-            builder: (context, value, _) {
-              final isLoopPlayingPauseVisible =
-                  widget.mode.isLooping &&
-                  value.isInitialized &&
-                  value.isPlaying &&
-                  _showLoopPauseButton;
-              final showLoopPlayHint =
-                  widget.mode.isLooping &&
-                  value.isInitialized &&
-                  !value.isPlaying;
-              final showReplayHint =
-                  !widget.mode.isLooping &&
-                  value.isInitialized &&
-                  !value.isPlaying &&
-                  _isAtEnd(value);
-              if (!isLoopPlayingPauseVisible &&
-                  !showLoopPlayHint &&
-                  !showReplayHint) {
+          ValueListenableBuilder<_ChromelessOverlayMode>(
+            valueListenable: _overlayMode,
+            builder: (context, overlayMode, _) {
+              if (overlayMode == _ChromelessOverlayMode.none) {
                 return const SizedBox.shrink();
               }
 
               final colorScheme = Theme.of(context).colorScheme;
-              final isPauseAction = isLoopPlayingPauseVisible;
-              final IconData icon;
-              final String tooltip;
-              if (isPauseAction) {
-                icon = isApple
-                    ? CupertinoIcons.pause_fill
-                    : Icons.pause_rounded;
-                tooltip = '暂停循环播放';
-              } else if (showLoopPlayHint) {
-                icon = isApple
-                    ? CupertinoIcons.play_fill
-                    : Icons.play_arrow_rounded;
-                tooltip = '继续循环播放';
-              } else {
-                icon = isApple
-                    ? CupertinoIcons.arrow_counterclockwise
-                    : Icons.replay_rounded;
-                tooltip = '重播';
-              }
+              final isPauseAction =
+                  overlayMode == _ChromelessOverlayMode.loopPause;
+              final (IconData icon, String tooltip) = switch (overlayMode) {
+                _ChromelessOverlayMode.loopPause => (
+                  isApple ? CupertinoIcons.pause_fill : Icons.pause_rounded,
+                  '暂停循环播放',
+                ),
+                _ChromelessOverlayMode.loopPlay => (
+                  isApple ? CupertinoIcons.play_fill : Icons.play_arrow_rounded,
+                  '继续循环播放',
+                ),
+                _ChromelessOverlayMode.replay => (
+                  isApple
+                      ? CupertinoIcons.arrow_counterclockwise
+                      : Icons.replay_rounded,
+                  '重播',
+                ),
+                _ChromelessOverlayMode.none => (Icons.play_arrow_rounded, ''),
+              };
 
               final buttonKey = widget.mode.isLooping
                   ? const Key('nga_video_loop_toggle_button')
@@ -1079,34 +1067,25 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   Widget _buildPosterBackground(BuildContext context) {
+    final fallbackIcon = Center(
+      child: Icon(
+        AppIcons.video(context),
+        size: 40,
+        color: Colors.white.withValues(alpha: 0.25),
+      ),
+    );
     final poster = _resolvedPosterUrl;
-    if (poster == null || poster.isEmpty) {
-      return ColoredBox(
-        color: const Color(0xFF1E1E22),
-        child: Center(
-          child: Icon(
-            AppIcons.video(context),
-            size: 40,
-            color: Colors.white.withValues(alpha: 0.25),
-          ),
-        ),
-      );
-    }
     return ColoredBox(
       color: const Color(0xFF1E1E22),
-      child: CachedNetworkImage(
-        imageUrl: poster,
-        fit: BoxFit.contain,
-        fadeInDuration: const Duration(milliseconds: 120),
-        placeholder: (_, _) => const SizedBox.expand(),
-        errorWidget: (_, _, _) => Center(
-          child: Icon(
-            AppIcons.video(context),
-            size: 40,
-            color: Colors.white.withValues(alpha: 0.25),
-          ),
-        ),
-      ),
+      child: poster == null || poster.isEmpty
+          ? fallbackIcon
+          : CachedNetworkImage(
+              imageUrl: poster,
+              fit: BoxFit.contain,
+              fadeInDuration: const Duration(milliseconds: 120),
+              placeholder: (_, _) => const SizedBox.expand(),
+              errorWidget: (_, _, _) => fallbackIcon,
+            ),
     );
   }
 
@@ -1193,49 +1172,21 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   Widget _buildLinuxFallback(BuildContext context) {
-    final isApple = context.isAppleStyle;
     final hasPoster =
         _resolvedPosterUrl != null && _resolvedPosterUrl!.isNotEmpty;
     if (hasPoster) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final boxSize = resolveNgaVideoBoxSize(
-              maxWidth: constraints.maxWidth,
-              aspectRatio: _aspectRatio,
-            );
-            return Align(
-              alignment: Alignment.centerLeft,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(isApple ? 16 : 12),
-                child: SizedBox(
-                  width: boxSize.width,
-                  height: boxSize.height,
-                  child: _buildPosterPlaceholder(
-                    context,
-                    showPlayButton: true,
-                    onTap: () => unawaited(_handleOpenExternal()),
-                    bottomHint: '$_title · 点击使用外部播放器打开',
-                  ),
-                ),
-              ),
-            );
-          },
+      return _buildSizedVideoBox(
+        context,
+        child: _buildPosterPlaceholder(
+          context,
+          showPlayButton: true,
+          onTap: () => unawaited(_handleOpenExternal()),
+          bottomHint: '$_title · 点击使用外部播放器打开',
         ),
       );
     }
 
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-
-    if (isApple) {
-      final highContrast = MediaQuery.highContrastOf(context);
-      final primaryLabel = isDark ? Colors.white : const Color(0xFF1C1C1E);
-      final secondaryLabel = isDark
-          ? Colors.white.withValues(alpha: 0.56)
-          : const Color(0xFF3C3C43).withValues(alpha: 0.62);
+    if (context.isAppleStyle) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: ConstrainedBox(
@@ -1243,14 +1194,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           child: _AppleFallbackCard(
             key: const Key('nga_video_linux_fallback_card'),
             title: _title,
-            subtitle: '点击使用外部浏览器打开视频',
             url: widget.url.trim(),
-            isDark: isDark,
-            highContrast: highContrast,
-            primaryLabel: primaryLabel,
-            secondaryLabel: secondaryLabel,
-            accentColor: colorScheme.primary,
-            outlineColor: colorScheme.outline,
             onTap: () => unawaited(_handleOpenExternal()),
             onDownload: widget.onDownload,
             onOpenExternal: widget.onOpenExternal,
@@ -1259,6 +1203,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       );
     }
 
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: ConstrainedBox(
@@ -1339,28 +1285,14 @@ class _AppleFallbackCard extends StatefulWidget {
   const _AppleFallbackCard({
     super.key,
     required this.title,
-    required this.subtitle,
     required this.url,
-    required this.isDark,
-    required this.highContrast,
-    required this.primaryLabel,
-    required this.secondaryLabel,
-    required this.accentColor,
-    required this.outlineColor,
     required this.onTap,
     required this.onDownload,
     required this.onOpenExternal,
   });
 
   final String title;
-  final String subtitle;
   final String url;
-  final bool isDark;
-  final bool highContrast;
-  final Color primaryLabel;
-  final Color secondaryLabel;
-  final Color accentColor;
-  final Color outlineColor;
   final VoidCallback onTap;
   final AttachmentDownloadHandler? onDownload;
   final Future<bool> Function(Uri uri)? onOpenExternal;
@@ -1374,12 +1306,21 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
 
   @override
   Widget build(BuildContext context) {
-    final surfaceColor = widget.isDark
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final primaryLabel = isDark ? Colors.white : const Color(0xFF1C1C1E);
+    final secondaryLabel = isDark
+        ? Colors.white.withValues(alpha: 0.56)
+        : const Color(0xFF3C3C43).withValues(alpha: 0.62);
+    final accentColor = colorScheme.primary;
+    final surfaceColor = isDark
         ? (_pressed ? const Color(0xFF2E2E32) : const Color(0xFF242426))
         : (_pressed ? const Color(0xFFE5E5EA) : const Color(0xFFF2F2F7));
-    final borderColor = widget.highContrast
-        ? widget.outlineColor
-        : widget.isDark
+    final borderColor = highContrast
+        ? colorScheme.outline
+        : isDark
         ? Colors.white.withValues(alpha: 0.10)
         : Colors.black.withValues(alpha: 0.06);
 
@@ -1397,7 +1338,7 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: borderColor,
-            width: widget.highContrast ? 1.0 : 0.5,
+            width: highContrast ? 1.0 : 0.5,
           ),
         ),
         padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
@@ -1405,14 +1346,10 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
           children: [
             DecoratedBox(
               decoration: BoxDecoration(
-                color: widget.accentColor.withValues(
-                  alpha: widget.isDark ? 0.22 : 0.13,
-                ),
+                color: accentColor.withValues(alpha: isDark ? 0.22 : 0.13),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: widget.accentColor.withValues(
-                    alpha: widget.isDark ? 0.24 : 0.16,
-                  ),
+                  color: accentColor.withValues(alpha: isDark ? 0.24 : 0.16),
                   width: 0.5,
                 ),
               ),
@@ -1421,7 +1358,7 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
                 child: Icon(
                   CupertinoIcons.play_rectangle_fill,
                   size: 19,
-                  color: widget.accentColor,
+                  color: accentColor,
                 ),
               ),
             ),
@@ -1439,18 +1376,18 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
                       letterSpacing: -0.2,
-                      color: widget.primaryLabel,
+                      color: primaryLabel,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    widget.subtitle,
+                    '点击使用外部浏览器打开视频',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 11.5,
                       letterSpacing: -0.1,
-                      color: widget.secondaryLabel,
+                      color: secondaryLabel,
                     ),
                   ),
                 ],
@@ -1459,8 +1396,8 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
             const SizedBox(width: 6),
             DecoratedBox(
               decoration: BoxDecoration(
-                color: (widget.isDark ? Colors.white : Colors.black).withValues(
-                  alpha: widget.isDark ? 0.10 : 0.055,
+                color: (isDark ? Colors.white : Colors.black).withValues(
+                  alpha: isDark ? 0.10 : 0.055,
                 ),
                 shape: BoxShape.circle,
               ),
@@ -1469,7 +1406,7 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
                 fileName: widget.title,
                 onDownload: widget.onDownload,
                 onOpenExternal: widget.onOpenExternal,
-                iconColor: widget.secondaryLabel,
+                iconColor: secondaryLabel,
                 iconSize: 15,
                 buttonSize: 28,
               ),
