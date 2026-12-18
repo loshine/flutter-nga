@@ -432,4 +432,44 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets('Material 版块详情页 AppBar 放行 TabBarView 内层垂直滚动并忽略横向滑动', (
+    tester,
+  ) async {
+    await pumpForumPage(
+      tester,
+      subForums: const [],
+      style: AppDesignStyle.material,
+    );
+
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    final appBarElement = tester.element(find.byType(AppBar));
+    final nestedVertical = ScrollUpdateNotification(
+      metrics: FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 500,
+        pixels: 120,
+        viewportDimension: 400,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1,
+      ),
+      context: appBarElement,
+      depth: 1,
+    );
+    final horizontalSwipe = ScrollUpdateNotification(
+      metrics: FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 500,
+        pixels: 120,
+        viewportDimension: 400,
+        axisDirection: AxisDirection.right,
+        devicePixelRatio: 1,
+      ),
+      context: appBarElement,
+      depth: 0,
+    );
+
+    expect(appBar.notificationPredicate(nestedVertical), isTrue);
+    expect(appBar.notificationPredicate(horizontalSwipe), isFalse);
+  });
 }
