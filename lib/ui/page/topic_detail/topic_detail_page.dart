@@ -701,61 +701,93 @@ class _TopicDetailBody extends HookConsumerWidget {
       );
     }
 
-    final toolbarRow = ReadableWidth(
-      alignment: Alignment.center,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          IconButton(
-            tooltip: '上一页',
-            icon: Icon(AppIcons.chevronLeft(context)),
-            onPressed: hasPrevious
-                ? () => goToPage(tabController.index - 1)
-                : null,
-          ),
-          Tooltip(
-            message: '跳转页码',
-            child: TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: Size(48, isApple ? 44 : 48),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-              ),
-              onPressed: openPageSelector,
-              child: Text(
-                "$effectiveCurrentPage/$effectiveMaxPage",
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: '下一页',
-            icon: Icon(AppIcons.chevronRight(context)),
-            onPressed: hasNext ? () => goToPage(tabController.index + 1) : null,
-          ),
-          const Spacer(flex: 1),
-          _TopicFavouriteButton(tid: tid, isMacDesktop: false),
-          const SizedBox(width: 4),
-          isApple
-              ? IconButton(
-                  tooltip: '回复',
-                  color: Theme.of(context).colorScheme.primary,
-                  icon: Icon(AppIcons.reply(context)),
-                  onPressed: openReply,
-                )
-              : IconButton.filledTonal(
-                  tooltip: '回复',
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  onPressed: openReply,
-                ),
-        ],
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final pageJumpButton = Tooltip(
+      message: '跳转页码',
+      child: TextButton(
+        style: TextButton.styleFrom(
+          minimumSize: Size(48, isApple ? 44 : 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+        onPressed: openPageSelector,
+        child: Text(
+          "$effectiveCurrentPage/$effectiveMaxPage",
+          style:
+              (isApple
+                      ? textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        )
+                      : (textTheme.labelLargeEmphasized ??
+                            textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            )))
+                  ?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+        ),
       ),
     );
+    final prevPageButton = IconButton(
+      tooltip: '上一页',
+      icon: Icon(AppIcons.chevronLeft(context)),
+      onPressed: hasPrevious ? () => goToPage(tabController.index - 1) : null,
+    );
+    final nextPageButton = IconButton(
+      tooltip: '下一页',
+      icon: Icon(AppIcons.chevronRight(context)),
+      onPressed: hasNext ? () => goToPage(tabController.index + 1) : null,
+    );
+
+    final toolbarRow = isApple
+        ? ReadableWidth(
+            alignment: Alignment.center,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                prevPageButton,
+                pageJumpButton,
+                nextPageButton,
+                const Spacer(flex: 1),
+                _TopicFavouriteButton(tid: tid, isMacDesktop: false),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: '回复',
+                  color: colorScheme.primary,
+                  icon: Icon(AppIcons.reply(context)),
+                  onPressed: openReply,
+                ),
+              ],
+            ),
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              prevPageButton,
+              pageJumpButton,
+              nextPageButton,
+              SizedBox(
+                height: 24,
+                child: VerticalDivider(
+                  width: 16,
+                  thickness: 1,
+                  color: colorScheme.outlineVariant,
+                ),
+              ),
+              _TopicFavouriteButton(tid: tid, isMacDesktop: false),
+              const SizedBox(width: 4),
+              IconButton.filled(
+                tooltip: '回复',
+                icon: const Icon(Icons.chat_bubble_outline),
+                onPressed: openReply,
+              ),
+            ],
+          );
 
     return AppScaffold(
       embedded: embedded,
+      extendBody: !isApple,
       title: Text(code_utils.unescapeHtml(displaySubject ?? "")),
       actions: [
         moreActionWidget,
@@ -881,7 +913,44 @@ Widget _buildTopicBottomBar(
   double appleHorizontalPadding = 12,
 }) {
   if (!isApple) {
-    return BottomAppBar(child: child);
+    final colorScheme = Theme.of(context).colorScheme;
+    final isHighContrast = MediaQuery.highContrastOf(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: Center(
+          heightFactor: 1,
+          child: Material(
+            key: const ValueKey('topic_material_floating_toolbar'),
+            color: colorScheme.surfaceContainer,
+            surfaceTintColor: Colors.transparent,
+            elevation: 3,
+            shadowColor: colorScheme.shadow,
+            shape: StadiumBorder(
+              side: BorderSide(
+                color: isHighContrast
+                    ? colorScheme.outline
+                    : colorScheme.outlineVariant.withValues(alpha: 0.45),
+                width: isHighContrast ? 1.0 : 0.5,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
   return LiquidGlassSurface(
     variant: LiquidGlassVariant.bar,
@@ -1023,28 +1092,27 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
 
     Widget? bottomBar;
     if (!isMacDesktop && resolvedTid != null) {
-      final barRow = ReadableWidth(
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            if (isApple)
-              TextButton.icon(
-                key: const ValueKey('topic_only_post_enter_topic'),
-                onPressed: enterTopic,
-                icon: const Icon(CupertinoIcons.doc_text, size: 17),
-                label: const Text('进入主题'),
-              )
-            else
-              FilledButton.tonalIcon(
-                key: const ValueKey('topic_only_post_enter_topic'),
-                onPressed: enterTopic,
-                icon: const Icon(Icons.article_outlined, size: 18),
-                label: const Text('进入主题'),
+      final barRow = isApple
+          ? ReadableWidth(
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton.icon(
+                    key: const ValueKey('topic_only_post_enter_topic'),
+                    onPressed: enterTopic,
+                    icon: const Icon(CupertinoIcons.doc_text, size: 17),
+                    label: const Text('进入主题'),
+                  ),
+                ],
               ),
-          ],
-        ),
-      );
+            )
+          : FilledButton.tonalIcon(
+              key: const ValueKey('topic_only_post_enter_topic'),
+              onPressed: enterTopic,
+              icon: const Icon(Icons.article_outlined, size: 18),
+              label: const Text('进入主题'),
+            );
       bottomBar = _buildTopicBottomBar(
         context,
         isApple: isApple,
@@ -1055,6 +1123,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
 
     final scaffold = AppScaffold(
       embedded: embedded,
+      extendBody: !isApple && bottomBar != null,
       title: Text(appBarTitle),
       actions: [
         if (isMacDesktop && resolvedTid != null)
@@ -1111,6 +1180,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     if (reply != null) {
       final user = resolver.findUser(reply.authorId) ?? User();
       return SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         child: ReadableWidth(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

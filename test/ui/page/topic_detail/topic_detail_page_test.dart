@@ -10,11 +10,14 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
@@ -1728,6 +1731,86 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'Material style renders M3 Expressive Floating Toolbar while Apple keeps full-width LiquidGlass bar',
+      (tester) async {
+        final harness = _TopicRequestHarness();
+        final page1 = (tid: 2, page: 1, authorid: null);
+        final container = harness.createContainer();
+        addTearDown(container.dispose);
+
+        final baseTheme = ThemeBuilder.buildLightTheme(Colors.brown);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeBuilder.applyDesignStyle(
+                  baseTheme,
+                  isAppleStyle: false,
+                ),
+                home: const TopicDetailPage(2, 1, subject: '浮栏测试'),
+              ),
+            ),
+          ),
+        );
+        await harness.waitForRefreshStart(tester, page1);
+        await harness.completeAndSettle(
+          tester,
+          page1,
+          _cachedPageState(maxPage: 3, subject: '浮栏测试'),
+        );
+
+        final floatingBarFinder = find.byKey(
+          const ValueKey('topic_material_floating_toolbar'),
+        );
+        expect(floatingBarFinder, findsOneWidget);
+        expect(find.byType(BottomAppBar), findsNothing);
+        final floatingMaterial = tester.widget<Material>(floatingBarFinder);
+        expect(floatingMaterial.shape, isA<StadiumBorder>());
+        expect(floatingMaterial.color, baseTheme.colorScheme.surfaceContainer);
+        expect(
+          tester.getSize(floatingBarFinder).height,
+          greaterThanOrEqualTo(64),
+        );
+        expect(
+          tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
+          isTrue,
+        );
+
+        // 切换到 Apple 风格：恢复全宽 LiquidGlassSurface 底栏且不启用 extendBody
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.apple,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeBuilder.applyDesignStyle(
+                  baseTheme,
+                  isAppleStyle: true,
+                ),
+                home: const TopicDetailPage(2, 1, subject: '浮栏测试'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(floatingBarFinder, findsNothing);
+        expect(find.byType(LiquidGlassSurface), findsWidgets);
+        expect(
+          tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
+          isFalse,
+        );
+      },
+    );
   });
 }
 
