@@ -85,7 +85,7 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
     case 'hr':
       _newLine(buffer);
       return;
-    case 'img':
+    case 'img' || 'nga_img_button':
       buffer.write('[图片]');
       return;
     case 'nga_emoticon':

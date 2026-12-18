@@ -475,20 +475,51 @@ void main() {
       expect(NgaContentParser.parse('a======b'), 'a<br/><hr/>b');
     });
 
-    test('img with parameter renders as normal image', () {
+    test('img with parameter aligns with NGA web imgGen semantics', () {
       final parsed = NgaContentParser.parse(
-        '[img0]https://a.com/x.png[/img] [img-50]https://a.com/y.png[/img] '
-        '[IMG100]./mon_202611/17/z.jpg[/IMG]',
+        '[img0]https://a.com/x.png[/img] '
+        '[img0]./mon_202109/21/-10yuu8Qj7t-6vtlK1sT3cSj6-8w.jpg[/img] '
+        '[img50]./mon_202611/17/mid.jpg[/img] '
+        '[IMG100]./mon_202611/17/z.jpg[/IMG] '
+        '[img-50]https://a.com/y.png[/img] '
+        '[img150]https://a.com/over.png[/img]',
       );
-      expect(parsed, contains("<img src='https://a.com/x.png' />"));
-      expect(parsed, contains("<img src='https://a.com/y.png' />"));
+      expect(
+        parsed,
+        contains("<nga_img_button src='https://a.com/x.png'></nga_img_button>"),
+      );
       expect(
         parsed,
         contains(
-          "<img src='https://img.nga.cn/attachments/mon_202611/17/z.jpg' />",
+          "<nga_img_button src='https://img.nga.cn/attachments/mon_202109/21/-10yuu8Qj7t-6vtlK1sT3cSj6-8w.jpg' size='64K'></nga_img_button>",
         ),
       );
+      expect(
+        parsed,
+        contains(
+          "<img src='https://img.nga.cn/attachments/mon_202611/17/mid.jpg' style='width: 49.9%;' />",
+        ),
+      );
+      expect(
+        parsed,
+        contains(
+          "<img src='https://img.nga.cn/attachments/mon_202611/17/z.jpg' style='width: 99.9%;' />",
+        ),
+      );
+      expect(parsed, contains("<img src='https://a.com/y.png' />"));
+      expect(parsed, contains("<img src='https://a.com/over.png' />"));
       expect(parsed, isNot(contains('[img')));
+
+      // 无图模式下 [img0] 与 [img50] 均退化为链接
+      final noImgParsed = NgaContentParser.parse(
+        '[img0]https://a.com/x.png[/img] [img50]https://a.com/y.png[/img]',
+        noImg: true,
+      );
+      expect(
+        noImgParsed,
+        "<a href='https://a.com/x.png'>[图片]</a> "
+        "<a href='https://a.com/y.png'>[图片]</a>",
+      );
     });
 
     test('crypt becomes a password block carrying the cipher', () {

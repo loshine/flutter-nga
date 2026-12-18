@@ -8,13 +8,14 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
+import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 /// NGA 帖子 / 评论通用的 HTML 渲染入口。
 ///
 /// 负责把 `NgaContentParser` 的输出交给 flutter_widget_from_html_core：
 /// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
-///   `nga_crypt` / `nga_dict` / `nga_emoticon`）
+///   `nga_crypt` / `nga_dict` / `nga_emoticon` / `nga_img_button`）
 ///   由 [NgaHtmlWidgetFactory] 与 [_buildCustomWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
 /// - 链接点击交给 [Routes.onLinkTap]。
@@ -158,6 +159,20 @@ String cssColor(Color color) {
 /// 加载前后位置一致；失败时的 `[表情]` 沿用文字自身基线。关掉淡入淡出，
 /// 避免占位在淡出期间把宽度撑在正方形上，也让缓存命中的表情直接出现。
 Widget? _buildCustomWidget(dom.Element element) {
+  if (element.localName == 'nga_img_button') {
+    final src = element.attributes['src']?.trim();
+    if (src == null || src.isEmpty) {
+      return const InlineCustomWidget(child: Text('[图片]'));
+    }
+    final sizeLabel = element.attributes['size']?.trim();
+    return InlineCustomWidget(
+      child: _NgaManualImage(
+        url: src,
+        sizeLabel: (sizeLabel == null || sizeLabel.isEmpty) ? null : sizeLabel,
+        insideLink: NgaHtmlWidgetFactory.isInsideLink(element),
+      ),
+    );
+  }
   if (element.localName != 'nga_emoticon') return null;
   final src = element.attributes['src'];
   if (src == null || src.isEmpty) {
@@ -430,11 +445,14 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     final built = super.buildImage(tree, data);
     final url = data.sources.isEmpty ? null : data.sources.first.url;
     if (built == null || url == null || url.isEmpty) return built;
-    if (_isInsideLink(tree.element)) return built;
-    return _NgaPreviewableImage(url: url, child: built);
+    final decorated = picture_utils.isOriginalUrl(url)
+        ? built
+        : _NgaThumbnailFrame(child: built);
+    if (isInsideLink(tree.element)) return decorated;
+    return _NgaPreviewableImage(url: url, child: decorated);
   }
 
-  static bool _isInsideLink(dom.Element element) {
+  static bool isInsideLink(dom.Element element) {
     for (var e = element.parent; e != null; e = e.parent) {
       if (e.localName == 'a' && e.attributes.containsKey('href')) return true;
     }
@@ -488,6 +506,112 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       Icons.broken_image_outlined,
       color: Theme.of(context).colorScheme.onSurfaceVariant,
     );
+  }
+}
+
+/// 为缩略图叠加与网页端 `adjImgSize` 一致的 1px 内描边，提示点击可查看原图。
+class _NgaThumbnailFrame extends StatelessWidget {
+  const _NgaThumbnailFrame({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant,
+          width: 1,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// `[img0]`：对齐网页端默认显示「显示图片」按钮，点击后再加载并展示图片。
+class _NgaManualImage extends StatefulWidget {
+  const _NgaManualImage({
+    required this.url,
+    this.sizeLabel,
+    this.insideLink = false,
+  });
+
+  final String url;
+  final String? sizeLabel;
+  final bool insideLink;
+
+  @override
+  State<_NgaManualImage> createState() => _NgaManualImageState();
+}
+
+class _NgaManualImageState extends State<_NgaManualImage> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    if (!_expanded) {
+      final label = widget.sizeLabel == null
+          ? '显示图片'
+          : '显示图片 (${widget.sizeLabel})';
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Material(
+          color: colorScheme.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(color: colorScheme.outlineVariant),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => setState(() => _expanded = true),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.image_outlined,
+                    size: 16,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(color: colorScheme.onSurface),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget image = CachedNetworkImage(
+      imageUrl: widget.url,
+      placeholder: (context, _) => const Padding(
+        padding: EdgeInsets.all(8),
+        child: SizedBox.square(
+          dimension: 24,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+      errorWidget: (context, _, _) => Icon(
+        Icons.broken_image_outlined,
+        color: colorScheme.onSurfaceVariant,
+      ),
+    );
+    if (!picture_utils.isOriginalUrl(widget.url)) {
+      image = _NgaThumbnailFrame(child: image);
+    }
+    if (!widget.insideLink) {
+      image = _NgaPreviewableImage(url: widget.url, child: image);
+    }
+    return image;
   }
 }
 

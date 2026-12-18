@@ -215,8 +215,8 @@ class M3SelectionOptionTile extends StatelessWidget {
                   : colorScheme.secondaryContainer)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(Dimen.radiusM),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
+          borderRadius: BorderRadius.circular(Dimen.radiusM),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),

@@ -8,6 +8,7 @@ import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dice_roller.dart';
 import 'package:flutter_nga/utils/name_utils.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
+import 'package:flutter_nga/utils/picture_utils.dart';
 
 final _htmlBreak = RegExp(r'<br\s*/?>', caseSensitive: false);
 final _collapseTokenRegex = RegExp(
@@ -882,10 +883,11 @@ class _ContentParser implements Parser {
   static final _stripBrRegex = RegExp(r'\[stripbr\]', caseSensitive: false);
 
   // 复杂标签的预编译正则（需要捕获内容的）
-  /// `[img0]`、`[img-50]` 等带参数的写法（网页版的缩放 / 对齐参数）按普通
-  /// 图片处理。引用摘要可能截断图片标签，地址不能跨过 `</nga_quote>` 或换行。
+  /// `[img]`、`[img0]`（点击展开按钮）、`[img1]`～`[img100]`（百分比宽度），
+  /// 对齐网页版 `js_bbscode_core.js` `ubbcode.imgGen`。
+  /// 引用摘要可能截断图片标签，地址不能跨过 `</nga_quote>` 或换行。
   static final _imgRegex = RegExp(
-    r'\[img-?\d{0,3}\]([^<>\r\n]*?)\[/img\]',
+    r'\[img(-?\d{0,3})\]([^<>\r\n]*?)\[/img\]',
     caseSensitive: false,
   );
   static final _noImgRegex = RegExp(
@@ -1051,8 +1053,10 @@ class _ContentParser implements Parser {
   }
 
   String _imgReplacer(Match m) {
-    final mediaUrl = _normalizeAttachmentUrl(m.group(1) ?? '');
-    return _buildMediaElement(mediaUrl);
+    final rawOpt = m.group(1) ?? '';
+    final mediaUrl = _normalizeAttachmentUrl(m.group(2) ?? '');
+    final opt = rawOpt.isEmpty ? null : int.tryParse(rawOpt);
+    return _buildMediaElement(mediaUrl, imgOpt: opt);
   }
 
   String _noImgReplacer(Match m) {
@@ -1246,7 +1250,7 @@ class _ContentParser implements Parser {
     return '$_ngaAttachmentBase/$value';
   }
 
-  String _buildMediaElement(String mediaUrl) {
+  String _buildMediaElement(String mediaUrl, {int? imgOpt}) {
     if (mediaUrl.isEmpty) return '';
     final escaped = _escapeHtmlAttribute(mediaUrl);
     if (noImg) {
@@ -1255,6 +1259,18 @@ class _ContentParser implements Parser {
     }
     if (_isVideoUrl(mediaUrl)) {
       return "<video controls src='$escaped'></video>";
+    }
+    if (imgOpt == 0) {
+      final sizeLabel = parseNgaAttachmentMeta(mediaUrl)?.formatSizeLabel();
+      final sizeAttr = sizeLabel == null
+          ? ''
+          : " size='${_escapeHtmlAttribute(sizeLabel)}'";
+      return "<nga_img_button src='$escaped'$sizeAttr></nga_img_button>";
+    }
+    if (imgOpt != null && imgOpt >= 1 && imgOpt <= 100) {
+      // 对齐网页版 `opt - 0.1`%，避免并排两张 `[img50]` 因像素舍入换行。
+      final widthPercent = (imgOpt - 0.1).toStringAsFixed(1);
+      return "<img src='$escaped' style='width: $widthPercent%;' />";
     }
     return "<img src='$escaped' />";
   }

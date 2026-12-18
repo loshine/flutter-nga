@@ -9,12 +9,17 @@ import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
+import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/json_cast.dart';
+import 'package:flutter_nga/utils/picture_utils.dart';
 
 typedef AttachmentCallback = void Function(
   String? attachments,
   String? attachmentsCheck,
 );
+
+typedef AttachmentUploader = Future<Map<String, dynamic>> Function(XFile file);
 
 class AttachmentWidget extends StatefulWidget {
   const AttachmentWidget({
@@ -25,6 +30,8 @@ class AttachmentWidget extends StatefulWidget {
     this.initialAuthCode,
     this.callback,
     this.attachmentCallback,
+    @visibleForTesting this.imagePickerOverride,
+    @visibleForTesting this.uploaderOverride,
     super.key,
   });
 
@@ -36,13 +43,28 @@ class AttachmentWidget extends StatefulWidget {
   final InputCallback? callback;
   final AttachmentCallback? attachmentCallback;
 
+  /// 仅用于测试注入选图逻辑，避免依赖系统相册通道。
+  final Future<XFile?> Function()? imagePickerOverride;
+
+  /// 仅用于测试注入上传逻辑，避免真实网络请求。
+  final AttachmentUploader? uploaderOverride;
+
   @override
   State<AttachmentWidget> createState() => _AttachmentState();
 }
 
+class _UploadedAttachment {
+  _UploadedAttachment({required this.file});
+
+  final XFile file;
+  String? url;
+  int? thumb;
+
+  bool get isUploaded => url != null && url!.isNotEmpty;
+}
+
 class _AttachmentState extends State<AttachmentWidget> {
-  final List<String?> _list = [];
-  final List<XFile> _imageFileList = [];
+  final List<_UploadedAttachment> _items = [];
   String? _authCode;
 
   final _picker = ImagePicker();
@@ -58,48 +80,98 @@ class _AttachmentState extends State<AttachmentWidget> {
     );
   }
 
+  Future<Map<String, dynamic>> _uploadFile(XFile image) async {
+    final uploader = widget.uploaderOverride;
+    if (uploader != null) {
+      return uploader(image);
+    }
+    final topicRepository = Data().topicRepository;
+    final uploadAction = PostAction.resolve(widget.action, tid: widget.tid);
+    _authCode ??= widget.initialAuthCode;
+    _authCode ??= await topicRepository.getAuthCode(
+      widget.fid,
+      widget.tid,
+      uploadAction.value,
+      pid: widget.pid,
+    );
+    return topicRepository.uploadAttachment(widget.fid, _authCode, image.path);
+  }
+
+  Future<void> _pickAndUpload() async {
+    final pickerOverride = widget.imagePickerOverride;
+    final image = pickerOverride != null
+        ? await pickerOverride()
+        : await _picker.pickImage(
+            source: ImageSource.gallery,
+            requestFullMetadata: false,
+          );
+    if (image == null || !mounted) return;
+
+    final item = _UploadedAttachment(file: image);
+    setState(() => _items.add(item));
+    try {
+      final data = await _uploadFile(image);
+      if (!mounted) return;
+
+      final url = data["url"]?.toString();
+      if (url == null || url.isEmpty) {
+        throw const FormatException('附件上传结果缺少图片地址');
+      }
+      widget.attachmentCallback?.call(
+        data["attachments"]?.toString(),
+        data["attachments_check"]?.toString(),
+      );
+      setState(() {
+        item.url = url;
+        item.thumb = asJsonInt(data["thumb"]);
+      });
+    } catch (err) {
+      if (!mounted) return;
+
+      debugPrint(err.toString());
+      AppToast.error(err);
+      setState(() => _items.remove(item));
+    }
+  }
+
+  Future<void> _handleAttachmentTap(_UploadedAttachment item) async {
+    if (widget.callback == null) return;
+    if (!item.isUploaded) {
+      AppToast.warning("上传文件中，请稍候");
+      return;
+    }
+
+    final url = item.url!;
+    final options = resolveNgaImageSizeOptions(url: url, thumb: item.thumb);
+    if (options.length <= 1) {
+      widget.callback?.call(options.first.buildImgTag(url), "", false);
+      return;
+    }
+
+    final selected = await showM3SelectionSheet<NgaImageSizeOption>(
+      context: context,
+      builder: (sheetContext) => M3SelectionSheet(
+        title: '选择图片大小',
+        closeLabel: '取消',
+        children: [
+          for (final option in options)
+            M3SelectionOptionTile(
+              title: option.label,
+              subtitle: option.description,
+              selected: false,
+              onTap: () => Navigator.of(sheetContext).pop(option),
+            ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    widget.callback?.call(selected.buildImgTag(url), "", false);
+  }
+
   List<Widget> _getImageWidgetList(BuildContext context) {
     final isApple = context.isAppleStyle;
     final colorScheme = Theme.of(context).colorScheme;
     List<Widget> widgets = [];
-    Future<void> pickAndUpload() async {
-      final image = await _picker.pickImage(
-        source: ImageSource.gallery,
-        requestFullMetadata: false,
-      );
-      if (image == null || !mounted) return;
-
-      setState(() => _imageFileList.add(image));
-      try {
-        final topicRepository = Data().topicRepository;
-        final uploadAction = PostAction.resolve(widget.action, tid: widget.tid);
-        _authCode ??= widget.initialAuthCode;
-        _authCode ??= await topicRepository.getAuthCode(
-          widget.fid,
-          widget.tid,
-          uploadAction.value,
-          pid: widget.pid,
-        );
-        final data = await topicRepository.uploadAttachment(
-          widget.fid,
-          _authCode,
-          image.path,
-        );
-        if (!mounted) return;
-
-        widget.attachmentCallback?.call(
-          data["attachments"],
-          data["attachments_check"],
-        );
-        setState(() => _list.add(data["url"]));
-      } catch (err) {
-        if (!mounted) return;
-
-        debugPrint(err.toString());
-        AppToast.error(err);
-        setState(() => _imageFileList.remove(image));
-      }
-    }
 
     final addImageWidget = isApple
         ? Material(
@@ -110,7 +182,7 @@ class _AttachmentState extends State<AttachmentWidget> {
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: pickAndUpload,
+              onTap: _pickAndUpload,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -134,40 +206,35 @@ class _AttachmentState extends State<AttachmentWidget> {
         : Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: pickAndUpload,
+              onTap: _pickAndUpload,
               child: const Icon(Icons.add_photo_alternate),
             ),
           );
     widgets.add(addImageWidget);
-    if (_imageFileList.isNotEmpty) {
+    if (_items.isNotEmpty) {
       widgets.addAll(
-        _imageFileList.map((image) {
-          var index = _imageFileList.indexOf(image);
+        _items.map((item) {
           final tile = Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () {
-                if (widget.callback != null) {
-                  if (_list.length > index) {
-                    widget.callback?.call(
-                      "[img]./${_list[index]}[/img]",
-                      "",
-                      false,
-                    );
-                  } else {
-                    AppToast.warning("上传文件中，请稍候");
-                  }
-                }
-              },
+              onTap: () => _handleAttachmentTap(item),
               child: Stack(
                 children: [
                   SizedBox.expand(
-                    child: Image.file(File(image.path), fit: BoxFit.cover),
+                    child: Image.file(
+                      File(item.file.path),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => ColoredBox(
+                        color: colorScheme.surfaceContainerHighest,
+                        child: Icon(
+                          Icons.image_outlined,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   ),
-                  Opacity(
-                    opacity: _list.length == index ? 1 : 0,
-                    child: const Center(child: AppActivityIndicator()),
-                  ),
+                  if (!item.isUploaded)
+                    const Center(child: AppActivityIndicator()),
                 ],
               ),
             ),

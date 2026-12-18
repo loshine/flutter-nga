@@ -34,10 +34,11 @@ void main() {
   test('images become placeholders, links keep their text', () {
     expect(
       ngaContentToPlainText(
-        '看图[img]./mon_202601/01/a.jpg[/img]<br/>'
+        '看图[img]./mon_202601/01/a.jpg[/img]'
+        '[img0]./mon_202601/01/b.jpg[/img]<br/>'
         '[url=https://example.com]示例链接[/url]',
       ),
-      '看图[图片]\n示例链接',
+      '看图[图片][图片]\n示例链接',
     );
   });
 
