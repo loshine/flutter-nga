@@ -936,18 +936,23 @@ class PublishPage extends HookConsumerWidget {
         ),
         if (!asDialog) ...[
           const Spacer(),
-          IconButton.filledTonal(
+          IconButton.filled(
             tooltip: '发送',
+            style: IconButton.styleFrom(
+              fixedSize: const Size.square(42),
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
             onPressed: canSubmit ? onPublish : null,
             icon: submitting
-                ? const SizedBox.square(
+                ? SizedBox.square(
                     dimension: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
+                      color: colorScheme.onPrimary,
                       backgroundColor: Colors.transparent,
                     ),
                   )
-                : const Icon(Icons.send),
+                : const Icon(Icons.send, size: 20),
           ),
         ],
       ],
