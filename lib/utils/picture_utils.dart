@@ -25,6 +25,7 @@ class NgaAttachmentMeta {
     this.width,
     this.height,
     this.thumbKind,
+    this.ext = '',
   });
 
   /// 附件大致体积（KB），无法解析时为 0。
@@ -33,14 +34,26 @@ class NgaAttachmentMeta {
   /// 服务端生成的缩略图位掩码（`64=.medium.jpg`、`32=.thumb.jpg`、`16=.thumb_s.jpg`、`8=.thumb_ss.jpg`）。
   final int thumb;
 
-  /// 原图宽度（px），无法解析时为 null。
+  /// 原图或视频宽度（px），无法解析时为 null。
   final int? width;
 
-  /// 原图高度（px），无法解析时为 null。
+  /// 原图或视频高度（px），无法解析时为 null。
   final int? height;
 
-  /// URL 末尾已携带的缩略图后缀类型（`medium`/`thumb`/`thumb_s`/`thumb_ss`）。
+  /// URL 末尾已携带的缩略图后缀类型（`medium`/`thumb`/`thumb_s`/`thumb_ss`/`org`）。
   final String? thumbKind;
+
+  /// 附件扩展名（小写，保留双后缀如 `gif.mp4`、`mp.mp4`）。
+  final String ext;
+
+  /// 对齐 NGA 网页端 `_ATTACH_LIB.thumbPx`：按最大可用清晰度返回缩略图后缀。
+  String? get posterSuffix {
+    if ((thumb & 64) != 0) return _MEDIUM_SUFFIX;
+    if ((thumb & 32) != 0) return _THUMB_SUFFIX;
+    if ((thumb & 16) != 0) return _THUMB_S_SUFFIX;
+    if ((thumb & 8) != 0) return _THUMB_SS_SUFFIX;
+    return null;
+  }
 
   /// 格式化为 NGA 网页端 `[img0]` 按钮所使用的体积文本（如 `64K`、`1.5M`）。
   String? formatSizeLabel() {
@@ -60,11 +73,12 @@ NgaAttachmentMeta? parseNgaAttachmentMeta(String url) {
   if (pathMatch == null) return null;
 
   final baseName = pathMatch.group(1) ?? '';
+  final ext = (pathMatch.group(2) ?? '').toLowerCase();
   final thumbKind = pathMatch.group(3);
   final metaMatch = _attachMetaRegex.firstMatch(baseName);
   if (metaMatch == null) {
     if (thumbKind == null) return null;
-    return NgaAttachmentMeta(thumbKind: thumbKind);
+    return NgaAttachmentMeta(thumbKind: thumbKind, ext: ext);
   }
 
   var sizeKb = 0;
@@ -107,7 +121,50 @@ NgaAttachmentMeta? parseNgaAttachmentMeta(String url) {
     width: width,
     height: height,
     thumbKind: thumbKind,
+    ext: ext,
   );
+}
+
+final _videoThumbTrailRegex = RegExp(
+  r'\.(thumb|thumb_s|thumb_ss|medium|org|t)\.[a-zA-Z0-9]+$',
+  caseSensitive: false,
+);
+
+/// 清洗 NGA 视频附件 URL 末尾误带的缩略图/截图后缀（例如网页端 `[img]` 转发产出的 `.gif.mp4.org.jpg`）。
+String stripNgaVideoThumbSuffix(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return '';
+  final hashIndex = trimmed.indexOf('#');
+  final noHash = hashIndex == -1 ? trimmed : trimmed.substring(0, hashIndex);
+  final queryIndex = noHash.indexOf('?');
+  final pathPart = queryIndex == -1 ? noHash : noHash.substring(0, queryIndex);
+  final suffixPart = queryIndex == -1 ? '' : noHash.substring(queryIndex);
+  final strippedPath = pathPart.replaceFirst(_videoThumbTrailRegex, '');
+  if (strippedPath == pathPart) return trimmed;
+  final lowered = strippedPath.toLowerCase();
+  if (lowered.endsWith('.mp4') ||
+      lowered.endsWith('.webm') ||
+      lowered.endsWith('.mov') ||
+      lowered.endsWith('.m4v') ||
+      lowered.endsWith('.ogg')) {
+    final hashPart = hashIndex == -1 ? '' : trimmed.substring(hashIndex);
+    return '$strippedPath$suffixPart$hashPart';
+  }
+  return trimmed;
+}
+
+/// 根据 NGA 站内视频附件 URL 的缩略图位掩码构造封面图 URL（对齐 `js_bbscode_core.js` `thumbPx`）。
+String? resolveNgaVideoPosterUrl(String url) {
+  final cleanVideoUrl = stripNgaVideoThumbSuffix(url)
+      .split('#')
+      .first
+      .split('?')
+      .first;
+  if (cleanVideoUrl.isEmpty) return null;
+  final meta = parseNgaAttachmentMeta(cleanVideoUrl);
+  final suffix = meta?.posterSuffix;
+  if (suffix == null) return null;
+  return '$cleanVideoUrl$suffix';
 }
 
 /// 发图插入正文时可选的图片尺寸档位（对齐 `js_postfunc_v2.js` `getDispThumb`）。

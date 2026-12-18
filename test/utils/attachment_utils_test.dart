@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/picture_utils.dart';
 
 void main() {
   group('attachment_utils', () {
@@ -116,6 +117,98 @@ void main() {
           urlUtf8OrgName: '%E6%B5%8B%E8%AF%95%2emp3',
         ),
         '测试.mp3',
+      );
+    });
+
+    test('isDirectVideoUrl recognizes direct video links and strips thumb', () {
+      expect(
+        isDirectVideoUrl(
+          'https://img.nga.cn/attachments/mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4',
+        ),
+        isTrue,
+      );
+      expect(
+        isDirectVideoUrl(
+          'https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4.org.jpg',
+        ),
+        isTrue,
+      );
+      expect(
+        isDirectVideoUrl('https://example.com/clip.webm?token=1#t=2'),
+        isTrue,
+      );
+      expect(
+        isDirectVideoUrl(
+          'https://player.bilibili.com/player.html?bvid=BV1WHag6DE77',
+        ),
+        isFalse,
+      );
+      expect(isDirectVideoUrl('https://img.nga.cn/a.jpg'), isFalse);
+    });
+
+    test('resolveNgaVideoPlayMode follows NGA rules', () {
+      // gif.mp4 → 无控制条静音循环
+      expect(
+        resolveNgaVideoPlayMode(
+          'https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4',
+          isExternal: false,
+        ),
+        NgaVideoPlayMode.autoplayLoop,
+      );
+      // mp.mp4 → 无控制条静音滚入自动播一次
+      expect(
+        resolveNgaVideoPlayMode(
+          'https://img.nga.cn/attachments/mon_202611/28/-7knvQ63-2im3Z29T6wS140-1hc.mp.mp4',
+          isExternal: false,
+        ),
+        NgaVideoPlayMode.autoplayOnce,
+      );
+      // 站内 <1024KB mp4 → autoplayOnce (Z28 = 80*10 = 800KB)
+      expect(
+        resolveNgaVideoPlayMode(
+          'https://img.nga.cn/attachments/mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4',
+          isExternal: false,
+        ),
+        NgaVideoPlayMode.autoplayOnce,
+      );
+      // 站内 >=1024KB mp4 → standardPlayer (XlZ5t = 21*100 + 209*10 > 1024KB)
+      expect(
+        resolveNgaVideoPlayMode(
+          'https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4',
+          isExternal: false,
+        ),
+        NgaVideoPlayMode.standardPlayer,
+      );
+      // 站外直链视频 → standardPlayer
+      expect(
+        resolveNgaVideoPlayMode(
+          'https://cdn.example.com/demo.gif.mp4',
+          isExternal: true,
+        ),
+        NgaVideoPlayMode.standardPlayer,
+      );
+    });
+
+    test('stripNgaVideoThumbSuffix and resolveNgaVideoPosterUrl work', () {
+      expect(
+        stripNgaVideoThumbSuffix(
+          'https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4.org.jpg',
+        ),
+        'https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4',
+      );
+      // T6w = 248 (含 64 -> .medium.jpg)
+      expect(
+        resolveNgaVideoPosterUrl(
+          'https://img.nga.cn/attachments/mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4',
+        ),
+        'https://img.nga.cn/attachments/mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4.medium.jpg',
+      );
+      // T54 = 184 (不含 64、含 32 -> .thumb.jpg)
+      expect(
+        resolveNgaVideoPosterUrl(
+          'https://img.nga.cn/attachments/mon_202612/03/56Q38-hxnkZ1yT54Sdc-dc.mp4',
+        ),
+        'https://img.nga.cn/attachments/mon_202612/03/56Q38-hxnkZ1yT54Sdc-dc.mp4.thumb.jpg',
       );
     });
   });

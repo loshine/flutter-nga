@@ -54,6 +54,10 @@ abstract final class AppIcons {
       ? CupertinoIcons.music_note
       : Icons.audiotrack_rounded;
 
+  static IconData video(BuildContext context) => context.isAppleStyle
+      ? CupertinoIcons.videocam
+      : Icons.smart_display_rounded;
+
   static IconData attachmentFile(BuildContext context) => context.isAppleStyle
       ? CupertinoIcons.doc_text
       : Icons.insert_drive_file_outlined;

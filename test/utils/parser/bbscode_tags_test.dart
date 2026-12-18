@@ -87,7 +87,12 @@ void main() {
       '[media=audio]https://example.com/b[/media] '
       '[flash=video]./mon_202611/17/abc.mp4[/flash]',
     );
-    expect(parsed, contains("href='https://example.com/a.mp4'>[站外视频]</a>"));
+    expect(
+      parsed,
+      contains(
+        "<nga_video src='https://example.com/a.mp4' external='1' mode='controls'></nga_video>",
+      ),
+    );
     expect(
       parsed,
       contains(
@@ -97,10 +102,75 @@ void main() {
     expect(
       parsed,
       contains(
-        "href='https://img.nga.cn/attachments/mon_202611/17/abc.mp4'>[视频]</a>",
+        "<nga_video src='https://img.nga.cn/attachments/mon_202611/17/abc.mp4' external='0' mode='controls'></nga_video>",
       ),
     );
     expect(parsed, isNot(contains('[media')));
+  });
+
+  test('flash/media/img video outputs nga_video tag with NGA play mode', () {
+    final parsed = NgaContentParser.parse(
+      '[flash=video]./mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4[/flash] '
+      '[flash=video]./mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4[/flash] '
+      '[img]./mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4[/img] '
+      '[img]./mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4.org.jpg[/img] '
+      '[flash=video]https://player.bilibili.com/player.html?bvid=BV1WHag6DE77[/flash]',
+    );
+    // 797KB (<1024KB) 站内视频 → autoplayOnce (mode='auto') + poster + 尺寸
+    expect(
+      parsed,
+      contains(
+        "<nga_video src='https://img.nga.cn/attachments/mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4' "
+        "external='0' mode='auto' "
+        "poster='https://img.nga.cn/attachments/mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4.medium.jpg' "
+        "width='320' height='320'></nga_video>",
+      ),
+    );
+    // >2MB (>=1024KB) 站内视频 → standardPlayer (mode='controls') + poster
+    expect(
+      parsed,
+      contains(
+        "<nga_video src='https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4' "
+        "external='0' mode='controls' "
+        "poster='https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4.medium.jpg' "
+        "width='320' height='229'></nga_video>",
+      ),
+    );
+    // [img] 里的 .gif.mp4（含误带 .org.jpg 清洗）→ autoplayLoop (mode='loop')
+    expect(
+      parsed,
+      contains(
+        "<nga_video src='https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4' "
+        "external='0' mode='loop' "
+        "poster='https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4.medium.jpg' "
+        "width='536' height='958'></nga_video>",
+      ),
+    );
+    expect(parsed, isNot(contains('.gif.mp4.org.jpg')));
+    // 站外网页播放器（非视频直链）保持站外链接
+    expect(
+      parsed,
+      contains(
+        "href='https://player.bilibili.com/player.html?bvid=BV1WHag6DE77'>[站外视频]</a>",
+      ),
+    );
+
+    final previewParsed = NgaContentParser.parse(
+      '[flash=video]./mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4[/flash] '
+      '[media]https://example.com/a.mp4[/media]',
+      noImg: true,
+    );
+    expect(
+      previewParsed,
+      contains(
+        "href='https://img.nga.cn/attachments/mon_202204/19/7nQ0-b6tZ28T6wS8w-8w.mp4'>[视频]</a>",
+      ),
+    );
+    expect(
+      previewParsed,
+      contains("href='https://example.com/a.mp4'>[站外视频]</a>"),
+    );
+    expect(previewParsed, isNot(contains('<nga_video')));
   });
 
   test('flash/media audio outputs nga_audio tag with external attribute', () {
@@ -858,9 +928,9 @@ void main() {
         noImg: true,
       );
       expect(withImages, contains("<img src='"));
-      expect(withImages, contains("<video controls src='"));
+      expect(withImages, contains("<nga_video src='"));
       expect(withoutImages, isNot(contains('<img')));
-      expect(withoutImages, isNot(contains('<video')));
+      expect(withoutImages, isNot(contains('<nga_video')));
       expect(withoutImages, contains('>[图片]</a>'));
       expect(withoutImages, contains('>[视频]</a>'));
     },

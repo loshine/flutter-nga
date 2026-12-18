@@ -97,7 +97,8 @@ void main() {
     expect(parsed.contains("<nga_audio src='"), true);
     expect(parsed.contains("/audio/test.mp3' external='1'></nga_audio>"), true);
     expect(parsed.contains('<pre><code>a\nb</code></pre>'), true);
-    expect(parsedVideo.contains('<video controls src='), true);
+    expect(parsedVideo.contains("<nga_video src='"), true);
+    expect(parsedVideo.contains("mon_202402/17/test-video.mp4'"), true);
   });
 
   test('P0 parser: custom/unknown tags fallback', () {
@@ -221,7 +222,12 @@ void main() {
       ),
       true,
     );
-    expect(parsed.contains('[站外视频]'), true);
+    expect(
+      parsed.contains(
+        "<nga_video src='https://cdn.example.com/v.mp4' external='1' mode='controls'></nga_video>",
+      ),
+      true,
+    );
   });
 
   test('P1 parser: legacy image hosts are rewritten to nga.cn', () {
