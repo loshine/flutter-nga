@@ -85,20 +85,36 @@ class PhotoPreviewPage extends HookConsumerWidget {
               ),
               if (allowRetry) ...[
                 const SizedBox(height: 12),
-                TextButton(
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  onPressed: () {
-                    effectiveImageProvider?.evict();
-                    reloadTick.value++;
-                  },
-                  child: const Text('重试'),
-                ),
+                if (isApple)
+                  TextButton(
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
+                    onPressed: () {
+                      effectiveImageProvider?.evict();
+                      reloadTick.value++;
+                    },
+                    child: const Text('重试'),
+                  )
+                else
+                  FilledButton.tonal(
+                    onPressed: () {
+                      effectiveImageProvider?.evict();
+                      reloadTick.value++;
+                    },
+                    child: const Text('重试'),
+                  ),
               ],
             ],
           ),
         ),
       );
     }
+
+    final materialActionStyle = isApple
+        ? null
+        : IconButton.styleFrom(
+            backgroundColor: Colors.black.withValues(alpha: 0.45),
+            foregroundColor: Colors.white,
+          );
 
     final toolbarContent = DecoratedBox(
       decoration: const BoxDecoration(
@@ -110,7 +126,7 @@ class PhotoPreviewPage extends HookConsumerWidget {
       ),
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-          leftInset,
+          leftInset + (isApple ? 0 : 4),
           mediaPadding.top,
           mediaPadding.right,
           0,
@@ -120,6 +136,7 @@ class PhotoPreviewPage extends HookConsumerWidget {
           child: Row(
             children: [
               IconButton(
+                style: materialActionStyle,
                 icon: Icon(
                   AppIcons.back(context),
                   color: Colors.white,
@@ -128,22 +145,27 @@ class PhotoPreviewPage extends HookConsumerWidget {
                 tooltip: '返回',
                 onPressed: () => Navigator.of(context).maybePop(),
               ),
+              if (!isApple) const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '查看图片',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: isApple ? 16 : 20,
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: isApple
+                      ? const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        )
+                      : Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(color: Colors.white),
                 ),
               ),
               if (hasUrl)
                 ValueListenableBuilder<bool>(
                   valueListenable: saving,
                   builder: (context, isSaving, _) => IconButton(
+                    style: materialActionStyle,
                     icon: isSaving
                         ? const AppActivityIndicator(
                             radius: 9,
@@ -173,6 +195,7 @@ class PhotoPreviewPage extends HookConsumerWidget {
           value: SystemUiOverlayStyle.light.copyWith(
             statusBarColor: Colors.transparent,
             systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarContrastEnforced: isApple ? null : false,
           ),
           child: Scaffold(
             backgroundColor: Colors.black,

@@ -7,6 +7,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 /// 单条提醒：点击跳转到关联的主题 / 回复 / 对话 / 版块，长按弹出更多操作。
@@ -47,6 +48,17 @@ class NotificationItemWidget extends StatelessWidget {
         ? null
         : () => _showMenu(context, menuActions);
 
+    final useSelectedContainer = !isApple && selected;
+    final materialPrimaryColor = useSelectedContainer
+        ? colorScheme.onSecondaryContainer
+        : colorScheme.onSurface;
+    final materialSecondaryColor = useSelectedContainer
+        ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
+        : colorScheme.onSurfaceVariant;
+    final materialTimeColor = useSelectedContainer
+        ? colorScheme.onSecondaryContainer.withValues(alpha: 0.72)
+        : colorScheme.outline;
+
     final bodyContent = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -64,7 +76,9 @@ class NotificationItemWidget extends StatelessWidget {
                         text: '${description.actor} ',
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
-                          color: colorScheme.primary,
+                          color: useSelectedContainer
+                              ? colorScheme.onSecondaryContainer
+                              : colorScheme.primary,
                         ),
                       ),
                     TextSpan(text: description.action),
@@ -77,7 +91,7 @@ class NotificationItemWidget extends StatelessWidget {
                         color: colorScheme.onSurface,
                       )
                     : textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurface,
+                        color: materialPrimaryColor,
                       ),
               ),
               if (description.detail != null) ...[
@@ -93,7 +107,7 @@ class NotificationItemWidget extends StatelessWidget {
                           color: colorScheme.onSurfaceVariant,
                         )
                       : textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                          color: materialSecondaryColor,
                         ),
                 ),
               ],
@@ -107,7 +121,7 @@ class NotificationItemWidget extends StatelessWidget {
                           color: colorScheme.outline,
                         )
                       : textTheme.labelSmall?.copyWith(
-                          color: colorScheme.outline,
+                          color: materialTimeColor,
                         ),
                 ),
               ],
@@ -200,46 +214,37 @@ class NotificationItemWidget extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        GestureDetector(
-          onSecondaryTapDown: menuActions.isEmpty
-              ? null
-              : (details) => _showMenu(
-                  context,
-                  menuActions,
-                  globalPosition: details.globalPosition,
-                ),
-          child: Material(
-            color: selected
-                ? colorScheme.secondaryContainer.withValues(alpha: 0.45)
-                : Colors.transparent,
-            child: InkWell(
-              onTap: handleTap,
-              onLongPress: handleLongPress,
-              child: DecoratedBox(
-                decoration: selected
-                    ? BoxDecoration(
-                        border: Border(
-                          left: BorderSide(
-                            color: colorScheme.primary,
-                            width: 3,
-                          ),
-                        ),
-                      )
-                    : const BoxDecoration(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: GestureDetector(
+            onSecondaryTapDown: menuActions.isEmpty
+                ? null
+                : (details) => _showMenu(
+                    context,
+                    menuActions,
+                    globalPosition: details.globalPosition,
+                  ),
+            child: Material(
+              color: selected
+                  ? colorScheme.secondaryContainer
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(Dimen.radiusM),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: handleTap,
+                onLongPress: handleLongPress,
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(selected ? 13 : 16, 12, 16, 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   child: bodyContent,
                 ),
               ),
             ),
           ),
         ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          indent: 64,
-          color: colorScheme.surfaceContainerHighest,
-        ),
+        if (!selected) const Divider(height: 1, thickness: 1, indent: 64),
       ],
     );
   }

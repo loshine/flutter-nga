@@ -185,23 +185,28 @@ class ConversationDetailPage extends HookConsumerWidget {
         onRefresh: onRefresh,
         onLoad: state.enablePullUp ? onLoading : null,
         child: ReadableListPadding(
-          builder: (context, padding) => ListView.builder(
-            padding: padding,
-            itemCount: state.list.length + (hasHeader ? 1 : 0),
-            itemBuilder: (context, index) {
-              if (hasHeader && index == 0) {
-                return ConversationParticipantsHeader(
-                  participants: state.participants,
-                  isIsolated: state.isIsolated,
-                  canRemove: state.canRemove,
-                  onRemove: removeParticipant,
+          builder: (context, padding) {
+            final listPadding = context.isAppleStyle
+                ? padding
+                : padding + const EdgeInsets.only(bottom: 88);
+            return ListView.builder(
+              padding: listPadding,
+              itemCount: state.list.length + (hasHeader ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (hasHeader && index == 0) {
+                  return ConversationParticipantsHeader(
+                    participants: state.participants,
+                    isIsolated: state.isIsolated,
+                    canRemove: state.canRemove,
+                    onRemove: removeParticipant,
+                  );
+                }
+                return MessageItemWidget(
+                  message: state.list[index - (hasHeader ? 1 : 0)],
                 );
-              }
-              return MessageItemWidget(
-                message: state.list[index - (hasHeader ? 1 : 0)],
-              );
-            },
-          ),
+              },
+            );
+          },
         ),
       ),
       primaryAction: AppPrimaryAction(

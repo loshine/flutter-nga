@@ -2,6 +2,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
@@ -107,23 +108,28 @@ class BlocklistItemsPage extends HookConsumerWidget {
       body: items.isEmpty
           ? ListStatusView(icon: emptyIcon, message: emptyMessage)
           : ReadableListPadding(
-              builder: (context, padding) => ListView.builder(
-                padding: padding,
-                itemCount: items.length,
-                itemBuilder: (context, index) {
-                  final item = items[index];
-                  final displayName = code_utils.unescapeHtml(item);
-                  return ListTile(
-                    key: ValueKey('$keyPrefix$item'),
-                    title: Text(displayName),
-                    trailing: IconButton(
-                      icon: Icon(AppIcons.delete(context)),
-                      tooltip: '移除屏蔽',
-                      onPressed: () => remove(item),
-                    ),
-                  );
-                },
-              ),
+              builder: (context, padding) {
+                final listPadding = context.isAppleStyle
+                    ? padding
+                    : padding + const EdgeInsets.only(bottom: 88);
+                return ListView.builder(
+                  padding: listPadding,
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    final displayName = code_utils.unescapeHtml(item);
+                    return ListTile(
+                      key: ValueKey('$keyPrefix$item'),
+                      title: Text(displayName),
+                      trailing: IconButton(
+                        icon: Icon(AppIcons.delete(context)),
+                        tooltip: '移除屏蔽',
+                        onPressed: () => remove(item),
+                      ),
+                    );
+                  },
+                );
+              },
             ),
       primaryAction: AppPrimaryAction(
         tooltip: addTooltip,
