@@ -184,40 +184,34 @@ class PublishPage extends HookConsumerWidget {
     }, [contentController]);
 
     void inputCallback(startTag, endTag, hasEnd) {
-      final start = selection.value.start;
-      final end = selection.value.end;
       final text = contentController.text;
+      final start = selection.value.start.clamp(0, text.length);
+      final end = selection.value.end.clamp(start, text.length);
       final left = text.substring(0, start);
       final right = text.substring(end, text.length);
+      final String newText;
+      final int position;
       if (start == end) {
-        contentController.text = "$left$startTag${hasEnd ? endTag : ""}$right";
-        final position = left.length + (startTag.length as int);
-        contentController.selection = TextSelection(
-          extentOffset: position,
-          baseOffset: position,
-        );
+        newText = "$left$startTag${hasEnd ? endTag : ""}$right";
+        position = left.length + (startTag.length as int);
       } else {
         final selected = text.substring(start, end);
         if (hasEnd) {
-          contentController.text = "$left$startTag$selected$endTag$right";
-          final position =
+          newText = "$left$startTag$selected$endTag$right";
+          position =
               left.length +
               (startTag.length as int) +
               selected.length +
               (endTag.length as int);
-          contentController.selection = TextSelection(
-            extentOffset: position,
-            baseOffset: position,
-          );
         } else {
-          contentController.text = "$left$startTag$right";
-          final position = left.length + (startTag.length as int);
-          contentController.selection = TextSelection(
-            extentOffset: position,
-            baseOffset: position,
-          );
+          newText = "$left$startTag$right";
+          position = left.length + (startTag.length as int);
         }
       }
+      contentController.value = TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: position),
+      );
     }
 
     void attachmentCallback(att, attCheck) {

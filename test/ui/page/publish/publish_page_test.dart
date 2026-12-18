@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_nga/ui/page/publish/publish_page.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/text_undo_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
@@ -698,5 +700,37 @@ void main() {
     final field = tester.widget<TextField>(_contentField);
     expect(field.controller?.text, contains('[tid=100]Topic[/tid]'));
     await cleanUpToasts(tester);
+  });
+
+  testWidgets('发帖页插入格式标签后可通过撤销/重做桥接恢复', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _openPublishPage(tester);
+    await tester.tap(_contentField);
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.enterText(_contentField, '测试正文');
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('加粗'));
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final field = tester.widget<TextField>(_contentField);
+    expect(field.controller?.text, '测试正文[b][/b]');
+
+    // 重新聚焦正文框后触发撤销与重做
+    await tester.tap(_contentField);
+    await tester.pump();
+    TextUndoService.dispatchToPrimaryFocus(UndoDirection.undo);
+    await tester.pump();
+    expect(field.controller?.text, '测试正文');
+
+    TextUndoService.dispatchToPrimaryFocus(UndoDirection.redo);
+    await tester.pump();
+    expect(field.controller?.text, '测试正文[b][/b]');
   });
 }

@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -19,6 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var deepLinkChannel: MethodChannel? = null
+    private var textUndoChannel: MethodChannel? = null
     private var pendingInitialLink: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,12 +105,44 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        textUndoChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            TEXT_UNDO_CHANNEL,
+        )
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        textUndoChannel = null
         deepLinkChannel?.setMethodCallHandler(null)
         deepLinkChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    /**
+     * 兜底处理未被 Flutter `KeyboardManager` 消费而回派到 Activity 的撤销/重做快捷键。
+     *
+     * 例如 `fcitx5-android` 通过 `sendCombinationKeyEvents` 发送 `Ctrl+Z` / `Ctrl+Shift+Z`
+     * 时，在 Flutter 3.50（含 `#185292`）中 `VIRTUAL_KEYBOARD` 事件会丢失 Ctrl 修饰状态并
+     * 被回派至此；实体键盘若已被 Flutter 正常处理则不会进入这里，避免重复触发。
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val direction = resolveUndoDirection(keyCode, event)
+        if (direction != null) {
+            textUndoChannel?.invokeMethod(direction, null)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun resolveUndoDirection(keyCode: Int, event: KeyEvent): String? {
+        if (!event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
+            return null
+        }
+        return when (keyCode) {
+            KeyEvent.KEYCODE_Z -> if (event.isShiftPressed) "redo" else "undo"
+            KeyEvent.KEYCODE_Y -> if (!event.isShiftPressed) "redo" else null
+            else -> null
+        }
     }
 
     private fun extractViewLink(intent: Intent?): String? {
@@ -301,5 +335,7 @@ class MainActivity : FlutterActivity() {
             "io.github.loshine.flutternga/native_theme"
         private const val DEEP_LINK_CHANNEL =
             "io.github.loshine.flutternga/deep_link"
+        private const val TEXT_UNDO_CHANNEL =
+            "io.github.loshine.flutternga/text_undo"
     }
 }

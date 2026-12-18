@@ -28,6 +28,7 @@ import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/linkroute/link_route.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
+import 'package:flutter_nga/utils/text_undo_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 const _workspaceMenuPaths = {
@@ -203,10 +204,12 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
         ),
       );
     }
+    TextUndoService.attach();
   }
 
   @override
   void dispose() {
+    TextUndoService.detach();
     _router.routerDelegate.removeListener(_onRouterChanged);
     if (DeepLinkService.isAndroid) {
       DeepLinkService.setLinkListener(null);
@@ -319,9 +322,18 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
             isHighContrast: true,
           );
 
+          final isMacOS =
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
           return MaterialApp.router(
             debugShowCheckedModeBanner: false,
             routerConfig: _router,
+            shortcuts: {
+              ...WidgetsApp.defaultShortcuts,
+              if (!isMacOS)
+                const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+                    const RedoTextIntent(SelectionChangedCause.keyboard),
+            },
             builder: (context, child) {
               final appTheme = Theme.of(context);
               final colorScheme = appTheme.colorScheme;
