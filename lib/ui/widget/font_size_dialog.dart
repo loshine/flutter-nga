@@ -43,11 +43,14 @@ class FontSizeDialog extends StatelessWidget {
           child: Text(
             '字号',
             textAlign: isApple ? TextAlign.center : TextAlign.start,
-            style: (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                ?.copyWith(
-                  color: colorScheme.onSurface,
-                  fontWeight: isApple ? FontWeight.w600 : null,
-                ),
+            style:
+                (isApple
+                        ? textTheme.titleMedium
+                        : textTheme.headlineSmallEmphasizedOrDefault)
+                    ?.copyWith(
+                      color: colorScheme.onSurface,
+                      fontWeight: isApple ? FontWeight.w600 : null,
+                    ),
           ),
         ),
         Flexible(
@@ -109,26 +112,49 @@ class _SizeOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
 
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        child: Row(
-          children: [
-            Icon(
-              AppIcons.textFields(context),
-              color: colorScheme.onSurfaceVariant,
-              size: 20,
+    final row = Row(
+      children: [
+        Icon(
+          AppIcons.textFields(context),
+          color: colorScheme.onSurfaceVariant,
+          size: 20,
+        ),
+        const SizedBox(width: 16),
+        Text(
+          label,
+          style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
+        ),
+      ],
+    );
+
+    if (isApple) {
+      return InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          child: row,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(Dimen.radiusM),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Dimen.radiusM),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: row,
             ),
-            const SizedBox(width: 16),
-            Text(
-              label,
-              style: textTheme.bodyLarge?.copyWith(
-                color: colorScheme.onSurface,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

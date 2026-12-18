@@ -4,7 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/base_url_config.dart';
 import 'package:flutter_nga/providers/settings/base_url_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/base_url_selection_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/utils/theme_builder.dart';
 
 class _FakeBaseUrlSettingsNotifier extends BaseUrlSettingsNotifier {
   _FakeBaseUrlSettingsNotifier({required this.isLoading});
@@ -27,29 +30,52 @@ class _FakeBaseUrlSettingsNotifier extends BaseUrlSettingsNotifier {
 Future<_FakeBaseUrlSettingsNotifier> _pumpDialog(
   WidgetTester tester, {
   bool isLoading = false,
+  AppDesignStyle style = AppDesignStyle.material,
 }) async {
   final notifier = _FakeBaseUrlSettingsNotifier(isLoading: isLoading);
+  final theme = ThemeBuilder.applyDesignStyle(
+    ThemeBuilder.buildLightTheme(Colors.brown),
+    isAppleStyle: style == AppDesignStyle.apple,
+  );
   await tester.pumpWidget(
     ProviderScope(
       overrides: [baseUrlSettingsProvider.overrideWith(() => notifier)],
-      child: const MaterialApp(home: Scaffold(body: BaseUrlSelectionDialog())),
+      child: AppDesignStyleScope(
+        style: style,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp(
+          theme: theme,
+          home: const Scaffold(body: BaseUrlSelectionDialog()),
+        ),
+      ),
     ),
   );
   return notifier;
 }
 
 void main() {
-  testWidgets('RadioGroup marks the current config as selected', (
-    tester,
-  ) async {
-    await _pumpDialog(tester);
+  testWidgets(
+    'Material branch uses M3SelectionSheet and marks current config selected',
+    (tester) async {
+      await _pumpDialog(tester);
 
-    final group = tester.widget<RadioGroup<BaseUrlConfig>>(
-      find.byType(RadioGroup<BaseUrlConfig>),
-    );
-    expect(group.groupValue, BaseUrlPresets.ngaOfficial);
-    expect(find.byType(RadioListTile<BaseUrlConfig>), findsNWidgets(3));
-  });
+      expect(find.byType(M3SelectionSheet), findsOneWidget);
+      expect(find.byType(RadioListTile<BaseUrlConfig>), findsNothing);
+      final tiles = tester
+          .widgetList<M3SelectionOptionTile>(find.byType(M3SelectionOptionTile))
+          .toList();
+      expect(tiles, hasLength(3));
+      expect(tiles[0].title, BaseUrlPresets.ngaOfficial.name);
+      expect(tiles[0].selected, isTrue);
+      expect(tiles[1].selected, isFalse);
+      expect(tiles[2].selected, isFalse);
+      expect(
+        tester.getSize(find.byType(M3SelectionOptionTile).first).height,
+        greaterThanOrEqualTo(48),
+      );
+    },
+  );
 
   testWidgets('tapping another option switches the base url', (tester) async {
     final notifier = await _pumpDialog(tester);
@@ -72,13 +98,34 @@ void main() {
   testWidgets('options are disabled while loading', (tester) async {
     final notifier = await _pumpDialog(tester, isLoading: true);
 
-    await tester.tap(find.text(BaseUrlPresets.ngaBbs.name));
+    await tester.tap(
+      find.text(BaseUrlPresets.ngaBbs.name),
+      warnIfMissed: false,
+    );
     await tester.pumpAndSettle();
 
     expect(notifier.selected, isEmpty);
-    final tiles = tester.widgetList<RadioListTile<BaseUrlConfig>>(
-      find.byType(RadioListTile<BaseUrlConfig>),
+    final ignorePointers = tester.widgetList<IgnorePointer>(
+      find.ancestor(
+        of: find.byType(M3SelectionOptionTile),
+        matching: find.byType(IgnorePointer),
+      ),
     );
-    expect(tiles.every((tile) => tile.enabled == false), isTrue);
+    expect(ignorePointers.any((w) => w.ignoring), isTrue);
   });
+
+  testWidgets(
+    'Apple branch keeps independent dialog layout without M3SelectionSheet',
+    (tester) async {
+      final notifier = await _pumpDialog(tester, style: AppDesignStyle.apple);
+
+      expect(find.byType(M3SelectionSheet), findsNothing);
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      await tester.tap(find.text(BaseUrlPresets.ngaBbs.name));
+      await tester.pumpAndSettle();
+
+      expect(notifier.selected, [BaseUrlPresets.ngaBbs]);
+    },
+  );
 }

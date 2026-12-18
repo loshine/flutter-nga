@@ -8,7 +8,6 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/dimen.dart';
 
 class CustomForumDialog extends HookConsumerWidget {
   const CustomForumDialog({super.key});
@@ -67,16 +66,6 @@ class CustomForumDialog extends HookConsumerWidget {
       return InputDecoration(
         labelText: label,
         hintText: hint,
-        filled: true,
-        fillColor: colorScheme.surfaceContainerHighest,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(Dimen.radiusS),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(Dimen.radiusS),
-          borderSide: BorderSide(color: colorScheme.primary, width: 2),
-        ),
         prefixIcon: Icon(icon, color: colorScheme.onSurfaceVariant),
       );
     }
@@ -165,9 +154,13 @@ class CustomForumDialog extends HookConsumerWidget {
         FilledButton(
           onPressed: submitting.value ? null : submit,
           child: submitting.value
-              ? const SizedBox.square(
+              ? SizedBox.square(
                   dimension: 16,
-                  child: AppActivityIndicator(radius: 8, strokeWidth: 2),
+                  child: AppActivityIndicator(
+                    radius: 8,
+                    strokeWidth: 2,
+                    color: isApple ? null : colorScheme.onPrimary,
+                  ),
                 )
               : const Text("添加"),
         ),

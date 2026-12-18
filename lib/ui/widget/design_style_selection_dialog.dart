@@ -26,6 +26,7 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
+    final isApple = context.isAppleStyle;
     final platform = theme.platform;
     final defaultStyleName =
         platform == TargetPlatform.iOS || platform == TargetPlatform.macOS
@@ -43,9 +44,11 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 '界面风格',
-                style: textTheme.headlineSmall?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
+                style:
+                    (isApple
+                            ? textTheme.headlineSmall
+                            : textTheme.headlineSmallEmphasizedOrDefault)
+                        ?.copyWith(color: colorScheme.onSurface),
               ),
             ),
             const SizedBox(height: 12),
@@ -160,14 +163,21 @@ class _StyleOptionTile extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: textTheme.bodyLarge?.copyWith(
-                          color: selected
-                              ? (isApple
+                        style: isApple
+                            ? textTheme.bodyLarge?.copyWith(
+                                color: selected
                                     ? colorScheme.primary
-                                    : colorScheme.onSecondaryContainer)
-                              : colorScheme.onSurface,
-                          fontWeight: selected ? FontWeight.w600 : null,
-                        ),
+                                    : colorScheme.onSurface,
+                                fontWeight: selected ? FontWeight.w600 : null,
+                              )
+                            : (selected
+                                      ? textTheme.bodyLargeEmphasizedOrSemiBold
+                                      : textTheme.bodyLarge)
+                                  ?.copyWith(
+                                    color: selected
+                                        ? colorScheme.onSecondaryContainer
+                                        : colorScheme.onSurface,
+                                  ),
                       ),
                       Text(
                         subtitle,

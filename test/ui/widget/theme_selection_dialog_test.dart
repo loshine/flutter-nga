@@ -3,9 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
 import 'package:flutter_nga/ui/widget/theme_selection_dialog.dart';
+import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/motion.dart';
+import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../test_utils/preferences.dart';
 
@@ -101,5 +105,57 @@ void main() {
     );
     final titleRect = tester.getRect(find.text('主题与配色'));
     expect(titleRect.top - dialogRect.top, greaterThanOrEqualTo(24));
+  });
+
+  testWidgets('Material 分支使用 M3E 字阶与 expressiveFastEffectsCurve 色板过渡', (
+    tester,
+  ) async {
+    setUpTestPreferences();
+    final theme = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.brown),
+      isAppleStyle: false,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: AppDesignStyleScope(
+          style: AppDesignStyle.material,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp(
+            theme: theme,
+            home: const Scaffold(body: ThemeSelectionDialog(embedded: true)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final resolvedTextTheme = Theme.of(
+      tester.element(find.byType(ThemeSelectionDialog)),
+    ).textTheme;
+    final titleWidget = tester.widget<Text>(find.text('主题与配色'));
+    expect(
+      titleWidget.style?.fontWeight,
+      resolvedTextTheme.headlineSmallEmphasizedOrDefault?.fontWeight,
+    );
+
+    final sectionWidget = tester.widget<Text>(find.text('主题模式'));
+    expect(
+      sectionWidget.style?.fontWeight,
+      resolvedTextTheme.titleSmallEmphasizedOrSemiBold?.fontWeight,
+    );
+
+    final selectedOptionText = tester.widget<Text>(find.text('跟随系统'));
+    expect(
+      selectedOptionText.style?.fontWeight,
+      resolvedTextTheme.bodyLargeEmphasizedOrSemiBold?.fontWeight,
+    );
+
+    final swatchContainer = tester.widget<AnimatedContainer>(
+      find.byType(AnimatedContainer).first,
+    );
+    expect(swatchContainer.curve, Motion.expressiveFastEffectsCurve);
+    expect(swatchContainer.duration, Motion.expressiveFastEffectsDuration);
   });
 }

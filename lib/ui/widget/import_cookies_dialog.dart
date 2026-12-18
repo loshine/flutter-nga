@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
-import 'package:flutter_nga/utils/dimen.dart';
 
 class ImportCookiesDialog extends HookWidget {
   final FutureOr<void> Function(String cookies) cookiesCallback;
@@ -49,7 +48,39 @@ class ImportCookiesDialog extends HookWidget {
       }
     }
 
-    final borderRadius = BorderRadius.circular(isApple ? 10 : Dimen.radiusS);
+    final decoration = isApple
+        ? InputDecoration(
+            labelText: 'Cookies',
+            hintText: '粘贴包含 ngaPassportUid、ngaPassportCid、ngaPassportUrlencodedUname 的 Cookies',
+            errorText: errorText.value,
+            errorMaxLines: 3,
+            filled: true,
+            fillColor: colorScheme.surfaceContainerLow,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(
+                color: colorScheme.outlineVariant,
+                width: 0.5,
+              ),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(
+                color: colorScheme.outlineVariant,
+                width: 0.5,
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+            ),
+          )
+        : InputDecoration(
+            labelText: 'Cookies',
+            hintText: '粘贴包含 ngaPassportUid、ngaPassportCid、ngaPassportUrlencodedUname 的 Cookies',
+            errorText: errorText.value,
+            errorMaxLines: 3,
+          );
 
     return PopScope(
       canPop: !submitting.value,
@@ -66,35 +97,7 @@ class ImportCookiesDialog extends HookWidget {
           onChanged: (_) {
             if (errorText.value != null) errorText.value = null;
           },
-          decoration: InputDecoration(
-            labelText: 'Cookies',
-            hintText: '粘贴包含 ngaPassportUid、ngaPassportCid、ngaPassportUrlencodedUname 的 Cookies',
-            errorText: errorText.value,
-            errorMaxLines: 3,
-            filled: true,
-            fillColor: isApple
-                ? colorScheme.surfaceContainerLow
-                : colorScheme.surfaceContainerHighest,
-            border: OutlineInputBorder(
-              borderRadius: borderRadius,
-              borderSide: isApple
-                  ? BorderSide(color: colorScheme.outlineVariant, width: 0.5)
-                  : BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: borderRadius,
-              borderSide: isApple
-                  ? BorderSide(color: colorScheme.outlineVariant, width: 0.5)
-                  : BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: borderRadius,
-              borderSide: BorderSide(
-                color: colorScheme.primary,
-                width: isApple ? 1.5 : 2,
-              ),
-            ),
-          ),
+          decoration: decoration,
         ),
         actions: [
           TextButton(
@@ -106,7 +109,11 @@ class ImportCookiesDialog extends HookWidget {
           FilledButton(
             onPressed: submitting.value ? null : submit,
             child: submitting.value
-                ? const AppActivityIndicator(radius: 8, strokeWidth: 2)
+                ? AppActivityIndicator(
+                    radius: 8,
+                    strokeWidth: 2,
+                    color: isApple ? null : colorScheme.onPrimary,
+                  )
                 : const Text('确定'),
           ),
         ],

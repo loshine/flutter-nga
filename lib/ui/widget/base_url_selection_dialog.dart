@@ -37,111 +37,110 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
         )
         .toList();
 
-    final Widget optionList;
-    if (isApple) {
-      optionList = ListView.builder(
-        shrinkWrap: true,
-        itemCount: options.length,
-        itemBuilder: (context, index) {
-          final config = options[index];
-          final selected = state.currentConfig == config;
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-            child: Material(
-              color: selected
-                  ? colorScheme.primary.withValues(alpha: 0.12)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(Dimen.radiusM),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: state.isLoading
-                    ? null
-                    : () => _onSelectConfig(context, ref, state, config),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 11,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              config.name,
-                              style: textTheme.bodyLarge?.copyWith(
-                                fontSize: 15,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: selected
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              config.url.isEmpty ? '点击后输入自定义地址' : config.url,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (selected)
-                        Icon(
-                          AppIcons.check(context),
-                          size: 18,
-                          color: colorScheme.primary,
-                        ),
-                    ],
+    if (!isApple) {
+      final sheet = M3SelectionSheet(
+        title: '选择服务器',
+        children: [
+          for (final config in options)
+            IgnorePointer(
+              ignoring: state.isLoading,
+              child: Opacity(
+                opacity: state.isLoading ? 0.5 : 1,
+                child: Semantics(
+                  enabled: !state.isLoading,
+                  child: M3SelectionOptionTile(
+                    title: config.name,
+                    subtitle: config.url.isEmpty ? '点击后输入自定义地址' : config.url,
+                    selected: state.currentConfig == config,
+                    onTap: () {
+                      if (state.isLoading) return;
+                      _onSelectConfig(context, ref, state, config);
+                    },
                   ),
                 ),
               ),
             ),
-          );
-        },
+        ],
       );
-    } else {
-      optionList = RadioGroup<BaseUrlConfig>(
-        groupValue: state.currentConfig,
-        onChanged: (value) {
-          if (value == null || state.isLoading) return;
-          _onSelectConfig(context, ref, state, value);
-        },
-        child: ListView.builder(
-          shrinkWrap: true,
-          itemCount: options.length,
-          itemBuilder: (context, index) {
-            final config = options[index];
-
-            return RadioListTile<BaseUrlConfig>(
-              title: Text(
-                config.name,
-                style: textTheme.bodyLarge?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              subtitle: Text(
-                config.url.isEmpty ? '点击后输入自定义地址' : config.url,
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              value: config,
-              enabled: !state.isLoading,
-              activeColor: colorScheme.primary,
-              contentPadding: embedded
-                  ? const EdgeInsets.symmetric(horizontal: 16)
-                  : EdgeInsets.zero,
-              dense: true,
-            );
-          },
+      if (embedded) return sheet;
+      return Dialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusXL),
+        ),
+        backgroundColor: colorScheme.surfaceContainerHigh,
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Padding(padding: const EdgeInsets.only(top: 20), child: sheet),
         ),
       );
     }
+
+    final optionList = ListView.builder(
+      shrinkWrap: true,
+      itemCount: options.length,
+      itemBuilder: (context, index) {
+        final config = options[index];
+        final selected = state.currentConfig == config;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Material(
+            color: selected
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: state.isLoading
+                  ? null
+                  : () => _onSelectConfig(context, ref, state, config),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            config.name,
+                            style: textTheme.bodyLarge?.copyWith(
+                              fontSize: 15,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: selected
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            config.url.isEmpty ? '点击后输入自定义地址' : config.url,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (selected)
+                      Icon(
+                        AppIcons.check(context),
+                        size: 18,
+                        color: colorScheme.primary,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
 
     if (embedded) {
       return Padding(
@@ -211,11 +210,13 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
       if (customUrl == null) return;
       selected = BaseUrlPresets.custom.copyWith(url: customUrl);
     } else if (config == state.currentConfig) {
-      if (context.mounted) Navigator.of(context).pop();
+      if (context.mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
       return;
     }
     await ref.read(baseUrlSettingsProvider.notifier).setBaseUrlConfig(selected);
-    if (context.mounted) {
+    if (context.mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
   }

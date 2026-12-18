@@ -26,6 +26,38 @@ class LineHeightSelectionDialog extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
 
+    if (!isApple) {
+      final sheet = M3SelectionSheet(
+        title: "选择行间距",
+        children: [
+          for (final e in const [
+            CustomLineHeight.NORMAL,
+            CustomLineHeight.MEDIUM,
+            CustomLineHeight.LARGE,
+            CustomLineHeight.XLARGE,
+            CustomLineHeight.XXLARGE,
+          ])
+            M3SelectionOptionTile(
+              title: e.nameWithSize,
+              selected: state.lineHeight == e,
+              onTap: () => notifier.setLineHeight(e.index),
+            ),
+        ],
+      );
+      if (embedded) return sheet;
+      return Dialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusXL),
+        ),
+        backgroundColor: colorScheme.surfaceContainerHigh,
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Padding(padding: const EdgeInsets.only(top: 20), child: sheet),
+        ),
+      );
+    }
+
     final body = Padding(
       padding: EdgeInsets.fromLTRB(0, embedded ? 4 : 24, 0, 16),
       child: Column(
