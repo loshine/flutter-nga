@@ -82,6 +82,13 @@ void main() {
       expect(find.text('(241 KB)'), findsOneWidget);
       expect(find.text('archive_hash.zip'), findsOneWidget);
       expect(find.text('(256 KB) 排查用'), findsOneWidget);
+
+      // 音频播放器卡片 + 2 个展开附件卡片共有 3 个「更多操作」菜单按钮
+      expect(find.byTooltip('更多操作'), findsNWidgets(3));
+      await tester.tap(find.byTooltip('更多操作').last);
+      await tester.pumpAndSettle();
+      expect(find.text('下载'), findsOneWidget);
+      expect(find.text('使用外部浏览器打开'), findsOneWidget);
     },
   );
 }

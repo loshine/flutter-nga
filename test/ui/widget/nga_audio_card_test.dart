@@ -212,43 +212,62 @@ void main() {
       },
     );
 
-    testWidgets('shows error state and triggers external open fallback', (
-      tester,
-    ) async {
-      const url = 'https://cdn.example.com/protected.mp3';
-      backend.nextError = Exception('HTTP 403 Forbidden');
-      final openedUris = <Uri>[];
+    testWidgets(
+      'shows error state and triggers download & external open from more menu',
+      (tester) async {
+        const url = 'https://cdn.example.com/protected.mp3';
+        backend.nextError = Exception('HTTP 403 Forbidden');
+        final openedUris = <Uri>[];
+        final downloaded = <({String url, String? fileName})>[];
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            inlineAudioBackendFactoryProvider.overrideWithValue(() => backend),
-          ],
-          child: MaterialApp(
-            theme: _theme,
-            home: Scaffold(
-              body: NgaAudioCard(
-                url: url,
-                isExternal: true,
-                onOpenExternal: (uri) async {
-                  openedUris.add(uri);
-                  return true;
-                },
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              inlineAudioBackendFactoryProvider.overrideWithValue(
+                () => backend,
+              ),
+            ],
+            child: MaterialApp(
+              theme: _theme,
+              home: Scaffold(
+                body: NgaAudioCard(
+                  url: url,
+                  isExternal: true,
+                  onDownload: (targetUrl, {fileName}) async {
+                    downloaded.add((url: targetUrl, fileName: fileName));
+                    return '已保存到下载目录：protected.mp3';
+                  },
+                  onOpenExternal: (uri) async {
+                    openedUris.add(uri);
+                    return true;
+                  },
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.tap(find.byTooltip('播放音频'));
-      await tester.pump();
-      expect(find.text('播放被拦截，可尝试外部打开'), findsOneWidget);
-      expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
+        await tester.tap(find.byTooltip('播放音频'));
+        await tester.pump();
+        expect(find.text('播放被拦截，可尝试外部打开'), findsOneWidget);
+        expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
 
-      await tester.tap(find.byTooltip('外部打开'));
-      await tester.pump();
-      expect(openedUris, [Uri.parse(url)]);
-    });
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('下载'), findsOneWidget);
+        expect(find.text('使用外部浏览器打开'), findsOneWidget);
+
+        await tester.tap(find.text('使用外部浏览器打开'));
+        await tester.pumpAndSettle();
+        expect(openedUris, [Uri.parse(url)]);
+
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('下载'));
+        await tester.pumpAndSettle();
+        expect(downloaded, [(url: url, fileName: 'protected.mp3')]);
+      },
+    );
 
     testWidgets('renders Apple (iOS) style controls and supports play/seek', (
       tester,
@@ -273,7 +292,7 @@ void main() {
       );
 
       expect(find.byIcon(CupertinoIcons.play_fill), findsOneWidget);
-      expect(find.byIcon(CupertinoIcons.arrow_up_right_square), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.ellipsis), findsOneWidget);
 
       await tester.tap(find.byTooltip('播放音频'));
       await tester.pump();

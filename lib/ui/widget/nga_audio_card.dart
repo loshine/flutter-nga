@@ -7,8 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/external_browser.dart';
+import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 
 /// 格式化音频时长（不足 1 小时为 `MM:SS`，满 1 小时为 `H:MM:SS`）。
 String formatAudioDuration(Duration duration) {
@@ -57,12 +56,13 @@ String _decodeSegment(String? raw) {
 /// 播放状态由全局 [inlineAudioPlayerProvider] 托管：
 /// - 多个音频互斥播放，切换播放自动停止前一个音频；
 /// - 列表滚动回收 Widget 或帖子翻页时状态保留，播放不中断；
-/// - 始终提供「外部打开」按钮，应对站外防盗链或平台不支持格式兜底。
+/// - 始终提供「更多」菜单（下载 / 使用外部浏览器打开），应对站外防盗链或平台不支持格式兜底。
 class NgaAudioCard extends StatelessWidget {
   const NgaAudioCard({
     super.key,
     required this.url,
     this.isExternal = false,
+    this.onDownload,
     this.onOpenExternal,
     this.designStyleOverride,
     this.previewStateOverride,
@@ -71,7 +71,10 @@ class NgaAudioCard extends StatelessWidget {
   final String url;
   final bool isExternal;
 
-  /// 自定义外部打开处理（默认走 [openInExternalBrowser]，测试时可注入）。
+  /// 自定义下载处理（默认走 `ResourceRepository.downloadAttachment`，测试时可注入）。
+  final AttachmentDownloadHandler? onDownload;
+
+  /// 自定义外部打开处理（默认走 `openInExternalBrowser`，测试时可注入）。
   final Future<bool> Function(Uri uri)? onOpenExternal;
 
   /// 强制指定卡片设计风格（缺省时跟随 [AppDesignStyleScope]）。
@@ -94,7 +97,9 @@ class NgaAudioCard extends StatelessWidget {
         onTogglePlayPause: () {},
         onDragChanged: null,
         onDragEnd: null,
-        onOpenExternal: () => _openExternal(url, onOpenExternal),
+        onDownload: onDownload,
+        onOpenExternal: onOpenExternal,
+        designStyleOverride: designStyleOverride,
       );
     }
 
@@ -111,14 +116,18 @@ class NgaAudioCard extends StatelessWidget {
         onTogglePlayPause: null,
         onDragChanged: null,
         onDragEnd: null,
-        onOpenExternal: () => _openExternal(url, onOpenExternal),
+        onDownload: onDownload,
+        onOpenExternal: onOpenExternal,
+        designStyleOverride: designStyleOverride,
       );
     }
     return _InteractiveNgaAudioCard(
       url: url,
       isExternal: isExternal,
+      onDownload: onDownload,
       onOpenExternal: onOpenExternal,
       style: style,
+      designStyleOverride: designStyleOverride,
     );
   }
 }
@@ -128,13 +137,17 @@ class _InteractiveNgaAudioCard extends ConsumerStatefulWidget {
     required this.url,
     required this.isExternal,
     required this.style,
+    this.onDownload,
     this.onOpenExternal,
+    this.designStyleOverride,
   });
 
   final String url;
   final bool isExternal;
   final AppDesignStyle style;
+  final AttachmentDownloadHandler? onDownload;
   final Future<bool> Function(Uri uri)? onOpenExternal;
+  final AppDesignStyle? designStyleOverride;
 
   @override
   ConsumerState<_InteractiveNgaAudioCard> createState() =>
@@ -184,7 +197,9 @@ class _InteractiveNgaAudioCardState
           notifier.seek(trimmedUrl, Duration(milliseconds: value.round())),
         );
       },
-      onOpenExternal: () => _openExternal(trimmedUrl, widget.onOpenExternal),
+      onDownload: widget.onDownload,
+      onOpenExternal: widget.onOpenExternal,
+      designStyleOverride: widget.designStyleOverride,
     );
   }
 }
@@ -198,7 +213,9 @@ Widget _buildCardForStyle({
   required VoidCallback? onTogglePlayPause,
   required ValueChanged<double>? onDragChanged,
   required ValueChanged<double>? onDragEnd,
-  required VoidCallback onOpenExternal,
+  required AttachmentDownloadHandler? onDownload,
+  required Future<bool> Function(Uri uri)? onOpenExternal,
+  required AppDesignStyle? designStyleOverride,
 }) {
   if (style == AppDesignStyle.apple) {
     return _AppleAudioCardView(
@@ -209,7 +226,9 @@ Widget _buildCardForStyle({
       onTogglePlayPause: onTogglePlayPause,
       onDragChanged: onDragChanged,
       onDragEnd: onDragEnd,
+      onDownload: onDownload,
       onOpenExternal: onOpenExternal,
+      designStyleOverride: designStyleOverride,
     );
   }
   return _MaterialAudioCardView(
@@ -220,7 +239,9 @@ Widget _buildCardForStyle({
     onTogglePlayPause: onTogglePlayPause,
     onDragChanged: onDragChanged,
     onDragEnd: onDragEnd,
+    onDownload: onDownload,
     onOpenExternal: onOpenExternal,
+    designStyleOverride: designStyleOverride,
   );
 }
 
@@ -313,7 +334,9 @@ class _MaterialAudioCardView extends StatelessWidget {
     required this.onTogglePlayPause,
     required this.onDragChanged,
     required this.onDragEnd,
+    required this.onDownload,
     required this.onOpenExternal,
+    required this.designStyleOverride,
   });
 
   final String url;
@@ -323,7 +346,9 @@ class _MaterialAudioCardView extends StatelessWidget {
   final VoidCallback? onTogglePlayPause;
   final ValueChanged<double>? onDragChanged;
   final ValueChanged<double>? onDragEnd;
-  final VoidCallback onOpenExternal;
+  final AttachmentDownloadHandler? onDownload;
+  final Future<bool> Function(Uri uri)? onOpenExternal;
+  final AppDesignStyle? designStyleOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -474,15 +499,16 @@ class _MaterialAudioCardView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: '外部打开',
-                      visualDensity: VisualDensity.compact,
-                      iconSize: 18,
-                      color: info.isError
+                    const SizedBox(width: 2),
+                    AttachmentMoreMenuButton(
+                      url: url,
+                      fileName: info.title,
+                      onDownload: onDownload,
+                      onOpenExternal: onOpenExternal,
+                      designStyleOverride: designStyleOverride,
+                      iconColor: info.isError
                           ? colorScheme.error
                           : colorScheme.onSurfaceVariant,
-                      icon: const Icon(Icons.open_in_new_rounded),
-                      onPressed: onOpenExternal,
                     ),
                   ],
                 ),
@@ -504,7 +530,9 @@ class _AppleAudioCardView extends StatelessWidget {
     required this.onTogglePlayPause,
     required this.onDragChanged,
     required this.onDragEnd,
+    required this.onDownload,
     required this.onOpenExternal,
+    required this.designStyleOverride,
   });
 
   final String url;
@@ -514,7 +542,9 @@ class _AppleAudioCardView extends StatelessWidget {
   final VoidCallback? onTogglePlayPause;
   final ValueChanged<double>? onDragChanged;
   final ValueChanged<double>? onDragEnd;
-  final VoidCallback onOpenExternal;
+  final AttachmentDownloadHandler? onDownload;
+  final Future<bool> Function(Uri uri)? onOpenExternal;
+  final AppDesignStyle? designStyleOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -655,26 +685,16 @@ class _AppleAudioCardView extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Tooltip(
-                    message: '外部打开',
-                    child: Semantics(
-                      button: true,
-                      label: '外部打开',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(18),
-                        onTap: onOpenExternal,
-                        child: SizedBox.square(
-                          dimension: 34,
-                          child: Icon(
-                            CupertinoIcons.arrow_up_right_square,
-                            size: 18,
-                            color: info.isError
-                                ? colorScheme.error
-                                : secondaryTextColor,
-                          ),
-                        ),
-                      ),
-                    ),
+                  AttachmentMoreMenuButton(
+                    url: url,
+                    fileName: info.title,
+                    onDownload: onDownload,
+                    onOpenExternal: onOpenExternal,
+                    designStyleOverride:
+                        designStyleOverride ?? AppDesignStyle.apple,
+                    iconColor: info.isError
+                        ? colorScheme.error
+                        : secondaryTextColor,
                   ),
                 ],
               ),
@@ -965,25 +985,5 @@ class _FlushSliderTrackShape extends RoundedRectSliderTrackShape {
     final trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
     final trackWidth = parentBox.size.width;
     return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
-  }
-}
-
-Future<void> _openExternal(
-  String rawUrl,
-  Future<bool> Function(Uri uri)? opener,
-) async {
-  final uri = Uri.tryParse(rawUrl.trim());
-  final scheme = uri?.scheme.toLowerCase();
-  if (uri == null || (scheme != 'http' && scheme != 'https')) {
-    AppToast.error('无法打开外部链接');
-    return;
-  }
-  try {
-    final opened = await (opener ?? openInExternalBrowser)(uri);
-    if (!opened) {
-      AppToast.error('无法打开外部链接');
-    }
-  } catch (_) {
-    AppToast.error('无法打开外部链接');
   }
 }

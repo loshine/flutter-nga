@@ -18,6 +18,7 @@ import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_comment_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
+import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/blocked_content.dart';
 import 'package:flutter_nga/ui/widget/dash.dart';
@@ -1077,64 +1078,73 @@ class _ReplyFileAttachmentCard extends StatelessWidget {
             width: isApple ? 0.5 : 1,
           ),
         ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    attachment.isAudio
-                        ? (isApple
-                              ? CupertinoIcons.music_note
-                              : Icons.audiotrack_rounded)
-                        : (isApple
-                              ? CupertinoIcons.doc_text
-                              : Icons.insert_drive_file_outlined),
-                    size: 16,
-                    color: colorScheme.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      attachment.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.primary,
-                      ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: radius,
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 7, 4, 7),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          attachment.isAudio
+                              ? (isApple
+                                    ? CupertinoIcons.music_note
+                                    : Icons.audiotrack_rounded)
+                              : (isApple
+                                    ? CupertinoIcons.doc_text
+                                    : Icons.insert_drive_file_outlined),
+                          size: 16,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            attachment.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        if (tail.isNotEmpty) ...[
+                          const SizedBox(width: 5),
+                          Text(
+                            tail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  if (tail.isNotEmpty) ...[
-                    const SizedBox(width: 5),
-                    Text(
-                      tail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 5),
-                  Icon(
-                    isApple
-                        ? CupertinoIcons.arrow_up_right_square
-                        : Icons.open_in_new_rounded,
-                    size: 14,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: AttachmentMoreMenuButton(
+                url: attachment.realUrl,
+                fileName: attachment.displayName,
+                iconSize: 16,
+                buttonSize: 28,
+                iconColor: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ),
     );
