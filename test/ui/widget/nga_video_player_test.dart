@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
@@ -37,6 +38,7 @@ class _FakePlayerRecord {
 class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   int _nextId = 1;
   bool shouldFailCreate = false;
+  Completer<void>? initGate;
   Size videoSize = const Size(640, 360);
   Duration videoDuration = const Duration(seconds: 10);
   final Map<int, _FakePlayerRecord> players = {};
@@ -50,10 +52,14 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
       throw Exception('mock create failure');
     }
     final id = _nextId++;
+    final gate = initGate;
     late final StreamController<VideoEvent> streamController;
     streamController = StreamController<VideoEvent>.broadcast(
       onListen: () {
-        Future<void>.microtask(() {
+        Future<void> emitInit() async {
+          if (gate != null) {
+            await gate.future;
+          }
           if (!streamController.isClosed) {
             streamController.add(
               VideoEvent(
@@ -63,7 +69,9 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
               ),
             );
           }
-        });
+        }
+
+        unawaited(Future<void>.microtask(emitInit));
       },
     );
     final record = _FakePlayerRecord(
@@ -642,5 +650,109 @@ void main() {
       expect(playerWidget.initialHeight, 229);
       expect(playerWidget.isExternal, isFalse);
     });
+
+    testWidgets(
+      'preserves pauseAll received during initialization and does not auto-start playback',
+      (tester) async {
+        final gate = Completer<void>();
+        fakePlatform.initGate = gate;
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: ThemeData(useMaterial3: true),
+              home: const Scaffold(
+                body: NgaVideoPlayer(
+                  url: 'https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4',
+                  mode: NgaVideoPlayMode.standardPlayer,
+                  platformSupportedOverride: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // 点击封面开始初始化，此时 initGate 尚未完成
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        expect(fakePlatform.players.length, 1);
+
+        // 初始化期间触发全局暂停（例如离开页面、音频开播或切后台）
+        container.read(inlineVideoPlaybackProvider.notifier).pauseAll();
+        await tester.pump();
+
+        // 初始化完成后应保持暂停，不自动起播，也不重新抢占活跃有声令牌
+        gate.complete();
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final player = fakePlatform.players.values.single;
+        expect(player.playCalls, 0);
+        expect(player.isPlaying, isFalse);
+        expect(
+          container.read(inlineVideoPlaybackProvider).activeAudibleToken,
+          isNull,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'resets viewport membership and auto-plays replacement video when url changes',
+      (tester) async {
+        final urlNotifier = ValueNotifier<String>(
+          'https://img.nga.cn/attachments/mon_202511/10/-cckxQkr5-l9pmXaT6wSew-qm.gif.mp4',
+        );
+        addTearDown(urlNotifier.dispose);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            SingleChildScrollView(
+              child: ValueListenableBuilder<String>(
+                valueListenable: urlNotifier,
+                builder: (context, url, _) {
+                  return NgaVideoPlayer(
+                    url: url,
+                    mode: NgaVideoPlayMode.autoplayLoop,
+                    platformSupportedOverride: true,
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        expect(fakePlatform.players.length, 1);
+        final firstPlayer = fakePlatform.players.values.first;
+        expect(firstPlayer.isPlaying, isTrue);
+
+        // 在仍处于视口内的情况下直接替换视频 URL：应释放旧播放器并自动重新进入视口起播新视频
+        urlNotifier.value =
+            'https://img.nga.cn/attachments/mon_202511/10/other.gif.mp4';
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+
+        expect(firstPlayer.disposed, isTrue);
+        expect(fakePlatform.players.length, 2);
+        final secondPlayer = fakePlatform.players.values.last;
+        expect(secondPlayer.uri, urlNotifier.value);
+        expect(secondPlayer.isPlaying, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }

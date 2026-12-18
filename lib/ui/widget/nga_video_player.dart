@@ -132,6 +132,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   bool _showLoopPauseButton = false;
   bool _showChewieControls = false;
   bool _wasAudiblePlaying = false;
+  bool _pauseRequestedDuringInit = false;
   int _initEpoch = 0;
   Timer? _loopPauseHideTimer;
   bool? _lastIsAppleStyle;
@@ -287,10 +288,14 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         final activeToken = next.activeAudibleToken;
         if (activeToken != null && activeToken != _token) {
           final controller = _videoController;
-          if (controller != null &&
+          final isPlayingAudible =
+              controller != null &&
               controller.value.isInitialized &&
               controller.value.isPlaying &&
-              (controller.value.volume > 0 || !widget.mode.isAutoplay)) {
+              (controller.value.volume > 0 || !widget.mode.isAutoplay);
+          final isInitializingAudible =
+              _loadState == _VideoLoadState.initializing && _wasAudiblePlaying;
+          if (isPlayingAudible || isInitializingAudible) {
             _pauseSilently();
           }
         }
@@ -324,11 +329,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _disposeControllers();
     _loadState = _VideoLoadState.idle;
     _errorMessage = null;
+    _inViewport = false;
     _hasAutoPlayedOnce = false;
     _pausedByViewport = false;
     _pausedByUser = false;
     _showLoopPauseButton = false;
     _showChewieControls = false;
+    _pauseRequestedDuringInit = false;
     _overlayMode.value = _ChromelessOverlayMode.none;
   }
 
@@ -440,6 +447,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _pauseSilently() {
+    if (_loadState == _VideoLoadState.initializing) {
+      _pauseRequestedDuringInit = true;
+    }
     final controller = _videoController;
     if (controller != null &&
         controller.value.isInitialized &&
@@ -512,6 +522,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
     final epoch = ++_initEpoch;
     _disposeControllers();
+    _pauseRequestedDuringInit = false;
     setState(() {
       _loadState = _VideoLoadState.initializing;
       _errorMessage = null;
@@ -557,12 +568,21 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       });
       _syncChromelessOverlayMode();
 
+      final pausedDuringInit = _pauseRequestedDuringInit;
+      _pauseRequestedDuringInit = false;
       final shouldPlayNow =
-          !widget.mode.isAutoplay || _inViewport || showControls;
+          !pausedDuringInit &&
+          (!widget.mode.isAutoplay || _inViewport || showControls);
       if (shouldPlayNow) {
         await controller.play();
       } else {
-        _pausedByViewport = true;
+        if (!pausedDuringInit) {
+          _pausedByViewport = true;
+        }
+        if (_wasAudiblePlaying) {
+          _wasAudiblePlaying = false;
+          _coordinator?.releaseAudibleVideo(_token);
+        }
       }
     } catch (err) {
       if (controller != null && !identical(controller, _videoController)) {
