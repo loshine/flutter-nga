@@ -1741,24 +1741,23 @@ void main() {
         addTearDown(container.dispose);
 
         final baseTheme = ThemeBuilder.buildLightTheme(Colors.brown);
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeBuilder.applyDesignStyle(
-                  baseTheme,
-                  isAppleStyle: false,
-                ),
-                home: const TopicDetailPage(2, 1, subject: '浮栏测试'),
+        Widget buildApp(AppDesignStyle style) => UncontrolledProviderScope(
+          container: container,
+          child: AppDesignStyleScope(
+            style: style,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(
+                baseTheme,
+                isAppleStyle: style == AppDesignStyle.apple,
               ),
+              home: const TopicDetailPage(2, 1, subject: '浮栏测试'),
             ),
           ),
         );
+
+        await tester.pumpWidget(buildApp(AppDesignStyle.material));
         await harness.waitForRefreshStart(tester, page1);
         await harness.completeAndSettle(
           tester,
@@ -1808,23 +1807,7 @@ void main() {
         expect(appBar.notificationPredicate(nestedVertical), isTrue);
 
         // 切换到 Apple 风格：恢复全宽 LiquidGlassSurface 底栏且不启用 extendBody
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.apple,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeBuilder.applyDesignStyle(
-                  baseTheme,
-                  isAppleStyle: true,
-                ),
-                home: const TopicDetailPage(2, 1, subject: '浮栏测试'),
-              ),
-            ),
-          ),
-        );
+        await tester.pumpWidget(buildApp(AppDesignStyle.apple));
         await tester.pumpAndSettle();
 
         expect(floatingBarFinder, findsNothing);

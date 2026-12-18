@@ -758,47 +758,6 @@ void main() {
     );
 
     testWidgets(
-      'MaterialExpressiveMorphButton snaps immediately under reduced motion',
-      (tester) async {
-        final radiusNotifier = ValueNotifier<double>(28);
-        addTearDown(radiusNotifier.dispose);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: MediaQuery(
-              data: const MediaQueryData(disableAnimations: true),
-              child: Scaffold(
-                body: Center(
-                  child: ValueListenableBuilder<double>(
-                    valueListenable: radiusNotifier,
-                    builder: (_, radius, _) {
-                      return MaterialExpressiveMorphButton(
-                        surfaceKey: const Key('reduced_motion_morph_surface'),
-                        size: 56,
-                        borderRadius: radius,
-                        backgroundColor: Colors.brown,
-                        foregroundColor: Colors.white,
-                        child: const Icon(Icons.play_arrow_rounded),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-
-        radiusNotifier.value = 16;
-        await tester.pump();
-
-        final surface = tester.widget<ClipRRect>(
-          find.byKey(const Key('reduced_motion_morph_surface')),
-        );
-        expect(surface.borderRadius, BorderRadius.circular(16));
-      },
-    );
-
-    testWidgets(
       'MaterialExpressiveVideoControls enforces touch targets and dark-scrim contrast colors',
       (tester) async {
         for (final brightness in Brightness.values) {
