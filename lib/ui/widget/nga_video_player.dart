@@ -1193,6 +1193,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   Widget _buildLinuxFallback(BuildContext context) {
+    final isApple = context.isAppleStyle;
     final hasPoster =
         _resolvedPosterUrl != null && _resolvedPosterUrl!.isNotEmpty;
     if (hasPoster) {
@@ -1207,7 +1208,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
             return Align(
               alignment: Alignment.centerLeft,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(isApple ? 16 : 12),
                 child: SizedBox(
                   width: boxSize.width,
                   height: boxSize.height,
@@ -1227,34 +1228,52 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isApple = context.isAppleStyle;
     final isDark = theme.brightness == Brightness.dark;
-    final surfaceColor = isApple
-        ? (isDark
-              ? const Color(0xFF2C2C2E)
-              : Colors.white.withValues(alpha: 0.88))
-        : colorScheme.surfaceContainerLow;
-    final borderColor = isApple
-        ? (isDark
-              ? Colors.white.withValues(alpha: 0.12)
-              : Colors.black.withValues(alpha: 0.08))
-        : colorScheme.outlineVariant;
+
+    if (isApple) {
+      final highContrast = MediaQuery.highContrastOf(context);
+      final primaryLabel = isDark ? Colors.white : const Color(0xFF1C1C1E);
+      final secondaryLabel = isDark
+          ? Colors.white.withValues(alpha: 0.56)
+          : const Color(0xFF3C3C43).withValues(alpha: 0.62);
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: _AppleFallbackCard(
+            key: const Key('nga_video_linux_fallback_card'),
+            title: _title,
+            subtitle: '点击使用外部浏览器打开视频',
+            url: widget.url.trim(),
+            isDark: isDark,
+            highContrast: highContrast,
+            primaryLabel: primaryLabel,
+            secondaryLabel: secondaryLabel,
+            accentColor: colorScheme.primary,
+            outlineColor: colorScheme.outline,
+            onTap: () => unawaited(_handleOpenExternal()),
+            onDownload: widget.onDownload,
+            onOpenExternal: widget.onOpenExternal,
+          ),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
+        constraints: const BoxConstraints(maxWidth: 420),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: surfaceColor,
-            borderRadius: BorderRadius.circular(isApple ? 16 : 14),
-            border: Border.all(color: borderColor, width: isApple ? 0.6 : 1),
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: colorScheme.outlineVariant, width: 1),
           ),
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
               key: const Key('nga_video_linux_fallback_card'),
-              borderRadius: BorderRadius.circular(isApple ? 16 : 14),
+              borderRadius: BorderRadius.circular(14),
               onTap: () => unawaited(_handleOpenExternal()),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
@@ -1310,6 +1329,152 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AppleFallbackCard extends StatefulWidget {
+  const _AppleFallbackCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.url,
+    required this.isDark,
+    required this.highContrast,
+    required this.primaryLabel,
+    required this.secondaryLabel,
+    required this.accentColor,
+    required this.outlineColor,
+    required this.onTap,
+    required this.onDownload,
+    required this.onOpenExternal,
+  });
+
+  final String title;
+  final String subtitle;
+  final String url;
+  final bool isDark;
+  final bool highContrast;
+  final Color primaryLabel;
+  final Color secondaryLabel;
+  final Color accentColor;
+  final Color outlineColor;
+  final VoidCallback onTap;
+  final AttachmentDownloadHandler? onDownload;
+  final Future<bool> Function(Uri uri)? onOpenExternal;
+
+  @override
+  State<_AppleFallbackCard> createState() => _AppleFallbackCardState();
+}
+
+class _AppleFallbackCardState extends State<_AppleFallbackCard> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final surfaceColor = widget.isDark
+        ? (_pressed ? const Color(0xFF2E2E32) : const Color(0xFF242426))
+        : (_pressed ? const Color(0xFFE5E5EA) : const Color(0xFFF2F2F7));
+    final borderColor = widget.highContrast
+        ? widget.outlineColor
+        : widget.isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.black.withValues(alpha: 0.06);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: surfaceColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: borderColor,
+            width: widget.highContrast ? 1.0 : 0.5,
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        child: Row(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: widget.accentColor.withValues(
+                  alpha: widget.isDark ? 0.22 : 0.13,
+                ),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: widget.accentColor.withValues(
+                    alpha: widget.isDark ? 0.24 : 0.16,
+                  ),
+                  width: 0.5,
+                ),
+              ),
+              child: SizedBox.square(
+                dimension: 38,
+                child: Icon(
+                  CupertinoIcons.play_rectangle_fill,
+                  size: 19,
+                  color: widget.accentColor,
+                ),
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: widget.primaryLabel,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    widget.subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      letterSpacing: -0.1,
+                      color: widget.secondaryLabel,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: (widget.isDark ? Colors.white : Colors.black).withValues(
+                  alpha: widget.isDark ? 0.10 : 0.055,
+                ),
+                shape: BoxShape.circle,
+              ),
+              child: AttachmentMoreMenuButton(
+                url: widget.url,
+                fileName: widget.title,
+                onDownload: widget.onDownload,
+                onOpenExternal: widget.onOpenExternal,
+                iconColor: widget.secondaryLabel,
+                iconSize: 15,
+                buttonSize: 28,
+              ),
+            ),
+          ],
         ),
       ),
     );

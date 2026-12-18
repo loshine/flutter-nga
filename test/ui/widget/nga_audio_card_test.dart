@@ -327,6 +327,11 @@ void main() {
         ),
       );
 
+      expect(find.byKey(const Key('nga_audio_apple_surface')), findsOneWidget);
+      expect(
+        find.byKey(const Key('nga_audio_apple_control_row')),
+        findsOneWidget,
+      );
       expect(find.byIcon(CupertinoIcons.play_fill), findsOneWidget);
       expect(find.byIcon(CupertinoIcons.ellipsis), findsOneWidget);
 
@@ -338,7 +343,8 @@ void main() {
       backend.positionController.add(const Duration(seconds: 25));
       await tester.pump();
       await tester.pump();
-      expect(find.text('00:25 / 01:40'), findsOneWidget);
+      expect(find.text('00:25'), findsOneWidget);
+      expect(find.text('01:40'), findsOneWidget);
     });
 
     testWidgets('renders loading state in Apple style while audio prepares', (

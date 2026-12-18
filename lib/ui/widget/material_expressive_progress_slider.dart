@@ -17,12 +17,12 @@ class MaterialExpressiveProgressSlider extends StatefulWidget {
     this.showThumb = true,
     this.enabled = true,
     this.dragging,
-    this.height = 28.0,
-    this.trackHeight = 5.0,
-    this.draggingTrackHeight = 7.0,
+    this.height = 24.0,
+    this.trackHeight = 4.5,
+    this.draggingTrackHeight = 6.0,
     this.thumbWidth = 4.0,
-    this.thumbHeight = 18.0,
-    this.draggingThumbHeight = 22.0,
+    this.thumbHeight = 16.0,
+    this.draggingThumbHeight = 20.0,
     this.thumbGap = 4.0,
     this.thumbShadows,
     this.onTapSeek,
@@ -92,7 +92,7 @@ class _MaterialExpressiveProgressSliderState
         final clampedBuffered = widget.buffered.clamp(0.0, 1.0);
         final stopColor =
             widget.stopIndicatorColor ??
-            widget.thumbColor.withValues(alpha: 0.85);
+            widget.thumbColor.withValues(alpha: 0.72);
 
         final maxThumbLeft = (trackWidth - thumbWidth).clamp(0.0, trackWidth);
         final thumbLeft = (trackWidth * clampedProgress - thumbWidth / 2).clamp(
@@ -173,9 +173,9 @@ class _MaterialExpressiveProgressSliderState
                 if (inactiveWidth > 0)
                   Positioned(
                     left: inactiveLeft,
+                    right: 0,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 120),
-                      width: inactiveWidth,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: widget.inactiveColor,
@@ -186,9 +186,9 @@ class _MaterialExpressiveProgressSliderState
                 if (bufferedRightWidth > 0 && widget.bufferedColor != null)
                   Positioned(
                     left: inactiveLeft,
+                    width: bufferedRightWidth,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 120),
-                      width: bufferedRightWidth,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: widget.bufferedColor,
@@ -199,9 +199,9 @@ class _MaterialExpressiveProgressSliderState
                 if (activeWidth > 0)
                   Positioned(
                     left: 0,
+                    width: activeWidth,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 120),
-                      width: activeWidth,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: widget.activeColor,
@@ -224,9 +224,9 @@ class _MaterialExpressiveProgressSliderState
                 if (widget.showThumb)
                   Positioned(
                     left: thumbLeft,
+                    width: thumbWidth,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 120),
-                      width: thumbWidth,
                       height: thumbHeight,
                       decoration: BoxDecoration(
                         color: widget.thumbColor,

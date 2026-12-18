@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chewie/chewie.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -535,6 +536,49 @@ void main() {
 
         expect(openedUri, Uri.parse('https://example.com/demo.mp4'));
         expect(fakePlatform.players, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'Linux fallback renders Apple style card without InkWell ripple when Apple design is active',
+      (tester) async {
+        Uri? openedUri;
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: ThemeData(useMaterial3: true),
+              home: AppDesignStyleScope(
+                style: AppDesignStyle.apple,
+                nativeLiquidGlassSupported: false,
+                macTitlebarInset: 0,
+                child: Scaffold(
+                  body: NgaVideoPlayer(
+                    url: 'https://example.com/apple_demo.mp4',
+                    mode: NgaVideoPlayMode.standardPlayer,
+                    isExternal: true,
+                    platformSupportedOverride: false,
+                    onOpenExternal: (uri) async {
+                      openedUri = uri;
+                      return true;
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final cardFinder = find.byKey(
+          const Key('nga_video_linux_fallback_card'),
+        );
+        expect(cardFinder, findsOneWidget);
+        expect(tester.widget(cardFinder), isNot(isA<InkWell>()));
+        expect(find.byIcon(CupertinoIcons.play_rectangle_fill), findsOneWidget);
+
+        await tester.tap(cardFinder);
+        await tester.pump();
+        expect(openedUri, Uri.parse('https://example.com/apple_demo.mp4'));
       },
     );
 

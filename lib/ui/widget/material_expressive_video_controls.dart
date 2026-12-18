@@ -619,22 +619,11 @@ class _MaterialExpressiveVideoControlsState
           key: const Key('m3_video_controls_progress_slider'),
           progress: progressFraction,
           buffered: bufferedFraction,
-          activeColor:
-              Color.lerp(
-                colorScheme.primary,
-                colorScheme.primaryContainer,
-                0.35,
-              ) ??
-              colorScheme.primary,
+          activeColor: colorScheme.primary,
           inactiveColor: Colors.white.withValues(alpha: 0.24),
           bufferedColor: Colors.white.withValues(alpha: 0.44),
-          thumbColor: colorScheme.primaryContainer,
-          thumbShadows: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.4),
-              blurRadius: 4,
-            ),
-          ],
+          thumbColor: colorScheme.primary,
+          stopIndicatorColor: colorScheme.primary.withValues(alpha: 0.72),
           dragging: _dragging,
           enabled:
               _chewie.draggableProgressBar && totalDuration > Duration.zero,
