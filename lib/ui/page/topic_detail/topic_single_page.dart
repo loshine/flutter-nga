@@ -17,6 +17,7 @@ import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
@@ -353,8 +354,9 @@ class TopicSinglePage extends HookConsumerWidget {
         // 关闭 infiniteOffset，避免滑到底部时自动翻页或循环刷新；仅在主动上拉松手时触发。
         footer: isApple
             ? const CupertinoFooter(infiniteOffset: null)
-            : _FloatingToolbarAwareClassicFooter(
+            : M3ExpressiveLoadFooter(
                 infiniteOffset: null,
+                avoidFloatingBottomBar: true,
                 dragText: isAtLastPage ? '上拉刷新当前页' : '上拉加载下一页',
                 armedText: isAtLastPage ? '松开刷新' : '松开加载下一页',
                 readyText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
@@ -362,7 +364,6 @@ class TopicSinglePage extends HookConsumerWidget {
                 processedText: isAtLastPage ? '刷新完成' : '已跳转下一页',
                 failedText: '刷新失败',
                 noMoreText: '暂无新回复',
-                showMessage: false,
               ),
         onRefresh: handlePullDown,
         onLoad: canPullUp ? handlePullUp : null,
@@ -609,36 +610,6 @@ class _TopicFloorSlotState extends State<_TopicFloorSlot> {
           child: child,
         );
       },
-    );
-  }
-}
-
-/// 适配 `Scaffold(extendBody: true)` + M3E Floating Toolbar 的上拉加载 Footer：
-/// `EasyRefresh` 默认把 Footer 锚在物理屏底（正好被悬浮底栏遮住），通过在上拉时
-/// 垫出底部安全区（悬浮底栏 + 系统手势条高度）并关闭自带 `safeArea`，
-/// 使加载提示从第 1 像素上拉起就完整展示在末楼与 Floating Toolbar 之间。
-class _FloatingToolbarAwareClassicFooter extends ClassicFooter {
-  const _FloatingToolbarAwareClassicFooter({
-    super.infiniteOffset,
-    super.dragText,
-    super.armedText,
-    super.readyText,
-    super.processingText,
-    super.processedText,
-    super.failedText,
-    super.noMoreText,
-    super.showMessage,
-  }) : super(safeArea: false);
-
-  @override
-  Widget build(BuildContext context, IndicatorState state) {
-    final child = super.build(context, state);
-    if (state.offset <= 0) return child;
-    final bottomClearance = MediaQuery.paddingOf(context).bottom;
-    if (bottomClearance <= 0) return child;
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomClearance),
-      child: child,
     );
   }
 }

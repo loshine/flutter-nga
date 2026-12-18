@@ -65,7 +65,7 @@ class FontStyleWidget extends StatelessWidget {
             Icon(
               entry.value,
               size: isApple ? 20 : 24,
-              color: isApple ? colorScheme.onSurface : colorScheme.onSurface,
+              color: colorScheme.onSurface,
             ),
             Padding(
               padding: const EdgeInsets.only(top: 6),

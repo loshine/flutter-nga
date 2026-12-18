@@ -18,6 +18,7 @@ import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
@@ -1020,8 +1021,11 @@ void main() {
       // 第 1 页（非末页）挂载 onLoad，关闭 infiniteOffset，文案提示加载下一页。
       final page1Refresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
       expect(page1Refresh.onLoad, isNotNull);
-      final page1Footer = page1Refresh.footer as ClassicFooter;
+      expect(page1Refresh.footer, isA<M3ExpressiveLoadFooter>());
+      final page1Footer = page1Refresh.footer as M3ExpressiveLoadFooter;
       expect(page1Footer.infiniteOffset, isNull);
+      expect(page1Footer.avoidFloatingBottomBar, isTrue);
+      expect(page1Footer.safeArea, isFalse);
       expect(page1Footer.dragText, '上拉加载下一页');
 
       // 触发非末页上拉加载更多：不重拉第 1 页，直接翻到第 2 页。
@@ -1042,8 +1046,11 @@ void main() {
         find.byType(EasyRefresh).last,
       );
       expect(page2Refresh.onLoad, isNotNull);
-      final page2Footer = page2Refresh.footer as ClassicFooter;
+      expect(page2Refresh.footer, isA<M3ExpressiveLoadFooter>());
+      final page2Footer = page2Refresh.footer as M3ExpressiveLoadFooter;
       expect(page2Footer.infiniteOffset, isNull);
+      expect(page2Footer.avoidFloatingBottomBar, isTrue);
+      expect(page2Footer.safeArea, isFalse);
       expect(page2Footer.dragText, '上拉刷新当前页');
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
@@ -1786,11 +1793,13 @@ void main() {
           tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
           isTrue,
         );
-        // Material 悬浮底栏下 EasyRefresh Footer 需关闭自带 safeArea 并在上拉时垫出底栏高度
+        // Material 悬浮底栏下 EasyRefresh Footer 需使用 M3ExpressiveLoadFooter 并开启悬浮底栏避让
         final materialRefresh = tester.widget<EasyRefresh>(
           find.byType(EasyRefresh),
         );
-        final materialFooter = materialRefresh.footer as ClassicFooter;
+        expect(materialRefresh.footer, isA<M3ExpressiveLoadFooter>());
+        final materialFooter = materialRefresh.footer as M3ExpressiveLoadFooter;
+        expect(materialFooter.avoidFloatingBottomBar, isTrue);
         expect(materialFooter.safeArea, isFalse);
         // AppBar 放行 TabBarView 内层（depth == 1）垂直列表滚动通知以触发 scrolledUnder 变色
         final appBar = tester.widget<AppBar>(find.byType(AppBar));
@@ -1818,6 +1827,10 @@ void main() {
           tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
           isFalse,
         );
+        final appleRefresh = tester.widget<EasyRefresh>(
+          find.byType(EasyRefresh),
+        );
+        expect(appleRefresh.footer, isA<CupertinoFooter>());
       },
     );
 
