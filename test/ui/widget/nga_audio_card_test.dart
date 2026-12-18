@@ -184,21 +184,29 @@ void main() {
           ),
         );
 
-        // 点击第一张卡片播放：按钮从正圆形 (20) 变形为 M3 Expressive 圆角方形 (12)
+        // 点击第一张卡片播放：按钮外层 ClipRRect 从正圆形 (20) 变形为 M3 Expressive 圆角方形 (12)，
+        // 且内层 InkWell 不固化旧 borderRadius，确保点击水波纹随新形状实时裁剪
         final surfaceFinder = find.byKey(
           const Key('nga_audio_material_play_button_surface'),
         );
-        BoxDecoration readSurfaceDecoration() =>
-            tester.widget<AnimatedContainer>(surfaceFinder.first).decoration!
-                as BoxDecoration;
-        expect(readSurfaceDecoration().borderRadius, BorderRadius.circular(20));
+        BorderRadiusGeometry readSurfaceRadius() =>
+            tester.widget<ClipRRect>(surfaceFinder.first).borderRadius;
+        expect(readSurfaceRadius(), BorderRadius.circular(20));
+        final innerInkWell = tester.widget<InkWell>(
+          find.descendant(
+            of: surfaceFinder.first,
+            matching: find.byType(InkWell),
+          ),
+        );
+        expect(innerInkWell.borderRadius, isNull);
+        expect(innerInkWell.customBorder, isNull);
 
         await tester.tap(find.byTooltip('播放音频').first);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         expect(backend.playedUrls, [urlA]);
         expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
-        expect(readSurfaceDecoration().borderRadius, BorderRadius.circular(12));
+        expect(readSurfaceRadius(), BorderRadius.circular(12));
 
         // 推送时长和进度，并验证 Material 3 Expressive 竖胶囊进度条可点击跳转
         backend.durationController.add(const Duration(seconds: 120));

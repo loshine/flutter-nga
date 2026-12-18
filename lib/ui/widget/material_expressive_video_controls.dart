@@ -4,6 +4,7 @@ import 'package:chewie/chewie.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 
 /// Material 3 Expressive 风格视频控制栏：
@@ -511,37 +512,26 @@ class _MaterialExpressiveVideoControlsState
           onTap: () => unawaited(_seekBy(const Duration(seconds: -10))),
         ),
         const SizedBox(width: 18),
-        Tooltip(
-          message: isPlaying ? '暂停' : (_isCompleted ? '重播' : '播放'),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              key: const Key('m3_video_play_pause_button'),
-              borderRadius: BorderRadius.circular(isPlaying ? 16 : 28),
-              onTap: () => unawaited(_togglePlayPause()),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(isPlaying ? 16 : 28),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.28),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Icon(
-                  playIcon,
-                  color: colorScheme.onPrimaryContainer,
-                  size: 32,
-                ),
-              ),
+        MaterialExpressiveMorphButton(
+          key: const Key('m3_video_play_pause_button'),
+          surfaceKey: const Key('m3_video_play_pause_button_surface'),
+          tooltip: isPlaying ? '暂停' : (_isCompleted ? '重播' : '播放'),
+          size: 56,
+          borderRadius: isPlaying ? 16 : 28,
+          backgroundColor: colorScheme.primaryContainer.withValues(alpha: 0.94),
+          foregroundColor: colorScheme.onPrimaryContainer,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
             ),
+          ],
+          onTap: () => unawaited(_togglePlayPause()),
+          child: Icon(
+            playIcon,
+            color: colorScheme.onPrimaryContainer,
+            size: 32,
           ),
         ),
         const SizedBox(width: 18),
@@ -724,19 +714,28 @@ class _ExpressiveSecondaryCircleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(22),
-          onTap: onTap,
-          child: Container(
-            width: 42,
-            height: 42,
-            decoration: const BoxDecoration(
-              color: Color(0x7A141418),
-              shape: BoxShape.circle,
+      child: ClipOval(
+        child: ColoredBox(
+          color: const Color(0x7A141418),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              overlayColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.pressed)) {
+                  return Colors.white.withValues(alpha: 0.16);
+                }
+                if (states.contains(WidgetState.hovered)) {
+                  return Colors.white.withValues(alpha: 0.08);
+                }
+                return null;
+              }),
+              onTap: onTap,
+              child: SizedBox(
+                width: 42,
+                height: 42,
+                child: Icon(icon, color: Colors.white, size: 22),
+              ),
             ),
-            child: Icon(icon, color: Colors.white, size: 22),
           ),
         ),
       ),

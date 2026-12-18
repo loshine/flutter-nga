@@ -8,6 +8,7 @@ import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
@@ -833,29 +834,15 @@ class _MaterialPlayPauseButton extends StatelessWidget {
       icon = Icon(Icons.play_arrow_rounded, size: 22, color: foreground);
     }
 
-    final borderRadius = BorderRadius.circular(isPlaying ? 12 : 20);
-
-    return Tooltip(
-      message: tooltip,
-      child: AnimatedContainer(
-        key: const Key('nga_audio_material_play_button_surface'),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: borderRadius,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: borderRadius,
-            onTap: onPressed,
-            child: Center(child: icon),
-          ),
-        ),
-      ),
+    return MaterialExpressiveMorphButton(
+      surfaceKey: const Key('nga_audio_material_play_button_surface'),
+      tooltip: tooltip,
+      size: 40,
+      borderRadius: isPlaying ? 12 : 20,
+      backgroundColor: background,
+      foregroundColor: foreground,
+      onTap: onPressed,
+      child: icon,
     );
   }
 }

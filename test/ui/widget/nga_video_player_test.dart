@@ -403,6 +403,29 @@ void main() {
           findsOneWidget,
         );
 
+        // 播放中主按钮为圆角方形 (16)，点击暂停后外层 ClipRRect 变形为圆形 (28)，
+        // 且内层 InkWell 位于 ClipRRect 内且未固化静态 borderRadius，避免水波纹停留在旧形状
+        final videoPlaySurface = find.byKey(
+          const Key('m3_video_play_pause_button_surface'),
+        );
+        expect(
+          tester.widget<ClipRRect>(videoPlaySurface).borderRadius,
+          BorderRadius.circular(16),
+        );
+        final videoInkWell = tester.widget<InkWell>(
+          find.descendant(of: videoPlaySurface, matching: find.byType(InkWell)),
+        );
+        expect(videoInkWell.borderRadius, isNull);
+        expect(videoInkWell.customBorder, isNull);
+
+        await tester.tap(find.byKey(const Key('m3_video_play_pause_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(
+          tester.widget<ClipRRect>(videoPlaySurface).borderRadius,
+          BorderRadius.circular(28),
+        );
+
         // 运行时切为 Apple 风格：保留同一视频播放器，控制栏切为双行 AppleVideoControls
         styleNotifier.value = AppDesignStyle.apple;
         await tester.pump();

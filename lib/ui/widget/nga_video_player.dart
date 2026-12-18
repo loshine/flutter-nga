@@ -14,6 +14,7 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
@@ -899,50 +900,65 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
                 tooltip = '重播';
               }
 
-              final borderRadius = BorderRadius.circular(
-                isApple ? 24 : (isPauseAction ? 14 : 24),
-              );
-              final bgColor = isApple
-                  ? const Color(0xA6000000)
-                  : colorScheme.primaryContainer.withValues(alpha: 0.92);
-              final fgColor = isApple
-                  ? Colors.white
-                  : colorScheme.onPrimaryContainer;
+              final buttonKey = widget.mode.isLooping
+                  ? const Key('nga_video_loop_toggle_button')
+                  : const Key('nga_video_replay_button');
+              final onButtonTap = widget.mode.isLooping
+                  ? _handleLoopPauseButtonTap
+                  : _handleAutoplaySurfaceTap;
+              final shadows = [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ];
+
+              if (!isApple) {
+                return Center(
+                  child: MaterialExpressiveMorphButton(
+                    key: buttonKey,
+                    surfaceKey: widget.mode.isLooping
+                        ? const Key('nga_video_loop_toggle_button_surface')
+                        : null,
+                    tooltip: tooltip,
+                    size: 48,
+                    borderRadius: isPauseAction ? 14 : 24,
+                    backgroundColor: colorScheme.primaryContainer.withValues(
+                      alpha: 0.92,
+                    ),
+                    foregroundColor: colorScheme.onPrimaryContainer,
+                    boxShadow: shadows,
+                    onTap: onButtonTap,
+                    child: Icon(
+                      icon,
+                      color: colorScheme.onPrimaryContainer,
+                      size: 24,
+                    ),
+                  ),
+                );
+              }
 
               return Center(
                 child: Tooltip(
                   message: tooltip,
                   child: GestureDetector(
-                    key: widget.mode.isLooping
-                        ? const Key('nga_video_loop_toggle_button')
-                        : const Key('nga_video_replay_button'),
+                    key: buttonKey,
                     behavior: HitTestBehavior.opaque,
-                    onTap: widget.mode.isLooping
-                        ? _handleLoopPauseButtonTap
-                        : _handleAutoplaySurfaceTap,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
+                    onTap: onButtonTap,
+                    child: Container(
                       width: 48,
                       height: 48,
                       decoration: BoxDecoration(
-                        color: bgColor,
-                        borderRadius: borderRadius,
-                        border: isApple
-                            ? Border.all(
-                                color: Colors.white.withValues(alpha: 0.65),
-                                width: 1.2,
-                              )
-                            : null,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.28),
-                            blurRadius: 10,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
+                        color: const Color(0xA6000000),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.65),
+                          width: 1.2,
+                        ),
+                        boxShadow: shadows,
                       ),
-                      child: Icon(icon, color: fgColor, size: 24),
+                      child: Icon(icon, color: Colors.white, size: 24),
                     ),
                   ),
                 ),
