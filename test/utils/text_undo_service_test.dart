@@ -11,6 +11,34 @@ Future<void> _sendNativeUndoCall(String method) async {
       .handlePlatformMessage(TextUndoService.channel.name, data, (_) {});
 }
 
+Future<TextEditingController> _pumpFocusedTextField(
+  WidgetTester tester, {
+  Map<ShortcutActivator, Intent>? shortcuts,
+}) async {
+  final controller = TextEditingController();
+  addTearDown(controller.dispose);
+
+  await tester.pumpWidget(
+    MaterialApp(
+      shortcuts: shortcuts,
+      home: Scaffold(body: TextField(controller: controller)),
+    ),
+  );
+
+  await tester.tap(find.byType(TextField));
+  // 等待初始空值写入撤销栈（UndoHistory 节流窗口为 500ms）
+  await tester.pump(const Duration(milliseconds: 600));
+  return controller;
+}
+
+Future<void> _sendCtrlKey(WidgetTester tester, LogicalKeyboardKey key) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendKeyDownEvent(key);
+  await tester.sendKeyUpEvent(key);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await tester.pump();
+}
+
 void main() {
   tearDown(TextUndoService.detach);
 
@@ -19,20 +47,7 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
     (tester) async {
       TextUndoService.attach();
-
-      final controller = TextEditingController();
-      addTearDown(controller.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: TextField(controller: controller)),
-        ),
-      );
-
-      await tester.tap(find.byType(TextField));
-      await tester.pump();
-      // 等待初始空值写入撤销栈（UndoHistory 节流窗口为 500ms）
-      await tester.pump(const Duration(milliseconds: 600));
+      final controller = await _pumpFocusedTextField(tester);
 
       await tester.enterText(find.byType(TextField), '第一段');
       await tester.pump(const Duration(milliseconds: 600));
@@ -86,18 +101,8 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     (tester) async {
       TextUndoService.attach();
+      final controller = await _pumpFocusedTextField(tester);
 
-      final controller = TextEditingController();
-      addTearDown(controller.dispose);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: TextField(controller: controller)),
-        ),
-      );
-
-      await tester.tap(find.byType(TextField));
-      await tester.pump(const Duration(milliseconds: 600));
       await tester.enterText(find.byType(TextField), '内容');
       await tester.pump(const Duration(milliseconds: 600));
 
@@ -109,41 +114,34 @@ void main() {
   );
 
   testWidgets(
-    '非 macOS 平台通过 Ctrl+Y 可触发重做',
+    '非 macOS 平台通过 buildAppShortcuts 支持 Ctrl+Y 重做并缓存映射',
     variant: TargetPlatformVariant.only(TargetPlatform.android),
     (tester) async {
-      final controller = TextEditingController();
-      addTearDown(controller.dispose);
+      final shortcuts = TextUndoService.buildAppShortcuts();
+      expect(shortcuts, isNotNull);
+      expect(identical(TextUndoService.buildAppShortcuts(), shortcuts), isTrue);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          shortcuts: {
-            ...WidgetsApp.defaultShortcuts,
-            const SingleActivator(LogicalKeyboardKey.keyY, control: true):
-                const RedoTextIntent(SelectionChangedCause.keyboard),
-          },
-          home: Scaffold(body: TextField(controller: controller)),
-        ),
+      final controller = await _pumpFocusedTextField(
+        tester,
+        shortcuts: shortcuts,
       );
 
-      await tester.tap(find.byType(TextField));
-      await tester.pump(const Duration(milliseconds: 600));
       await tester.enterText(find.byType(TextField), 'hello');
       await tester.pump(const Duration(milliseconds: 600));
 
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyZ);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyZ);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await tester.pump();
+      await _sendCtrlKey(tester, LogicalKeyboardKey.keyZ);
       expect(controller.text, '');
 
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyY);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyY);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await tester.pump();
+      await _sendCtrlKey(tester, LogicalKeyboardKey.keyY);
       expect(controller.text, 'hello');
+    },
+  );
+
+  testWidgets(
+    'macOS 平台 buildAppShortcuts 返回 null 不覆盖默认快捷键',
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      expect(TextUndoService.buildAppShortcuts(), isNull);
     },
   );
 }

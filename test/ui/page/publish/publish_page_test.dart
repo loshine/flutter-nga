@@ -167,6 +167,23 @@ Future<void> _tapBack(WidgetTester tester) async {
 
 Finder get _contentField => find.widgetWithText(TextField, '回复内容');
 
+void _setPhoneViewport(
+  WidgetTester tester, {
+  FakeViewPadding? viewPadding,
+  FakeViewPadding? padding,
+  FakeViewPadding? viewInsets,
+}) {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = const Size(390, 844);
+  if (viewPadding != null) tester.view.viewPadding = viewPadding;
+  if (padding != null) tester.view.padding = padding;
+  if (viewInsets != null) tester.view.viewInsets = viewInsets;
+  addTearDown(tester.view.reset);
+}
+
+Iterable<String> _textInputMethods(WidgetTester tester) =>
+    tester.testTextInput.log.map((c) => c.method);
+
 void main() {
   testWidgets('未编辑时直接返回', (tester) async {
     await _openPublishPage(tester);
@@ -703,9 +720,7 @@ void main() {
   });
 
   testWidgets('发帖页插入格式标签后可通过撤销/重做桥接恢复', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    _setPhoneViewport(tester);
 
     await _openPublishPage(tester);
     await tester.tap(_contentField);
@@ -735,9 +750,7 @@ void main() {
   });
 
   testWidgets('聚焦输入框时再次点击已展开的底部面板按钮会收起面板并重新打开键盘', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    _setPhoneViewport(tester);
 
     await _openPublishPage(tester);
     await tester.tap(_contentField);
@@ -752,10 +765,7 @@ void main() {
     await tester.tap(find.byTooltip('格式'));
     await tester.pumpAndSettle();
     expect(find.text('加粗'), findsOneWidget);
-    expect(
-      tester.testTextInput.log.map((c) => c.method),
-      contains('TextInput.hide'),
-    );
+    expect(_textInputMethods(tester), contains('TextInput.hide'));
 
     tester.view.viewInsets = FakeViewPadding.zero;
     await tester.pump();
@@ -765,17 +775,12 @@ void main() {
     await tester.tap(find.byTooltip('格式'));
     await tester.pumpAndSettle();
     expect(find.text('加粗'), findsNothing);
-    expect(
-      tester.testTextInput.log.map((c) => c.method),
-      contains('TextInput.show'),
-    );
+    expect(_textInputMethods(tester), contains('TextInput.show'));
     expect(tester.widget<TextField>(_contentField).focusNode?.hasFocus, isTrue);
   });
 
   testWidgets('未聚焦输入框时再次点击已展开的底部面板按钮会聚焦正文并打开键盘', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    _setPhoneViewport(tester);
 
     await _openPublishPage(tester);
     tester.testTextInput.log.clear();
@@ -788,16 +793,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('加粗'), findsNothing);
     expect(tester.widget<TextField>(_contentField).focusNode?.hasFocus, isTrue);
-    expect(
-      tester.testTextInput.log.map((c) => c.method),
-      contains('TextInput.show'),
-    );
+    expect(_textInputMethods(tester), contains('TextInput.show'));
   });
 
   testWidgets('聚焦标题框时再次点击底部面板按钮保持焦点在标题框并打开键盘', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    _setPhoneViewport(tester);
 
     await _openPublishPage(tester);
     final subjectField = find.widgetWithText(TextField, '标题(可选)');
@@ -811,16 +811,11 @@ void main() {
     await tester.tap(find.byTooltip('格式'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(subjectField).focusNode?.hasFocus, isTrue);
-    expect(
-      tester.testTextInput.log.map((c) => c.method),
-      contains('TextInput.show'),
-    );
+    expect(_textInputMethods(tester), contains('TextInput.show'));
   });
 
   testWidgets('在不同底部面板间切换时不触发打开键盘', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+    _setPhoneViewport(tester);
 
     await _openPublishPage(tester);
     await tester.tap(_contentField);
@@ -832,18 +827,12 @@ void main() {
 
     await tester.tap(find.byTooltip('附件'));
     await tester.pumpAndSettle();
-    expect(
-      tester.testTextInput.log.map((c) => c.method),
-      isNot(contains('TextInput.show')),
-    );
+    expect(_textInputMethods(tester), isNot(contains('TextInput.show')));
   });
 
   testWidgets('输入法逐帧弹出和收起经过手势条时，工具栏位置严格同步无二次动画抖动', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.viewPadding = const FakeViewPadding(top: 32, bottom: 24);
-    tester.view.padding = tester.view.viewPadding;
-    addTearDown(tester.view.reset);
+    const viewPadding = FakeViewPadding(top: 32, bottom: 24);
+    _setPhoneViewport(tester, viewPadding: viewPadding, padding: viewPadding);
 
     await _openPublishPage(tester);
     final bar = find.byType(BottomAppBar);
@@ -866,12 +855,12 @@ void main() {
   });
 
   testWidgets('键盘与底部面板互切时不叠加高度，切回键盘前保高不下坠', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.viewPadding = const FakeViewPadding(top: 32, bottom: 24);
-    tester.view.padding = const FakeViewPadding(top: 32);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    addTearDown(tester.view.reset);
+    _setPhoneViewport(
+      tester,
+      viewPadding: const FakeViewPadding(top: 32, bottom: 24),
+      padding: const FakeViewPadding(top: 32),
+      viewInsets: const FakeViewPadding(bottom: 300),
+    );
 
     await _openPublishPage(tester);
     await tester.tap(_contentField);

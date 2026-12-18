@@ -322,18 +322,10 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
             isHighContrast: true,
           );
 
-          final isMacOS =
-              !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
-
           return MaterialApp.router(
             debugShowCheckedModeBanner: false,
             routerConfig: _router,
-            shortcuts: {
-              ...WidgetsApp.defaultShortcuts,
-              if (!isMacOS)
-                const SingleActivator(LogicalKeyboardKey.keyY, control: true):
-                    const RedoTextIntent(SelectionChangedCause.keyboard),
-            },
+            shortcuts: TextUndoService.buildAppShortcuts(),
             builder: (context, child) {
               final appTheme = Theme.of(context);
               final colorScheme = appTheme.colorScheme;
