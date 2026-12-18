@@ -26,6 +26,7 @@ const double _maxVideoAspectRatio = 3.0;
 const double _maxInlineVideoHeight = 420.0;
 const double _enterViewportThreshold = 0.4;
 const double _exitViewportThreshold = 0.15;
+const Duration _loopPauseButtonAutoHideDelay = Duration(milliseconds: 2500);
 
 /// 根据父容器可用宽度与视频原始比例计算受限后的有限尺寸，避免：
 /// 1. 竖屏长视频占满整个阅读视口；
@@ -134,9 +135,12 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   bool _visibilityScheduled = false;
   bool _hasAutoPlayedOnce = false;
   bool _pausedByViewport = false;
+  bool _pausedByUser = false;
+  bool _showLoopPauseButton = false;
   bool _showChewieControls = false;
   bool _disposed = false;
   int _initEpoch = 0;
+  Timer? _loopPauseHideTimer;
   bool? _lastIsAppleStyle;
   int? _lastPrimaryColorValue;
 
@@ -198,6 +202,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void dispose() {
     _disposed = true;
     _initEpoch++;
+    _loopPauseHideTimer?.cancel();
     _scrollPosition?.removeListener(_onScrollChanged);
     _scrollPosition = null;
     _coordinatorSub?.close();
@@ -314,11 +319,14 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   void _resetPlaybackState() {
     _initEpoch++;
+    _loopPauseHideTimer?.cancel();
     _disposeControllers();
     _loadState = _VideoLoadState.idle;
     _errorMessage = null;
     _hasAutoPlayedOnce = false;
     _pausedByViewport = false;
+    _pausedByUser = false;
+    _showLoopPauseButton = false;
     _showChewieControls = false;
   }
 
@@ -404,6 +412,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (_loadState == _VideoLoadState.ready &&
         controller != null &&
         _pausedByViewport &&
+        !_pausedByUser &&
         !controller.value.isPlaying) {
       _pausedByViewport = false;
       final isEnded = _isAtEnd(controller.value);
@@ -612,6 +621,50 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
   }
 
+  void _scheduleHideLoopPauseButton() {
+    _loopPauseHideTimer?.cancel();
+    _loopPauseHideTimer = Timer(_loopPauseButtonAutoHideDelay, () {
+      if (_disposed || !mounted) return;
+      setState(() {
+        _showLoopPauseButton = false;
+      });
+    });
+  }
+
+  void _handleLoopPauseButtonTap() {
+    final controller = _videoController;
+    if (controller == null || !controller.value.isInitialized) {
+      unawaited(_initializeAndPlay(muted: true, showControls: false));
+      return;
+    }
+    _loopPauseHideTimer?.cancel();
+    if (controller.value.isPlaying) {
+      _pausedByUser = true;
+      _pausedByViewport = false;
+      setState(() {
+        _showLoopPauseButton = false;
+      });
+      unawaited(controller.pause());
+    } else {
+      _pausedByUser = false;
+      _pausedByViewport = false;
+      setState(() {
+        _showLoopPauseButton = false;
+      });
+      if (_isAtEnd(controller.value)) {
+        unawaited(
+          controller.seekTo(Duration.zero).then((_) {
+            if (!_disposed && mounted) {
+              unawaited(controller.play());
+            }
+          }),
+        );
+      } else {
+        unawaited(controller.play());
+      }
+    }
+  }
+
   void _handleAutoplaySurfaceTap() {
     final controller = _videoController;
     if (widget.mode == NgaVideoPlayMode.autoplayLoop) {
@@ -620,18 +673,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         return;
       }
       if (!controller.value.isPlaying) {
-        _pausedByViewport = false;
-        if (_isAtEnd(controller.value)) {
-          unawaited(
-            controller.seekTo(Duration.zero).then((_) {
-              if (!_disposed && mounted) {
-                unawaited(controller.play());
-              }
-            }),
-          );
-        } else {
-          unawaited(controller.play());
-        }
+        _handleLoopPauseButtonTap();
+        return;
+      }
+      // 循环播放中点击画面：切换显示暂停按钮，2.5 秒无操作自动收起。
+      if (_showLoopPauseButton) {
+        _loopPauseHideTimer?.cancel();
+        setState(() => _showLoopPauseButton = false);
+      } else {
+        setState(() => _showLoopPauseButton = true);
+        _scheduleHideLoopPauseButton();
       }
       return;
     }
@@ -807,6 +858,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           ValueListenableBuilder<VideoPlayerValue>(
             valueListenable: controller,
             builder: (context, value, _) {
+              final isLoopPlayingPauseVisible =
+                  widget.mode.isLooping &&
+                  value.isInitialized &&
+                  value.isPlaying &&
+                  _showLoopPauseButton;
               final showLoopPlayHint =
                   widget.mode.isLooping &&
                   value.isInitialized &&
@@ -816,29 +872,79 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
                   value.isInitialized &&
                   !value.isPlaying &&
                   _isAtEnd(value);
-              if (!showLoopPlayHint && !showReplayHint) {
+              if (!isLoopPlayingPauseVisible &&
+                  !showLoopPlayHint &&
+                  !showReplayHint) {
                 return const SizedBox.shrink();
               }
-              final icon = showLoopPlayHint
-                  ? (isApple
-                        ? CupertinoIcons.play_fill
-                        : Icons.play_arrow_rounded)
-                  : (isApple
-                        ? CupertinoIcons.arrow_counterclockwise
-                        : Icons.replay_rounded);
+
+              final colorScheme = Theme.of(context).colorScheme;
+              final isPauseAction = isLoopPlayingPauseVisible;
+              final IconData icon;
+              final String tooltip;
+              if (isPauseAction) {
+                icon = isApple
+                    ? CupertinoIcons.pause_fill
+                    : Icons.pause_rounded;
+                tooltip = '暂停循环播放';
+              } else if (showLoopPlayHint) {
+                icon = isApple
+                    ? CupertinoIcons.play_fill
+                    : Icons.play_arrow_rounded;
+                tooltip = '继续循环播放';
+              } else {
+                icon = isApple
+                    ? CupertinoIcons.arrow_counterclockwise
+                    : Icons.replay_rounded;
+                tooltip = '重播';
+              }
+
+              final borderRadius = BorderRadius.circular(
+                isApple ? 24 : (isPauseAction ? 14 : 24),
+              );
+              final bgColor = isApple
+                  ? const Color(0xA6000000)
+                  : colorScheme.primaryContainer.withValues(alpha: 0.92);
+              final fgColor = isApple
+                  ? Colors.white
+                  : colorScheme.onPrimaryContainer;
+
               return Center(
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: const Color(0xA6000000),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.65),
-                      width: 1.2,
+                child: Tooltip(
+                  message: tooltip,
+                  child: GestureDetector(
+                    key: widget.mode.isLooping
+                        ? const Key('nga_video_loop_toggle_button')
+                        : const Key('nga_video_replay_button'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.mode.isLooping
+                        ? _handleLoopPauseButtonTap
+                        : _handleAutoplaySurfaceTap,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: bgColor,
+                        borderRadius: borderRadius,
+                        border: isApple
+                            ? Border.all(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                width: 1.2,
+                              )
+                            : null,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 10,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Icon(icon, color: fgColor, size: 24),
                     ),
                   ),
-                  child: Icon(icon, color: Colors.white, size: 24),
                 ),
               );
             },

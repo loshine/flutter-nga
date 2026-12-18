@@ -239,23 +239,58 @@ void main() {
         await tester.pump();
         expect(player.isPlaying, isTrue);
 
-        // 点击无控制条循环动图：不弹出 Chewie 控制条；若被暂停则点击一次直接恢复播放
+        // 点击无控制条循环动图：不弹出 Chewie 控制条，但呼出轻量暂停按钮（2.5s 自动收起）
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsNothing,
+        );
         await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
         await tester.pump();
         expect(find.byType(Chewie), findsNothing);
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
         expect(player.isPlaying, isTrue);
 
-        final videoWidget = tester.widget<VideoPlayer>(
-          find.byType(VideoPlayer),
-        );
-        await videoWidget.controller.pause();
+        // 点击暂停按钮：暂停循环播放，按钮变为播放提示，且滚出再滚回尊重用户暂停
+        await tester.tap(find.byKey(const Key('nga_video_loop_toggle_button')));
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+
+        scrollController.jumpTo(0);
+        await tester.pump();
+        await tester.pump();
+        scrollController.jumpTo(1100);
+        await tester.pump();
         await tester.pump();
         expect(player.isPlaying, isFalse);
 
-        await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
+        // 暂停态再次点击按钮或画面：恢复循环播放并收起按钮
+        await tester.tap(find.byKey(const Key('nga_video_loop_toggle_button')));
         await tester.pump();
         expect(find.byType(Chewie), findsNothing);
         expect(player.isPlaying, isTrue);
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsNothing,
+        );
+
+        // 呼出暂停按钮后不操作，2.5 秒自动收起
+        await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
+        await tester.pump();
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pump();
+        expect(
+          find.byKey(const Key('nga_video_loop_toggle_button')),
+          findsNothing,
+        );
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
