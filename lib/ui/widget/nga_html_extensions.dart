@@ -5,6 +5,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
@@ -15,7 +16,7 @@ import 'package:flutter_nga/utils/route.dart';
 ///
 /// 负责把 `NgaContentParser` 的输出交给 flutter_widget_from_html_core：
 /// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
-///   `nga_crypt` / `nga_dict` / `nga_emoticon` / `nga_img_button`）
+///   `nga_crypt` / `nga_audio` / `nga_dict` / `nga_emoticon` / `nga_img_button`）
 ///   由 [NgaHtmlWidgetFactory] 与 [_buildCustomWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
 /// - 链接点击交给 [Routes.onLinkTap]。
@@ -256,6 +257,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _collapseOp;
   BuildOp? _headlineOp;
   BuildOp? _cryptOp;
+  BuildOp? _audioOp;
   BuildOp? _dictOp;
 
   @override
@@ -348,6 +350,20 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
             },
           ),
         );
+      case 'nga_audio':
+        tree.register(
+          _audioOp ??= BuildOp(
+            debugLabel: 'nga_audio',
+            onRenderBlock: (tree, _) {
+              final src = (tree.element.attributes['src'] ?? '').trim();
+              final isExternal = tree.element.attributes['external'] == '1';
+              if (src.isEmpty) {
+                return Text(isExternal ? '[站外音频]' : '[音频]');
+              }
+              return NgaAudioCard(url: src, isExternal: isExternal);
+            },
+          ),
+        );
       case 'nga_dict':
         // 行内块：沿用继承来的文字样式渲染词条，外面包一层点击弹出注释。
         tree.register(
@@ -399,6 +415,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     'li',
     'main',
     'nav',
+    'nga_audio',
     'nga_crypt',
     'nga_dice',
     'nga_headline',

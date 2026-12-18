@@ -1145,7 +1145,7 @@ class _ContentParser implements Parser {
   }
 
   /// `[flash]` / `[media]`：站内附件（`./mon_…`）按附件地址拼接，其余视为站外链接。
-  static String _flashReplacer(Match m) {
+  String _flashReplacer(Match m) {
     final flashType = (m.group(2) ?? '').toLowerCase();
     final raw = (m.group(3) ?? '').trim();
     final isAttachment =
@@ -1157,11 +1157,18 @@ class _ContentParser implements Parser {
         : _normalizeGeneralUrl(raw);
     final mediaType = _resolveFlashMediaType(flashType: flashType, url: url);
     final isAudio = mediaType == _FlashMediaType.audio;
-    final label = isAttachment
+    final isInternalAttachment =
+        isAttachment || url.startsWith('$_ngaAttachmentBase/');
+    final label = isInternalAttachment
         ? (isAudio ? '[音频]' : '[视频]')
         : (isAudio ? '[站外音频]' : '[站外视频]');
     if (url.isEmpty) return label;
-    return "<a href='${_escapeHtmlAttribute(url)}'>$label</a>";
+    final escapedUrl = _escapeHtmlAttribute(url);
+    if (isAudio && !noImg) {
+      final external = isInternalAttachment ? '0' : '1';
+      return "<nga_audio src='$escapedUrl' external='$external'></nga_audio>";
+    }
+    return "<a href='$escapedUrl'>$label</a>";
   }
 
   static String _iframeReplacer(Match m) {

@@ -7,6 +7,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
@@ -89,6 +90,12 @@ class TopicDetailPage extends HookConsumerWidget {
         (initialPid != null && initialPid! > 0 && authorid == null)
         ? initialPid
         : null;
+    final audioNotifier = ref.read(inlineAudioPlayerProvider.notifier);
+    useEffect(() {
+      return () {
+        audioNotifier.scheduleStopIfUnchanged(audioNotifier.currentSeq);
+      };
+    }, [tid ?? normalizedPid]);
     final showingOnlyPost = useState(onlyPost && normalizedPid != null);
     useEffect(() {
       showingOnlyPost.value = onlyPost && normalizedPid != null;

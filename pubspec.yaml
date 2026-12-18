@@ -52,6 +52,7 @@ dependencies:
   flutter_native_splash: ^2.4.8
   gal: ^3.0.1
   path: ^1.9.1
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:

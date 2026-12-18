@@ -94,7 +94,8 @@ void main() {
     );
     expect(parsed.contains('mon_202402/17/test-image.jpg'), true);
     expect(parsed.contains("class='nga-attach'"), true);
-    expect(parsed.contains('[站外音频]'), true);
+    expect(parsed.contains("<nga_audio src='"), true);
+    expect(parsed.contains("/audio/test.mp3' external='1'></nga_audio>"), true);
     expect(parsed.contains('<pre><code>a\nb</code></pre>'), true);
     expect(parsedVideo.contains('<video controls src='), true);
   });
@@ -214,7 +215,12 @@ void main() {
     );
     expect(parsed.contains("<album title='图集'>"), true);
     expect(parsed.contains('<img src='), true);
-    expect(parsed.contains('[站外音频]'), true);
+    expect(
+      parsed.contains(
+        "<nga_audio src='https://cdn.example.com/a.mp3' external='1'></nga_audio>",
+      ),
+      true,
+    );
     expect(parsed.contains('[站外视频]'), true);
   });
 
