@@ -891,4 +891,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(bar).dy, 844 - 300);
   });
+
+  testWidgets('Material 发帖工具栏选中按钮带 secondaryContainer 底色，底部面板支持 Edge-to-Edge', (
+    tester,
+  ) async {
+    const viewPadding = FakeViewPadding(top: 32, bottom: 24);
+    _setPhoneViewport(tester, viewPadding: viewPadding, padding: viewPadding);
+
+    await _openPublishPage(tester);
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+
+    final formatButtonFinder = find.ancestor(
+      of: find.byIcon(Icons.text_fields),
+      matching: find.byType(IconButton),
+    );
+    final formatButton = tester.widget<IconButton>(formatButtonFinder);
+    final colorScheme = Theme.of(tester.element(formatButtonFinder))
+        .colorScheme;
+    expect(formatButton.isSelected, isTrue);
+    expect(
+      formatButton.style?.backgroundColor?.resolve({WidgetState.selected}),
+      colorScheme.secondaryContainer,
+    );
+    expect(
+      formatButton.style?.foregroundColor?.resolve({WidgetState.selected}),
+      colorScheme.onSecondaryContainer,
+    );
+
+    // 格式面板 GridView 延伸到屏幕物理底边，通过自身 padding.bottom 留出底部安全区
+    final formatGridFinder = find.byType(GridView);
+    expect(tester.getBottomLeft(formatGridFinder).dy, 844);
+    final formatGrid = tester.widget<GridView>(formatGridFinder);
+    expect(formatGrid.padding, const EdgeInsets.only(bottom: 24));
+
+    // 切换到附件面板同样保持 Edge-to-Edge，并在基础 8dp 内边距上累加底部安全区
+    await tester.tap(find.byTooltip('附件'));
+    await tester.pumpAndSettle();
+    final attachGridFinder = find.byType(GridView);
+    expect(tester.getBottomLeft(attachGridFinder).dy, 844);
+    final attachGrid = tester.widget<GridView>(attachGridFinder);
+    expect(attachGrid.padding, const EdgeInsets.fromLTRB(8, 8, 8, 32));
+  });
 }

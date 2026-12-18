@@ -100,8 +100,9 @@ class _AttachmentState extends State<AttachmentWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return GridView.count(
-      padding: const EdgeInsets.all(8),
+      padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + bottomInset),
       crossAxisCount: 4,
       crossAxisSpacing: 8,
       mainAxisSpacing: 8,

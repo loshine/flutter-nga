@@ -48,7 +48,10 @@ class FontStyleWidget extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final operations = isApple ? _appleOperationMap : _operationMap;
 
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
     return GridView.count(
+      padding: EdgeInsets.only(bottom: bottomInset),
       crossAxisCount: 4,
       crossAxisSpacing: isApple ? 8 : 0,
       mainAxisSpacing: isApple ? 8 : 0,

@@ -245,9 +245,21 @@ class PublishPage extends HookConsumerWidget {
             alignment: Alignment.topCenter,
             minHeight: panelSlot.panelTotalHeight,
             maxHeight: panelSlot.panelTotalHeight,
-            child: Padding(
-              padding: EdgeInsets.only(bottom: viewBottomPadding),
-              child: panelChild(activePanel),
+            // Edge-to-Edge：不在外层用 Padding 截断面板，而是通过 MediaQuery 把底部安全区
+            // 传给内部可滚动网格（GridView.padding.bottom），让内容滚动穿透到导航栏后方。
+            child: Builder(
+              builder: (panelContext) {
+                final mq = MediaQuery.of(panelContext);
+                return MediaQuery(
+                  data: mq.copyWith(
+                    padding: mq.padding.copyWith(
+                      top: 0,
+                      bottom: viewBottomPadding,
+                    ),
+                  ),
+                  child: panelChild(activePanel),
+                );
+              },
             ),
           ),
         );
@@ -460,6 +472,7 @@ class PublishPage extends HookConsumerWidget {
                 maxWidth: _contentMaxWidth,
                 alignment: Alignment.center,
                 child: _buildMaterialToolbar(
+                  context,
                   asDialog: asDialog,
                   showAnonymous: !isModify,
                   isAnonymous: isAnonymous.value,
@@ -857,7 +870,8 @@ class PublishPage extends HookConsumerWidget {
   }
 
   /// Material 风格底部工具栏。
-  Widget _buildMaterialToolbar({
+  Widget _buildMaterialToolbar(
+    BuildContext context, {
     required bool asDialog,
     required bool showAnonymous,
     required bool isAnonymous,
@@ -868,6 +882,22 @@ class PublishPage extends HookConsumerWidget {
     required void Function(_BottomPanel panel, String title) onOpenPanel,
     required VoidCallback onPublish,
   }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final toggleStyle = ButtonStyle(
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return colorScheme.secondaryContainer;
+        }
+        return null;
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return colorScheme.onSecondaryContainer;
+        }
+        return null;
+      }),
+    );
+
     return Row(
       mainAxisAlignment: asDialog
           ? MainAxisAlignment.spaceEvenly
@@ -877,6 +907,7 @@ class PublishPage extends HookConsumerWidget {
           IconButton(
             tooltip: isAnonymous ? '关闭匿名' : '开启匿名',
             isSelected: isAnonymous,
+            style: toggleStyle,
             icon: const Icon(Icons.visibility_outlined),
             selectedIcon: const Icon(Icons.visibility_off),
             onPressed: onToggleAnonymous,
@@ -884,18 +915,22 @@ class PublishPage extends HookConsumerWidget {
         IconButton(
           tooltip: '表情',
           isSelected: openPanel == _BottomPanel.emoticon,
+          style: toggleStyle,
           icon: const Icon(Icons.emoji_emotions_outlined),
+          selectedIcon: const Icon(Icons.emoji_emotions),
           onPressed: () => onOpenPanel(_BottomPanel.emoticon, '表情'),
         ),
         IconButton(
           tooltip: '格式',
           isSelected: openPanel == _BottomPanel.font,
+          style: toggleStyle,
           icon: const Icon(Icons.text_fields),
           onPressed: () => onOpenPanel(_BottomPanel.font, '格式'),
         ),
         IconButton(
           tooltip: '附件',
           isSelected: openPanel == _BottomPanel.attachment,
+          style: toggleStyle,
           icon: const Icon(Icons.attach_file),
           onPressed: () => onOpenPanel(_BottomPanel.attachment, '附件'),
         ),
@@ -907,7 +942,10 @@ class PublishPage extends HookConsumerWidget {
             icon: submitting
                 ? const SizedBox.square(
                     dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      backgroundColor: Colors.transparent,
+                    ),
                   )
                 : const Icon(Icons.send),
           ),

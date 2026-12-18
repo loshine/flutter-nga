@@ -88,6 +88,7 @@ class _EmoticonGroupTabsState extends State<EmoticonGroupTabsWidget> {
         children: [
           TabBar(
             isScrollable: true,
+            tabAlignment: TabAlignment.start,
             labelColor: Theme.of(context).textTheme.bodyLarge?.color,
             unselectedLabelColor: Theme.of(context).textTheme.bodyMedium?.color,
             tabs: _groups.map((g) => Tab(text: g.name)).toList(),
@@ -124,7 +125,9 @@ class _EmoticonGroupWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return GridView.count(
+      padding: EdgeInsets.only(bottom: bottomInset),
       crossAxisCount: 6,
       children: group!.expressionList
           .map(
