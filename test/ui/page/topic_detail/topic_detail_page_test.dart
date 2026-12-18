@@ -1773,7 +1773,10 @@ void main() {
         expect(find.byType(BottomAppBar), findsNothing);
         final floatingMaterial = tester.widget<Material>(floatingBarFinder);
         expect(floatingMaterial.shape, isA<StadiumBorder>());
-        expect(floatingMaterial.color, baseTheme.colorScheme.surfaceContainer);
+        expect(
+          floatingMaterial.color,
+          baseTheme.colorScheme.surfaceContainerHigh,
+        );
         expect(
           tester.getSize(floatingBarFinder).height,
           greaterThanOrEqualTo(64),
@@ -1782,6 +1785,21 @@ void main() {
           tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
           isTrue,
         );
+        // AppBar 放行 TabBarView 内层（depth == 1）垂直列表滚动通知以触发 scrolledUnder 变色
+        final appBar = tester.widget<AppBar>(find.byType(AppBar));
+        final nestedVertical = ScrollUpdateNotification(
+          metrics: FixedScrollMetrics(
+            minScrollExtent: 0,
+            maxScrollExtent: 500,
+            pixels: 120,
+            viewportDimension: 400,
+            axisDirection: AxisDirection.down,
+            devicePixelRatio: 1,
+          ),
+          context: tester.element(find.byType(AppBar)),
+          depth: 1,
+        );
+        expect(appBar.notificationPredicate(nestedVertical), isTrue);
 
         // 切换到 Apple 风格：恢复全宽 LiquidGlassSurface 底栏且不启用 extendBody
         await tester.pumpWidget(

@@ -197,6 +197,7 @@ class AppActivityIndicator extends StatelessWidget {
     final indicator = CircularProgressIndicator(
       strokeWidth: strokeWidth ?? (radius <= 10 ? 2.0 : 4.0),
       color: color,
+      backgroundColor: Colors.transparent,
     );
     if (radius != 12) {
       return SizedBox.square(dimension: radius * 2, child: indicator);

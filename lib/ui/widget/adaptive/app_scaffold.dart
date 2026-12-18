@@ -53,6 +53,7 @@ class AppScaffold extends StatelessWidget {
     this.actions,
     this.bottom,
     this.scrolledUnderElevation,
+    this.notificationPredicate,
     this.toolbarHeight,
     this.titleSpacing,
     required this.body,
@@ -73,6 +74,7 @@ class AppScaffold extends StatelessWidget {
   final List<Widget>? actions;
   final PreferredSizeWidget? bottom;
   final double? scrolledUnderElevation;
+  final ScrollNotificationPredicate? notificationPredicate;
   final double? toolbarHeight;
   final double? titleSpacing;
   final Widget body;
@@ -104,6 +106,8 @@ class AppScaffold extends StatelessWidget {
                 actions: actions,
                 bottom: bottom,
                 scrolledUnderElevation: scrolledUnderElevation,
+                notificationPredicate:
+                    notificationPredicate ?? defaultScrollNotificationPredicate,
                 toolbarHeight: toolbarHeight,
                 titleSpacing: titleSpacing,
               )
@@ -157,7 +161,10 @@ class AppScaffold extends StatelessWidget {
             child: action.loading
                 ? const SizedBox.square(
                     dimension: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      backgroundColor: Colors.transparent,
+                    ),
                   )
                 : action.icon,
           )

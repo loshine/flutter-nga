@@ -211,10 +211,10 @@ class _AudioCardView extends StatelessWidget {
           )
         : colorScheme.surfaceContainerHighest;
     final borderColor = isError
-        ? colorScheme.error.withValues(alpha: 0.55)
+        ? colorScheme.error.withValues(alpha: isDark ? 0.36 : 0.32)
         : isActive
-        ? colorScheme.primary.withValues(alpha: 0.55)
-        : colorScheme.outlineVariant;
+        ? colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.28)
+        : colorScheme.outlineVariant.withValues(alpha: 0.72);
     final titleColor = isError
         ? colorScheme.onErrorContainer
         : colorScheme.onSurface;
@@ -270,10 +270,7 @@ class _AudioCardView extends StatelessWidget {
             decoration: BoxDecoration(
               color: surfaceColor,
               borderRadius: BorderRadius.circular(Dimen.radiusL),
-              border: Border.all(
-                color: borderColor,
-                width: isActive || isError ? 1.4 : 1.0,
-              ),
+              border: Border.all(color: borderColor, width: 1.0),
               boxShadow: isDark
                   ? null
                   : [

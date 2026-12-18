@@ -157,6 +157,8 @@ class _MaterialExpressiveVideoControlsState
     final isFullScreen = chewie.isFullScreen;
     final duration = latestValue.duration;
 
+    final isBuffering = latestValue.isBuffering && !dragging;
+
     return MouseRegion(
       onHover: (_) => onControlsHover(),
       child: GestureDetector(
@@ -165,13 +167,14 @@ class _MaterialExpressiveVideoControlsState
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (latestValue.isBuffering && !dragging)
+            if (isBuffering && hideControls)
               Center(
                 child: SizedBox.square(
-                  dimension: 34,
+                  dimension: 36,
                   child: CircularProgressIndicator(
                     strokeWidth: 3,
                     color: accentOnDark,
+                    backgroundColor: Colors.transparent,
                   ),
                 ),
               ),
@@ -223,8 +226,14 @@ class _MaterialExpressiveVideoControlsState
                         ),
                       ),
                     ),
-                    // 居中 Expressive 主操作组
-                    Center(child: _buildCenterExpressiveActions(colorScheme)),
+                    // 居中 Expressive 主操作组（微向上偏移，与底部进度条热区拉开舒适间距）
+                    Align(
+                      alignment: const Alignment(0, -0.14),
+                      child: _buildCenterExpressiveActions(
+                        colorScheme,
+                        isBuffering: isBuffering,
+                      ),
+                    ),
                     // 顶部右上浮岛
                     Positioned(
                       top: isFullScreen ? 12 : 6,
@@ -259,8 +268,20 @@ class _MaterialExpressiveVideoControlsState
     );
   }
 
-  Widget _buildCenterExpressiveActions(ColorScheme colorScheme) {
+  Widget _buildCenterExpressiveActions(
+    ColorScheme colorScheme, {
+    required bool isBuffering,
+  }) {
     final isPlaying = latestValue.isPlaying;
+    final isDark = colorScheme.brightness == Brightness.dark;
+    // 视频遮罩恒为深色背景：亮色主题 primaryContainer（tone 90）与暗色主题 primary（tone 80）
+    // 均保持高亮底色 + 深色图标，避免暗色下 primaryContainer（tone 30）沉入黑底。
+    final centerBackground =
+        (isDark ? colorScheme.primary : colorScheme.primaryContainer)
+            .withValues(alpha: 0.96);
+    final centerForeground = isDark
+        ? colorScheme.onPrimary
+        : colorScheme.onPrimaryContainer;
     final playIcon = isPlaying
         ? Icons.pause_rounded
         : (isCompleted ? Icons.replay_rounded : Icons.play_arrow_rounded);
@@ -281,8 +302,8 @@ class _MaterialExpressiveVideoControlsState
           tooltip: isPlaying ? '暂停' : (isCompleted ? '重播' : '播放'),
           size: 56,
           borderRadius: isPlaying ? 16 : 28,
-          backgroundColor: colorScheme.primaryContainer.withValues(alpha: 0.94),
-          foregroundColor: colorScheme.onPrimaryContainer,
+          backgroundColor: centerBackground,
+          foregroundColor: centerForeground,
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.28),
@@ -291,11 +312,16 @@ class _MaterialExpressiveVideoControlsState
             ),
           ],
           onTap: () => unawaited(togglePlayPause()),
-          child: Icon(
-            playIcon,
-            color: colorScheme.onPrimaryContainer,
-            size: 32,
-          ),
+          child: isBuffering
+              ? SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.8,
+                    color: centerForeground,
+                    backgroundColor: Colors.transparent,
+                  ),
+                )
+              : Icon(playIcon, color: centerForeground, size: 32),
         ),
         const SizedBox(width: 18),
         _ExpressiveSecondaryCircleButton(
@@ -412,8 +438,12 @@ class _MaterialExpressiveVideoControlsState
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: const Color(0x66141418),
+                color: const Color(0x88141418),
                 borderRadius: BorderRadius.circular(Dimen.radiusS),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  width: 0.5,
+                ),
               ),
               child: Text.rich(
                 TextSpan(

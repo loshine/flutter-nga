@@ -40,6 +40,10 @@ void main() {
         ),
       );
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      final compactIndicator = tester.widget<CircularProgressIndicator>(
+        find.byType(CircularProgressIndicator),
+      );
+      expect(compactIndicator.backgroundColor, Colors.transparent);
       expect(find.byType(LoadingIndicator), findsNothing);
     },
   );

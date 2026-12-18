@@ -707,8 +707,8 @@ class _TopicDetailBody extends HookConsumerWidget {
       message: '跳转页码',
       child: TextButton(
         style: TextButton.styleFrom(
-          minimumSize: Size(48, isApple ? 44 : 48),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          minimumSize: Size(44, isApple ? 44 : 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
         ),
         onPressed: openPageSelector,
         child: Text(
@@ -768,9 +768,9 @@ class _TopicDetailBody extends HookConsumerWidget {
               pageJumpButton,
               nextPageButton,
               SizedBox(
-                height: 24,
+                height: 22,
                 child: VerticalDivider(
-                  width: 16,
+                  width: 12,
                   thickness: 1,
                   color: colorScheme.outlineVariant,
                 ),
@@ -779,7 +779,11 @@ class _TopicDetailBody extends HookConsumerWidget {
               const SizedBox(width: 4),
               IconButton.filled(
                 tooltip: '回复',
-                icon: const Icon(Icons.chat_bubble_outline),
+                style: IconButton.styleFrom(
+                  fixedSize: const Size.square(42),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                icon: const Icon(Icons.chat_bubble_outline, size: 20),
                 onPressed: openReply,
               ),
             ],
@@ -788,6 +792,9 @@ class _TopicDetailBody extends HookConsumerWidget {
     return AppScaffold(
       embedded: embedded,
       extendBody: !isApple,
+      // 多楼列表嵌套在 TabBarView 内部（depth == 1），放行垂直滚动通知让 AppBar 正常触发 scrolledUnder 变色。
+      notificationPredicate: (notification) =>
+          notification.metrics.axis == Axis.vertical && notification.depth <= 2,
       title: Text(code_utils.unescapeHtml(displaySubject ?? "")),
       actions: [
         moreActionWidget,
@@ -914,6 +921,7 @@ Widget _buildTopicBottomBar(
 }) {
   if (!isApple) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
     final isHighContrast = MediaQuery.highContrastOf(context);
     return SafeArea(
       top: false,
@@ -923,15 +931,19 @@ Widget _buildTopicBottomBar(
           heightFactor: 1,
           child: Material(
             key: const ValueKey('topic_material_floating_toolbar'),
-            color: colorScheme.surfaceContainer,
+            color: colorScheme.surfaceContainerHigh,
             surfaceTintColor: Colors.transparent,
-            elevation: 3,
-            shadowColor: colorScheme.shadow,
+            elevation: isDark ? 3 : 2,
+            shadowColor: colorScheme.shadow.withValues(
+              alpha: isDark ? 0.5 : 0.22,
+            ),
             shape: StadiumBorder(
               side: BorderSide(
                 color: isHighContrast
                     ? colorScheme.outline
-                    : colorScheme.outlineVariant.withValues(alpha: 0.45),
+                    : colorScheme.outlineVariant.withValues(
+                        alpha: isDark ? 0.45 : 0.6,
+                      ),
                 width: isHighContrast ? 1.0 : 0.5,
               ),
             ),
@@ -941,7 +953,7 @@ Widget _buildTopicBottomBar(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
+                  horizontal: 10,
                   vertical: 8,
                 ),
                 child: child,
@@ -1079,46 +1091,89 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
       [state.topic, state.userList, state.groupSet, state.medalSet],
     );
 
-    final body = _buildBody(
-      context,
-      state: state,
-      reply: reply,
-      resolver: resolver,
-      resolvedTid: resolvedTid,
-      resolvedFid: resolvedFid,
-      displaySubject: displaySubject,
-      onRetry: loadReply,
-    );
-
     Widget? bottomBar;
     if (!isMacDesktop && resolvedTid != null) {
-      final barRow = isApple
-          ? ReadableWidth(
-              alignment: Alignment.center,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton.icon(
-                    key: const ValueKey('topic_only_post_enter_topic'),
-                    onPressed: enterTopic,
-                    icon: const Icon(CupertinoIcons.doc_text, size: 17),
-                    label: const Text('进入主题'),
-                  ),
-                ],
+      if (isApple) {
+        final barRow = ReadableWidth(
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                key: const ValueKey('topic_only_post_enter_topic'),
+                onPressed: enterTopic,
+                icon: const Icon(CupertinoIcons.doc_text, size: 17),
+                label: const Text('进入主题'),
               ),
-            )
-          : FilledButton.tonalIcon(
-              key: const ValueKey('topic_only_post_enter_topic'),
-              onPressed: enterTopic,
-              icon: const Icon(Icons.article_outlined, size: 18),
-              label: const Text('进入主题'),
-            );
-      bottomBar = _buildTopicBottomBar(
-        context,
-        isApple: isApple,
-        appleHorizontalPadding: 16,
-        child: barRow,
-      );
+            ],
+          ),
+        );
+        bottomBar = _buildTopicBottomBar(
+          context,
+          isApple: true,
+          appleHorizontalPadding: 16,
+          child: barRow,
+        );
+      } else {
+        // 单楼视图仅有一个上下文操作，直接呈现单层 M3E 悬浮胶囊（避免胶囊套胶囊冗余嵌套）。
+        final colorScheme = Theme.of(context).colorScheme;
+        final textTheme = Theme.of(context).textTheme;
+        final isHighContrast = MediaQuery.highContrastOf(context);
+        bottomBar = SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Center(
+              heightFactor: 1,
+              child: Material(
+                key: const ValueKey('topic_material_floating_toolbar'),
+                color: colorScheme.primaryContainer,
+                surfaceTintColor: Colors.transparent,
+                elevation: isDark ? 3 : 2,
+                shadowColor: colorScheme.shadow.withValues(
+                  alpha: isDark ? 0.5 : 0.22,
+                ),
+                shape: StadiumBorder(
+                  side: isHighContrast
+                      ? BorderSide(color: colorScheme.outline, width: 1.0)
+                      : BorderSide.none,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('topic_only_post_enter_topic'),
+                  onTap: enterTopic,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 16,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.article_outlined,
+                          size: 20,
+                          color: colorScheme.onPrimaryContainer,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '进入主题',
+                          style:
+                              (textTheme.labelLargeEmphasized ??
+                                      textTheme.labelLarge)
+                                  ?.copyWith(
+                                    color: colorScheme.onPrimaryContainer,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
     }
 
     final scaffold = AppScaffold(
@@ -1141,7 +1196,19 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
             onPressed: onClose,
           ),
       ],
-      body: body,
+      // 通过 Builder 读取 Scaffold(extendBody: true) 注入后的底部安全区（含 Floating Toolbar 高度）。
+      body: Builder(
+        builder: (bodyContext) => _buildBody(
+          bodyContext,
+          state: state,
+          reply: reply,
+          resolver: resolver,
+          resolvedTid: resolvedTid,
+          resolvedFid: resolvedFid,
+          displaySubject: displaySubject,
+          onRetry: loadReply,
+        ),
+      ),
       bottomNavigationBar: bottomBar,
     );
 
@@ -1180,7 +1247,9 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     if (reply != null) {
       final user = resolver.findUser(reply.authorId) ?? User();
       return SingleChildScrollView(
-        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.paddingOf(context).bottom + Dimen.spacingM,
+        ),
         child: ReadableWidth(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

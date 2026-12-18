@@ -58,7 +58,9 @@ class M3SettingsGroup extends StatelessWidget {
         Padding(
           padding: EdgeInsets.symmetric(horizontal: isApple ? 16 : 12),
           child: Material(
-            color: colorScheme.surfaceContainerLow,
+            color: isApple
+                ? colorScheme.surfaceContainerLow
+                : colorScheme.surfaceContainer,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(
                 isApple ? Dimen.radiusM : Dimen.radiusL,

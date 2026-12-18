@@ -63,10 +63,12 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     int unreadTotal,
   ) {
-    Widget withBadge(Widget icon) {
+    Widget withBadge(Widget icon, {bool selected = false}) {
+      final isApple = context.isAppleStyle;
       return Badge.count(
         count: unreadTotal,
         isLabelVisible: unreadTotal > 0,
+        offset: !isApple && selected ? const Offset(6, -5) : null,
         child: icon,
       );
     }
@@ -88,6 +90,7 @@ class _HomePageContent extends HookConsumerWidget {
         icon: withBadge(Icon(AppIcons.mail(context))),
         selectedIcon: withBadge(
           Icon(AppIcons.mail(context, filled: !context.isAppleStyle)),
+          selected: true,
         ),
         label: '消息',
       ),
@@ -389,7 +392,6 @@ class _HomePageContent extends HookConsumerWidget {
   ) {
     return AppScaffold(
       title: _buildAnimatedTitle(context, index, onTitleTap),
-      scrolledUnderElevation: index == 0 ? 0 : 2,
       actions: _getActionsByPage(context, ref, index),
       automaticallyImplyLeading: false,
       body: _buildAnimatedBody(context, index, pageList),
@@ -478,7 +480,6 @@ class _HomePageContent extends HookConsumerWidget {
             removeLeft: true,
             child: AppScaffold(
               title: _buildAnimatedTitle(context, index, onTitleTap),
-              scrolledUnderElevation: index == 0 ? 0 : 2,
               actions: _getActionsByPage(context, ref, index),
               automaticallyImplyLeading: false,
               body: _buildAnimatedBody(context, index, pageList),

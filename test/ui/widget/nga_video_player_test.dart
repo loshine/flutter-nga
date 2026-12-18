@@ -854,6 +854,22 @@ void main() {
           expect(slider.thumbColor, expectedAccent);
           expect(slider.height, 40);
 
+          final centerButton = tester.widget<MaterialExpressiveMorphButton>(
+            find.byKey(const Key('m3_video_play_pause_button')),
+          );
+          final expectedCenterBg =
+              (brightness == Brightness.dark
+                      ? scheme.primary
+                      : scheme.primaryContainer)
+                  .withValues(alpha: 0.96);
+          expect(centerButton.backgroundColor, expectedCenterBg);
+          expect(
+            centerButton.foregroundColor,
+            brightness == Brightness.dark
+                ? scheme.onPrimary
+                : scheme.onPrimaryContainer,
+          );
+
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump();
         }
