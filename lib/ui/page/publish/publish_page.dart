@@ -65,6 +65,7 @@ class PublishPage extends HookConsumerWidget {
             action == PostAction.reply);
 
     final subjectController = useTextEditingController();
+    final subjectFocusNode = useFocusNode();
     final initialText = content ?? "";
     final contentController = useTextEditingController.fromValue(
       TextEditingValue(
@@ -72,6 +73,7 @@ class PublishPage extends HookConsumerWidget {
         selection: TextSelection.collapsed(offset: initialText.length),
       ),
     );
+    final contentFocusNode = useFocusNode();
     final isAnonymous = useState(false);
     final openPanel = useState<_BottomPanel?>(null);
     final selectedTags = useState(<String>[]);
@@ -238,12 +240,17 @@ class PublishPage extends HookConsumerWidget {
     };
 
     void togglePanel(_BottomPanel panel) {
-      if (keyboardVisible) {
-        SystemChannels.textInput.invokeMethod('TextInput.hide');
-      }
       if (openPanel.value == panel) {
         openPanel.value = null;
+        if (subjectFocusNode.hasFocus || contentFocusNode.hasFocus) {
+          SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+        } else {
+          contentFocusNode.requestFocus();
+        }
       } else {
+        if (keyboardVisible) {
+          SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+        }
         openPanel.value = panel;
       }
     }
@@ -457,14 +464,18 @@ class PublishPage extends HookConsumerWidget {
                   ? _buildAppleEditor(
                       context,
                       subjectController: subjectController,
+                      subjectFocusNode: subjectFocusNode,
                       contentController: contentController,
+                      contentFocusNode: contentFocusNode,
                       contentHint: contentHint,
                       selectedTags: selectedTags,
                       onShowTags: onShowTags,
                     )
                   : _buildMaterialEditor(
                       subjectController: subjectController,
+                      subjectFocusNode: subjectFocusNode,
                       contentController: contentController,
+                      contentFocusNode: contentFocusNode,
                       contentHint: contentHint,
                       selectedTags: selectedTags,
                       onShowTags: onShowTags,
@@ -668,7 +679,9 @@ class PublishPage extends HookConsumerWidget {
   Widget _buildAppleEditor(
     BuildContext context, {
     required TextEditingController subjectController,
+    required FocusNode subjectFocusNode,
     required TextEditingController contentController,
+    required FocusNode contentFocusNode,
     required String contentHint,
     required ValueNotifier<List<String>> selectedTags,
     required VoidCallback? onShowTags,
@@ -687,6 +700,7 @@ class PublishPage extends HookConsumerWidget {
                 child: TextField(
                   maxLines: 1,
                   controller: subjectController,
+                  focusNode: subjectFocusNode,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
@@ -775,6 +789,7 @@ class PublishPage extends HookConsumerWidget {
               expands: true,
               textAlignVertical: TextAlignVertical.top,
               controller: contentController,
+              focusNode: contentFocusNode,
               style: TextStyle(
                 fontSize: 14.5,
                 height: 1.55,
@@ -800,7 +815,9 @@ class PublishPage extends HookConsumerWidget {
 
   Widget _buildMaterialEditor({
     required TextEditingController subjectController,
+    required FocusNode subjectFocusNode,
     required TextEditingController contentController,
+    required FocusNode contentFocusNode,
     required String contentHint,
     required ValueNotifier<List<String>> selectedTags,
     required VoidCallback? onShowTags,
@@ -812,6 +829,7 @@ class PublishPage extends HookConsumerWidget {
           TextField(
             maxLines: 1,
             controller: subjectController,
+            focusNode: subjectFocusNode,
             decoration: InputDecoration(
               labelText: "标题(可选)",
               suffixIcon: onShowTags != null
@@ -848,6 +866,7 @@ class PublishPage extends HookConsumerWidget {
               expands: true,
               textAlignVertical: TextAlignVertical.top,
               controller: contentController,
+              focusNode: contentFocusNode,
               decoration: InputDecoration(
                 labelText: contentHint,
                 alignLabelWithHint: true,

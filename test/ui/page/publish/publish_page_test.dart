@@ -733,4 +733,108 @@ void main() {
     await tester.pump();
     expect(field.controller?.text, '测试正文[b][/b]');
   });
+
+  testWidgets('聚焦输入框时再次点击已展开的底部面板按钮会收起面板并重新打开键盘', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _openPublishPage(tester);
+    await tester.tap(_contentField);
+    await tester.pump();
+
+    // 模拟键盘已弹起
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    tester.testTextInput.log.clear();
+
+    // 第一次点击格式按钮：关闭键盘并打开面板
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('加粗'), findsOneWidget);
+    expect(
+      tester.testTextInput.log.map((c) => c.method),
+      contains('TextInput.hide'),
+    );
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    tester.testTextInput.log.clear();
+
+    // 再次点击格式按钮：收起面板并自动重新拉起键盘
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('加粗'), findsNothing);
+    expect(
+      tester.testTextInput.log.map((c) => c.method),
+      contains('TextInput.show'),
+    );
+    expect(tester.widget<TextField>(_contentField).focusNode?.hasFocus, isTrue);
+  });
+
+  testWidgets('未聚焦输入框时再次点击已展开的底部面板按钮会聚焦正文并打开键盘', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _openPublishPage(tester);
+    tester.testTextInput.log.clear();
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('加粗'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('加粗'), findsNothing);
+    expect(tester.widget<TextField>(_contentField).focusNode?.hasFocus, isTrue);
+    expect(
+      tester.testTextInput.log.map((c) => c.method),
+      contains('TextInput.show'),
+    );
+  });
+
+  testWidgets('聚焦标题框时再次点击底部面板按钮保持焦点在标题框并打开键盘', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _openPublishPage(tester);
+    final subjectField = find.widgetWithText(TextField, '标题(可选)');
+    await tester.tap(subjectField);
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    tester.testTextInput.log.clear();
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(subjectField).focusNode?.hasFocus, isTrue);
+    expect(
+      tester.testTextInput.log.map((c) => c.method),
+      contains('TextInput.show'),
+    );
+  });
+
+  testWidgets('在不同底部面板间切换时不触发打开键盘', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _openPublishPage(tester);
+    await tester.tap(_contentField);
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    tester.testTextInput.log.clear();
+
+    await tester.tap(find.byTooltip('附件'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.testTextInput.log.map((c) => c.method),
+      isNot(contains('TextInput.show')),
+    );
+  });
 }
