@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/apple_capsule_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
@@ -912,7 +913,8 @@ class _AppleAudioBodyView extends StatelessWidget {
             Text(leftTime, style: timeStyle),
             const SizedBox(width: 8),
             Expanded(
-              child: _AppleCapsuleScrubber(
+              child: AppleCapsuleProgressSlider(
+                key: const Key('nga_audio_apple_progress_slider'),
                 progress: durationMs > 0
                     ? (effectiveMs / maxMs).clamp(0.0, 1.0)
                     : 0.0,
@@ -926,10 +928,20 @@ class _AppleAudioBodyView extends StatelessWidget {
                 trackColor: isDark
                     ? Colors.white.withValues(alpha: 0.16)
                     : Colors.black.withValues(alpha: 0.10),
-                onChanged: canSeek
+                onTapSeek: canSeek
+                    ? (ratio) {
+                        final ms = ratio * maxMs;
+                        onDragChanged?.call(ms);
+                        onDragEnd?.call(ms);
+                      }
+                    : null,
+                onDragStart: canSeek
                     ? (ratio) => onDragChanged?.call(ratio * maxMs)
                     : null,
-                onChangeEnd: canSeek
+                onDragUpdate: canSeek
+                    ? (ratio) => onDragChanged?.call(ratio * maxMs)
+                    : null,
+                onDragEnd: canSeek
                     ? (ratio) => onDragEnd?.call(ratio * maxMs)
                     : null,
               ),
@@ -990,123 +1002,6 @@ class _AppleTransportButtonState extends State<_AppleTransportButton> {
                   duration: const Duration(milliseconds: 110),
                   child: widget.child,
                 ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Apple 风格胶囊进度条：常规 5px 柔润胶囊，拖动时平滑增粗至 8px 并提亮填充色。
-class _AppleCapsuleScrubber extends StatefulWidget {
-  const _AppleCapsuleScrubber({
-    required this.progress,
-    required this.enabled,
-    required this.activeColor,
-    required this.draggingActiveColor,
-    required this.trackColor,
-    required this.onChanged,
-    required this.onChangeEnd,
-  });
-
-  final double progress;
-  final bool enabled;
-  final Color activeColor;
-  final Color draggingActiveColor;
-  final Color trackColor;
-  final ValueChanged<double>? onChanged;
-  final ValueChanged<double>? onChangeEnd;
-
-  @override
-  State<_AppleCapsuleScrubber> createState() => _AppleCapsuleScrubberState();
-}
-
-class _AppleCapsuleScrubberState extends State<_AppleCapsuleScrubber> {
-  bool _dragging = false;
-  double? _lastRatio;
-
-  double _ratioFromLocalDx(double dx) {
-    final width = (context.findRenderObject() as RenderBox?)?.size.width ?? 0;
-    if (width <= 0) return 0;
-    return (dx / width).clamp(0.0, 1.0);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final trackHeight = _dragging ? 8.0 : 5.0;
-    final clamped = widget.progress.clamp(0.0, 1.0);
-    final fillColor = _dragging
-        ? widget.draggingActiveColor
-        : widget.activeColor;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: widget.enabled
-          ? (details) {
-              final ratio = _ratioFromLocalDx(details.localPosition.dx);
-              widget.onChanged?.call(ratio);
-              widget.onChangeEnd?.call(ratio);
-            }
-          : null,
-      onHorizontalDragStart: widget.enabled
-          ? (details) {
-              final ratio = _ratioFromLocalDx(details.localPosition.dx);
-              _lastRatio = ratio;
-              setState(() => _dragging = true);
-              widget.onChanged?.call(ratio);
-            }
-          : null,
-      onHorizontalDragUpdate: widget.enabled
-          ? (details) {
-              final ratio = _ratioFromLocalDx(details.localPosition.dx);
-              _lastRatio = ratio;
-              widget.onChanged?.call(ratio);
-            }
-          : null,
-      onHorizontalDragEnd: widget.enabled
-          ? (_) {
-              final ratio = _lastRatio ?? clamped;
-              _lastRatio = null;
-              setState(() => _dragging = false);
-              widget.onChangeEnd?.call(ratio);
-            }
-          : null,
-      onHorizontalDragCancel: widget.enabled
-          ? () {
-              _lastRatio = null;
-              setState(() => _dragging = false);
-            }
-          : null,
-      child: SizedBox(
-        height: 22,
-        width: double.infinity,
-        child: Center(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            curve: Curves.easeOutCubic,
-            height: trackHeight,
-            width: double.infinity,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColoredBox(color: widget.trackColor),
-                  if (clamped > 0)
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: FractionallySizedBox(
-                        widthFactor: clamped,
-                        heightFactor: 1,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 140),
-                          color: fillColor,
-                        ),
-                      ),
-                    ),
-                ],
               ),
             ),
           ),

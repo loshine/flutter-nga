@@ -11,6 +11,8 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import 'package:flutter_nga/ui/widget/apple_capsule_progress_slider.dart';
+
 const _appleBarBg = Color.fromRGBO(28, 28, 32, 0.78);
 const _appleBarBorder = Color.fromRGBO(255, 255, 255, 0.14);
 
@@ -553,17 +555,22 @@ class _AppleVideoControlsState extends State<AppleVideoControls> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _AppleProgressScrubber(
+                  child: AppleCapsuleProgressSlider(
+                    key: const Key('apple_video_controls_progress_slider'),
                     progress: progressFraction,
                     buffered: bufferedFraction,
                     dragging: _dragging,
+                    activeColor: Colors.white.withValues(alpha: 0.84),
+                    draggingActiveColor: Colors.white,
+                    trackColor: Colors.white.withValues(alpha: 0.22),
+                    bufferedColor: Colors.white.withValues(alpha: 0.40),
                     enabled:
                         _chewie.draggableProgressBar &&
                         totalDuration > Duration.zero,
                     onTapSeek: (f) => unawaited(_onSeekTap(f)),
                     onDragStart: _onSeekDragStart,
                     onDragUpdate: _onSeekDragUpdate,
-                    onDragEnd: () => unawaited(_onSeekDragEnd()),
+                    onDragEnd: (_) => unawaited(_onSeekDragEnd()),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -635,113 +642,6 @@ class _AppleIconButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _AppleProgressScrubber extends StatelessWidget {
-  const _AppleProgressScrubber({
-    required this.progress,
-    required this.buffered,
-    required this.dragging,
-    required this.enabled,
-    required this.onTapSeek,
-    required this.onDragStart,
-    required this.onDragUpdate,
-    required this.onDragEnd,
-  });
-
-  final double progress;
-  final double buffered;
-  final bool dragging;
-  final bool enabled;
-  final ValueChanged<double> onTapSeek;
-  final ValueChanged<double> onDragStart;
-  final ValueChanged<double> onDragUpdate;
-  final VoidCallback onDragEnd;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final trackWidth = constraints.maxWidth > 0
-            ? constraints.maxWidth
-            : 1.0;
-        double fractionFor(double dx) => (dx / trackWidth).clamp(0.0, 1.0);
-
-        final barHeight = dragging ? 6.0 : 4.0;
-        final thumbRadius = dragging ? 6.5 : 5.0;
-        final clampedProgress = progress.clamp(0.0, 1.0);
-        final clampedBuffered = buffered.clamp(0.0, 1.0);
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: enabled
-              ? (details) => onTapSeek(fractionFor(details.localPosition.dx))
-              : null,
-          onHorizontalDragStart: enabled
-              ? (details) => onDragStart(fractionFor(details.localPosition.dx))
-              : null,
-          onHorizontalDragUpdate: enabled
-              ? (details) => onDragUpdate(fractionFor(details.localPosition.dx))
-              : null,
-          onHorizontalDragEnd: enabled ? (_) => onDragEnd() : null,
-          onHorizontalDragCancel: enabled ? onDragEnd : null,
-          child: SizedBox(
-            height: 24,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: trackWidth,
-                  height: barHeight,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.24),
-                    borderRadius: BorderRadius.circular(barHeight / 2),
-                  ),
-                ),
-                Container(
-                  width: trackWidth * clampedBuffered,
-                  height: barHeight,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.44),
-                    borderRadius: BorderRadius.circular(barHeight / 2),
-                  ),
-                ),
-                Container(
-                  width: trackWidth * clampedProgress,
-                  height: barHeight,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(barHeight / 2),
-                  ),
-                ),
-                Positioned(
-                  left: (trackWidth * clampedProgress - thumbRadius).clamp(
-                    0.0,
-                    (trackWidth - thumbRadius * 2).clamp(0.0, trackWidth),
-                  ),
-                  child: Container(
-                    width: thumbRadius * 2,
-                    height: thumbRadius * 2,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: 4,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }
