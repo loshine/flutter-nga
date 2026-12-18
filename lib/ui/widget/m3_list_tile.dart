@@ -65,12 +65,18 @@ class M3ListTile extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: textTheme.bodyLarge?.copyWith(
-                          color: selected ? selectedFg : colorScheme.onSurface,
-                          fontWeight: selected && isApple
-                              ? FontWeight.w600
-                              : null,
-                        ),
+                        style:
+                            (selected && !isApple
+                                    ? textTheme.bodyLargeEmphasizedOrSemiBold
+                                    : textTheme.bodyLarge)
+                                ?.copyWith(
+                                  color: selected
+                                      ? selectedFg
+                                      : colorScheme.onSurface,
+                                  fontWeight: selected && isApple
+                                      ? FontWeight.w600
+                                      : null,
+                                ),
                       ),
                       if (subtitle != null) ...[
                         const SizedBox(height: 2),

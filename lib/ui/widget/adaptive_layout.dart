@@ -227,23 +227,30 @@ class MasterDetailEmptyPlaceholder extends StatelessWidget {
                 )
               else
                 Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(Dimen.radiusXL),
+                  width: 80,
+                  height: 80,
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    color: colorScheme.secondaryContainer,
+                    shape: MaterialShapeBorder(shape: MaterialShapes.softBurst),
                   ),
-                  child: Icon(icon, size: 32, color: colorScheme.primary),
+                  child: Icon(
+                    icon,
+                    size: 32,
+                    color: colorScheme.onSecondaryContainer,
+                  ),
                 ),
               const SizedBox(height: Dimen.spacingL),
               Text(
                 title,
-                style: textTheme.titleMedium?.copyWith(
-                  color: isApple
-                      ? colorScheme.onSurfaceVariant
-                      : colorScheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: isApple
+                    ? textTheme.titleMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      )
+                    : textTheme.titleMediumEmphasizedOrBold?.copyWith(
+                        color: colorScheme.onSurface,
+                      ),
                 textAlign: TextAlign.center,
               ),
               if (subtitle != null) ...[

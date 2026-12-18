@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/error_utils.dart';
@@ -42,7 +43,10 @@ class ListStatusView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final isApple = context.isAppleStyle;
     final VoidCallback? effectiveAction = _isAuthError
         ? (onAction ?? () => _handleDefaultLogin(context))
         : (onAction ?? onRetry);
@@ -54,17 +58,38 @@ class ListStatusView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              AppIcons.resolve(context, icon),
-              size: 56,
-              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-            ),
+            if (isApple)
+              Icon(
+                AppIcons.resolve(context, icon),
+                size: 56,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+              )
+            else
+              Container(
+                width: 80,
+                height: 80,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  color: colorScheme.secondaryContainer,
+                  shape: MaterialShapeBorder(shape: MaterialShapes.softBurst),
+                ),
+                child: Icon(
+                  AppIcons.resolve(context, icon),
+                  size: 36,
+                  color: colorScheme.onSecondaryContainer,
+                ),
+              ),
             const SizedBox(height: Dimen.spacingL),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge
-                  ?.copyWith(color: colorScheme.onSurfaceVariant),
+              style: isApple
+                  ? textTheme.bodyLarge?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    )
+                  : textTheme.titleMediumEmphasizedOrBold?.copyWith(
+                      color: colorScheme.onSurface,
+                    ),
             ),
             if (effectiveAction != null) ...[
               const SizedBox(height: Dimen.spacingL),

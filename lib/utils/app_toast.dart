@@ -133,8 +133,10 @@ class _AppToastOverlayState extends State<AppToastOverlay> {
 
   void _beginDismiss(_ToastEntry entry) {
     if (!mounted || entry.dismissing || !_entries.contains(entry)) return;
-    if (Motion.resolveDuration(context, Motion.durationShort3) ==
-        Duration.zero) {
+    final baseExitDuration = context.isAppleStyle
+        ? Motion.durationShort3
+        : Motion.expressiveFastEffectsDuration;
+    if (Motion.resolveDuration(context, baseExitDuration) == Duration.zero) {
       _removeEntry(entry);
       return;
     }
@@ -244,44 +246,89 @@ class _ToastPalette {
     ThemeData theme, {
     required bool isApple,
     required AppToastType type,
+    bool isHighContrast = false,
   }) {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
     return switch (type) {
-      AppToastType.success => _ToastPalette(
-        background: isDark ? const Color(0xFF142B18) : const Color(0xFFEDF7ED),
-        border: isDark ? const Color(0xFF2B6334) : const Color(0xFFB7DFB9),
-        iconColor: isDark ? const Color(0xFF6DD58C) : const Color(0xFF1E7E34),
-        foreground: isDark ? const Color(0xFFD7F5DF) : const Color(0xFF134E21),
-        icon: isApple
-            ? CupertinoIcons.check_mark_circled_solid
-            : Icons.check_circle_outline,
-      ),
+      AppToastType.success =>
+        !isApple && isHighContrast
+            ? _ToastPalette(
+                background: colorScheme.surfaceContainerHighest,
+                border: colorScheme.outline,
+                iconColor: isDark
+                    ? const Color(0xFF81E69F)
+                    : const Color(0xFF0B5D1E),
+                foreground: colorScheme.onSurface,
+                icon: Icons.check_circle_outline,
+              )
+            : _ToastPalette(
+                background: isDark
+                    ? const Color(0xFF142B18)
+                    : const Color(0xFFEDF7ED),
+                border: isDark
+                    ? const Color(0xFF2B6334)
+                    : const Color(0xFFB7DFB9),
+                iconColor: isDark
+                    ? const Color(0xFF6DD58C)
+                    : const Color(0xFF1E7E34),
+                foreground: isDark
+                    ? const Color(0xFFD7F5DF)
+                    : const Color(0xFF134E21),
+                icon: isApple
+                    ? CupertinoIcons.check_mark_circled_solid
+                    : Icons.check_circle_outline,
+              ),
       AppToastType.error => _ToastPalette(
         background: colorScheme.errorContainer,
-        border: colorScheme.error.withValues(alpha: isDark ? 0.55 : 0.35),
-        iconColor: isDark ? colorScheme.onErrorContainer : colorScheme.error,
+        border: !isApple && isHighContrast
+            ? colorScheme.onErrorContainer
+            : colorScheme.error.withValues(alpha: isDark ? 0.55 : 0.35),
+        iconColor: !isApple
+            ? colorScheme.onErrorContainer
+            : (isDark ? colorScheme.onErrorContainer : colorScheme.error),
         foreground: colorScheme.onErrorContainer,
         icon: isApple
             ? CupertinoIcons.exclamationmark_circle_fill
             : Icons.error_outline,
       ),
-      AppToastType.warning => _ToastPalette(
-        background: isDark ? const Color(0xFF2E220D) : const Color(0xFFFFF8E5),
-        border: isDark ? const Color(0xFF6B4F19) : const Color(0xFFF2D08B),
-        iconColor: isDark ? const Color(0xFFFFB74D) : const Color(0xFFB26A00),
-        foreground: isDark ? const Color(0xFFFFECB3) : const Color(0xFF5C3800),
-        icon: isApple
-            ? CupertinoIcons.exclamationmark_triangle_fill
-            : Icons.warning_amber_rounded,
-      ),
+      AppToastType.warning =>
+        !isApple && isHighContrast
+            ? _ToastPalette(
+                background: colorScheme.surfaceContainerHighest,
+                border: colorScheme.outline,
+                iconColor: isDark
+                    ? const Color(0xFFFFCA6B)
+                    : const Color(0xFF7A4400),
+                foreground: colorScheme.onSurface,
+                icon: Icons.warning_amber_rounded,
+              )
+            : _ToastPalette(
+                background: isDark
+                    ? const Color(0xFF2E220D)
+                    : const Color(0xFFFFF8E5),
+                border: isDark
+                    ? const Color(0xFF6B4F19)
+                    : const Color(0xFFF2D08B),
+                iconColor: isDark
+                    ? const Color(0xFFFFB74D)
+                    : const Color(0xFFB26A00),
+                foreground: isDark
+                    ? const Color(0xFFFFECB3)
+                    : const Color(0xFF5C3800),
+                icon: isApple
+                    ? CupertinoIcons.exclamationmark_triangle_fill
+                    : Icons.warning_amber_rounded,
+              ),
       AppToastType.info => _ToastPalette(
         background: colorScheme.primaryContainer,
-        border: colorScheme.primary.withValues(alpha: isDark ? 0.5 : 0.3),
-        iconColor: isDark
+        border: !isApple && isHighContrast
             ? colorScheme.onPrimaryContainer
-            : colorScheme.primary,
+            : colorScheme.primary.withValues(alpha: isDark ? 0.5 : 0.3),
+        iconColor: !isApple
+            ? colorScheme.onPrimaryContainer
+            : (isDark ? colorScheme.onPrimaryContainer : colorScheme.primary),
         foreground: colorScheme.onPrimaryContainer,
         icon: isApple ? CupertinoIcons.info_circle_fill : Icons.info_outline,
       ),
@@ -345,14 +392,21 @@ class _ToastCardState extends State<_ToastCard>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final isApple = context.isAppleStyle;
+    _fadeAnimation.curve = isApple
+        ? Motion.emphasizedDecelerate
+        : Motion.expressiveDefaultEffectsCurve;
+    _fadeAnimation.reverseCurve = isApple
+        ? Motion.emphasizedAccelerate
+        : Motion.expressiveFastEffectsCurve;
     final enterDuration = Motion.resolveDuration(
       context,
-      Motion.durationShort4,
+      isApple ? Motion.durationShort4 : Motion.expressiveDefaultEffectsDuration,
     );
     _controller.duration = enterDuration;
     _controller.reverseDuration = Motion.resolveDuration(
       context,
-      Motion.durationShort3,
+      isApple ? Motion.durationShort3 : Motion.expressiveFastEffectsDuration,
     );
     if (!_exitStarted && _controller.status == AnimationStatus.dismissed) {
       if (enterDuration == Duration.zero) {
@@ -431,10 +485,12 @@ class _ToastCardSurface extends StatelessWidget {
     final theme = Theme.of(context);
     final isApple = context.isAppleStyle;
     final isDark = theme.brightness == Brightness.dark;
+    final isHighContrast = MediaQuery.highContrastOf(context);
     final palette = _ToastPalette.resolve(
       theme,
       isApple: isApple,
       type: entry.type,
+      isHighContrast: isHighContrast,
     );
     final radius = BorderRadius.circular(isApple ? 14 : 12);
 
@@ -444,7 +500,10 @@ class _ToastCardSurface extends StatelessWidget {
         decoration: BoxDecoration(
           color: palette.background,
           borderRadius: radius,
-          border: Border.all(color: palette.border),
+          border: Border.all(
+            color: palette.border,
+            width: !isApple && isHighContrast ? 1.5 : 1.0,
+          ),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.10),
@@ -454,22 +513,34 @@ class _ToastCardSurface extends StatelessWidget {
           ],
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
+          padding: isApple
+              ? const EdgeInsets.fromLTRB(14, 11, 8, 11)
+              : const EdgeInsets.fromLTRB(14, 2, 4, 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(palette.icon, size: 20, color: palette.iconColor),
+              Padding(
+                padding: isApple
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.symmetric(vertical: 10),
+                child: Icon(palette.icon, size: 20, color: palette.iconColor),
+              ),
               const SizedBox(width: 10),
               Flexible(
-                child: Text(
-                  entry.message,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: palette.foreground,
-                    fontWeight: FontWeight.w500,
-                    height: 1.35,
+                child: Padding(
+                  padding: isApple
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    entry.message,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: palette.foreground,
+                      fontWeight: FontWeight.w500,
+                      height: 1.35,
+                    ),
                   ),
                 ),
               ),
@@ -480,18 +551,35 @@ class _ToastCardSurface extends StatelessWidget {
                 label: '关闭提示',
                 onTap: onDismissRequest,
                 excludeSemantics: true,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: onDismissRequest,
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      isApple ? CupertinoIcons.xmark : Icons.close,
-                      size: 16,
-                      color: palette.foreground.withValues(alpha: 0.72),
-                    ),
-                  ),
-                ),
+                child: isApple
+                    ? InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: onDismissRequest,
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            CupertinoIcons.xmark,
+                            size: 16,
+                            color: palette.foreground.withValues(alpha: 0.72),
+                          ),
+                        ),
+                      )
+                    : InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: onDismissRequest,
+                        child: SizedBox.square(
+                          dimension: 44,
+                          child: Center(
+                            child: Icon(
+                              Icons.close,
+                              size: 18,
+                              color: isHighContrast
+                                  ? palette.foreground
+                                  : palette.foreground.withValues(alpha: 0.78),
+                            ),
+                          ),
+                        ),
+                      ),
               ),
             ],
           ),

@@ -6,7 +6,7 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
 /// 分组设置卡片：
-/// - Material You：组标题 + `surfaceContainerLow` 圆角容器 + 组内分割线；
+/// - Material You：M3E Segmented Expressive List（组标题 + 独立圆角片段卡片 + 2dp 间隙）；
 /// - Apple 风格：Inset Grouped 分组列表（次要灰标题 + 12pt 圆角卡片 + 0.5px hairline 分割线）。
 class M3SettingsGroup extends StatelessWidget {
   const M3SettingsGroup({
@@ -29,6 +29,59 @@ class M3SettingsGroup extends StatelessWidget {
     final effectiveIndent = isApple
         ? (dividerIndent > 16 ? 58.0 : dividerIndent)
         : dividerIndent;
+
+    final Widget content;
+    if (isApple) {
+      content = Material(
+        color: colorScheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusM),
+          side: BorderSide(
+            color: colorScheme.outlineVariant,
+            width: isHighContrast ? 1 : 0.5,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 0.5,
+                  thickness: 0.5,
+                  indent: effectiveIndent,
+                  endIndent: 0,
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                ),
+              children[i],
+            ],
+          ],
+        ),
+      );
+    } else {
+      const outerRadius = Radius.circular(Dimen.radiusL);
+      const innerRadius = Radius.circular(Dimen.radiusXS);
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: 2),
+            Material(
+              color: colorScheme.surfaceContainer,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(
+                  top: i == 0 ? outerRadius : innerRadius,
+                  bottom: i == children.length - 1 ? outerRadius : innerRadius,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: children[i],
+            ),
+          ],
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -55,41 +108,7 @@ class M3SettingsGroup extends StatelessWidget {
           SizedBox(height: isApple ? Dimen.spacingL : Dimen.spacingM),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: isApple ? 16 : 12),
-          child: Material(
-            color: isApple
-                ? colorScheme.surfaceContainerLow
-                : colorScheme.surfaceContainer,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(
-                isApple ? Dimen.radiusM : Dimen.radiusL,
-              ),
-              side: isApple
-                  ? BorderSide(
-                      color: colorScheme.outlineVariant,
-                      width: isHighContrast ? 1 : 0.5,
-                    )
-                  : BorderSide.none,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < children.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: isApple ? 0.5 : 1,
-                      thickness: isApple ? 0.5 : 1,
-                      indent: effectiveIndent,
-                      endIndent: isApple ? 0 : 16,
-                      color: colorScheme.outlineVariant.withValues(
-                        alpha: isApple ? 0.7 : 0.6,
-                      ),
-                    ),
-                  children[i],
-                ],
-              ],
-            ),
-          ),
+          child: content,
         ),
       ],
     );

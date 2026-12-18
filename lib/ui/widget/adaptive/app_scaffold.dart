@@ -158,24 +158,33 @@ class AppScaffold extends StatelessWidget {
 
   Widget? _buildMaterialFab(BuildContext context, AppPrimaryAction? action) {
     if (action == null) return null;
+    final colorScheme = Theme.of(context).colorScheme;
     final Widget? fab = action.visible
         ? FloatingActionButton(
             key: action.key,
             tooltip: action.tooltip,
             onPressed: action.loading ? null : action.onPressed,
             child: action.loading
-                ? const SizedBox.square(
-                    dimension: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ? AppActivityIndicator(
+                    radius: 10,
+                    strokeWidth: 2,
+                    color: colorScheme.onPrimaryContainer,
                   )
                 : action.icon,
           )
         : null;
 
     return AnimatedSwitcher(
-      duration: Motion.resolveDuration(context, Motion.durationShort4),
-      switchInCurve: Motion.emphasizedDecelerate,
-      switchOutCurve: Motion.emphasizedAccelerate,
+      duration: Motion.resolveDuration(
+        context,
+        Motion.expressiveDefaultEffectsDuration,
+      ),
+      reverseDuration: Motion.resolveDuration(
+        context,
+        Motion.expressiveFastEffectsDuration,
+      ),
+      switchInCurve: Motion.expressiveDefaultEffectsCurve,
+      switchOutCurve: Motion.expressiveFastEffectsCurve,
       transitionBuilder: (child, animation) => ScaleTransition(
         scale: animation,
         child: FadeTransition(opacity: animation, child: child),

@@ -76,7 +76,7 @@ Future<T?> showAppActionMenu<T>({
       for (final action in actions)
         PopupMenuItem<T>(
           value: action.value,
-          height: isMac ? 32 : 44,
+          height: isMac ? 32 : 48,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
