@@ -1785,6 +1785,12 @@ void main() {
           tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
           isTrue,
         );
+        // Material 悬浮底栏下 EasyRefresh Footer 需关闭自带 safeArea 并在上拉时垫出底栏高度
+        final materialRefresh = tester.widget<EasyRefresh>(
+          find.byType(EasyRefresh),
+        );
+        final materialFooter = materialRefresh.footer as ClassicFooter;
+        expect(materialFooter.safeArea, isFalse);
         // AppBar 放行 TabBarView 内层（depth == 1）垂直列表滚动通知以触发 scrolledUnder 变色
         final appBar = tester.widget<AppBar>(find.byType(AppBar));
         final nestedVertical = ScrollUpdateNotification(

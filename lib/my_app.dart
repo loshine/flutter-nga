@@ -357,23 +357,28 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                     ? () => const CupertinoFooter()
                     : () => const ClassicFooter();
               }
+              final appContent = AppToastOverlay(
+                child: ScrollConfiguration(
+                  behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
+                  child: child!,
+                ),
+              );
+              // 仅 Apple 风格在根部包裹 CupertinoTheme：CupertinoTheme 会注入
+              // IconTheme(color: primary)，若包在 Material 分支外层会覆盖 Material 默认
+              // IconTheme，导致 IconButton.filled 前景色被染成 primary 与背景融为一体。
+              // Material 分支的偶发 Cupertino 控件已由 ThemeData.cupertinoOverrideTheme 覆盖。
               return AnnotatedRegion<SystemUiOverlayStyle>(
                 value: overlayStyle,
-                child: CupertinoTheme(
-                  data: ThemeBuilder.buildCupertinoTheme(
-                    colorScheme,
-                    isMacDesktop: isMacDesktop,
-                    isHighContrast: MediaQuery.highContrastOf(context),
-                  ),
-                  child: AppToastOverlay(
-                    child: ScrollConfiguration(
-                      behavior: SimpleScrollBehavior(
-                        isAppleStyle: isAppleStyle,
-                      ),
-                      child: child!,
-                    ),
-                  ),
-                ),
+                child: isAppleStyle
+                    ? CupertinoTheme(
+                        data: ThemeBuilder.buildCupertinoTheme(
+                          colorScheme,
+                          isMacDesktop: isMacDesktop,
+                          isHighContrast: MediaQuery.highContrastOf(context),
+                        ),
+                        child: appContent,
+                      )
+                    : appContent,
               );
             },
             theme: styledLight,
