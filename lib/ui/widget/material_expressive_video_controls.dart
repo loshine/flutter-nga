@@ -4,6 +4,8 @@ import 'package:chewie/chewie.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
+
 /// Material 3 Expressive 风格视频控制栏：
 /// - 上下柔和渐变遮罩，中段画面通透；
 /// - 居中主播放/暂停钮带 M3 Expressive 形态变形（暂停圆形 ↔ 播放圆角方）与主题色；
@@ -623,7 +625,7 @@ class _MaterialExpressiveVideoControlsState
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _ExpressiveProgressSlider(
+        MaterialExpressiveProgressSlider(
           key: const Key('m3_video_controls_progress_slider'),
           progress: progressFraction,
           buffered: bufferedFraction,
@@ -634,14 +636,22 @@ class _MaterialExpressiveVideoControlsState
                 0.35,
               ) ??
               colorScheme.primary,
+          inactiveColor: Colors.white.withValues(alpha: 0.24),
+          bufferedColor: Colors.white.withValues(alpha: 0.44),
           thumbColor: colorScheme.primaryContainer,
+          thumbShadows: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.4),
+              blurRadius: 4,
+            ),
+          ],
           dragging: _dragging,
           enabled:
               _chewie.draggableProgressBar && totalDuration > Duration.zero,
           onTapSeek: (f) => unawaited(_onSeekTap(f)),
           onDragStart: _onSeekDragStart,
           onDragUpdate: _onSeekDragUpdate,
-          onDragEnd: () => unawaited(_onSeekDragEnd()),
+          onDragEnd: (_) => unawaited(_onSeekDragEnd()),
         ),
         Row(
           key: const Key('m3_video_controls_meta_row'),
@@ -765,164 +775,6 @@ class _ExpressiveSmallIconButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// M3 Expressive 标志性竖胶囊滑块进度条：
-/// 轨道高对比圆润，滑块为竖向圆角胶囊，拖动时高度自然放大。
-class _ExpressiveProgressSlider extends StatelessWidget {
-  const _ExpressiveProgressSlider({
-    super.key,
-    required this.progress,
-    required this.buffered,
-    required this.activeColor,
-    required this.thumbColor,
-    required this.dragging,
-    required this.enabled,
-    required this.onTapSeek,
-    required this.onDragStart,
-    required this.onDragUpdate,
-    required this.onDragEnd,
-  });
-
-  final double progress;
-  final double buffered;
-  final Color activeColor;
-  final Color thumbColor;
-  final bool dragging;
-  final bool enabled;
-  final ValueChanged<double> onTapSeek;
-  final ValueChanged<double> onDragStart;
-  final ValueChanged<double> onDragUpdate;
-  final VoidCallback onDragEnd;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final trackWidth = constraints.maxWidth > 0
-            ? constraints.maxWidth
-            : 1.0;
-        double fractionFor(double dx) => (dx / trackWidth).clamp(0.0, 1.0);
-
-        final trackHeight = dragging ? 7.0 : 5.0;
-        const thumbWidth = 4.0;
-        const thumbGap = 4.0;
-        final thumbHeight = dragging ? 22.0 : 18.0;
-        final clampedProgress = progress.clamp(0.0, 1.0);
-        final clampedBuffered = buffered.clamp(0.0, 1.0);
-        final maxThumbLeft = (trackWidth - thumbWidth).clamp(0.0, trackWidth);
-        final thumbLeft = (trackWidth * clampedProgress - thumbWidth / 2).clamp(
-          0.0,
-          maxThumbLeft,
-        );
-        final thumbRight = thumbLeft + thumbWidth;
-
-        // 左侧已播轨道：严格止于刻度左侧间隙之前，避免与底轨叠色。
-        final activeWidth = (thumbLeft - thumbGap).clamp(0.0, trackWidth);
-        // 右侧未播与缓冲轨道：严格从刻度右侧间隙之后开始绘制，不穿过刻度下方。
-        final inactiveLeft = (thumbRight + thumbGap).clamp(0.0, trackWidth);
-        final inactiveWidth = (trackWidth - inactiveLeft).clamp(
-          0.0,
-          trackWidth,
-        );
-        final bufferedEnd = trackWidth * clampedBuffered;
-        final bufferedRightWidth = (bufferedEnd - inactiveLeft).clamp(
-          0.0,
-          inactiveWidth,
-        );
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: enabled
-              ? (details) => onTapSeek(fractionFor(details.localPosition.dx))
-              : null,
-          onHorizontalDragStart: enabled
-              ? (details) => onDragStart(fractionFor(details.localPosition.dx))
-              : null,
-          onHorizontalDragUpdate: enabled
-              ? (details) => onDragUpdate(fractionFor(details.localPosition.dx))
-              : null,
-          onHorizontalDragEnd: enabled ? (_) => onDragEnd() : null,
-          onHorizontalDragCancel: enabled ? onDragEnd : null,
-          child: SizedBox(
-            height: 28,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              clipBehavior: Clip.none,
-              children: [
-                if (activeWidth > 0)
-                  Positioned(
-                    left: 0,
-                    child: Container(
-                      width: activeWidth,
-                      height: trackHeight,
-                      decoration: BoxDecoration(
-                        color: activeColor,
-                        borderRadius: BorderRadius.circular(trackHeight / 2),
-                      ),
-                    ),
-                  ),
-                if (inactiveWidth > 0)
-                  Positioned(
-                    left: inactiveLeft,
-                    child: Container(
-                      width: inactiveWidth,
-                      height: trackHeight,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.24),
-                        borderRadius: BorderRadius.circular(trackHeight / 2),
-                      ),
-                    ),
-                  ),
-                if (bufferedRightWidth > 0)
-                  Positioned(
-                    left: inactiveLeft,
-                    child: Container(
-                      width: bufferedRightWidth,
-                      height: trackHeight,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.44),
-                        borderRadius: BorderRadius.circular(trackHeight / 2),
-                      ),
-                    ),
-                  ),
-                if (inactiveWidth >= 10)
-                  Positioned(
-                    right: 2,
-                    child: Container(
-                      width: 3,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: thumbColor.withValues(alpha: 0.85),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  left: thumbLeft,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    width: thumbWidth,
-                    height: thumbHeight,
-                    decoration: BoxDecoration(
-                      color: thumbColor,
-                      borderRadius: BorderRadius.circular(thumbWidth / 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.4),
-                          blurRadius: 4,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }

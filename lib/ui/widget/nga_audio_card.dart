@@ -8,6 +8,7 @@ import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
 /// 格式化音频时长（不足 1 小时为 `MM:SS`，满 1 小时为 `H:MM:SS`）。
@@ -555,34 +556,42 @@ class _AudioTimelineView extends StatelessWidget {
                 : null,
           )
         else
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
-              trackShape: const _FlushSliderTrackShape(),
-              thumbShape: RoundSliderThumbShape(
-                enabledThumbRadius: canSeek ? 5.5 : 0,
-                disabledThumbRadius: 0,
-              ),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-              activeTrackColor: colorScheme.primary,
-              inactiveTrackColor: colorScheme.onSurfaceVariant.withValues(
-                alpha: 0.24,
-              ),
-              disabledActiveTrackColor: colorScheme.primary.withValues(
-                alpha: 0.55,
-              ),
-              disabledInactiveTrackColor: colorScheme.onSurfaceVariant
-                  .withValues(alpha: 0.2),
+          MaterialExpressiveProgressSlider(
+            key: const Key('nga_audio_material_progress_slider'),
+            progress: durationMs > 0
+                ? (effectiveMs / maxMs).clamp(0.0, 1.0)
+                : 0.0,
+            activeColor: canSeek
+                ? colorScheme.primary
+                : colorScheme.primary.withValues(alpha: 0.55),
+            inactiveColor: colorScheme.onSurfaceVariant.withValues(
+              alpha: canSeek ? 0.22 : 0.18,
             ),
-            child: SizedBox(
-              height: 24,
-              child: Slider(
-                value: durationMs > 0 ? effectiveMs : 0,
-                max: maxMs,
-                onChanged: canSeek ? onDragChanged : null,
-                onChangeEnd: canSeek ? onDragEnd : null,
-              ),
-            ),
+            thumbColor: colorScheme.primary,
+            stopIndicatorColor: colorScheme.primary.withValues(alpha: 0.72),
+            showThumb: canSeek,
+            enabled: canSeek,
+            height: 24,
+            trackHeight: 4.5,
+            draggingTrackHeight: 6.0,
+            thumbHeight: 16.0,
+            draggingThumbHeight: 20.0,
+            onTapSeek: canSeek
+                ? (ratio) {
+                    final ms = ratio * maxMs;
+                    onDragChanged?.call(ms);
+                    onDragEnd?.call(ms);
+                  }
+                : null,
+            onDragStart: canSeek
+                ? (ratio) => onDragChanged?.call(ratio * maxMs)
+                : null,
+            onDragUpdate: canSeek
+                ? (ratio) => onDragChanged?.call(ratio * maxMs)
+                : null,
+            onDragEnd: canSeek
+                ? (ratio) => onDragEnd?.call(ratio * maxMs)
+                : null,
           ),
       ],
     );
@@ -824,39 +833,29 @@ class _MaterialPlayPauseButton extends StatelessWidget {
       icon = Icon(Icons.play_arrow_rounded, size: 22, color: foreground);
     }
 
+    final borderRadius = BorderRadius.circular(isPlaying ? 12 : 20);
+
     return Tooltip(
       message: tooltip,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: background, shape: BoxShape.circle),
+      child: AnimatedContainer(
+        key: const Key('nga_audio_material_play_button_surface'),
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: borderRadius,
+        ),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            customBorder: const CircleBorder(),
+            borderRadius: borderRadius,
             onTap: onPressed,
-            child: SizedBox.square(dimension: 40, child: Center(child: icon)),
+            child: Center(child: icon),
           ),
         ),
       ),
     );
-  }
-}
-
-/// 去掉 M3 [Slider] 默认左右缩进，使进度轨道与上方标题和时间戳边缘对齐。
-class _FlushSliderTrackShape extends RoundedRectSliderTrackShape {
-  const _FlushSliderTrackShape();
-
-  @override
-  Rect getPreferredRect({
-    required RenderBox parentBox,
-    Offset offset = Offset.zero,
-    required SliderThemeData sliderTheme,
-    bool isEnabled = false,
-    bool isDiscrete = false,
-  }) {
-    final trackHeight = sliderTheme.trackHeight ?? 3;
-    final trackLeft = offset.dx;
-    final trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
-    final trackWidth = parentBox.size.width;
-    return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
   }
 }

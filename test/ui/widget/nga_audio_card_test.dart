@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
@@ -183,17 +184,39 @@ void main() {
           ),
         );
 
-        // 点击第一张卡片播放
+        // 点击第一张卡片播放：按钮从正圆形 (20) 变形为 M3 Expressive 圆角方形 (12)
+        final surfaceFinder = find.byKey(
+          const Key('nga_audio_material_play_button_surface'),
+        );
+        BoxDecoration readSurfaceDecoration() =>
+            tester.widget<AnimatedContainer>(surfaceFinder.first).decoration!
+                as BoxDecoration;
+        expect(readSurfaceDecoration().borderRadius, BorderRadius.circular(20));
+
         await tester.tap(find.byTooltip('播放音频').first);
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
         expect(backend.playedUrls, [urlA]);
         expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+        expect(readSurfaceDecoration().borderRadius, BorderRadius.circular(12));
 
-        // 推送时长和进度
+        // 推送时长和进度，并验证 Material 3 Expressive 竖胶囊进度条可点击跳转
         backend.durationController.add(const Duration(seconds: 120));
         backend.positionController.add(const Duration(seconds: 30));
         await tester.pump();
         expect(find.text('00:30 / 02:00'), findsOneWidget);
+
+        final sliderFinder = find.byKey(
+          const Key('nga_audio_material_progress_slider'),
+        );
+        final activeSlider = tester.widget<MaterialExpressiveProgressSlider>(
+          sliderFinder.first,
+        );
+        expect(activeSlider.showThumb, isTrue);
+        await tester.tapAt(tester.getCenter(sliderFinder.first));
+        await tester.pump();
+        expect(backend.seekedPositions, isNotEmpty);
+        expect(backend.seekedPositions.last.inSeconds, closeTo(60, 2));
 
         // 模拟翻页/列表滚动回收掉音频卡片：播放不中断
         showList.value = false;
