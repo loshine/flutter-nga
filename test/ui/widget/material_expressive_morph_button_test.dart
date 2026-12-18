@@ -64,24 +64,24 @@ void main() {
 
       expect(readRadius(), 28.0);
 
-      // 点击触发 圆形(28) -> 圆角方形(16) 变形：中间帧应平滑插值，终点为 16
+      // 点击触发 圆形(28) -> 圆角方形(16) 变形：初期帧平滑插值，弹簧结算后精确对齐 16
       await tester.tap(find.byKey(const Key('morph_button')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 110));
+      await tester.pump(const Duration(milliseconds: 40));
       expect(readRadius(), greaterThan(16.0));
       expect(readRadius(), lessThan(28.0));
 
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 450));
       expect(readRadius(), 16.0);
 
-      // 再次点击触发 圆角方形(16) -> 圆形(28) 变形：中间帧平滑回到 28
+      // 再次点击触发 圆角方形(16) -> 圆形(28) 变形：初期帧平滑过渡，弹簧结算后精确回到 28
       await tester.tap(find.byKey(const Key('morph_button')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 110));
+      await tester.pump(const Duration(milliseconds: 40));
       expect(readRadius(), greaterThan(16.0));
       expect(readRadius(), lessThan(28.0));
 
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 450));
       expect(readRadius(), 28.0);
     },
   );
