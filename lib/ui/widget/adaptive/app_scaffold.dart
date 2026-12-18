@@ -87,6 +87,11 @@ class AppScaffold extends StatelessWidget {
   final bool embedded;
   final bool includeMacTitlebarInset;
 
+  /// 适用于内容列表嵌套在 `TabBarView` 内（`depth == 1`）的页面，
+  /// 仅放行 `depth <= 2` 的垂直滚动通知以触发 Material `AppBar` 的 scrolledUnder 变色。
+  static bool nestedVerticalScrollPredicate(ScrollNotification notification) =>
+      notification.metrics.axis == Axis.vertical && notification.depth <= 2;
+
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;
@@ -161,10 +166,7 @@ class AppScaffold extends StatelessWidget {
             child: action.loading
                 ? const SizedBox.square(
                     dimension: 24,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      backgroundColor: Colors.transparent,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : action.icon,
           )

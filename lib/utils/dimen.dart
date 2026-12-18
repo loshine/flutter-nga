@@ -157,3 +157,26 @@ class Dimen {
     return Theme.of(context).textTheme;
   }
 }
+
+/// Material 3 Expressive 2025 Emphasized 字阶空安全回退扩展（仅用于 Material 分支）。
+/// 当单测或回退主题未提供 2025 Emphasized 字阶时，平滑降级到同级标准字阶。
+extension NgaEmphasizedTextTheme on TextTheme {
+  TextStyle? get headlineSmallEmphasizedOrDefault =>
+      headlineSmallEmphasized ?? headlineSmall;
+
+  TextStyle? get titleMediumEmphasizedOrBold =>
+      titleMediumEmphasized ??
+      titleMedium?.copyWith(fontWeight: FontWeight.bold);
+
+  TextStyle? get titleSmallEmphasizedOrSemiBold =>
+      titleSmallEmphasized ?? titleSmall?.copyWith(fontWeight: FontWeight.w600);
+
+  TextStyle? get bodyLargeEmphasizedOrSemiBold =>
+      bodyLargeEmphasized ?? bodyLarge?.copyWith(fontWeight: FontWeight.w600);
+
+  TextStyle? get labelLargeEmphasizedOrDefault =>
+      labelLargeEmphasized ?? labelLarge;
+
+  TextStyle? get labelLargeEmphasizedOrBold =>
+      labelLargeEmphasized ?? labelLarge?.copyWith(fontWeight: FontWeight.bold);
+}

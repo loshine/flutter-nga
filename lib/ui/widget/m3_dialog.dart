@@ -138,8 +138,6 @@ class M3SelectionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
 
     return Padding(
@@ -153,15 +151,7 @@ class M3SelectionSheet extends StatelessWidget {
             child: Text(
               title,
               textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style:
-                  (isApple
-                          ? textTheme.titleMedium
-                          : (textTheme.headlineSmallEmphasized ??
-                                textTheme.headlineSmall))
-                      ?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontWeight: isApple ? FontWeight.w600 : null,
-                      ),
+              style: _dialogTitleStyle(context, isApple: isApple),
             ),
           ),
           const SizedBox(height: 12),
@@ -232,24 +222,22 @@ class M3SelectionOptionTile extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style:
-                            (selected && !isApple
-                                    ? (textTheme.bodyLargeEmphasized ??
-                                          textTheme.bodyLarge?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ))
-                                    : textTheme.bodyLarge)
-                                ?.copyWith(
-                                  fontSize: isApple ? 15 : null,
-                                  fontWeight: isApple && selected
-                                      ? FontWeight.w600
-                                      : null,
-                                  color: selected
-                                      ? (isApple
-                                            ? colorScheme.primary
-                                            : colorScheme.onSecondaryContainer)
-                                      : colorScheme.onSurface,
-                                ),
+                        style: isApple
+                            ? textTheme.bodyLarge?.copyWith(
+                                fontSize: 15,
+                                fontWeight: selected ? FontWeight.w600 : null,
+                                color: selected
+                                    ? colorScheme.primary
+                                    : colorScheme.onSurface,
+                              )
+                            : (selected
+                                      ? textTheme.bodyLargeEmphasizedOrSemiBold
+                                      : textTheme.bodyLarge)
+                                  ?.copyWith(
+                                    color: selected
+                                        ? colorScheme.onSecondaryContainer
+                                        : colorScheme.onSurface,
+                                  ),
                       ),
                       if (subtitle != null) ...[
                         const SizedBox(height: 2),
@@ -302,7 +290,6 @@ class M3Dialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
 
     final inner = ConstrainedBox(
@@ -318,15 +305,7 @@ class M3Dialog extends StatelessWidget {
             Text(
               title,
               textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style:
-                  (isApple
-                          ? textTheme.titleMedium
-                          : (textTheme.headlineSmallEmphasized ??
-                                textTheme.headlineSmall))
-                      ?.copyWith(
-                        color: colorScheme.onSurface,
-                        fontWeight: isApple ? FontWeight.w600 : null,
-                      ),
+              style: _dialogTitleStyle(context, isApple: isApple),
             ),
             const SizedBox(height: 16),
             scrollable
@@ -446,4 +425,15 @@ class M3ConfirmDialog extends StatelessWidget {
       ],
     );
   }
+}
+
+TextStyle? _dialogTitleStyle(BuildContext context, {required bool isApple}) {
+  final theme = Theme.of(context);
+  final baseStyle = isApple
+      ? theme.textTheme.titleMedium
+      : theme.textTheme.headlineSmallEmphasizedOrDefault;
+  return baseStyle?.copyWith(
+    color: theme.colorScheme.onSurface,
+    fontWeight: isApple ? FontWeight.w600 : null,
+  );
 }

@@ -63,8 +63,9 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     int unreadTotal,
   ) {
+    final isApple = context.isAppleStyle;
+
     Widget withBadge(Widget icon, {bool selected = false}) {
-      final isApple = context.isAppleStyle;
       return Badge.count(
         count: unreadTotal,
         isLabelVisible: unreadTotal > 0,
@@ -81,15 +82,13 @@ class _HomePageContent extends HookConsumerWidget {
       ),
       NavigationDestination(
         icon: Icon(AppIcons.bookmark(context)),
-        selectedIcon: Icon(
-          AppIcons.bookmark(context, filled: !context.isAppleStyle),
-        ),
+        selectedIcon: Icon(AppIcons.bookmark(context, filled: !isApple)),
         label: '收藏',
       ),
       NavigationDestination(
         icon: withBadge(Icon(AppIcons.mail(context))),
         selectedIcon: withBadge(
-          Icon(AppIcons.mail(context, filled: !context.isAppleStyle)),
+          Icon(AppIcons.mail(context, filled: !isApple)),
           selected: true,
         ),
         label: '消息',
@@ -510,7 +509,8 @@ class _HomePageContent extends HookConsumerWidget {
           width: kExpandedNavDrawerWidth,
           elevation: 0,
           shape: const RoundedRectangleBorder(),
-          backgroundColor: colorScheme.surfaceContainer,
+          backgroundColor:
+              drawerTheme.backgroundColor ?? colorScheme.surfaceContainer,
         ),
         child: NavigationDrawerTheme(
           data: drawerTheme.copyWith(
@@ -537,15 +537,10 @@ class _HomePageContent extends HookConsumerWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'FNGA',
-                  style:
-                      (theme.textTheme.titleMediumEmphasized ??
-                              theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ))
-                          ?.copyWith(
-                            color: colorScheme.primary,
-                            letterSpacing: 0.5,
-                          ),
+                  style: theme.textTheme.titleMediumEmphasizedOrBold?.copyWith(
+                    color: colorScheme.primary,
+                    letterSpacing: 0.5,
+                  ),
                 ),
               ),
             ),

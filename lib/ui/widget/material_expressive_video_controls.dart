@@ -174,7 +174,6 @@ class _MaterialExpressiveVideoControlsState
                   child: CircularProgressIndicator(
                     strokeWidth: 3,
                     color: accentOnDark,
-                    backgroundColor: Colors.transparent,
                   ),
                 ),
               ),
@@ -318,7 +317,6 @@ class _MaterialExpressiveVideoControlsState
                   child: CircularProgressIndicator(
                     strokeWidth: 2.8,
                     color: centerForeground,
-                    backgroundColor: Colors.transparent,
                   ),
                 )
               : Icon(playIcon, color: centerForeground, size: 32),
@@ -340,7 +338,7 @@ class _MaterialExpressiveVideoControlsState
   }) {
     final isMuted = latestValue.volume <= 0;
     final textTheme = Theme.of(context).textTheme;
-    final buttonExtent = isFullScreen ? 44.0 : 40.0;
+    final buttonExtent = _buttonExtent(isFullScreen);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0x88141418),
@@ -357,25 +355,21 @@ class _MaterialExpressiveVideoControlsState
                 child: InkWell(
                   borderRadius: BorderRadius.circular(Dimen.radiusL),
                   onTap: () => unawaited(_openSpeedSheet()),
-                  child: ConstrainedBox(
+                  child: Container(
                     constraints: BoxConstraints(
                       minWidth: buttonExtent,
                       minHeight: buttonExtent,
                     ),
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(
-                          formatPlaybackSpeed(latestValue.playbackSpeed),
-                          style: textTheme.labelMedium?.copyWith(
-                            color:
-                                (latestValue.playbackSpeed - 1.0).abs() > 0.01
-                                ? accentOnDark
-                                : Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      formatPlaybackSpeed(latestValue.playbackSpeed),
+                      style: textTheme.labelMedium?.copyWith(
+                        color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
+                            ? accentOnDark
+                            : Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
@@ -403,6 +397,8 @@ class _MaterialExpressiveVideoControlsState
     );
   }
 
+  double _buttonExtent(bool isFullScreen) => isFullScreen ? 44.0 : 40.0;
+
   Widget _buildBottomExpressiveBar({
     required Color accentOnDark,
     required bool isFullScreen,
@@ -412,7 +408,7 @@ class _MaterialExpressiveVideoControlsState
     required double bufferedFraction,
   }) {
     final textTheme = Theme.of(context).textTheme;
-    final buttonExtent = isFullScreen ? 44.0 : 40.0;
+    final buttonExtent = _buttonExtent(isFullScreen);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

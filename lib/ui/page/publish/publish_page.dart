@@ -240,6 +240,7 @@ class PublishPage extends HookConsumerWidget {
       () {
         final activePanel = panelSlot.activePanel;
         if (activePanel == null) return null;
+        final panel = panelChild(activePanel);
         return ClipRect(
           child: OverflowBox(
             alignment: Alignment.topCenter,
@@ -247,6 +248,7 @@ class PublishPage extends HookConsumerWidget {
             maxHeight: panelSlot.panelTotalHeight,
             // Edge-to-Edge：不在外层用 Padding 截断面板，而是通过 MediaQuery 把底部安全区
             // 传给内部可滚动网格（GridView.padding.bottom），让内容滚动穿透到导航栏后方。
+            // panel 在 Builder 外预建，确保键盘动画期间 viewInsets 变化不会触发重型面板重建。
             child: Builder(
               builder: (panelContext) {
                 final mq = MediaQuery.of(panelContext);
@@ -257,7 +259,7 @@ class PublishPage extends HookConsumerWidget {
                       bottom: viewBottomPadding,
                     ),
                   ),
-                  child: panelChild(activePanel),
+                  child: panel,
                 );
               },
             ),
@@ -884,17 +886,11 @@ class PublishPage extends HookConsumerWidget {
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     final toggleStyle = ButtonStyle(
-      backgroundColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) {
-          return colorScheme.secondaryContainer;
-        }
-        return null;
+      backgroundColor: WidgetStateProperty.fromMap({
+        WidgetState.selected: colorScheme.secondaryContainer,
       }),
-      foregroundColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) {
-          return colorScheme.onSecondaryContainer;
-        }
-        return null;
+      foregroundColor: WidgetStateProperty.fromMap({
+        WidgetState.selected: colorScheme.onSecondaryContainer,
       }),
     );
 
@@ -944,13 +940,10 @@ class PublishPage extends HookConsumerWidget {
             ),
             onPressed: canSubmit ? onPublish : null,
             icon: submitting
-                ? SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: colorScheme.onPrimary,
-                      backgroundColor: Colors.transparent,
-                    ),
+                ? AppActivityIndicator(
+                    radius: 9,
+                    strokeWidth: 2,
+                    color: colorScheme.onPrimary,
                   )
                 : const Icon(Icons.send, size: 20),
           ),

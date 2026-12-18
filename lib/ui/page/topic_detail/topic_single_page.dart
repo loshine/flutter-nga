@@ -354,7 +354,6 @@ class TopicSinglePage extends HookConsumerWidget {
         footer: isApple
             ? const CupertinoFooter(infiniteOffset: null)
             : _FloatingToolbarAwareClassicFooter(
-                bottomClearance: MediaQuery.paddingOf(context).bottom,
                 infiniteOffset: null,
                 dragText: isAtLastPage ? '上拉刷新当前页' : '上拉加载下一页',
                 armedText: isAtLastPage ? '松开刷新' : '松开加载下一页',
@@ -616,11 +615,10 @@ class _TopicFloorSlotState extends State<_TopicFloorSlot> {
 
 /// 适配 `Scaffold(extendBody: true)` + M3E Floating Toolbar 的上拉加载 Footer：
 /// `EasyRefresh` 默认把 Footer 锚在物理屏底（正好被悬浮底栏遮住），通过在上拉时
-/// 垫出 [bottomClearance]（悬浮底栏 + 系统手势条高度）并关闭自带 `safeArea`，
+/// 垫出底部安全区（悬浮底栏 + 系统手势条高度）并关闭自带 `safeArea`，
 /// 使加载提示从第 1 像素上拉起就完整展示在末楼与 Floating Toolbar 之间。
 class _FloatingToolbarAwareClassicFooter extends ClassicFooter {
   const _FloatingToolbarAwareClassicFooter({
-    required this.bottomClearance,
     super.infiniteOffset,
     super.dragText,
     super.armedText,
@@ -632,12 +630,12 @@ class _FloatingToolbarAwareClassicFooter extends ClassicFooter {
     super.showMessage,
   }) : super(safeArea: false);
 
-  final double bottomClearance;
-
   @override
   Widget build(BuildContext context, IndicatorState state) {
     final child = super.build(context, state);
-    if (bottomClearance <= 0 || state.offset <= 0) return child;
+    if (state.offset <= 0) return child;
+    final bottomClearance = MediaQuery.paddingOf(context).bottom;
+    if (bottomClearance <= 0) return child;
     return Padding(
       padding: EdgeInsets.only(bottom: bottomClearance),
       child: child,

@@ -1,6 +1,8 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/utils/dimen.dart';
+
 /// 主题构建工具类
 class ThemeBuilder {
   ThemeBuilder._();
@@ -331,6 +333,12 @@ class ThemeBuilder {
       final expressiveTextTheme = isDark
           ? expressiveTypography.white
           : expressiveTypography.black;
+      OutlineInputBorder outlineBorder(Color color, [double width = 1]) =>
+          OutlineInputBorder(
+            borderRadius: BorderRadius.circular(Dimen.radiusXS),
+            borderSide: BorderSide(color: color, width: width),
+          );
+      final defaultInputBorder = outlineBorder(colorScheme.outline);
       return base.copyWith(
         typography: expressiveTypography,
         textTheme: expressiveTextTheme,
@@ -351,30 +359,25 @@ class ThemeBuilder {
         // 收敛为标准 M3 Outlined TextField（4dp 圆角 + outline 描边 + 聚焦 2dp primary 描边）
         inputDecorationTheme: InputDecorationTheme(
           filled: false,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(4),
-            borderSide: BorderSide(color: colorScheme.outline),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(4),
-            borderSide: BorderSide(color: colorScheme.outline),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(4),
-            borderSide: BorderSide(color: colorScheme.primary, width: 2),
-          ),
-          errorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(4),
-            borderSide: BorderSide(color: colorScheme.error, width: 1),
-          ),
-          focusedErrorBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(4),
-            borderSide: BorderSide(color: colorScheme.error, width: 2),
-          ),
+          border: defaultInputBorder,
+          enabledBorder: defaultInputBorder,
+          focusedBorder: outlineBorder(colorScheme.primary, 2),
+          errorBorder: outlineBorder(colorScheme.error),
+          focusedErrorBorder: outlineBorder(colorScheme.error, 2),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,
             vertical: 14,
           ),
+        ),
+        // Material 分支不覆写 circularTrackColor，交由 M3 原生规则处理：
+        // 不定态加载圈无闭合底轨，定态加载环自动回落 secondaryContainer 轨道。
+        progressIndicatorTheme: ProgressIndicatorThemeData(
+          color: base.progressIndicatorTheme.color,
+          linearTrackColor: base.progressIndicatorTheme.linearTrackColor,
+          stopIndicatorColor: base.progressIndicatorTheme.stopIndicatorColor,
+          strokeCap: base.progressIndicatorTheme.strokeCap,
+          trackGap: base.progressIndicatorTheme.trackGap,
+          borderRadius: base.progressIndicatorTheme.borderRadius,
         ),
         filledButtonTheme: const FilledButtonThemeData(
           variant: StyleVariant.material3Expressive,

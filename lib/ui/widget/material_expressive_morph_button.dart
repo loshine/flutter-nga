@@ -126,6 +126,15 @@ class _MaterialExpressiveMorphButtonState
       ),
     );
 
+    final animatedSurface = AnimatedContainer(
+      duration: effectsDuration,
+      curve: widget.effectsCurve,
+      width: widget.size,
+      height: widget.size,
+      color: widget.backgroundColor,
+      child: interactiveChild,
+    );
+
     final button = AnimatedBuilder(
       animation: _radiusController,
       builder: (context, builtChild) {
@@ -137,14 +146,7 @@ class _MaterialExpressiveMorphButtonState
         Widget clipped = ClipRRect(
           key: widget.surfaceKey,
           borderRadius: currentRadius,
-          child: AnimatedContainer(
-            duration: effectsDuration,
-            curve: widget.effectsCurve,
-            width: widget.size,
-            height: widget.size,
-            color: widget.backgroundColor,
-            child: builtChild,
-          ),
+          child: builtChild,
         );
         if (widget.boxShadow != null && widget.boxShadow!.isNotEmpty) {
           clipped = DecoratedBox(
@@ -157,7 +159,7 @@ class _MaterialExpressiveMorphButtonState
         }
         return clipped;
       },
-      child: interactiveChild,
+      child: animatedSurface,
     );
 
     if (widget.tooltip == null) return button;

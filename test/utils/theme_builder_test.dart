@@ -219,6 +219,15 @@ void main() {
         material.colorScheme.surfaceContainer,
       );
 
+      // Material 分支不覆写 circularTrackColor，避免不定态加载圈透出闭合底轨
+      expect(material.progressIndicatorTheme.circularTrackColor, isNull);
+      expect(material.progressIndicatorTheme.strokeCap, StrokeCap.round);
+      expect(material.progressIndicatorTheme.trackGap, 4);
+      expect(
+        material.progressIndicatorTheme.linearTrackColor,
+        material.colorScheme.secondaryContainer,
+      );
+
       // InputDecorationTheme 收敛为标准 M3 Outlined TextField
       expect(material.inputDecorationTheme.filled, isFalse);
       final enabledBorder = material.inputDecorationTheme.enabledBorder;

@@ -256,9 +256,7 @@ class ForumDetailPage extends HookConsumerWidget {
         embedded: embedded,
         leading: leading,
         // 各 Tab 列表嵌套在 TabBarView 内部（depth == 1），放行垂直滚动通知让 AppBar 正常触发 scrolledUnder 变色。
-        notificationPredicate: (notification) =>
-            notification.metrics.axis == Axis.vertical &&
-            notification.depth <= 2,
+        notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
         // 点击标题让当前 Tab 回到顶部
         title: GestureDetector(
           behavior: HitTestBehavior.opaque,
