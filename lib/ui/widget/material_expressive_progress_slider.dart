@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/widget/media_progress_scrub_host.dart';
+import 'package:flutter_nga/utils/motion.dart';
 
 /// Material 3 Expressive 断开式竖胶囊滑块进度条（音视频共用）：
 /// - 竖向圆角胶囊手柄两侧留出透明间隙，左侧仅绘制已播段，右侧从刻度间隙之后开始绘制未播与缓冲段；
@@ -18,6 +19,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
     this.stopIndicatorColor,
     this.showThumb = true,
     this.enabled = true,
+    this.height = 36.0,
     this.dragging,
     this.onTapSeek,
     this.onDragStart,
@@ -25,13 +27,13 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
     this.onDragEnd,
   });
 
-  static const _height = 24.0;
-  static const _trackHeight = 4.5;
+  static const _trackHeight = 4.0;
   static const _draggingTrackHeight = 6.0;
   static const _thumbWidth = 4.0;
   static const _thumbHeight = 16.0;
   static const _draggingThumbHeight = 20.0;
   static const _thumbGap = 4.0;
+  static const _stopIndicatorSize = 4.0;
 
   final double progress;
   final double buffered;
@@ -42,6 +44,9 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
   final Color? stopIndicatorColor;
   final bool showThumb;
   final bool enabled;
+
+  /// 交互热区总高度（默认 36dp，视频控制栏可传 40dp 增强拖拽手感）。
+  final double height;
 
   /// 外部可显式控制拖拽态；为空时组件内部自动跟踪水平拖拽状态。
   final bool? dragging;
@@ -56,11 +61,15 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
     final clampedProgress = progress.clamp(0.0, 1.0);
     final clampedBuffered = buffered.clamp(0.0, 1.0);
     final stopColor = stopIndicatorColor ?? thumbColor.withValues(alpha: 0.72);
+    final transitionDuration = Motion.resolveDuration(
+      context,
+      Motion.durationShort2,
+    );
 
     return MediaProgressScrubHost(
       progress: clampedProgress,
       enabled: enabled,
-      height: _height,
+      height: height,
       dragging: dragging,
       onTapSeek: onTapSeek,
       onDragStart: onDragStart,
@@ -110,7 +119,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                     left: inactiveLeft,
                     right: 0,
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
+                      duration: transitionDuration,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: inactiveColor,
@@ -123,7 +132,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                     left: inactiveLeft,
                     width: bufferedRightWidth,
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
+                      duration: transitionDuration,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: bufferedColor,
@@ -136,7 +145,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                     left: 0,
                     width: activeWidth,
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
+                      duration: transitionDuration,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: activeColor,
@@ -148,8 +157,8 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                   Positioned(
                     right: 2,
                     child: Container(
-                      width: 3,
-                      height: 3,
+                      width: _stopIndicatorSize,
+                      height: _stopIndicatorSize,
                       decoration: BoxDecoration(
                         color: stopColor,
                         shape: BoxShape.circle,
@@ -161,7 +170,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                     left: thumbLeft,
                     width: _thumbWidth,
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
+                      duration: transitionDuration,
                       height: thumbHeight,
                       decoration: BoxDecoration(
                         color: thumbColor,

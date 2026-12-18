@@ -519,6 +519,7 @@ class _MaterialAudioTimelineView extends StatelessWidget {
               alpha: timeline.canSeek ? 0.22 : 0.18,
             ),
             thumbColor: colorScheme.primary,
+            height: 28,
             showThumb: timeline.canSeek,
             enabled: timeline.canSeek,
             onTapSeek: timeline.onTapSeek,

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
+import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/motion.dart';
 
 /// Material 3 Expressive 风格视频控制栏：
 /// - 上下柔和渐变遮罩，中段画面通透；
@@ -133,6 +135,14 @@ class _MaterialExpressiveVideoControlsState
     restartHideTimerIfPlaying();
   }
 
+  /// 恒定黑色视频遮罩上的高对比前景强调色（亮色模式取 tone 80 的 inversePrimary，
+  /// 暗色模式取 tone 80 的 primary，避免直接使用 primaryContainer 导致暗底对比度不足）。
+  static Color _accentOnDarkScrim(ColorScheme colorScheme) {
+    return colorScheme.brightness == Brightness.dark
+        ? colorScheme.primary
+        : colorScheme.inversePrimary;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (latestValue.hasError) {
@@ -143,6 +153,7 @@ class _MaterialExpressiveVideoControlsState
     }
 
     final colorScheme = Theme.of(context).colorScheme;
+    final accentOnDark = _accentOnDarkScrim(colorScheme);
     final isFullScreen = chewie.isFullScreen;
     final duration = latestValue.duration;
 
@@ -160,14 +171,17 @@ class _MaterialExpressiveVideoControlsState
                   dimension: 34,
                   child: CircularProgressIndicator(
                     strokeWidth: 3,
-                    color: colorScheme.primaryContainer,
+                    color: accentOnDark,
                   ),
                 ),
               ),
             AnimatedOpacity(
               opacity: hideControls ? 0.0 : 1.0,
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
+              duration: Motion.resolveDuration(
+                context,
+                Motion.expressiveDefaultEffectsDuration,
+              ),
+              curve: Motion.expressiveDefaultEffectsCurve,
               child: IgnorePointer(
                 ignoring: hideControls,
                 child: Stack(
@@ -213,10 +227,11 @@ class _MaterialExpressiveVideoControlsState
                     Center(child: _buildCenterExpressiveActions(colorScheme)),
                     // 顶部右上浮岛
                     Positioned(
-                      top: isFullScreen ? 12 : 8,
-                      right: 10,
+                      top: isFullScreen ? 12 : 6,
+                      right: 8,
                       child: _buildTopFloatingCluster(
-                        colorScheme: colorScheme,
+                        accentOnDark: accentOnDark,
+                        isFullScreen: isFullScreen,
                         showMore: hasMoreOptions,
                       ),
                     ),
@@ -224,9 +239,9 @@ class _MaterialExpressiveVideoControlsState
                     Positioned(
                       left: 12,
                       right: 12,
-                      bottom: isFullScreen ? 14 : 6,
+                      bottom: isFullScreen ? 12 : 4,
                       child: _buildBottomExpressiveBar(
-                        colorScheme: colorScheme,
+                        accentOnDark: accentOnDark,
                         isFullScreen: isFullScreen,
                         displayedPosition: displayedPosition,
                         totalDuration: duration,
@@ -293,14 +308,17 @@ class _MaterialExpressiveVideoControlsState
   }
 
   Widget _buildTopFloatingCluster({
-    required ColorScheme colorScheme,
+    required Color accentOnDark,
+    required bool isFullScreen,
     required bool showMore,
   }) {
     final isMuted = latestValue.volume <= 0;
+    final textTheme = Theme.of(context).textTheme;
+    final buttonExtent = isFullScreen ? 44.0 : 40.0;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0x88141418),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(Dimen.radiusLargeIncreased),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -311,22 +329,27 @@ class _MaterialExpressiveVideoControlsState
               Material(
                 type: MaterialType.transparency,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(Dimen.radiusL),
                   onTap: () => unawaited(_openSpeedSheet()),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 5,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: buttonExtent,
+                      minHeight: buttonExtent,
                     ),
-                    child: Text(
-                      formatPlaybackSpeed(latestValue.playbackSpeed),
-                      style: TextStyle(
-                        color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
-                            ? colorScheme.primaryContainer
-                            : Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          formatPlaybackSpeed(latestValue.playbackSpeed),
+                          style: textTheme.labelMedium?.copyWith(
+                            color:
+                                (latestValue.playbackSpeed - 1.0).abs() > 0.01
+                                ? accentOnDark
+                                : Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -338,12 +361,14 @@ class _MaterialExpressiveVideoControlsState
                 icon: isMuted
                     ? Icons.volume_off_rounded
                     : Icons.volume_up_rounded,
+                touchExtent: buttonExtent,
                 onTap: () => unawaited(toggleMute()),
               ),
             if (showMore)
               _ExpressiveSmallIconButton(
                 tooltip: '更多操作',
                 icon: Icons.more_vert_rounded,
+                touchExtent: buttonExtent,
                 onTap: () => unawaited(_openOptionsSheet()),
               ),
           ],
@@ -353,13 +378,15 @@ class _MaterialExpressiveVideoControlsState
   }
 
   Widget _buildBottomExpressiveBar({
-    required ColorScheme colorScheme,
+    required Color accentOnDark,
     required bool isFullScreen,
     required Duration displayedPosition,
     required Duration totalDuration,
     required double progressFraction,
     required double bufferedFraction,
   }) {
+    final textTheme = Theme.of(context).textTheme;
+    final buttonExtent = isFullScreen ? 44.0 : 40.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -367,10 +394,11 @@ class _MaterialExpressiveVideoControlsState
           key: const Key('m3_video_controls_progress_slider'),
           progress: progressFraction,
           buffered: bufferedFraction,
-          activeColor: colorScheme.primary,
+          activeColor: accentOnDark,
           inactiveColor: Colors.white.withValues(alpha: 0.24),
           bufferedColor: Colors.white.withValues(alpha: 0.44),
-          thumbColor: colorScheme.primary,
+          thumbColor: accentOnDark,
+          height: 40,
           dragging: dragging,
           enabled: chewie.draggableProgressBar && totalDuration > Duration.zero,
           onTapSeek: (f) => unawaited(onSeekTap(f)),
@@ -382,10 +410,10 @@ class _MaterialExpressiveVideoControlsState
           key: const Key('m3_video_controls_meta_row'),
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
                 color: const Color(0x66141418),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(Dimen.radiusS),
               ),
               child: Text.rich(
                 TextSpan(
@@ -406,9 +434,8 @@ class _MaterialExpressiveVideoControlsState
                     ),
                   ],
                 ),
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                style: textTheme.labelSmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -420,6 +447,7 @@ class _MaterialExpressiveVideoControlsState
                     ? Icons.fullscreen_exit_rounded
                     : Icons.fullscreen_rounded,
                 iconSize: 22,
+                touchExtent: buttonExtent,
                 onTap: () {
                   chewie.toggleFullScreen();
                   restartHideTimerIfPlaying();
@@ -447,26 +475,32 @@ class _ExpressiveSecondaryCircleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
-      child: ClipOval(
-        child: ColoredBox(
-          color: const Color(0x7A141418),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              overlayColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.pressed)) {
-                  return Colors.white.withValues(alpha: 0.16);
-                }
-                if (states.contains(WidgetState.hovered)) {
-                  return Colors.white.withValues(alpha: 0.08);
-                }
-                return null;
-              }),
-              onTap: onTap,
-              child: SizedBox(
-                width: 42,
-                height: 42,
-                child: Icon(icon, color: Colors.white, size: 22),
+      child: SizedBox.square(
+        dimension: 48,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            overlayColor: WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.pressed)) {
+                return Colors.white.withValues(alpha: 0.16);
+              }
+              if (states.contains(WidgetState.hovered)) {
+                return Colors.white.withValues(alpha: 0.08);
+              }
+              return null;
+            }),
+            onTap: onTap,
+            child: Center(
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: Color(0x7A141418),
+                  shape: BoxShape.circle,
+                ),
+                child: SizedBox.square(
+                  dimension: 44,
+                  child: Icon(icon, color: Colors.white, size: 22),
+                ),
               ),
             ),
           ),
@@ -481,13 +515,15 @@ class _ExpressiveSmallIconButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onTap,
-    this.iconSize = 19,
+    this.iconSize = 20,
+    this.touchExtent = 40,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onTap;
   final double iconSize;
+  final double touchExtent;
 
   @override
   Widget build(BuildContext context) {
@@ -496,11 +532,10 @@ class _ExpressiveSmallIconButton extends StatelessWidget {
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(Dimen.radiusL),
           onTap: onTap,
-          child: SizedBox(
-            width: 34,
-            height: 32,
+          child: SizedBox.square(
+            dimension: touchExtent,
             child: Center(
               child: Icon(icon, color: Colors.white, size: iconSize),
             ),

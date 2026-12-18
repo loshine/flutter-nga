@@ -11,6 +11,8 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
@@ -429,7 +431,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('m3_video_play_pause_button')));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 450));
         expect(
           tester.widget<ClipRRect>(videoPlaySurface).borderRadius,
           BorderRadius.circular(28),
@@ -752,6 +754,109 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveMorphButton snaps immediately under reduced motion',
+      (tester) async {
+        final radiusNotifier = ValueNotifier<double>(28);
+        addTearDown(radiusNotifier.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(disableAnimations: true),
+              child: Scaffold(
+                body: Center(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: radiusNotifier,
+                    builder: (_, radius, _) {
+                      return MaterialExpressiveMorphButton(
+                        surfaceKey: const Key('reduced_motion_morph_surface'),
+                        size: 56,
+                        borderRadius: radius,
+                        backgroundColor: Colors.brown,
+                        foregroundColor: Colors.white,
+                        child: const Icon(Icons.play_arrow_rounded),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        radiusNotifier.value = 16;
+        await tester.pump();
+
+        final surface = tester.widget<ClipRRect>(
+          find.byKey(const Key('reduced_motion_morph_surface')),
+        );
+        expect(surface.borderRadius, BorderRadius.circular(16));
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls enforces touch targets and dark-scrim contrast colors',
+      (tester) async {
+        for (final brightness in Brightness.values) {
+          final scheme = ColorScheme.fromSeed(
+            seedColor: Colors.brown,
+            brightness: brightness,
+          );
+
+          await tester.pumpWidget(
+            ProviderScope(
+              child: AppDesignStyleScope(
+                style: AppDesignStyle.material,
+                nativeLiquidGlassSupported: false,
+                macTitlebarInset: 0,
+                child: MaterialApp(
+                  theme: ThemeData(colorScheme: scheme, useMaterial3: true),
+                  home: const Scaffold(
+                    body: SizedBox(
+                      width: 400,
+                      height: 240,
+                      child: NgaVideoPlayer(
+                        url: 'https://img.nga.cn/attachments/demo.mp4',
+                        mode: NgaVideoPlayMode.standardPlayer,
+                        platformSupportedOverride: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+
+          final rewindSize = tester.getSize(find.byTooltip('快退 10 秒'));
+          expect(rewindSize.width, greaterThanOrEqualTo(48));
+          expect(rewindSize.height, greaterThanOrEqualTo(48));
+
+          final muteSize = tester.getSize(find.byTooltip('静音'));
+          expect(muteSize.width, greaterThanOrEqualTo(40));
+          expect(muteSize.height, greaterThanOrEqualTo(40));
+
+          final slider = tester.widget<MaterialExpressiveProgressSlider>(
+            find.byKey(const Key('m3_video_controls_progress_slider')),
+          );
+          final expectedAccent = brightness == Brightness.dark
+              ? scheme.primary
+              : scheme.inversePrimary;
+          expect(slider.activeColor, expectedAccent);
+          expect(slider.thumbColor, expectedAccent);
+          expect(slider.height, 40);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        }
       },
     );
   });

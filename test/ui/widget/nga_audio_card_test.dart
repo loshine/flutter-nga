@@ -203,7 +203,7 @@ void main() {
 
         await tester.tap(find.byTooltip('播放音频').first);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 450));
         expect(backend.playedUrls, [urlA]);
         expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
         expect(readSurfaceRadius(), BorderRadius.circular(12));
