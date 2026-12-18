@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoActivityIndicator, CupertinoIcons;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
@@ -245,6 +248,67 @@ void main() {
       await tester.tap(find.byTooltip('外部打开'));
       await tester.pump();
       expect(openedUris, [Uri.parse(url)]);
+    });
+
+    testWidgets('renders Apple (iOS) style controls and supports play/seek', (
+      tester,
+    ) async {
+      const url = 'https://img.nga.cn/attachments/mon_202612/18/ios_bgm.mp3';
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            inlineAudioBackendFactoryProvider.overrideWithValue(() => backend),
+          ],
+          child: MaterialApp(
+            theme: _theme,
+            home: const AppDesignStyleScope(
+              style: AppDesignStyle.apple,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: Scaffold(body: NgaAudioCard(url: url)),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byIcon(CupertinoIcons.play_fill), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.arrow_up_right_square), findsOneWidget);
+
+      await tester.tap(find.byTooltip('播放音频'));
+      await tester.pump();
+      expect(find.byIcon(CupertinoIcons.pause_fill), findsOneWidget);
+
+      backend.durationController.add(const Duration(seconds: 100));
+      backend.positionController.add(const Duration(seconds: 25));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('00:25 / 01:40'), findsOneWidget);
+    });
+
+    testWidgets('previewStateOverride renders loading state in Apple style', (
+      tester,
+    ) async {
+      const url = 'https://img.nga.cn/attachments/mon_202612/18/loading.mp3';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          home: const Scaffold(
+            body: NgaAudioCard(
+              url: url,
+              designStyleOverride: AppDesignStyle.apple,
+              previewStateOverride: InlineAudioPlayerState(
+                activeUrl: url,
+                status: InlineAudioPlaybackStatus.loading,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
+      expect(find.text('加载中…'), findsOneWidget);
     });
   });
 }
