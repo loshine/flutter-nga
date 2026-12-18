@@ -233,37 +233,32 @@ void main() {
     );
   });
 
-  test(
-    'scheduleStopIfUnchanged stops active audio unless new play started',
-    () async {
-      const urlA = 'https://img.nga.cn/attachments/mon_202611/17/a.mp3';
-      const urlB = 'https://img.nga.cn/attachments/mon_202611/17/b.mp3';
-      final notifier = container.read(inlineAudioPlayerProvider.notifier);
+  test('scheduleStop stops active audio unless new play started', () async {
+    const urlA = 'https://img.nga.cn/attachments/mon_202611/17/a.mp3';
+    const urlB = 'https://img.nga.cn/attachments/mon_202611/17/b.mp3';
+    final notifier = container.read(inlineAudioPlayerProvider.notifier);
 
-      await notifier.play(urlA);
-      final seqA = notifier.currentSeq;
-      notifier.scheduleStopIfUnchanged(seqA);
-      await Future<void>.delayed(Duration.zero);
+    await notifier.play(urlA);
+    notifier.scheduleStop();
+    await Future<void>.delayed(Duration.zero);
 
-      expect(
-        container.read(inlineAudioPlayerProvider),
-        const InlineAudioPlayerState.idle(),
-      );
+    expect(
+      container.read(inlineAudioPlayerProvider),
+      const InlineAudioPlayerState.idle(),
+    );
 
-      // 若微任务前已开始新播放，则不误杀新音频
-      await notifier.play(urlA);
-      final oldSeq = notifier.currentSeq;
-      notifier.scheduleStopIfUnchanged(oldSeq);
-      await notifier.play(urlB);
-      await Future<void>.delayed(Duration.zero);
+    // 若微任务前已开始新播放，则不误杀新音频
+    await notifier.play(urlA);
+    notifier.scheduleStop();
+    await notifier.play(urlB);
+    await Future<void>.delayed(Duration.zero);
 
-      expect(container.read(inlineAudioPlayerProvider).activeUrl, urlB);
-      expect(
-        container.read(inlineAudioPlayerProvider).status,
-        InlineAudioPlaybackStatus.playing,
-      );
-    },
-  );
+    expect(container.read(inlineAudioPlayerProvider).activeUrl, urlB);
+    expect(
+      container.read(inlineAudioPlayerProvider).status,
+      InlineAudioPlaybackStatus.playing,
+    );
+  });
 
   test('disposes backend on container dispose', () async {
     final notifier = container.read(inlineAudioPlayerProvider.notifier);

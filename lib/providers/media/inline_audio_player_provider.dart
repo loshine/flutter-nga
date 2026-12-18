@@ -107,14 +107,11 @@ class InlineAudioPlayerState {
   final Duration duration;
   final String? errorMessage;
 
-  bool isActive(String url) => activeUrl == url;
-
   bool get hasActivePlayback =>
       activeUrl != null && status != InlineAudioPlaybackStatus.idle;
 
   InlineAudioPlayerState copyWith({
     String? activeUrl,
-    bool clearActiveUrl = false,
     InlineAudioPlaybackStatus? status,
     Duration? position,
     Duration? duration,
@@ -122,7 +119,7 @@ class InlineAudioPlayerState {
     bool clearErrorMessage = false,
   }) {
     return InlineAudioPlayerState(
-      activeUrl: clearActiveUrl ? null : (activeUrl ?? this.activeUrl),
+      activeUrl: activeUrl ?? this.activeUrl,
       status: status ?? this.status,
       position: position ?? this.position,
       duration: duration ?? this.duration,
@@ -166,9 +163,6 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
   int _operationSeq = 0;
   bool _disposed = false;
   bool _isStoppingOldSource = false;
-
-  /// 当前操作序号，供页面退出时防误杀新会话的播放。
-  int get currentSeq => _operationSeq;
 
   @override
   InlineAudioPlayerState build() {
@@ -220,13 +214,7 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
         if (_disposed || _isStoppingOldSource || state.activeUrl == null) {
           return;
         }
-        state = state.copyWith(
-          status: InlineAudioPlaybackStatus.completed,
-          position: state.duration > Duration.zero
-              ? state.duration
-              : state.position,
-          clearErrorMessage: true,
-        );
+        _markCompleted();
       }),
       backend.onStateChanged.listen((backendState) {
         if (_disposed || _isStoppingOldSource || state.activeUrl == null) {
@@ -246,13 +234,7 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
               state = state.copyWith(status: InlineAudioPlaybackStatus.paused);
             }
           case InlineAudioBackendState.completed:
-            state = state.copyWith(
-              status: InlineAudioPlaybackStatus.completed,
-              position: state.duration > Duration.zero
-                  ? state.duration
-                  : state.position,
-              clearErrorMessage: true,
-            );
+            _markCompleted();
           case InlineAudioBackendState.stopped:
           case InlineAudioBackendState.disposed:
             break;
@@ -328,11 +310,7 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
         );
       }
     } catch (error) {
-      if (_disposed || seq != _operationSeq) return;
-      state = state.copyWith(
-        status: InlineAudioPlaybackStatus.error,
-        errorMessage: _formatErrorMessage(error),
-      );
+      _setErrorIfCurrent(seq, error);
     }
   }
 
@@ -348,11 +326,7 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
       if (_disposed || seq != _operationSeq) return;
       state = state.copyWith(status: InlineAudioPlaybackStatus.paused);
     } catch (error) {
-      if (_disposed || seq != _operationSeq) return;
-      state = state.copyWith(
-        status: InlineAudioPlaybackStatus.error,
-        errorMessage: _formatErrorMessage(error),
-      );
+      _setErrorIfCurrent(seq, error);
     }
   }
 
@@ -371,11 +345,7 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
         clearErrorMessage: true,
       );
     } catch (error) {
-      if (_disposed || seq != _operationSeq) return;
-      state = state.copyWith(
-        status: InlineAudioPlaybackStatus.error,
-        errorMessage: _formatErrorMessage(error),
-      );
+      _setErrorIfCurrent(seq, error);
     }
   }
 
@@ -399,11 +369,7 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
     try {
       await _backend?.seek(clamped);
     } catch (error) {
-      if (_disposed || seq != _operationSeq) return;
-      state = state.copyWith(
-        status: InlineAudioPlaybackStatus.error,
-        errorMessage: _formatErrorMessage(error),
-      );
+      _setErrorIfCurrent(seq, error);
     }
   }
 
@@ -416,16 +382,33 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
     await _safeStopExistingBackend();
   }
 
-  /// 仅当操作序号未变化时停止播放（用于页面 dispose 阶段的异步安全停止）。
-  Future<void> stopIfUnchanged(int expectedSeq) async {
-    if (_disposed || _operationSeq != expectedSeq) return;
-    await stop();
+  /// 在 Widget dispose 回调中安全触发停止（避免在树卸载期间同步修改 Provider，
+  /// 且若微任务执行前已开始新播放，则不误杀新音频）。
+  void scheduleStop() {
+    if (_disposed || !state.hasActivePlayback) return;
+    final expectedSeq = _operationSeq;
+    Future<void>.microtask(() async {
+      if (_disposed || _operationSeq != expectedSeq) return;
+      await stop();
+    });
   }
 
-  /// 在 Widget dispose 回调中安全触发停止（避免在树卸载期间同步修改 Provider）。
-  void scheduleStopIfUnchanged(int expectedSeq) {
-    if (_disposed || !state.hasActivePlayback) return;
-    Future<void>.microtask(() => stopIfUnchanged(expectedSeq));
+  void _markCompleted() {
+    state = state.copyWith(
+      status: InlineAudioPlaybackStatus.completed,
+      position: state.duration > Duration.zero
+          ? state.duration
+          : state.position,
+      clearErrorMessage: true,
+    );
+  }
+
+  void _setErrorIfCurrent(int expectedSeq, Object error) {
+    if (_disposed || expectedSeq != _operationSeq) return;
+    state = state.copyWith(
+      status: InlineAudioPlaybackStatus.error,
+      errorMessage: _formatErrorMessage(error),
+    );
   }
 
   Future<void> _safeStopExistingBackend() async {

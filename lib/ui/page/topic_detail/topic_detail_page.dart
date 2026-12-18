@@ -92,9 +92,7 @@ class TopicDetailPage extends HookConsumerWidget {
         : null;
     final audioNotifier = ref.read(inlineAudioPlayerProvider.notifier);
     useEffect(() {
-      return () {
-        audioNotifier.scheduleStopIfUnchanged(audioNotifier.currentSeq);
-      };
+      return audioNotifier.scheduleStop;
     }, [tid ?? normalizedPid]);
     final showingOnlyPost = useState(onlyPost && normalizedPid != null);
     useEffect(() {

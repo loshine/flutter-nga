@@ -1094,12 +1094,8 @@ class _ReplyFileAttachmentCard extends StatelessWidget {
                       children: [
                         Icon(
                           attachment.isAudio
-                              ? (isApple
-                                    ? CupertinoIcons.music_note
-                                    : Icons.audiotrack_rounded)
-                              : (isApple
-                                    ? CupertinoIcons.doc_text
-                                    : Icons.insert_drive_file_outlined),
+                              ? AppIcons.audio(context)
+                              : AppIcons.attachmentFile(context),
                           size: 16,
                           color: colorScheme.primary,
                         ),

@@ -14,7 +14,17 @@ const Set<String> ngaImageExtensions = {
   'heif',
 };
 
-/// 与内容解析器保持一致的常见音频扩展名（NGA 官方重点支持 mp3 / aac / ogg）。
+/// 常见音频扩展名有序列表（NGA 官方重点支持 mp3 / aac / ogg）。
+const List<String> ngaAudioExtensionList = [
+  'mp3',
+  'aac',
+  'ogg',
+  'm4a',
+  'wav',
+  'flac',
+];
+
+/// 与内容解析器、附件选择器共用的音频扩展名集合。
 const Set<String> ngaAudioExtensions = {
   'mp3',
   'aac',
@@ -59,8 +69,9 @@ NgaAttachmentKind resolveNgaAttachmentKind({
     return NgaAttachmentKind.audio;
   }
 
-  final normalizedExt = (ext != null && ext.trim().isNotEmpty)
-      ? ext.trim().toLowerCase().replaceFirst(RegExp(r'^\.'), '')
+  final trimmedExt = ext?.trim().toLowerCase() ?? '';
+  final normalizedExt = trimmedExt.isNotEmpty
+      ? (trimmedExt.startsWith('.') ? trimmedExt.substring(1) : trimmedExt)
       : extractAttachmentExtension(pathOrUrl);
 
   if (ngaAudioExtensions.contains(normalizedExt)) {
@@ -91,15 +102,57 @@ String encodeNgaAttachmentFileName(String fileName) {
   return buffer.toString();
 }
 
-/// 安全解码 NGA 附件返回的 `url_utf8_org_name`；解码失败时回退原文本。
+/// 安全解码 NGA 附件返回的 `url_utf8_org_name` 或 URL 路径段；解码失败时回退原文本。
 String decodeNgaAttachmentFileName(String? raw) {
-  if (raw == null || raw.trim().isEmpty) return '';
+  if (raw == null) return '';
   final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
   try {
-    return Uri.decodeComponent(trimmed);
+    return Uri.decodeComponent(trimmed).trim();
   } catch (_) {
     return trimmed;
   }
+}
+
+/// 从附件或音频 URL 提取可读文件名：优先取 `filename` 查询参数，其次倒序取首个非空路径段。
+String extractAttachmentFileNameFromUrl(
+  String? url, {
+  bool checkQueryFilename = true,
+}) {
+  final trimmed = url?.trim() ?? '';
+  if (trimmed.isEmpty) return '';
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) return '';
+  if (checkQueryFilename) {
+    final queryName = decodeNgaAttachmentFileName(
+      uri.queryParameters['filename'],
+    );
+    if (queryName.isNotEmpty) return queryName;
+  }
+  for (final segment in uri.pathSegments.reversed) {
+    final decoded = decodeNgaAttachmentFileName(segment);
+    if (decoded.isNotEmpty) return decoded;
+  }
+  return '';
+}
+
+/// 从本地文件选择器的 `fileName` 或 `filePath` 提取展示/上传文件名，空或非法时回退 [fallback]。
+String resolveLocalAttachmentFileName({
+  String? fileName,
+  String? filePath,
+  String fallback = '附件',
+}) {
+  final candidate = fileName?.trim() ?? '';
+  if (candidate.isNotEmpty) {
+    final base = p.basename(candidate);
+    if (base.isNotEmpty && base != '.' && base != '/') return base;
+  }
+  final pathTrimmed = filePath?.trim() ?? '';
+  if (pathTrimmed.isNotEmpty) {
+    final base = p.basename(pathTrimmed);
+    if (base.isNotEmpty && base != '.' && base != '/') return base;
+  }
+  return fallback;
 }
 
 /// 格式化 NGA 接口返回的附件大小（单位为 KB）。

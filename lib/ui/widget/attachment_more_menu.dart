@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoActivityIndicator, CupertinoIcons;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
@@ -26,7 +26,6 @@ class AttachmentMoreMenuButton extends StatefulWidget {
     this.fileName,
     this.onDownload,
     this.onOpenExternal,
-    this.designStyleOverride,
     this.iconColor,
     this.iconSize = 18,
     this.buttonSize = 34,
@@ -40,9 +39,6 @@ class AttachmentMoreMenuButton extends StatefulWidget {
 
   /// 自定义外部浏览器打开逻辑（默认走 [openInExternalBrowser]，测试时可注入）。
   final Future<bool> Function(Uri uri)? onOpenExternal;
-
-  /// 强制指定设计风格（缺省跟随 [AppDesignStyleScope]）。
-  final AppDesignStyle? designStyleOverride;
 
   final Color? iconColor;
   final double iconSize;
@@ -60,16 +56,13 @@ class _AttachmentMoreMenuButtonState extends State<AttachmentMoreMenuButton> {
   Future<void> _openMenu() async {
     if (!mounted || _menuOpen || _downloading) return;
     _menuOpen = true;
-    final style = widget.designStyleOverride ?? context.designStyle;
-    final isApple = style == AppDesignStyle.apple;
+    final isApple = context.isAppleStyle;
     try {
       final box = context.findRenderObject() as RenderBox?;
       final pos = box?.localToGlobal(Offset(box.size.width, box.size.height));
       final selected = await showAppActionMenu<AttachmentMoreAction>(
         context: context,
-        title: (isApple && !context.isMacDesktopAppleStyle)
-            ? widget.fileName
-            : null,
+        title: widget.fileName,
         globalPosition: pos,
         actions: [
           AppMenuAction(
@@ -147,27 +140,18 @@ class _AttachmentMoreMenuButtonState extends State<AttachmentMoreMenuButton> {
 
   @override
   Widget build(BuildContext context) {
-    final style = widget.designStyleOverride ?? context.designStyle;
-    final isApple = style == AppDesignStyle.apple;
+    final isApple = context.isAppleStyle;
     final color =
         widget.iconColor ?? Theme.of(context).colorScheme.onSurfaceVariant;
     final radius = BorderRadius.circular(widget.buttonSize / 2);
 
-    final Widget child;
-    if (_downloading) {
-      child = isApple
-          ? const CupertinoActivityIndicator(radius: 7)
-          : SizedBox.square(
-              dimension: 15,
-              child: CircularProgressIndicator(strokeWidth: 2, color: color),
-            );
-    } else {
-      child = Icon(
-        isApple ? CupertinoIcons.ellipsis : Icons.more_vert_rounded,
-        size: widget.iconSize,
-        color: color,
-      );
-    }
+    final child = _downloading
+        ? AppActivityIndicator(radius: 7.5, strokeWidth: 2, color: color)
+        : Icon(
+            isApple ? CupertinoIcons.ellipsis : Icons.more_vert_rounded,
+            size: widget.iconSize,
+            color: color,
+          );
 
     return Tooltip(
       message: _downloading ? '下载中…' : '更多操作',

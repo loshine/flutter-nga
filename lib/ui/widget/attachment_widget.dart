@@ -5,12 +5,12 @@ import 'package:file_selector/file_selector.dart' show XTypeGroup, openFile;
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -88,7 +88,7 @@ class _UploadedAttachment {
 class _AttachmentState extends State<AttachmentWidget> {
   static const _audioTypeGroup = XTypeGroup(
     label: '音频',
-    extensions: ['mp3', 'aac', 'ogg', 'm4a', 'wav', 'flac'],
+    extensions: ngaAudioExtensionList,
     mimeTypes: ['audio/*'],
     uniformTypeIdentifiers: ['public.audio'],
   );
@@ -117,16 +117,6 @@ class _AttachmentState extends State<AttachmentWidget> {
     if (text == '1' || text == 'true') return true;
     if (text == '0' || text == 'false') return false;
     return null;
-  }
-
-  static String _resolveDisplayName(XFile file) {
-    final name = file.name.trim();
-    if (name.isNotEmpty) return p.basename(name);
-    final pathBase = p.basename(file.path.trim());
-    if (pathBase.isNotEmpty && pathBase != '.' && pathBase != '/') {
-      return pathBase;
-    }
-    return '附件';
   }
 
   Future<Map<String, dynamic>> _uploadFile(
@@ -195,7 +185,10 @@ class _AttachmentState extends State<AttachmentWidget> {
     XFile file, {
     NgaAttachmentKind? preferredKind,
   }) async {
-    final displayName = _resolveDisplayName(file);
+    final displayName = resolveLocalAttachmentFileName(
+      fileName: file.name,
+      filePath: file.path,
+    );
     final inferredKind = resolveNgaAttachmentKind(pathOrUrl: displayName);
     final initialKind = switch (preferredKind) {
       NgaAttachmentKind.image => NgaAttachmentKind.image,
@@ -505,12 +498,8 @@ class _AttachmentState extends State<AttachmentWidget> {
                   children: [
                     Icon(
                       isAudio
-                          ? (isApple
-                                ? CupertinoIcons.music_note
-                                : Icons.audiotrack_rounded)
-                          : (isApple
-                                ? CupertinoIcons.doc_text
-                                : Icons.insert_drive_file_outlined),
+                          ? AppIcons.audio(context)
+                          : AppIcons.attachmentFile(context),
                       size: 22,
                       color: iconColor,
                     ),

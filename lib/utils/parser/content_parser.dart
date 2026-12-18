@@ -1129,18 +1129,12 @@ class _ContentParser implements Parser {
   String _attachReplacer(Match m) {
     final url = _normalizeAttachmentUrl(m.group(1) ?? '');
     if (url.isEmpty) return '[附件]';
-    final fileName = _extractUrlFileName(url);
+    final fileName = extractAttachmentFileNameFromUrl(
+      url,
+      checkQueryFilename: false,
+    );
     final label = fileName.isNotEmpty ? '[$fileName]' : '[附件]';
     return " <a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>${_escapeHtmlText(label)}</a> ";
-  }
-
-  static String _extractUrlFileName(String url) {
-    final uri = Uri.tryParse(url);
-    if (uri != null && uri.pathSegments.isNotEmpty) {
-      final segment = decodeNgaAttachmentFileName(uri.pathSegments.last);
-      if (segment.isNotEmpty) return segment;
-    }
-    return '';
   }
 
   static String _forumLinkReplacer(Match m) {
@@ -1302,15 +1296,8 @@ class _ContentParser implements Parser {
         normalized.endsWith('.m4v');
   }
 
-  static bool _isAudioUrl(String url) {
-    final normalized = url.toLowerCase().split('#').first.split('?').first;
-    return normalized.endsWith('.mp3') ||
-        normalized.endsWith('.wav') ||
-        normalized.endsWith('.aac') ||
-        normalized.endsWith('.m4a') ||
-        normalized.endsWith('.flac') ||
-        normalized.endsWith('.ogg');
-  }
+  static bool _isAudioUrl(String url) =>
+      ngaAudioExtensions.contains(extractAttachmentExtension(url));
 
   static _FlashMediaType _resolveFlashMediaType({
     String? flashType,

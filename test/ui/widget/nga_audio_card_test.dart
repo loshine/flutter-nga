@@ -24,6 +24,7 @@ class _FakeBackend implements InlineAudioBackend {
   int pauseCount = 0;
   int stopCount = 0;
   Object? nextError;
+  Completer<void>? playCompleter;
 
   @override
   Stream<Duration> get onPositionChanged => positionController.stream;
@@ -40,6 +41,10 @@ class _FakeBackend implements InlineAudioBackend {
   @override
   Future<void> playUrl(String url) async {
     playedUrls.add(url);
+    final pending = playCompleter;
+    if (pending != null) {
+      await pending.future;
+    }
     if (nextError != null) {
       final err = nextError!;
       nextError = null;
@@ -305,29 +310,39 @@ void main() {
       expect(find.text('00:25 / 01:40'), findsOneWidget);
     });
 
-    testWidgets('previewStateOverride renders loading state in Apple style', (
+    testWidgets('renders loading state in Apple style while audio prepares', (
       tester,
     ) async {
       const url = 'https://img.nga.cn/attachments/mon_202612/18/loading.mp3';
+      final completer = Completer<void>();
+      backend.playCompleter = completer;
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: _theme,
-          home: const Scaffold(
-            body: NgaAudioCard(
-              url: url,
-              designStyleOverride: AppDesignStyle.apple,
-              previewStateOverride: InlineAudioPlayerState(
-                activeUrl: url,
-                status: InlineAudioPlaybackStatus.loading,
-              ),
+        ProviderScope(
+          overrides: [
+            inlineAudioBackendFactoryProvider.overrideWithValue(() => backend),
+          ],
+          child: MaterialApp(
+            theme: _theme,
+            home: const AppDesignStyleScope(
+              style: AppDesignStyle.apple,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: Scaffold(body: NgaAudioCard(url: url)),
             ),
           ),
         ),
       );
 
+      await tester.tap(find.byTooltip('播放音频'));
+      await tester.pump();
+
       expect(find.byType(CupertinoActivityIndicator), findsOneWidget);
       expect(find.text('加载中…'), findsOneWidget);
+
+      completer.complete();
+      await tester.pump();
+      expect(find.byIcon(CupertinoIcons.pause_fill), findsOneWidget);
     });
   });
 }

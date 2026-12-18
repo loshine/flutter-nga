@@ -50,6 +50,14 @@ abstract final class AppIcons {
   static IconData send(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.paperplane_fill : Icons.send;
 
+  static IconData audio(BuildContext context) => context.isAppleStyle
+      ? CupertinoIcons.music_note
+      : Icons.audiotrack_rounded;
+
+  static IconData attachmentFile(BuildContext context) => context.isAppleStyle
+      ? CupertinoIcons.doc_text
+      : Icons.insert_drive_file_outlined;
+
   static IconData more(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.ellipsis_circle : Icons.more_vert;
 

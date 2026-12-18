@@ -22,12 +22,18 @@ import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var deepLinkChannel: MethodChannel? = null
     private var textUndoChannel: MethodChannel? = null
+    private var downloadChannel: MethodChannel? = null
     private var pendingInitialLink: String? = null
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,51 +121,63 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             TEXT_UNDO_CHANNEL,
         )
-        MethodChannel(
+        downloadChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             DOWNLOAD_CHANNEL,
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "saveToDownloads" -> {
-                    val fileName = call.argument<String>("fileName")
-                    val mimeType = call.argument<String>("mimeType")
-                    val bytes = call.argument<ByteArray>("bytes")
-                    if (fileName.isNullOrBlank() || bytes == null || bytes.isEmpty()) {
-                        result.error("INVALID_ARGS", "缺少下载文件名或内容", null)
-                        return@setMethodCallHandler
-                    }
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                        result.success(null)
-                        return@setMethodCallHandler
-                    }
-                    val appContext = applicationContext
-                    val mainHandler = Handler(Looper.getMainLooper())
-                    Thread {
-                        try {
-                            val savedName = Api29.saveToDownloads(
-                                appContext,
-                                fileName,
-                                mimeType,
-                                bytes,
-                            )
-                            mainHandler.post { result.success(savedName) }
-                        } catch (e: Exception) {
-                            mainHandler.post {
-                                result.error("SAVE_FAILED", e.message ?: "保存到下载目录失败", null)
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "saveToDownloads" -> {
+                        val fileName = call.argument<String>("fileName")
+                        val mimeType = call.argument<String>("mimeType")
+                        val sourcePath = call.argument<String>("sourcePath")
+                        if (fileName.isNullOrBlank() || sourcePath.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "缺少下载文件名或源文件", null)
+                            return@setMethodCallHandler
+                        }
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        val appContext = applicationContext
+                        downloadExecutor.execute {
+                            try {
+                                val savedName = Api29.saveToDownloads(
+                                    appContext,
+                                    fileName,
+                                    mimeType,
+                                    File(sourcePath),
+                                )
+                                mainHandler.post { result.success(savedName) }
+                            } catch (e: Exception) {
+                                mainHandler.post {
+                                    result.error(
+                                        "SAVE_FAILED",
+                                        e.message ?: "保存到下载目录失败",
+                                        null,
+                                    )
+                                }
                             }
                         }
-                    }.start()
+                    }
+                    else -> result.notImplemented()
                 }
-                else -> result.notImplemented()
             }
         }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        downloadChannel?.setMethodCallHandler(null)
+        downloadChannel = null
         textUndoChannel = null
         deepLinkChannel?.setMethodCallHandler(null)
         deepLinkChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onDestroy() {
+        downloadExecutor.shutdown()
+        super.onDestroy()
     }
 
     /**
@@ -319,8 +337,11 @@ class MainActivity : FlutterActivity() {
             context: Context,
             fileName: String,
             mimeType: String?,
-            bytes: ByteArray,
+            sourceFile: File,
         ): String {
+            if (!sourceFile.isFile || sourceFile.length() <= 0L) {
+                throw IOException("下载文件为空")
+            }
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
@@ -333,9 +354,11 @@ class MainActivity : FlutterActivity() {
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: throw IOException("无法创建下载文件")
             try {
-                resolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(bytes)
-                    stream.flush()
+                resolver.openOutputStream(uri)?.use { output ->
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(output)
+                    }
+                    output.flush()
                 } ?: throw IOException("无法写入下载文件")
                 val doneValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)

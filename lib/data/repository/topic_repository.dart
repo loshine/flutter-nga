@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart';
 import 'package:sembast/sembast.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
@@ -556,85 +555,68 @@ class TopicDataRepository implements TopicRepository {
     Uint8List? bytes,
     bool? isImage,
   }) async {
-    try {
-      final resolvedName = _resolveUploadFileName(filePath, fileName);
-      final treatAsImage =
-          isImage ??
-          resolveNgaAttachmentKind(pathOrUrl: resolvedName) ==
-              NgaAttachmentKind.image;
-      final multipartFile = bytes != null
-          ? MultipartFile.fromBytes(bytes, filename: resolvedName)
-          : await MultipartFile.fromFile(filePath, filename: resolvedName);
-      final formMap = <String, dynamic>{
-        "attachment_file1": multipartFile,
-        "attachment_file1_url_utf8_name": encodeNgaAttachmentFileName(
-          resolvedName,
-        ),
-        "fid": "$fid",
-        "auth": authCode,
-        "func": "upload",
-        // "v2": "1",
-        "__output": "11",
-        "attachment_file1_dscp": "",
-        "origin_domain": _resolveUploadOriginDomain(),
-        "noprefix": "",
-        if (treatAsImage) ...{
-          // 1 是自动缩图
-          "attachment_file1_auto_size": "",
-          // 水印位置 tl/tr/bl/br 左上右上左下右下，不设为无水印
-          "attachment_file1_watermark": "",
-          "attachment_file1_img": "1",
-        },
-      };
-      final formData = FormData.fromMap(formMap);
-      final Response<Map<String, dynamic>> response = await _dio.post(
-        "https://img8.nga.cn/attach.php",
-        data: formData,
-        options: Options(
-          sendTimeout: const Duration(seconds: 60),
-          receiveTimeout: const Duration(seconds: 60),
-        ),
-      );
-      final data = response.data;
-      if (data == null) {
-        throw const FormatException('附件上传响应为空');
-      }
-      final rawUrl = data['url']?.toString().trim() ?? '';
-      if (rawUrl.isEmpty) {
-        final errorCode = asJsonInt(data['error_code']);
-        final codeMessage = mapNgaAttachUploadErrorCode(errorCode);
-        if (codeMessage != null) {
-          throw NgaDioException(
-            requestOptions: response.requestOptions,
-            response: response,
-            error: codeMessage,
-            kind: NgaDioErrorKind.serverError,
-          );
-        }
-        final rawError = data['error']?.toString().trim() ?? '';
-        if (rawError.isNotEmpty) {
-          throw NgaDioException(
-            requestOptions: response.requestOptions,
-            response: response,
-            error: rawError,
-            kind: NgaDioErrorKind.serverError,
-          );
-        }
-      }
-      return data;
-    } catch (err) {
-      rethrow;
+    final resolvedName = resolveLocalAttachmentFileName(
+      fileName: fileName,
+      filePath: filePath,
+      fallback: 'attachment',
+    );
+    final treatAsImage =
+        isImage ??
+        resolveNgaAttachmentKind(pathOrUrl: resolvedName) ==
+            NgaAttachmentKind.image;
+    final multipartFile = bytes != null
+        ? MultipartFile.fromBytes(bytes, filename: resolvedName)
+        : await MultipartFile.fromFile(filePath, filename: resolvedName);
+    final formMap = <String, dynamic>{
+      "attachment_file1": multipartFile,
+      "attachment_file1_url_utf8_name": encodeNgaAttachmentFileName(
+        resolvedName,
+      ),
+      "fid": "$fid",
+      "auth": authCode,
+      "func": "upload",
+      // "v2": "1",
+      "__output": "11",
+      "attachment_file1_dscp": "",
+      "origin_domain": _resolveUploadOriginDomain(),
+      "noprefix": "",
+      if (treatAsImage) ...{
+        // 1 是自动缩图
+        "attachment_file1_auto_size": "",
+        // 水印位置 tl/tr/bl/br 左上右上左下右下，不设为无水印
+        "attachment_file1_watermark": "",
+        "attachment_file1_img": "1",
+      },
+    };
+    final formData = FormData.fromMap(formMap);
+    final Response<Map<String, dynamic>> response = await _dio.post(
+      "https://img8.nga.cn/attach.php",
+      data: formData,
+      options: Options(
+        sendTimeout: const Duration(seconds: 60),
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('附件上传响应为空');
     }
-  }
-
-  String _resolveUploadFileName(String filePath, String? fileName) {
-    final candidate = fileName?.trim() ?? '';
-    if (candidate.isNotEmpty) return basename(candidate);
-    final fromPath = basename(filePath.trim());
-    if (fromPath.isNotEmpty && fromPath != '.' && fromPath != '/') {
-      return fromPath;
+    final rawUrl = data['url']?.toString().trim() ?? '';
+    if (rawUrl.isEmpty) {
+      final serverError =
+          mapNgaAttachUploadErrorCode(asJsonInt(data['error_code'])) ??
+          data['error']?.toString().trim();
+      if (serverError != null && serverError.isNotEmpty) {
+        throw NgaDioException(
+          requestOptions: response.requestOptions,
+          response: response,
+          error: serverError,
+          kind: NgaDioErrorKind.serverError,
+        );
+      }
+      throw const FormatException('附件上传结果缺少文件地址');
     }
-    return 'attachment';
+    return data;
   }
 
   String _resolveUploadOriginDomain() {

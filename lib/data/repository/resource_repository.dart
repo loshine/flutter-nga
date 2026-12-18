@@ -70,16 +70,17 @@ class ResourceDataRepository implements ResourceRepository {
     CachedImageBytesLoader? loadCachedBytes,
     ImageBytesDownloader? downloadBytes,
     AttachmentBytesSaver? saveAttachmentBytes,
-  }) {
+  }) : _customDownloadBytes = downloadBytes,
+       _customSaveAttachmentBytes = saveAttachmentBytes {
     _loadCachedBytes = loadCachedBytes ?? _loadFromImageCache;
     _downloadBytes = downloadBytes ?? _downloadWithDio;
-    _saveAttachmentBytes = saveAttachmentBytes ?? _defaultSaveAttachmentBytes;
   }
 
   final Dio _dio;
+  final ImageBytesDownloader? _customDownloadBytes;
+  final AttachmentBytesSaver? _customSaveAttachmentBytes;
   late final CachedImageBytesLoader _loadCachedBytes;
   late final ImageBytesDownloader _downloadBytes;
-  late final AttachmentBytesSaver _saveAttachmentBytes;
 
   @override
   Future<void> saveImageToGallery(String url) async {
@@ -117,16 +118,27 @@ class ResourceDataRepository implements ResourceRepository {
     );
     final mimeType = mimeTypeFromFileName(resolvedName);
     try {
-      return await _saveAttachmentBytes(
+      final customSaver = _customSaveAttachmentBytes;
+      if (customSaver != null) {
+        return await customSaver(
+          fileName: resolvedName,
+          mimeType: mimeType,
+          loadBytes: () => _loadAttachmentBytes(trimmedUrl),
+        );
+      }
+      if (kIsWeb) {
+        final bytes = await _loadAttachmentBytes(trimmedUrl);
+        await XFile.fromData(
+          bytes,
+          name: resolvedName,
+          mimeType: mimeType,
+        ).saveTo('');
+        return '已开始下载：$resolvedName';
+      }
+      return await _downloadNativeAttachment(
+        url: trimmedUrl,
         fileName: resolvedName,
         mimeType: mimeType,
-        loadBytes: () async {
-          final bytes = await _downloadBytes(trimmedUrl);
-          if (bytes.isEmpty) {
-            throw const DownloadAttachmentException('附件下载失败');
-          }
-          return bytes;
-        },
       );
     } on DownloadAttachmentException {
       rethrow;
@@ -147,68 +159,103 @@ class ResourceDataRepository implements ResourceRepository {
     }
   }
 
-  static Future<String?> _defaultSaveAttachmentBytes({
+  Future<Uint8List> _loadAttachmentBytes(String url) async {
+    final bytes = await _downloadBytes(url);
+    if (bytes.isEmpty) {
+      throw const DownloadAttachmentException('附件下载失败');
+    }
+    return bytes;
+  }
+
+  /// 原生平台流式落盘下载，避免大文件常驻内存或经 MethodChannel 整块拷贝。
+  Future<String?> _downloadNativeAttachment({
+    required String url,
     required String fileName,
     required String mimeType,
-    required Future<Uint8List> Function() loadBytes,
   }) async {
-    if (kIsWeb) {
-      final bytes = await loadBytes();
-      await XFile.fromData(
-        bytes,
-        name: fileName,
-        mimeType: mimeType,
-      ).saveTo('');
-      return '已开始下载：$fileName';
-    }
-
     if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
       final location = await getSaveLocation(suggestedName: fileName);
       if (location == null || location.path.isEmpty) return null;
-      final bytes = await loadBytes();
-      await File(location.path).writeAsBytes(bytes, flush: true);
+      await _downloadToFile(url, File(location.path));
       return '已保存：${p.basename(location.path)}';
     }
 
-    final bytes = await loadBytes();
     if (Platform.isAndroid) {
-      final savedName = await _downloadChannel.invokeMethod<String>(
-        'saveToDownloads',
-        <String, dynamic>{
-          'fileName': fileName,
-          'mimeType': mimeType,
-          'bytes': bytes,
-        },
+      final tempDir = await getTemporaryDirectory();
+      final tempFile = File(
+        p.join(
+          tempDir.path,
+          'fnga_dl_${DateTime.now().microsecondsSinceEpoch}_$fileName',
+        ),
       );
-      if (savedName != null && savedName.isNotEmpty) {
-        return '已保存到下载目录：$savedName';
+      try {
+        await _downloadToFile(url, tempFile);
+        final savedName = await _downloadChannel.invokeMethod<String>(
+          'saveToDownloads',
+          <String, dynamic>{
+            'fileName': fileName,
+            'mimeType': mimeType,
+            'sourcePath': tempFile.path,
+          },
+        );
+        if (savedName != null && savedName.isNotEmpty) {
+          return '已保存到下载目录：$savedName';
+        }
+        final dirs = await getExternalStorageDirectories(
+          type: StorageDirectory.downloads,
+        );
+        final fallbackDir = (dirs != null && dirs.isNotEmpty)
+            ? dirs.first
+            : Directory(
+                p.join(
+                  (await getApplicationDocumentsDirectory()).path,
+                  'Downloads',
+                ),
+              );
+        final destination = await _reserveUniqueFile(fallbackDir, fileName);
+        await tempFile.copy(destination.path);
+        return '已保存：${p.basename(destination.path)}';
+      } finally {
+        if (await tempFile.exists()) {
+          try {
+            await tempFile.delete();
+          } catch (_) {
+            // 忽略临时文件清理失败
+          }
+        }
       }
-      final dirs = await getExternalStorageDirectories(
-        type: StorageDirectory.downloads,
-      );
-      final targetDir = (dirs != null && dirs.isNotEmpty)
-          ? dirs.first
-          : Directory(
-              p.join(
-                (await getApplicationDocumentsDirectory()).path,
-                'Downloads',
-              ),
-            );
-      final written = await _writeUniqueFile(targetDir, fileName, bytes);
-      return '已保存：${p.basename(written.path)}';
     }
 
     final docsDir = await getApplicationDocumentsDirectory();
-    final downloadsDir = Directory(p.join(docsDir.path, 'Downloads'));
-    final written = await _writeUniqueFile(downloadsDir, fileName, bytes);
-    return '已保存：${p.basename(written.path)}';
+    final destination = await _reserveUniqueFile(
+      Directory(p.join(docsDir.path, 'Downloads')),
+      fileName,
+    );
+    await _downloadToFile(url, destination);
+    return '已保存：${p.basename(destination.path)}';
   }
 
-  static Future<File> _writeUniqueFile(
-    Directory dir,
-    String fileName,
-    Uint8List bytes,
-  ) async {
+  Future<void> _downloadToFile(String url, File targetFile) async {
+    if (_customDownloadBytes != null) {
+      final bytes = await _loadAttachmentBytes(url);
+      await targetFile.writeAsBytes(bytes, flush: true);
+      return;
+    }
+    await _dio.download(
+      url,
+      targetFile.path,
+      options: Options(
+        receiveTimeout: const Duration(seconds: 120),
+        responseType: ResponseType.stream,
+        extra: const {NgaDioConfigurator.rawResponseKey: true},
+      ),
+    );
+    if (!await targetFile.exists() || await targetFile.length() <= 0) {
+      throw const DownloadAttachmentException('附件下载失败');
+    }
+  }
+
+  static Future<File> _reserveUniqueFile(Directory dir, String fileName) async {
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
@@ -220,7 +267,7 @@ class ResourceDataRepository implements ResourceRepository {
       candidate = File(p.join(dir.path, '$stem ($index)$ext'));
       index++;
     }
-    return candidate.writeAsBytes(bytes, flush: true);
+    return candidate;
   }
 
   Future<void> _ensurePermission() async {
@@ -271,25 +318,11 @@ class ResourceDataRepository implements ResourceRepository {
 @visibleForTesting
 String attachmentFileNameFromUrl(String url, {String? preferredName}) {
   const fallback = 'nga_attachment';
-  String pickCandidate() {
-    final preferred = preferredName?.trim() ?? '';
-    if (preferred.isNotEmpty) return preferred;
-    final uri = Uri.tryParse(url.trim());
-    final queryName = decodeNgaAttachmentFileName(
-      uri?.queryParameters['filename'],
-    );
-    if (queryName.isNotEmpty) return queryName;
-    final segments = uri?.pathSegments ?? const <String>[];
-    for (final segment in segments.reversed) {
-      final decoded = decodeNgaAttachmentFileName(segment);
-      if (decoded.isNotEmpty) return decoded;
-    }
-    return '';
-  }
-
-  var name = pickCandidate()
-      .replaceAll(RegExp(r'[\\/:*?"<>|\r\n\t]+'), '_')
-      .trim();
+  final preferred = preferredName?.trim() ?? '';
+  final candidate = preferred.isNotEmpty
+      ? preferred
+      : extractAttachmentFileNameFromUrl(url);
+  var name = candidate.replaceAll(RegExp(r'[\\/:*?"<>|\r\n\t]+'), '_').trim();
   while (name.startsWith('.')) {
     name = name.substring(1).trim();
   }
