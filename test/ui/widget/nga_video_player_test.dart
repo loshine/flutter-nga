@@ -7,6 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
@@ -236,13 +239,31 @@ void main() {
         await tester.pump();
         expect(player.isPlaying, isTrue);
 
+        // 点击无控制条循环动图：不弹出 Chewie 控制条；若被暂停则点击一次直接恢复播放
+        await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
+        await tester.pump();
+        expect(find.byType(Chewie), findsNothing);
+        expect(player.isPlaying, isTrue);
+
+        final videoWidget = tester.widget<VideoPlayer>(
+          find.byType(VideoPlayer),
+        );
+        await videoWidget.controller.pause();
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+
+        await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
+        await tester.pump();
+        expect(find.byType(Chewie), findsNothing);
+        expect(player.isPlaying, isTrue);
+
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
       },
     );
 
     testWidgets(
-      'mode 1 (autoplayOnce): plays muted once in viewport, tap shows Chewie controls and auto-hides after pause',
+      'mode 1 (autoplayOnce): plays muted once in viewport, tap upgrades to persistent Chewie controls for pause/resume/seek',
       (tester) async {
         await tester.pumpWidget(
           _wrapApp(
@@ -266,22 +287,114 @@ void main() {
         expect(player.isPlaying, isTrue);
         expect(find.byType(Chewie), findsNothing);
 
-        // 点击无控制条视频，唤出 Chewie 控制条
+        // 点击无控制条视频，升级为常驻 Chewie 控制条
         await tester.tap(find.byKey(const Key('nga_video_chromeless_surface')));
         await tester.pump();
         expect(find.byType(Chewie), findsOneWidget);
 
-        // 暂停视频后等待 2 秒，自动隐藏 Chewie 控制条回到无控制条模式
+        // 暂停后控制条保持存在，支持自由调整进度与继续播放
         final chewieWidget = tester.widget<Chewie>(find.byType(Chewie));
-        await chewieWidget.controller.videoPlayerController.pause();
+        final vpc = chewieWidget.controller.videoPlayerController;
+        await vpc.pause();
         await tester.pump();
-        await tester.pump(const Duration(seconds: 2));
+        await tester.pump(const Duration(seconds: 3));
         await tester.pump();
-        expect(find.byType(Chewie), findsNothing);
+        expect(find.byType(Chewie), findsOneWidget);
+        expect(player.isPlaying, isFalse);
+
+        await vpc.seekTo(const Duration(seconds: 4));
+        expect(player.position, const Duration(seconds: 4));
+
+        await vpc.play();
+        await tester.pump();
+        expect(player.isPlaying, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'switches Chewie controls between Material and Cupertino with AppDesignStyleScope',
+      (tester) async {
+        final styleNotifier = ValueNotifier<AppDesignStyle>(
+          AppDesignStyle.material,
+        );
+        addTearDown(styleNotifier.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: ValueListenableBuilder<AppDesignStyle>(
+              valueListenable: styleNotifier,
+              builder: (context, style, _) {
+                return AppDesignStyleScope(
+                  style: style,
+                  nativeLiquidGlassSupported: false,
+                  macTitlebarInset: 0,
+                  child: const MaterialApp(
+                    home: Scaffold(
+                      body: SingleChildScrollView(
+                        child: NgaVideoPlayer(
+                          url: 'https://img.nga.cn/attachments/mon_202212/14/-1r99Qjo8-4xrsXlZ5tT6wS8w-6d.mp4',
+                          mode: NgaVideoPlayMode.standardPlayer,
+                          platformSupportedOverride: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final materialChewie = tester.widget<Chewie>(find.byType(Chewie));
         expect(
-          find.byKey(const Key('nga_video_chromeless_surface')),
+          materialChewie.controller.customControls,
+          isA<MaterialExpressiveVideoControls>(),
+        );
+        expect(
+          find.byKey(const Key('m3_video_controls_center_actions')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const Key('m3_video_controls_progress_slider')),
+          findsOneWidget,
+        );
+
+        // 运行时切为 Apple 风格：保留同一视频播放器，控制栏切为双行 AppleVideoControls
+        styleNotifier.value = AppDesignStyle.apple;
+        await tester.pump();
+        await tester.pump();
+
+        expect(fakePlatform.players.length, 1);
+        final appleChewie = tester.widget<Chewie>(find.byType(Chewie));
+        expect(
+          appleChewie.controller.customControls,
+          isA<AppleVideoControls>(),
+        );
+        expect(
+          find.byKey(const Key('apple_video_controls_action_row')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('apple_video_controls_progress_row')),
+          findsOneWidget,
+        );
+        // 第二行位于第一行下方
+        final actionRowRect = tester.getRect(
+          find.byKey(const Key('apple_video_controls_action_row')),
+        );
+        final progressRowRect = tester.getRect(
+          find.byKey(const Key('apple_video_controls_progress_row')),
+        );
+        expect(progressRowRect.top, greaterThanOrEqualTo(actionRowRect.bottom));
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();

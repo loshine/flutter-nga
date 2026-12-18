@@ -12,7 +12,9 @@ import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart'
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
+import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
@@ -24,7 +26,6 @@ const double _maxVideoAspectRatio = 3.0;
 const double _maxInlineVideoHeight = 420.0;
 const double _enterViewportThreshold = 0.4;
 const double _exitViewportThreshold = 0.15;
-const Duration _autoplayControlsHideDelay = Duration(seconds: 2);
 
 /// 根据父容器可用宽度与视频原始比例计算受限后的有限尺寸，避免：
 /// 1. 竖屏长视频占满整个阅读视口；
@@ -136,7 +137,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   bool _showChewieControls = false;
   bool _disposed = false;
   int _initEpoch = 0;
-  Timer? _controlsHideTimer;
+  bool? _lastIsAppleStyle;
+  int? _lastPrimaryColorValue;
 
   ProviderSubscription<InlineVideoPlaybackState>? _coordinatorSub;
 
@@ -159,6 +161,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     super.didChangeDependencies();
     _attachScrollPosition();
     _attachCoordinator();
+    _syncChewieStyleIfNeeded();
     _scheduleVisibilityCheck();
   }
 
@@ -195,7 +198,6 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void dispose() {
     _disposed = true;
     _initEpoch++;
-    _controlsHideTimer?.cancel();
     _scrollPosition?.removeListener(_onScrollChanged);
     _scrollPosition = null;
     _coordinatorSub?.close();
@@ -285,9 +287,33 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     ).read(inlineVideoPlaybackProvider.notifier);
   }
 
+  void _syncChewieStyleIfNeeded() {
+    final isApple = context.isAppleStyle;
+    final primaryValue = Theme.of(context).colorScheme.primary.toARGB32();
+    final changed =
+        _lastIsAppleStyle != null &&
+        (_lastIsAppleStyle != isApple ||
+            _lastPrimaryColorValue != primaryValue);
+    _lastIsAppleStyle = isApple;
+    _lastPrimaryColorValue = primaryValue;
+
+    if (!changed) return;
+    final existingChewie = _chewieController;
+    final video = _videoController;
+    if (existingChewie == null ||
+        video == null ||
+        !video.value.isInitialized ||
+        existingChewie.isFullScreen) {
+      return;
+    }
+    // 设计风格或主题色切换时仅重建 ChewieController，复用同一 VideoPlayerController 不断播。
+    existingChewie.dispose();
+    _chewieController = null;
+    _ensureChewieController(video);
+  }
+
   void _resetPlaybackState() {
     _initEpoch++;
-    _controlsHideTimer?.cancel();
     _disposeControllers();
     _loadState = _VideoLoadState.idle;
     _errorMessage = null;
@@ -430,7 +456,6 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
 
     final epoch = ++_initEpoch;
-    _controlsHideTimer?.cancel();
     _disposeControllers();
     setState(() {
       _loadState = _VideoLoadState.initializing;
@@ -494,6 +519,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
   }
 
+  Widget _buildChewieControls(BuildContext context) {
+    if (context.isAppleStyle) {
+      return const AppleVideoControls();
+    }
+    return const MaterialExpressiveVideoControls();
+  }
+
   ChewieController _ensureChewieController(VideoPlayerController controller) {
     final existing = _chewieController;
     if (existing != null) return existing;
@@ -502,6 +534,20 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         controller.value.size.width > 0 && controller.value.size.height > 0
         ? controller.value.aspectRatio
         : (_aspectRatio ?? _defaultVideoAspectRatio);
+    final colorScheme = Theme.of(context).colorScheme;
+    final primary = colorScheme.primary;
+    final progressColors = ChewieProgressColors(
+      playedColor: primary,
+      handleColor: primary,
+      bufferedColor: Colors.white.withValues(alpha: 0.45),
+      backgroundColor: Colors.white.withValues(alpha: 0.24),
+    );
+    final cupertinoProgressColors = ChewieProgressColors(
+      playedColor: Colors.white,
+      handleColor: Colors.white,
+      bufferedColor: Colors.white.withValues(alpha: 0.45),
+      backgroundColor: Colors.white.withValues(alpha: 0.22),
+    );
 
     final chewie = ChewieController(
       videoPlayerController: controller,
@@ -509,7 +555,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       autoPlay: false,
       looping: widget.mode.isLooping,
       showControls: true,
-      showControlsOnInitialize: false,
+      showControlsOnInitialize: true,
+      customControls: _buildChewieControls(context),
+      materialProgressColors: progressColors,
+      cupertinoProgressColors: cupertinoProgressColors,
       allowFullScreen: true,
       allowMuting: true,
       allowPlaybackSpeedChanging: true,
@@ -561,39 +610,36 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (value.isPlaying && (value.volume > 0 || !widget.mode.isAutoplay)) {
       _readCoordinatorNotifier()?.activateAudibleVideo(_token);
     }
-
-    if (!widget.mode.isAutoplay || !_showChewieControls) return;
-
-    // 对齐 NGA 网页端 `ubbcode.autoplayVideo`：
-    // 临时呼出控制条后，若处于暂停/播完状态且未全屏，2 秒后自动收起控制条。
-    if (!value.isPlaying && _chewieController?.isFullScreen != true) {
-      _scheduleHideAutoplayControls();
-    } else {
-      _controlsHideTimer?.cancel();
-    }
-  }
-
-  void _scheduleHideAutoplayControls() {
-    _controlsHideTimer?.cancel();
-    _controlsHideTimer = Timer(_autoplayControlsHideDelay, () {
-      if (_disposed || !mounted) return;
-      final controller = _videoController;
-      if (controller == null) return;
-      if (controller.value.isPlaying) return;
-      if (_chewieController?.isFullScreen == true) return;
-      setState(() {
-        _showChewieControls = false;
-      });
-    });
   }
 
   void _handleAutoplaySurfaceTap() {
     final controller = _videoController;
+    if (widget.mode == NgaVideoPlayMode.autoplayLoop) {
+      if (controller == null || !controller.value.isInitialized) {
+        unawaited(_initializeAndPlay(muted: true, showControls: false));
+        return;
+      }
+      if (!controller.value.isPlaying) {
+        _pausedByViewport = false;
+        if (_isAtEnd(controller.value)) {
+          unawaited(
+            controller.seekTo(Duration.zero).then((_) {
+              if (!_disposed && mounted) {
+                unawaited(controller.play());
+              }
+            }),
+          );
+        } else {
+          unawaited(controller.play());
+        }
+      }
+      return;
+    }
+
     if (controller == null || !controller.value.isInitialized) {
       unawaited(_initializeAndPlay(muted: true, showControls: true));
       return;
     }
-    _controlsHideTimer?.cancel();
     _ensureChewieController(controller);
     setState(() {
       _showChewieControls = true;
@@ -665,6 +711,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       return _buildLinuxFallback(context);
     }
 
+    final radius = context.isAppleStyle ? 16.0 : 12.0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: LayoutBuilder(
@@ -676,7 +723,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           return Align(
             alignment: Alignment.centerLeft,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(radius),
               child: SizedBox(
                 width: boxSize.width,
                 height: boxSize.height,
@@ -730,7 +777,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           final chewie = _ensureChewieController(controller);
           return ColoredBox(
             color: Colors.black,
-            child: Chewie(controller: chewie),
+            child: Chewie(key: ObjectKey(chewie), controller: chewie),
           );
         }
         return _buildChromelessAutoplayView(context, controller);
@@ -742,6 +789,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     VideoPlayerController controller,
   ) {
     final badgeText = widget.mode.isLooping ? 'GIF' : '静音';
+    final isApple = context.isAppleStyle;
     return GestureDetector(
       key: const Key('nga_video_chromeless_surface'),
       behavior: HitTestBehavior.opaque,
@@ -756,6 +804,45 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               child: VideoPlayer(controller),
             ),
           ),
+          ValueListenableBuilder<VideoPlayerValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              final showLoopPlayHint =
+                  widget.mode.isLooping &&
+                  value.isInitialized &&
+                  !value.isPlaying;
+              final showReplayHint =
+                  !widget.mode.isLooping &&
+                  value.isInitialized &&
+                  !value.isPlaying &&
+                  _isAtEnd(value);
+              if (!showLoopPlayHint && !showReplayHint) {
+                return const SizedBox.shrink();
+              }
+              final icon = showLoopPlayHint
+                  ? (isApple
+                        ? CupertinoIcons.play_fill
+                        : Icons.play_arrow_rounded)
+                  : (isApple
+                        ? CupertinoIcons.arrow_counterclockwise
+                        : Icons.replay_rounded);
+              return Center(
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: const Color(0xA6000000),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.65),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 24),
+                ),
+              );
+            },
+          ),
           Positioned(
             left: 8,
             bottom: 8,
@@ -763,7 +850,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               child: _VideoBadge(
                 icon: widget.mode.isLooping
                     ? null
-                    : (context.isAppleStyle
+                    : (isApple
                           ? CupertinoIcons.volume_off
                           : Icons.volume_off_rounded),
                 label: badgeText,
@@ -803,22 +890,30 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               if (showPlayButton)
                 Center(
                   child: Container(
-                    width: 56,
-                    height: 56,
+                    width: isApple ? 54 : 56,
+                    height: isApple ? 54 : 56,
                     decoration: BoxDecoration(
-                      color: const Color(0xB3000000),
+                      color: isApple
+                          ? const Color(0x88242428)
+                          : Theme.of(context).colorScheme.primaryContainer
+                                .withValues(alpha: 0.92),
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        width: 1.5,
+                        color: isApple
+                            ? Colors.white.withValues(alpha: 0.72)
+                            : Theme.of(context).colorScheme.onPrimaryContainer
+                                  .withValues(alpha: 0.18),
+                        width: isApple ? 1.2 : 1.5,
                       ),
                     ),
                     child: Icon(
                       isApple
                           ? CupertinoIcons.play_fill
                           : Icons.play_arrow_rounded,
-                      color: Colors.white,
-                      size: 32,
+                      color: isApple
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onPrimaryContainer,
+                      size: isApple ? 26 : 32,
                     ),
                   ),
                 ),
