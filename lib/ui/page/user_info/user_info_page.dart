@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,11 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/providers/user/user_info_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/info_widget.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -38,40 +41,70 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
   @override
   Widget build(BuildContext context) {
     final query = _query;
+    final loadFinished = useState(false);
     usePostFrameEffect(() {
-      ref.read(userInfoProvider(query).notifier).load().catchError((err) {
-        if (mounted) AppToast.error(err);
-        return UserInfoState.initial();
-      });
+      loadFinished.value = false;
+      ref
+          .read(userInfoProvider(query).notifier)
+          .load()
+          .catchError((err) {
+            if (mounted) AppToast.error(err);
+            return UserInfoState.initial();
+          })
+          .whenComplete(() {
+            if (mounted) loadFinished.value = true;
+          });
     }, [widget.uid, widget.username]);
 
     final userInfo = ref.watch(userInfoProvider(query));
     final currentUid = ref.watch(currentLoginUidProvider).asData?.value;
+    final isApple = context.isAppleStyle;
     final targetUid = userInfo.uid;
     final canSendMessage =
         !userInfo.isLoading &&
         targetUid != null &&
         targetUid > 0 &&
         currentUid != targetUid;
-    final entryGroup = _EntryGroup(
-      title: '发布',
-      children: [
-        _EntryTile(
-          icon: AppIcons.article(context),
-          colorIndex: 0,
-          title: '发布的主题',
-          subtitle: '查看该用户发布的主题',
-          onTap: () => _navigateToList(userInfo, Routes.USER_TOPICS),
-        ),
-        _EntryTile(
-          icon: AppIcons.reply(context),
-          colorIndex: 1,
-          title: '发布的回复',
-          subtitle: '查看该用户发布的回复',
-          onTap: () => _navigateToList(userInfo, Routes.USER_REPLIES),
-        ),
-      ],
-    );
+    final showMaterialLoading =
+        !isApple &&
+        (userInfo.isLoading || (!loadFinished.value && (targetUid ?? 0) <= 0));
+    final entryGroup = isApple
+        ? _EntryGroup(
+            title: '发布',
+            children: [
+              _EntryTile(
+                icon: AppIcons.article(context),
+                colorIndex: 0,
+                title: '发布的主题',
+                subtitle: '查看该用户发布的主题',
+                onTap: () => _navigateToList(userInfo, Routes.USER_TOPICS),
+              ),
+              _EntryTile(
+                icon: AppIcons.reply(context),
+                colorIndex: 1,
+                title: '发布的回复',
+                subtitle: '查看该用户发布的回复',
+                onTap: () => _navigateToList(userInfo, Routes.USER_REPLIES),
+              ),
+            ],
+          )
+        : M3SettingsGroup(
+            title: '发布',
+            children: [
+              M3SettingsTile(
+                icon: AppIcons.article(context),
+                title: '发布的主题',
+                subtitle: '查看该用户发布的主题',
+                onTap: () => _navigateToList(userInfo, Routes.USER_TOPICS),
+              ),
+              M3SettingsTile(
+                icon: AppIcons.reply(context),
+                title: '发布的回复',
+                subtitle: '查看该用户发布的回复',
+                onTap: () => _navigateToList(userInfo, Routes.USER_REPLIES),
+              ),
+            ],
+          );
 
     return AppScaffold(
       title: Text(userInfo.username ?? ""),
@@ -88,67 +121,73 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
           ),
       ],
       // 应用栏保持全宽，其余内容在大屏下分左右两栏，中小屏居中收窄。
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= kExpandedBreakpoint;
-          final padding = readableListPadding(
-            constraints.maxWidth,
-            maxWidth: isWide ? 1120 : kReadableMaxWidth,
-          );
-          return CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: padding,
-                sliver: isWide
-                    ? SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: Dimen.spacingS,
-                            vertical: Dimen.spacingS,
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                width: 360,
-                                child: Column(
+      body: showMaterialLoading
+          ? const Center(child: AppActivityIndicator())
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= kExpandedBreakpoint;
+                final mediaPadding = MediaQuery.paddingOf(context);
+                final padding = readableListPadding(
+                  constraints.maxWidth,
+                  base: isApple ? EdgeInsets.zero : mediaPadding,
+                  maxWidth: isWide ? 1120 : kReadableMaxWidth,
+                );
+                return CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: padding,
+                      sliver: isWide
+                          ? SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: Dimen.spacingS,
+                                  vertical: Dimen.spacingS,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _HeaderCard(userInfo: userInfo),
-                                    entryGroup,
-                                    const SizedBox(height: Dimen.spacingXXL),
+                                    SizedBox(
+                                      width: 360,
+                                      child: Column(
+                                        children: [
+                                          _HeaderCard(userInfo: userInfo),
+                                          entryGroup,
+                                          const SizedBox(
+                                            height: Dimen.spacingXXL,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: Dimen.spacingS),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: _getBodyWidgets(userInfo),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: Dimen.spacingS),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: _getBodyWidgets(userInfo),
+                            )
+                          : SliverMainAxisGroup(
+                              slivers: [
+                                SliverToBoxAdapter(
+                                  child: _HeaderCard(userInfo: userInfo),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    : SliverMainAxisGroup(
-                        slivers: [
-                          SliverToBoxAdapter(
-                            child: _HeaderCard(userInfo: userInfo),
-                          ),
-                          SliverToBoxAdapter(child: entryGroup),
-                          SliverList(
-                            delegate: SliverChildListDelegate(
-                              _getBodyWidgets(userInfo),
+                                SliverToBoxAdapter(child: entryGroup),
+                                SliverList(
+                                  delegate: SliverChildListDelegate(
+                                    _getBodyWidgets(userInfo),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                        ],
-                      ),
-              ),
-            ],
-          );
-        },
-      ),
+                    ),
+                  ],
+                );
+              },
+            ),
     );
   }
 
@@ -289,18 +328,24 @@ class _HeaderCard extends StatelessWidget {
                       children: [
                         if (!code_utils.isStringEmpty(userInfo.username))
                           _buildCopyable(
+                            context,
                             tooltip: '点击复制用户名',
                             text: userInfo.username!,
                             label: '用户名',
                             child: Text(
                               userInfo.username!,
-                              style: textTheme.titleMedium?.copyWith(
-                                color: colorScheme.onSurface,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: isApple
+                                  ? textTheme.titleMedium?.copyWith(
+                                      color: colorScheme.onSurface,
+                                      fontWeight: FontWeight.w600,
+                                    )
+                                  : textTheme.titleMediumEmphasizedOrBold
+                                        ?.copyWith(
+                                          color: colorScheme.onSurface,
+                                        ),
                             ),
                           ),
-                        const SizedBox(height: Dimen.spacingXS),
+                        if (isApple) const SizedBox(height: Dimen.spacingXS),
                         Wrap(
                           spacing: Dimen.spacingS,
                           runSpacing: Dimen.spacingXS,
@@ -348,24 +393,40 @@ class _HeaderCard extends StatelessWidget {
     );
   }
 
-  Widget _buildCopyable({
+  Widget _buildCopyable(
+    BuildContext context, {
     required String tooltip,
     required String text,
     required String label,
     required Widget child,
   }) {
+    final isApple = context.isAppleStyle;
+    final content = isApple
+        ? child
+        : ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                child: child,
+              ),
+            ),
+          );
     return Tooltip(
       message: tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(isApple ? 4 : Dimen.radiusS),
         onTap: () => _copyText(text, label),
-        child: child,
+        child: content,
       ),
     );
   }
 
   Widget _buildUidWidget(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isApple = context.isAppleStyle;
     final uidStyle = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: colorScheme.onSurfaceVariant);
     final uid = userInfo.uid;
@@ -373,11 +434,12 @@ class _HeaderCard extends StatelessWidget {
       return Text('UID: -', style: uidStyle);
     }
     return _buildCopyable(
+      context,
       tooltip: '点击复制 UID',
       text: '$uid',
       label: 'UID',
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
+        padding: EdgeInsets.symmetric(vertical: isApple ? 2 : 0),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -468,16 +530,22 @@ class _StatItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           value,
-          style: textTheme.titleMedium?.copyWith(
-            color: colorScheme.primary,
-            fontWeight: FontWeight.w600,
-          ),
+          style: isApple
+              ? textTheme.titleMedium?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                )
+              : textTheme.titleMediumEmphasizedOrBold?.copyWith(
+                  color: colorScheme.primary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
         ),
         const SizedBox(height: 2),
         Text(
@@ -681,7 +749,9 @@ class _SectionCard extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(isApple ? 16 : 12, 8, isApple ? 16 : 12, 8),
       child: Material(
-        color: colorScheme.surfaceContainerLow,
+        color: isApple
+            ? colorScheme.surfaceContainerLow
+            : colorScheme.surfaceContainer,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
             isApple ? Dimen.radiusM : Dimen.radiusL,
@@ -704,9 +774,8 @@ class _SectionCard extends StatelessWidget {
                           color: colorScheme.onSurfaceVariant,
                           fontWeight: FontWeight.w600,
                         )
-                      : textTheme.titleSmall?.copyWith(
+                      : textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
                           color: colorScheme.primary,
-                          fontWeight: FontWeight.w600,
                         ),
                 ),
                 if (subtitle != null) ...[

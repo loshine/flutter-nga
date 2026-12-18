@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 /// 校验发送内容，规则与网页版 js_message.js 一致；通过时返回 null。
 String? validateMessage({
@@ -148,18 +149,38 @@ class SendMessagePage extends HookConsumerWidget {
           leading: leading,
           title: Text(isNew ? '新建短消息' : '回复消息'),
           actions: [
-            if (asDialog && !isApple)
+            if (!isApple && asDialog)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: FilledButton.icon(
                   onPressed: sending.value ? null : send,
                   icon: sending.value
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                      ? AppActivityIndicator(
+                          radius: 8,
+                          strokeWidth: 2,
+                          color: colorScheme.onPrimary,
                         )
                       : const Icon(Icons.send, size: 16),
                   label: const Text('发送'),
+                ),
+              )
+            else if (!isApple)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: IconButton.filled(
+                  tooltip: '发送',
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size.square(42),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  onPressed: sending.value ? null : send,
+                  icon: sending.value
+                      ? AppActivityIndicator(
+                          radius: 9,
+                          strokeWidth: 2,
+                          color: colorScheme.onPrimary,
+                        )
+                      : const Icon(Icons.send, size: 20),
                 ),
               ),
           ],
@@ -169,7 +190,7 @@ class SendMessagePage extends HookConsumerWidget {
               16,
               isApple ? 12 : 8,
               16,
-              (isApple || asDialog) ? 24 : 88,
+              isApple ? 24 : 24 + MediaQuery.paddingOf(context).bottom,
             ),
             builder: (context, padding) => ListView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -306,6 +327,7 @@ class SendMessagePage extends HookConsumerWidget {
                       color: colorScheme.outlineVariant,
                     ),
                 ],
+                if (!isNew && !isApple) const SizedBox(height: Dimen.spacingL),
                 TextField(
                   key: const ValueKey('send_message_content'),
                   minLines: 8,
@@ -328,7 +350,6 @@ class SendMessagePage extends HookConsumerWidget {
                           ),
                         )
                       : const InputDecoration(
-                          border: InputBorder.none,
                           labelText: '消息内容',
                           alignLabelWithHint: true,
                         ),
@@ -337,16 +358,16 @@ class SendMessagePage extends HookConsumerWidget {
               ],
             ),
           ),
-          primaryAction: asDialog && !isApple
-              ? null
-              : AppPrimaryAction(
+          primaryAction: isApple
+              ? AppPrimaryAction(
                   tooltip: '发送',
                   loading: sending.value,
                   onPressed: send,
                   icon: const Icon(Icons.send),
                   appleIcon: Icon(AppIcons.send(context)),
                   appleLabel: '发送',
-                ),
+                )
+              : null,
         ),
       ),
     );

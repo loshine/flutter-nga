@@ -2,11 +2,13 @@ import 'package:flutter/services.dart' show FlutterVersion;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/settings/open_source_license_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -27,6 +29,7 @@ class AboutPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
     final appInfoAsync = ref.watch(appInfoProvider);
     final mediaPadding = MediaQuery.paddingOf(context);
 
@@ -35,7 +38,12 @@ class AboutPage extends HookConsumerWidget {
       title: const Text('关于'),
       body: appInfoAsync.when(
         loading: () => const Center(child: AppActivityIndicator()),
-        error: (error, stack) => Center(child: Text('加载失败: $error')),
+        error: (error, stack) => isApple
+            ? Center(child: Text('加载失败: $error'))
+            : ListStatusView.error(
+                error,
+                onRetry: () => ref.invalidate(appInfoProvider),
+              ),
         data: (appInfo) {
           final brandHeader = Column(
             children: [
@@ -51,9 +59,11 @@ class AboutPage extends HookConsumerWidget {
               const SizedBox(height: 16),
               Text(
                 appInfo.appName,
-                style: textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: isApple
+                    ? textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      )
+                    : textTheme.headlineSmallEmphasizedOrDefault,
               ),
               const SizedBox(height: 4),
               Text(
@@ -201,7 +211,9 @@ class AboutPage extends HookConsumerWidget {
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
                             child: Material(
-                              color: colorScheme.surfaceContainerLow,
+                              color: isApple
+                                  ? colorScheme.surfaceContainerLow
+                                  : colorScheme.surfaceContainerHigh,
                               borderRadius: BorderRadius.circular(
                                 Dimen.radiusL,
                               ),

@@ -279,4 +279,31 @@ void main() {
       isEmpty,
     );
   });
+
+  testWidgets('Material 移动端使用顶栏 IconButton.filled 发送且回复模式标题与正文保持间距', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: SendMessagePage(mid: 88))),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FloatingActionButton), findsNothing);
+    final sendFinder = find.byTooltip('发送');
+    expect(sendFinder, findsOneWidget);
+    final sendButton = tester.widget<IconButton>(
+      find.ancestor(of: sendFinder, matching: find.byType(IconButton)).first,
+    );
+    expect(sendButton.style?.fixedSize?.resolve({}), const Size.square(42));
+    expect(sendButton.style?.tapTargetSize, MaterialTapTargetSize.padded);
+
+    final subjectFinder = find.byType(TextField).first;
+    final contentFinder = find.byKey(const ValueKey('send_message_content'));
+    final subjectRect = tester.getRect(subjectFinder);
+    final contentRect = tester.getRect(contentFinder);
+    expect(contentRect.top - subjectRect.bottom, greaterThanOrEqualTo(12));
+
+    final contentField = tester.widget<TextField>(contentFinder);
+    expect(contentField.decoration?.border, isNot(InputBorder.none));
+  });
 }

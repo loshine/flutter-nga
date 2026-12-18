@@ -10,6 +10,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 class _PackageLicenseGroup {
   const _PackageLicenseGroup({required this.package, required this.entries});
@@ -45,7 +46,9 @@ class OpenSourceLicensePage extends HookWidget {
     bool asDialog = false,
   }) {
     if (asDialog) {
+      final isApple = context.isAppleStyle;
       final colorScheme = Theme.of(context).colorScheme;
+      final dialogRadius = isApple ? 14.0 : Dimen.radiusXL;
       return showDialog<void>(
         context: context,
         builder: (sheetContext) => Dialog(
@@ -54,15 +57,19 @@ class OpenSourceLicensePage extends HookWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 880, maxHeight: 620),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(dialogRadius),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant,
-                    width: 0.5,
-                  ),
+                  color: isApple
+                      ? colorScheme.surface
+                      : colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(dialogRadius),
+                  border: isApple
+                      ? Border.all(
+                          color: colorScheme.outlineVariant,
+                          width: 0.5,
+                        )
+                      : null,
                 ),
                 child: MediaQuery.removePadding(
                   context: sheetContext,
@@ -182,6 +189,15 @@ class OpenSourceLicensePage extends HookWidget {
         );
       }
 
+      final materialSearchBorder = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(Dimen.radiusFull),
+        borderSide: BorderSide.none,
+      );
+      final appleSearchBorder = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: colorScheme.outlineVariant, width: 0.5),
+      );
+
       final searchField = Padding(
         padding: EdgeInsets.fromLTRB(
           isMac ? 10 : 12,
@@ -195,16 +211,21 @@ class OpenSourceLicensePage extends HookWidget {
           style: TextStyle(fontSize: isMac ? 13 : 14),
           decoration: InputDecoration(
             hintText: '筛选 ${allGroups.length} 个依赖包…',
-            isDense: true,
+            isDense: isApple,
             prefixIcon: Icon(AppIcons.search(context), size: isMac ? 15 : 18),
-            prefixIconConstraints: BoxConstraints(
-              minWidth: isMac ? 32 : 38,
-              minHeight: isMac ? 32 : 38,
-            ),
+            prefixIconConstraints: isApple
+                ? BoxConstraints(
+                    minWidth: isMac ? 32 : 38,
+                    minHeight: isMac ? 32 : 38,
+                  )
+                : null,
             suffixIcon: query.value.isNotEmpty
                 ? IconButton(
                     tooltip: '清除',
-                    icon: Icon(AppIcons.close(context), size: 15),
+                    icon: Icon(
+                      AppIcons.close(context),
+                      size: isApple ? 15 : 18,
+                    ),
                     onPressed: () {
                       searchController.clear();
                       query.value = '';
@@ -212,23 +233,15 @@ class OpenSourceLicensePage extends HookWidget {
                   )
                 : null,
             filled: true,
-            fillColor: colorScheme.surfaceContainerLow,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(isApple ? 8 : 20),
-              borderSide: isApple
-                  ? BorderSide(color: colorScheme.outlineVariant, width: 0.5)
-                  : BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(isApple ? 8 : 20),
-              borderSide: isApple
-                  ? BorderSide(color: colorScheme.outlineVariant, width: 0.5)
-                  : BorderSide.none,
-            ),
+            fillColor: isApple
+                ? colorScheme.surfaceContainerLow
+                : colorScheme.surfaceContainerHigh,
+            contentPadding: isApple
+                ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+                : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            border: isApple ? appleSearchBorder : materialSearchBorder,
+            enabledBorder: isApple ? appleSearchBorder : materialSearchBorder,
+            focusedBorder: isApple ? null : materialSearchBorder,
           ),
         ),
       );
@@ -450,46 +463,47 @@ class _LicensePackageTile extends StatelessWidget {
       );
     }
 
+    final textTheme = Theme.of(context).textTheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Material(
-          color: selected
-              ? colorScheme.secondaryContainer.withValues(alpha: 0.45)
-              : Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            child: DecoratedBox(
-              decoration: selected
-                  ? BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: colorScheme.primary, width: 3),
-                      ),
-                    )
-                  : const BoxDecoration(),
-              child: ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.fromLTRB(
-                  selected ? 13 : 16,
-                  2,
-                  16,
-                  2,
-                ),
-                title: Text(
-                  group.package,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(subtitle),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: Material(
+            color: selected
+                ? colorScheme.secondaryContainer
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              onTap: onTap,
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 2,
+              ),
+              title: Text(
+                group.package,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: selected
+                    ? textTheme.bodyLargeEmphasizedOrSemiBold?.copyWith(
+                        color: colorScheme.onSecondaryContainer,
+                      )
+                    : null,
+              ),
+              subtitle: Text(
+                subtitle,
+                style: selected
+                    ? textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSecondaryContainer,
+                      )
+                    : null,
               ),
             ),
           ),
         ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: colorScheme.surfaceContainerHighest,
-        ),
+        const Divider(height: 1, thickness: 1),
       ],
     );
   }

@@ -20,6 +20,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/attachment_widget.dart';
 import 'package:flutter_nga/ui/widget/emoticon_group_tabs_widget.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -430,6 +431,12 @@ class PublishPage extends HookConsumerWidget {
         return const Center(child: AppActivityIndicator());
       }
       if (prepareError.value != null) {
+        if (!isApple) {
+          return ListStatusView.error(
+            prepareError.value!,
+            onRetry: () => prepareAttempt.value++,
+          );
+        }
         return Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -642,9 +649,10 @@ class PublishPage extends HookConsumerWidget {
                 child: FilledButton.icon(
                   onPressed: canSubmit ? publish : null,
                   icon: submitting.value
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                      ? AppActivityIndicator(
+                          radius: 8,
+                          strokeWidth: 2,
+                          color: colorScheme.onPrimary,
                         )
                       : const Icon(Icons.send, size: 16),
                   label: const Text('发送'),
@@ -1193,7 +1201,12 @@ class _PanelDialog extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(24, 16, 8, 8),
               child: Row(
                 children: [
-                  Expanded(child: Text(title, style: textTheme.titleMedium)),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: textTheme.headlineSmallEmphasizedOrDefault,
+                    ),
+                  ),
                   IconButton(
                     tooltip: '关闭',
                     icon: const Icon(Icons.close),

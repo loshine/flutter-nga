@@ -190,10 +190,14 @@ class _UserHeaderCard extends ConsumerWidget {
                     children: [
                       Text(
                         isLoggedIn ? userInfo!.username! : '点击登录',
-                        style: textTheme.titleMedium?.copyWith(
-                          color: colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: isApple
+                            ? textTheme.titleMedium?.copyWith(
+                                color: colorScheme.onSurface,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : textTheme.titleMediumEmphasizedOrBold?.copyWith(
+                                color: colorScheme.onSurface,
+                              ),
                       ),
                       const SizedBox(height: Dimen.spacingXS),
                       Text(
