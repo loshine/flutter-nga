@@ -335,6 +335,47 @@ class ThemeBuilder {
         typography: expressiveTypography,
         textTheme: expressiveTextTheme,
         primaryTextTheme: expressiveTextTheme,
+        // M3 纯 tonal 滚动变色（常规 surface → 滚动态 surfaceContainer），关闭旧版 elevation tint 叠色
+        appBarTheme: AppBarTheme(
+          centerTitle: true,
+          scrolledUnderElevation: 0,
+          surfaceTintColor: Colors.transparent,
+          backgroundColor: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.scrolledUnder)) {
+              return colorScheme.surfaceContainer;
+            }
+            return colorScheme.surface;
+          }),
+          foregroundColor: colorScheme.onSurface,
+        ),
+        // 收敛为标准 M3 Outlined TextField（4dp 圆角 + outline 描边 + 聚焦 2dp primary 描边）
+        inputDecorationTheme: InputDecorationTheme(
+          filled: false,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(4),
+            borderSide: BorderSide(color: colorScheme.outline),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(4),
+            borderSide: BorderSide(color: colorScheme.outline),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(4),
+            borderSide: BorderSide(color: colorScheme.primary, width: 2),
+          ),
+          errorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(4),
+            borderSide: BorderSide(color: colorScheme.error, width: 1),
+          ),
+          focusedErrorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(4),
+            borderSide: BorderSide(color: colorScheme.error, width: 2),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
+        ),
         filledButtonTheme: const FilledButtonThemeData(
           variant: StyleVariant.material3Expressive,
         ),

@@ -206,6 +206,27 @@ void main() {
         material.loadingIndicatorTheme.containerColor,
         material.colorScheme.primaryContainer,
       );
+
+      // AppBar 采用纯 tonal surface 滚动切换，无 surfaceTint 叠色
+      expect(material.appBarTheme.scrolledUnderElevation, 0);
+      expect(material.appBarTheme.surfaceTintColor, Colors.transparent);
+      final appBarBg = material.appBarTheme.backgroundColor;
+      expect(appBarBg, isA<WidgetStateColor>());
+      final resolvedBg = appBarBg! as WidgetStateColor;
+      expect(resolvedBg.resolve(const {}), material.colorScheme.surface);
+      expect(
+        resolvedBg.resolve(const {WidgetState.scrolledUnder}),
+        material.colorScheme.surfaceContainer,
+      );
+
+      // InputDecorationTheme 收敛为标准 M3 Outlined TextField
+      expect(material.inputDecorationTheme.filled, isFalse);
+      final enabledBorder = material.inputDecorationTheme.enabledBorder;
+      expect(enabledBorder, isA<OutlineInputBorder>());
+      expect(
+        (enabledBorder! as OutlineInputBorder).borderSide.color,
+        material.colorScheme.outline,
+      );
     }
   });
 }
