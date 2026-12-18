@@ -837,4 +837,69 @@ void main() {
       isNot(contains('TextInput.show')),
     );
   });
+
+  testWidgets('输入法逐帧弹出和收起经过手势条时，工具栏位置严格同步无二次动画抖动', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.viewPadding = const FakeViewPadding(top: 32, bottom: 24);
+    tester.view.padding = tester.view.viewPadding;
+    addTearDown(tester.view.reset);
+
+    await _openPublishPage(tester);
+    final bar = find.byType(BottomAppBar);
+
+    for (final inset in const <double>[0, 12, 24, 150, 300, 150, 24, 12, 0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      tester.view.padding = FakeViewPadding(
+        top: 32,
+        bottom: inset >= 24 ? 0 : 24 - inset,
+      );
+      await tester.pump();
+
+      final expectedBottomSpace = inset > 24 ? inset : 24.0;
+      expect(
+        tester.getTopLeft(bar).dy,
+        844 - kToolbarHeight - expectedBottomSpace,
+        reason: 'viewInsets=$inset 时工具栏顶边应严格紧贴安全区/键盘上沿',
+      );
+    }
+  });
+
+  testWidgets('键盘与底部面板互切时不叠加高度，切回键盘前保高不下坠', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.viewPadding = const FakeViewPadding(top: 32, bottom: 24);
+    tester.view.padding = const FakeViewPadding(top: 32);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.reset);
+
+    await _openPublishPage(tester);
+    await tester.tap(_contentField);
+    await tester.pump();
+    final bar = find.byType(BottomAppBar);
+    expect(tester.getBottomLeft(bar).dy, 844 - 300);
+
+    // 键盘打开状态点击格式按钮：不叠加键盘与面板高度（仍保持 300）
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pump();
+    expect(tester.getBottomLeft(bar).dy, 844 - 300);
+
+    // 键盘完全收起后稳稳停在面板高度（240 + 24）
+    tester.view.viewInsets = FakeViewPadding.zero;
+    tester.view.padding = const FakeViewPadding(top: 32, bottom: 24);
+    await tester.pumpAndSettle();
+    const panelTotalHeight = Dimen.bottomPanelHeight + 24;
+    expect(tester.getBottomLeft(bar).dy, 844 - panelTotalHeight);
+
+    // 再次点击格式按钮切回键盘：键盘未弹出前保住面板高度，不下坠到 0
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pump();
+    expect(tester.getBottomLeft(bar).dy, 844 - panelTotalHeight);
+
+    // 键盘升至 300 接管后无缝跟随键盘高度
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    tester.view.padding = const FakeViewPadding(top: 32);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(bar).dy, 844 - 300);
+  });
 }

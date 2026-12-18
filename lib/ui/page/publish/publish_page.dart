@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -76,6 +79,10 @@ class PublishPage extends HookConsumerWidget {
     final contentFocusNode = useFocusNode();
     final isAnonymous = useState(false);
     final openPanel = useState<_BottomPanel?>(null);
+    final lastPanel = useRef<_BottomPanel?>(null);
+    final panelAnim = useAnimationController(duration: Motion.durationShort4);
+    final holdBottomHeight = useState(0.0);
+    final holdTimer = useRef<Timer?>(null);
     final selectedTags = useState(<String>[]);
     final tagList = useRef(<TopicTag>[]);
     final selection = useRef((
@@ -88,6 +95,12 @@ class PublishPage extends HookConsumerWidget {
     final submitting = useState(false);
     final pageRoute = ModalRoute.of(context);
     final hasAttachments = useState(false);
+
+    useEffect(
+      () =>
+          () => holdTimer.value?.cancel(),
+      const [],
+    );
 
     final preparing = useState(needsPrepare);
     final prepareError = useState<Object?>(null);
@@ -154,15 +167,50 @@ class PublishPage extends HookConsumerWidget {
         prepareError.value == null &&
         (textEdited || selectedTags.value.isNotEmpty || hasAttachments.value);
 
-    final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final viewBottomPadding = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final panelTotalHeight = Dimen.bottomPanelHeight + viewBottomPadding;
+    final keyboardVisible = viewInsetsBottom > 0;
     final isWide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
 
-    // 键盘弹出时收起底部面板
+    void cancelHold() {
+      holdTimer.value?.cancel();
+      holdTimer.value = null;
+      if (holdBottomHeight.value != 0) {
+        holdBottomHeight.value = 0;
+      }
+    }
+
+    void startHold(double height) {
+      holdTimer.value?.cancel();
+      holdBottomHeight.value = height;
+      holdTimer.value = Timer(const Duration(milliseconds: 350), () {
+        holdTimer.value = null;
+        if (context.mounted && holdBottomHeight.value != 0) {
+          holdBottomHeight.value = 0;
+        }
+      });
+    }
+
+    // 键盘弹出时收起底部面板；若键盘尚未升过面板高度，暂保底槽高度避免闪跳。
     if (keyboardVisible &&
         !wasKeyboardVisible.value &&
         openPanel.value != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        if (viewInsetsBottom < panelTotalHeight) {
+          startHold(panelTotalHeight);
+        }
         openPanel.value = null;
+        panelAnim.value = 0.0;
+      });
+    }
+    if (holdBottomHeight.value > 0 &&
+        viewInsetsBottom >= holdBottomHeight.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        cancelHold();
       });
     }
     wasKeyboardVisible.value = keyboardVisible;
@@ -239,19 +287,42 @@ class PublishPage extends HookConsumerWidget {
       ),
     };
 
+    void closePanelWithoutKeyboard() {
+      cancelHold();
+      openPanel.value = null;
+      panelAnim.duration = Motion.resolveDuration(
+        context,
+        Motion.durationShort4,
+      );
+      panelAnim.reverse();
+    }
+
     void togglePanel(_BottomPanel panel) {
       if (openPanel.value == panel) {
+        startHold(panelTotalHeight);
         openPanel.value = null;
+        panelAnim.value = 0.0;
         if (subjectFocusNode.hasFocus || contentFocusNode.hasFocus) {
           SystemChannels.textInput.invokeMethod<void>('TextInput.show');
         } else {
           contentFocusNode.requestFocus();
         }
       } else {
+        cancelHold();
+        final wasPanelOpen = openPanel.value != null;
+        lastPanel.value = panel;
+        openPanel.value = panel;
         if (keyboardVisible) {
           SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+          // 键盘退场时面板直接在背后就位，由底槽取 max 高度自然衔接，避免叠加抖动。
+          panelAnim.value = 1.0;
+        } else if (!wasPanelOpen) {
+          panelAnim.duration = Motion.resolveDuration(
+            context,
+            Motion.durationShort4,
+          );
+          panelAnim.forward();
         }
-        openPanel.value = panel;
       }
     }
 
@@ -383,7 +454,6 @@ class PublishPage extends HookConsumerWidget {
       if (discard == true && context.mounted) Navigator.of(context).pop();
     }
 
-    final bottomPadding = MediaQuery.paddingOf(context).bottom;
     final colorScheme = Theme.of(context).colorScheme;
     final isApple = context.isAppleStyle;
     final panelOpen = openPanel.value != null;
@@ -458,152 +528,188 @@ class PublishPage extends HookConsumerWidget {
               ),
             ),
           Expanded(
-            child: ReadableWidth(
-              maxWidth: _contentMaxWidth,
-              child: isApple
-                  ? _buildAppleEditor(
-                      context,
-                      subjectController: subjectController,
-                      subjectFocusNode: subjectFocusNode,
-                      contentController: contentController,
-                      contentFocusNode: contentFocusNode,
-                      contentHint: contentHint,
-                      selectedTags: selectedTags,
-                      onShowTags: onShowTags,
-                    )
-                  : _buildMaterialEditor(
-                      subjectController: subjectController,
-                      subjectFocusNode: subjectFocusNode,
-                      contentController: contentController,
-                      contentFocusNode: contentFocusNode,
-                      contentHint: contentHint,
-                      selectedTags: selectedTags,
-                      onShowTags: onShowTags,
-                    ),
+            child: MediaQuery.removeViewInsets(
+              context: context,
+              removeBottom: !asDialog,
+              child: ReadableWidth(
+                maxWidth: _contentMaxWidth,
+                child: isApple
+                    ? _buildAppleEditor(
+                        context,
+                        subjectController: subjectController,
+                        subjectFocusNode: subjectFocusNode,
+                        contentController: contentController,
+                        contentFocusNode: contentFocusNode,
+                        contentHint: contentHint,
+                        selectedTags: selectedTags,
+                        onShowTags: onShowTags,
+                      )
+                    : _buildMaterialEditor(
+                        subjectController: subjectController,
+                        subjectFocusNode: subjectFocusNode,
+                        contentController: contentController,
+                        contentFocusNode: contentFocusNode,
+                        contentHint: contentHint,
+                        selectedTags: selectedTags,
+                        onShowTags: onShowTags,
+                      ),
+              ),
             ),
           ),
-          AnimatedSize(
-            duration: Motion.resolveDuration(context, Motion.durationMedium2),
-            curve: Motion.emphasized,
-            alignment: Alignment.topCenter,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (isApple)
-                  Container(
-                    width: double.infinity,
-                    height:
-                        (asDialog ? 44.0 : kToolbarHeight) +
-                        (panelOpen ? 0 : bottomPadding),
-                    padding: EdgeInsets.only(
-                      bottom: panelOpen ? 0 : bottomPadding,
-                    ),
-                    decoration: BoxDecoration(
-                      color: toolbarBg,
-                      border: Border(
-                        top: BorderSide(
-                          color: colorScheme.outlineVariant,
-                          width: 0.5,
+          AnimatedBuilder(
+            animation: panelAnim,
+            builder: (context, _) {
+              final hasPanelVisual = panelOpen || panelAnim.value > 0;
+              final hasBottomSlot =
+                  hasPanelVisual || holdBottomHeight.value > 0;
+              final panelProgress = Motion.emphasized.transform(
+                panelAnim.value,
+              );
+              final panelSlotHeight = hasPanelVisual
+                  ? viewBottomPadding + Dimen.bottomPanelHeight * panelProgress
+                  : 0.0;
+              final slotHeight = asDialog
+                  ? 0.0
+                  : math.max(
+                      viewInsetsBottom,
+                      math.max(panelSlotHeight, holdBottomHeight.value),
+                    );
+              final activePanel = openPanel.value ?? lastPanel.value;
+
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isApple)
+                    Container(
+                      width: double.infinity,
+                      height:
+                          (asDialog ? 44.0 : kToolbarHeight) +
+                          (hasBottomSlot ? 0 : bottomPadding),
+                      padding: EdgeInsets.only(
+                        bottom: hasBottomSlot ? 0 : bottomPadding,
+                      ),
+                      decoration: BoxDecoration(
+                        color: toolbarBg,
+                        border: Border(
+                          top: BorderSide(
+                            color: colorScheme.outlineVariant,
+                            width: 0.5,
+                          ),
                         ),
                       ),
-                    ),
-                    child: ReadableWidth(
-                      maxWidth: _contentMaxWidth,
-                      alignment: Alignment.center,
-                      child: _buildAppleToolbar(
-                        context,
-                        asDialog: asDialog,
-                        isMacOS: isMacOS,
-                        showAnonymous: !isModify,
-                        isAnonymous: isAnonymous.value,
-                        openPanel: openPanel.value,
-                        onToggleAnonymous: toggleAnonymous,
-                        onOpenPanel: openPanelAction,
-                      ),
-                    ),
-                  )
-                else
-                  // 面板展开时由面板处理底部安全区。
-                  MediaQuery.removePadding(
-                    context: context,
-                    removeTop: true,
-                    removeBottom: panelOpen,
-                    child: BottomAppBar(
-                      padding: asDialog ? EdgeInsets.zero : null,
                       child: ReadableWidth(
                         maxWidth: _contentMaxWidth,
                         alignment: Alignment.center,
-                        child: Row(
-                          mainAxisAlignment: asDialog
-                              ? MainAxisAlignment.spaceEvenly
-                              : MainAxisAlignment.start,
-                          children: [
-                            if (!isModify)
+                        child: _buildAppleToolbar(
+                          context,
+                          asDialog: asDialog,
+                          isMacOS: isMacOS,
+                          showAnonymous: !isModify,
+                          isAnonymous: isAnonymous.value,
+                          openPanel: openPanel.value,
+                          onToggleAnonymous: toggleAnonymous,
+                          onOpenPanel: openPanelAction,
+                        ),
+                      ),
+                    )
+                  else
+                    // 面板展开或切换保高期间由底槽承担底部安全区；纯键盘进出时工具栏直接跟随安全区无二次动画。
+                    MediaQuery.removePadding(
+                      context: context,
+                      removeTop: true,
+                      removeBottom: hasBottomSlot,
+                      child: BottomAppBar(
+                        padding: asDialog ? EdgeInsets.zero : null,
+                        child: ReadableWidth(
+                          maxWidth: _contentMaxWidth,
+                          alignment: Alignment.center,
+                          child: Row(
+                            mainAxisAlignment: asDialog
+                                ? MainAxisAlignment.spaceEvenly
+                                : MainAxisAlignment.start,
+                            children: [
+                              if (!isModify)
+                                IconButton(
+                                  tooltip: isAnonymous.value ? '关闭匿名' : '开启匿名',
+                                  isSelected: isAnonymous.value,
+                                  icon: const Icon(Icons.visibility_outlined),
+                                  selectedIcon: const Icon(
+                                    Icons.visibility_off,
+                                  ),
+                                  onPressed: toggleAnonymous,
+                                ),
                               IconButton(
-                                tooltip: isAnonymous.value ? '关闭匿名' : '开启匿名',
-                                isSelected: isAnonymous.value,
-                                icon: const Icon(Icons.visibility_outlined),
-                                selectedIcon: const Icon(Icons.visibility_off),
-                                onPressed: toggleAnonymous,
+                                tooltip: '表情',
+                                isSelected:
+                                    openPanel.value == _BottomPanel.emoticon,
+                                icon: const Icon(Icons.emoji_emotions_outlined),
+                                onPressed: () => openPanelAction(
+                                  _BottomPanel.emoticon,
+                                  '表情',
+                                ),
                               ),
-                            IconButton(
-                              tooltip: '表情',
-                              isSelected:
-                                  openPanel.value == _BottomPanel.emoticon,
-                              icon: const Icon(Icons.emoji_emotions_outlined),
-                              onPressed: () =>
-                                  openPanelAction(_BottomPanel.emoticon, '表情'),
-                            ),
-                            IconButton(
-                              tooltip: '格式',
-                              isSelected: openPanel.value == _BottomPanel.font,
-                              icon: const Icon(Icons.text_fields),
-                              onPressed: () =>
-                                  openPanelAction(_BottomPanel.font, '格式'),
-                            ),
-                            IconButton(
-                              tooltip: '附件',
-                              isSelected:
-                                  openPanel.value == _BottomPanel.attachment,
-                              icon: const Icon(Icons.attach_file),
-                              onPressed: () => openPanelAction(
-                                _BottomPanel.attachment,
-                                '附件',
+                              IconButton(
+                                tooltip: '格式',
+                                isSelected:
+                                    openPanel.value == _BottomPanel.font,
+                                icon: const Icon(Icons.text_fields),
+                                onPressed: () =>
+                                    openPanelAction(_BottomPanel.font, '格式'),
                               ),
-                            ),
-                            if (!asDialog) ...[
-                              const Spacer(),
-                              IconButton.filledTonal(
-                                tooltip: '发送',
-                                onPressed: canSubmit ? publish : null,
-                                icon: submitting.value
-                                    ? const SizedBox.square(
-                                        dimension: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.send),
+                              IconButton(
+                                tooltip: '附件',
+                                isSelected:
+                                    openPanel.value == _BottomPanel.attachment,
+                                icon: const Icon(Icons.attach_file),
+                                onPressed: () => openPanelAction(
+                                  _BottomPanel.attachment,
+                                  '附件',
+                                ),
                               ),
+                              if (!asDialog) ...[
+                                const Spacer(),
+                                IconButton.filledTonal(
+                                  tooltip: '发送',
+                                  onPressed: canSubmit ? publish : null,
+                                  icon: submitting.value
+                                      ? const SizedBox.square(
+                                          dimension: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.send),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                Container(
-                  width: double.infinity,
-                  color: toolbarBg,
-                  height: panelOpen
-                      ? Dimen.bottomPanelHeight + bottomPadding
-                      : 0,
-                  padding: EdgeInsets.only(
-                    bottom: panelOpen ? bottomPadding : 0,
-                  ),
-                  child: panelOpen ? panelChild(openPanel.value!) : null,
-                ),
-              ],
-            ),
+                  if (slotHeight > 0)
+                    Container(
+                      width: double.infinity,
+                      height: slotHeight,
+                      color: hasBottomSlot ? toolbarBg : Colors.transparent,
+                      child: hasPanelVisual && activePanel != null
+                          ? ClipRect(
+                              child: OverflowBox(
+                                alignment: Alignment.topCenter,
+                                minHeight: panelTotalHeight,
+                                maxHeight: panelTotalHeight,
+                                child: Padding(
+                                  padding: EdgeInsets.only(
+                                    bottom: viewBottomPadding,
+                                  ),
+                                  child: panelChild(activePanel),
+                                ),
+                              ),
+                            )
+                          : null,
+                    ),
+                ],
+              );
+            },
           ),
         ],
       );
@@ -615,7 +721,7 @@ class PublishPage extends HookConsumerWidget {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop || submitting.value) return;
         if (panelOpen) {
-          openPanel.value = null;
+          closePanelWithoutKeyboard();
         } else {
           confirmDiscard();
         }
@@ -630,6 +736,7 @@ class PublishPage extends HookConsumerWidget {
         },
         child: AppScaffold(
           embedded: asDialog,
+          resizeToAvoidBottomInset: asDialog ? null : false,
           leading: asDialog
               ? IconButton(
                   tooltip: '关闭',
