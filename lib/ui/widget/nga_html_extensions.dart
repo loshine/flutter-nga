@@ -564,8 +564,8 @@ class _NgaManualImageState extends State<_NgaManualImage> {
             borderRadius: BorderRadius.circular(8),
             side: BorderSide(color: colorScheme.outlineVariant),
           ),
-          clipBehavior: Clip.antiAlias,
           child: InkWell(
+            borderRadius: BorderRadius.circular(8),
             onTap: () => setState(() => _expanded = true),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
