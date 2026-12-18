@@ -296,13 +296,24 @@ void main() {
         findsNothing,
       );
 
-      // 「版块」Tab 带二级栏，AppBar scrolledUnderElevation 为 0 避免夹心色差
-      expect(
-        tester.widget<AppBar>(find.byType(AppBar)).scrolledUnderElevation,
-        0,
+      // 「版块」Tab 带二级栏，AppBar 禁止进入 scrolledUnder 态避免夹心色差
+      final forumAppBar = tester.widget<AppBar>(find.byType(AppBar));
+      final verticalScroll = ScrollUpdateNotification(
+        metrics: FixedScrollMetrics(
+          minScrollExtent: 0,
+          maxScrollExtent: 500,
+          pixels: 120,
+          viewportDimension: 400,
+          axisDirection: AxisDirection.down,
+          devicePixelRatio: 1,
+        ),
+        context: tester.element(find.byType(AppBar)),
+        depth: 0,
       );
+      expect(forumAppBar.scrolledUnderElevation, 0);
+      expect(forumAppBar.notificationPredicate(verticalScroll), isFalse);
 
-      // 点击「我的」切换到第四个目标，选中胶囊随之切换，且「我的」Tab 恢复默认 scrolledUnderElevation
+      // 点击「我的」切换到第四个目标，选中胶囊随之切换，且「我的」Tab 恢复默认 scrolledUnder 行为
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationDrawer),
@@ -316,10 +327,9 @@ void main() {
             .selectedIndex,
         3,
       );
-      expect(
-        tester.widget<AppBar>(find.byType(AppBar)).scrolledUnderElevation,
-        isNull,
-      );
+      final mineAppBar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(mineAppBar.scrolledUnderElevation, isNull);
+      expect(mineAppBar.notificationPredicate(verticalScroll), isTrue);
     },
   );
 

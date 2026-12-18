@@ -396,8 +396,9 @@ class _HomePageContent extends HookConsumerWidget {
       title: _buildAnimatedTitle(context, index, onTitleTap),
       actions: _getActionsByPage(context, ref, index),
       automaticallyImplyLeading: false,
-      // 版块 / 收藏 / 消息顶部自带 surface 色阶二级栏，滚动时保持 AppBar 同色阶避免夹心色差
+      // 版块 / 收藏 / 消息顶部自带 surface 色阶二级栏，禁止 AppBar 进入 scrolledUnder 变色避免夹心色差
       scrolledUnderElevation: index == 3 ? null : 0,
+      notificationPredicate: index == 3 ? null : _neverScrolledUnder,
       body: _buildAnimatedBody(context, index, pageList),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
@@ -488,8 +489,9 @@ class _HomePageContent extends HookConsumerWidget {
               title: _buildAnimatedTitle(context, index, onTitleTap),
               actions: _getActionsByPage(context, ref, index),
               automaticallyImplyLeading: false,
-              // 版块 / 收藏 / 消息顶部自带 surface 色阶二级栏，滚动时保持 AppBar 同色阶避免夹心色差
+              // 版块 / 收藏 / 消息顶部自带 surface 色阶二级栏，禁止 AppBar 进入 scrolledUnder 变色避免夹心色差
               scrolledUnderElevation: index == 3 ? null : 0,
+              notificationPredicate: index == 3 ? null : _neverScrolledUnder,
               body: _buildAnimatedBody(context, index, pageList),
               primaryAction: _buildPrimaryAction(context, ref, index),
             ),
@@ -590,6 +592,8 @@ class _HomePageContent extends HookConsumerWidget {
     );
   }
 }
+
+bool _neverScrolledUnder(ScrollNotification _) => false;
 
 /// iOS 26 Liquid Glass 悬浮胶囊底部 TabBar。
 class _AppleFloatingTabBar extends StatelessWidget {

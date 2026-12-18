@@ -55,10 +55,21 @@ void main() {
       tester.getSize(find.byType(Scaffold)).width - rect.right,
       greaterThanOrEqualTo(Dimen.spacingL),
     );
-    expect(
-      tester.widget<AppBar>(find.byType(AppBar)).scrolledUnderElevation,
-      0,
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(appBar.scrolledUnderElevation, 0);
+    final verticalScroll = ScrollUpdateNotification(
+      metrics: FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 500,
+        pixels: 120,
+        viewportDimension: 400,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1,
+      ),
+      context: tester.element(find.byType(AppBar)),
+      depth: 0,
     );
+    expect(appBar.notificationPredicate(verticalScroll), isFalse);
 
     // 只有一个搜索图标按钮，无冗余重复图标
     expect(find.byIcon(Icons.search), findsOneWidget);
