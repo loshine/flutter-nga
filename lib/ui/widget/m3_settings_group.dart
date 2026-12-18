@@ -46,10 +46,11 @@ class M3SettingsGroup extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                       letterSpacing: 0.2,
                     )
-                  : textTheme.titleSmall?.copyWith(
-                      color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  : (textTheme.titleSmallEmphasized ??
+                            textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ))
+                        ?.copyWith(color: colorScheme.primary),
             ),
           )
         else
@@ -183,15 +184,24 @@ class M3SettingsTile extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: textTheme.bodyLarge?.copyWith(
-                        fontSize: isApple ? 15 : null,
-                        color: selected
-                            ? (isApple
-                                  ? colorScheme.primary
-                                  : colorScheme.onSecondaryContainer)
-                            : colorScheme.onSurface,
-                        fontWeight: selected ? FontWeight.w600 : null,
-                      ),
+                      style:
+                          (selected && !isApple
+                                  ? (textTheme.bodyLargeEmphasized ??
+                                        textTheme.bodyLarge?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ))
+                                  : textTheme.bodyLarge)
+                              ?.copyWith(
+                                fontSize: isApple ? 15 : null,
+                                color: selected
+                                    ? (isApple
+                                          ? colorScheme.primary
+                                          : colorScheme.onSecondaryContainer)
+                                    : colorScheme.onSurface,
+                                fontWeight: selected && isApple
+                                    ? FontWeight.w600
+                                    : null,
+                              ),
                     ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 2),

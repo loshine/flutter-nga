@@ -536,11 +536,15 @@ class _HomePageContent extends HookConsumerWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'FNGA',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: colorScheme.primary,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 0.5,
-                  ),
+                  style:
+                      (theme.textTheme.titleMediumEmphasized ??
+                              theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ))
+                          ?.copyWith(
+                            color: colorScheme.primary,
+                            letterSpacing: 0.5,
+                          ),
                 ),
               ),
             ),

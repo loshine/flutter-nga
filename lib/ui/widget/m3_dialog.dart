@@ -153,11 +153,15 @@ class M3SelectionSheet extends StatelessWidget {
             child: Text(
               title,
               textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style: (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                  ?.copyWith(
-                    color: colorScheme.onSurface,
-                    fontWeight: isApple ? FontWeight.w600 : null,
-                  ),
+              style:
+                  (isApple
+                          ? textTheme.titleMedium
+                          : (textTheme.headlineSmallEmphasized ??
+                                textTheme.headlineSmall))
+                      ?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontWeight: isApple ? FontWeight.w600 : null,
+                      ),
             ),
           ),
           const SizedBox(height: 12),
@@ -228,17 +232,24 @@ class M3SelectionOptionTile extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: textTheme.bodyLarge?.copyWith(
-                          fontSize: isApple ? 15 : null,
-                          fontWeight: isApple && selected
-                              ? FontWeight.w600
-                              : null,
-                          color: selected
-                              ? (isApple
-                                    ? colorScheme.primary
-                                    : colorScheme.onSecondaryContainer)
-                              : colorScheme.onSurface,
-                        ),
+                        style:
+                            (selected && !isApple
+                                    ? (textTheme.bodyLargeEmphasized ??
+                                          textTheme.bodyLarge?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ))
+                                    : textTheme.bodyLarge)
+                                ?.copyWith(
+                                  fontSize: isApple ? 15 : null,
+                                  fontWeight: isApple && selected
+                                      ? FontWeight.w600
+                                      : null,
+                                  color: selected
+                                      ? (isApple
+                                            ? colorScheme.primary
+                                            : colorScheme.onSecondaryContainer)
+                                      : colorScheme.onSurface,
+                                ),
                       ),
                       if (subtitle != null) ...[
                         const SizedBox(height: 2),
@@ -307,11 +318,15 @@ class M3Dialog extends StatelessWidget {
             Text(
               title,
               textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style: (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                  ?.copyWith(
-                    color: colorScheme.onSurface,
-                    fontWeight: isApple ? FontWeight.w600 : null,
-                  ),
+              style:
+                  (isApple
+                          ? textTheme.titleMedium
+                          : (textTheme.headlineSmallEmphasized ??
+                                textTheme.headlineSmall))
+                      ?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontWeight: isApple ? FontWeight.w600 : null,
+                      ),
             ),
             const SizedBox(height: 16),
             scrollable
