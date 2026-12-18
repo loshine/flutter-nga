@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/palette.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
@@ -183,29 +184,73 @@ void main() {
         StyleVariant.material3Expressive,
       );
 
-      // 导航区域在所有断点下保持一致的 surfaceContainer 角色与 56dp 指示高度
+      // 导航区域在所有断点下保持一致的 surfaceContainer 角色与 M3E 高度/字阶
       expect(
         material.navigationBarTheme.backgroundColor,
         material.colorScheme.surfaceContainer,
       );
+      expect(material.navigationBarTheme.height, 64);
+      final selectedBarLabel = material.navigationBarTheme.labelTextStyle
+          ?.resolve(const {WidgetState.selected});
+      final unselectedBarLabel = material.navigationBarTheme.labelTextStyle
+          ?.resolve(const {});
+      expect(selectedBarLabel?.color, material.colorScheme.secondary);
+      expect(
+        selectedBarLabel?.fontWeight,
+        material.textTheme.labelMediumEmphasized?.fontWeight,
+      );
+      expect(unselectedBarLabel?.color, material.colorScheme.onSurfaceVariant);
+
       expect(
         material.navigationRailTheme.backgroundColor,
         material.colorScheme.surfaceContainer,
       );
+      expect(
+        material.navigationRailTheme.selectedLabelTextStyle?.color,
+        material.colorScheme.secondary,
+      );
+      expect(
+        material.navigationRailTheme.selectedLabelTextStyle?.fontWeight,
+        material.textTheme.labelMediumEmphasized?.fontWeight,
+      );
+      expect(
+        material.navigationRailTheme.unselectedLabelTextStyle?.color,
+        material.colorScheme.onSurfaceVariant,
+      );
+
       expect(
         material.navigationDrawerTheme.backgroundColor,
         material.colorScheme.surfaceContainer,
       );
       expect(material.navigationDrawerTheme.tileHeight, 56);
 
+      // M3E 菜单与底栏主题
       expect(
-        material.loadingIndicatorTheme.color,
-        material.colorScheme.primary,
+        material.popupMenuTheme.color,
+        material.colorScheme.surfaceContainer,
       );
       expect(
-        material.loadingIndicatorTheme.containerColor,
-        material.colorScheme.primaryContainer,
+        material.popupMenuTheme.shape,
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusL),
+        ),
       );
+      expect(
+        material.menuTheme.style?.backgroundColor?.resolve(const {}),
+        material.colorScheme.surfaceContainer,
+      );
+      expect(
+        material.menuTheme.style?.shape?.resolve(const {}),
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusL),
+        ),
+      );
+      expect(material.bottomAppBarTheme.height, 64);
+
+      // 不覆写 loadingIndicatorTheme，保留 material_ui 默认高对比度配对：
+      // default 用 primary，contained 用 onPrimaryContainer on primaryContainer
+      expect(material.loadingIndicatorTheme.color, isNull);
+      expect(material.loadingIndicatorTheme.containerColor, isNull);
 
       // AppBar 采用纯 tonal surface 滚动切换，无 surfaceTint 叠色
       expect(material.appBarTheme.scrolledUnderElevation, 0);

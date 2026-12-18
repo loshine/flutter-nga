@@ -400,16 +400,53 @@ class ThemeBuilder {
           elevation: 2,
           variant: StyleVariant.material3Expressive,
         ),
+        popupMenuTheme: PopupMenuThemeData(
+          color: colorScheme.surfaceContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Dimen.radiusL),
+          ),
+        ),
+        menuTheme: MenuThemeData(
+          style: MenuStyle(
+            backgroundColor: WidgetStatePropertyAll(
+              colorScheme.surfaceContainer,
+            ),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(Dimen.radiusL),
+              ),
+            ),
+          ),
+        ),
+        bottomAppBarTheme: base.bottomAppBarTheme.copyWith(height: 64),
+        navigationBarTheme: base.navigationBarTheme.copyWith(
+          height: 64,
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            final isSelected = states.contains(WidgetState.selected);
+            final baseStyle = isSelected
+                ? (expressiveTextTheme.labelMediumEmphasized ??
+                      expressiveTextTheme.labelMedium)
+                : expressiveTextTheme.labelMedium;
+            return baseStyle?.copyWith(
+              color: isSelected
+                  ? colorScheme.secondary
+                  : colorScheme.onSurfaceVariant,
+            );
+          }),
+        ),
         navigationRailTheme: base.navigationRailTheme.copyWith(
           backgroundColor: colorScheme.surfaceContainer,
+          selectedLabelTextStyle:
+              (expressiveTextTheme.labelMediumEmphasized ??
+                      expressiveTextTheme.labelMedium)
+                  ?.copyWith(color: colorScheme.secondary),
+          unselectedLabelTextStyle: expressiveTextTheme.labelMedium?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
         ),
         navigationDrawerTheme: base.navigationDrawerTheme.copyWith(
           backgroundColor: colorScheme.surfaceContainer,
           tileHeight: 56,
-        ),
-        loadingIndicatorTheme: LoadingIndicatorThemeData(
-          color: colorScheme.primary,
-          containerColor: colorScheme.primaryContainer,
         ),
         cupertinoOverrideTheme: cupertinoTheme,
       );

@@ -51,6 +51,8 @@ void main() {
       expect(appleTheme.iconButtonTheme.variant, isNull);
       expect(appleTheme.floatingActionButtonTheme.variant, isNull);
       expect(appleTheme.textTheme.titleMediumEmphasized, isNull);
+      expect(appleTheme.navigationBarTheme.height, 80);
+      expect(appleTheme.bottomAppBarTheme.height, kToolbarHeight);
     }
 
     // Material 端启用原生 M3 Expressive 按钮变体，且不硬编码圆角覆盖默认按压形变

@@ -20,6 +20,7 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/apple_native_service.dart';
@@ -171,7 +172,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   late final GoRouter _router;
   late final DeepLinkController _deepLinkController;
   final TopRouteObserver _topRouteObserver = TopRouteObserver();
-  (int, int, bool)? _lastRefreshConfig;
+  bool? _lastRefreshIsApple;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -339,23 +340,14 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                         systemNavigationBarColor: Colors.transparent,
                         systemNavigationBarContrastEnforced: false,
                       );
-              final refreshConfig = (
-                colorScheme.primary.toARGB32(),
-                colorScheme.surfaceContainerHighest.toARGB32(),
-                isAppleStyle,
-              );
-              if (_lastRefreshConfig != refreshConfig) {
-                _lastRefreshConfig = refreshConfig;
+              if (_lastRefreshIsApple != isAppleStyle) {
+                _lastRefreshIsApple = isAppleStyle;
                 EasyRefresh.defaultHeaderBuilder = isAppleStyle
                     ? () => const CupertinoHeader()
-                    : () => MaterialHeader(
-                        triggerOffset: 50,
-                        color: colorScheme.primary,
-                        backgroundColor: colorScheme.surfaceContainerHighest,
-                      );
+                    : () => const M3ExpressiveRefreshHeader();
                 EasyRefresh.defaultFooterBuilder = isAppleStyle
                     ? () => const CupertinoFooter()
-                    : () => const ClassicFooter();
+                    : () => const M3ExpressiveLoadFooter();
               }
               final appContent = AppToastOverlay(
                 child: ScrollConfiguration(
