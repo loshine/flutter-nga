@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
@@ -180,11 +181,16 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
               if (canJump)
                 TextButton(
                   onPressed: _jumpToOriginal,
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(48, 36),
-                  ),
+                  style: context.isAppleStyle
+                      ? TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(48, 36),
+                        )
+                      : TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          minimumSize: const Size(48, 48),
+                        ),
                   child: Text(
                     '[原帖]',
                     style: textTheme.labelMedium?.copyWith(
@@ -229,22 +235,27 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
         ),
         InkWell(
           onTap: () => setState(() => _expanded = !_expanded),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  _expanded ? '收起' : '展开全部',
-                  style: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: colorScheme.primary),
-                ),
-                Icon(
-                  _expanded ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
-              ],
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: context.isAppleStyle ? 0 : 48,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    _expanded ? '收起' : '展开全部',
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(color: colorScheme.primary),
+                  ),
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: colorScheme.primary,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

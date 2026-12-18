@@ -99,8 +99,12 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
     final maxVal = _maxVal;
     final unit = _isPage ? '页' : '楼';
+    final sliderDivisions = maxVal > 1
+        ? (!isApple && maxVal > 20 ? null : maxVal - 1)
+        : 1;
 
     final body = SingleChildScrollView(
       child: Padding(
@@ -144,7 +148,7 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
                     decoration: InputDecoration(
                       prefixText: '第 ',
                       suffixText: ' $unit',
-                      isDense: true,
+                      isDense: isApple,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 10,
@@ -183,7 +187,7 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
               value: _currentVal.clamp(1, maxVal).toDouble(),
               min: 1,
               max: maxVal > 1 ? maxVal.toDouble() : 2.0,
-              divisions: maxVal > 1 ? maxVal - 1 : 1,
+              divisions: sliderDivisions,
               label: '第 $_currentVal $unit',
               onChanged: maxVal > 1
                   ? (double newValue) => _setValue(newValue.round())

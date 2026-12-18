@@ -3,12 +3,15 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
@@ -45,6 +48,7 @@ class NgaHtml extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
     final primary = cssColor(colorScheme.primary);
     final unknownColor = theme.textTheme.bodySmall?.color?.withValues(
       alpha: 0.75,
@@ -71,15 +75,19 @@ class NgaHtml extends StatelessWidget {
           case 'hr':
             return {
               'margin': '8px 0',
-              'border-top': '1px solid ${cssColor(theme.dividerColor)}',
+              'border-top':
+                  '1px solid ${cssColor(isApple ? theme.dividerColor : colorScheme.outlineVariant)}',
             };
           case 'pre':
             return {
               'margin': '8px 0',
               'padding': '8px',
               'background-color': cssColor(
-                theme.dividerColor.withValues(alpha: 0.15),
+                isApple
+                    ? theme.dividerColor.withValues(alpha: 0.15)
+                    : colorScheme.surfaceContainerHighest,
               ),
+              if (!isApple) 'border-radius': '${Dimen.radiusM}px',
               'font-family': 'monospace',
               'white-space': 'pre',
             };
@@ -600,10 +608,21 @@ class _NgaManualImageState extends State<_NgaManualImage> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isApple = context.isAppleStyle;
     if (!_expanded) {
       final label = widget.sizeLabel == null
           ? '显示图片'
           : '显示图片 (${widget.sizeLabel})';
+      if (!isApple) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: OutlinedButton.icon(
+            onPressed: () => setState(() => _expanded = true),
+            icon: const Icon(Icons.image_outlined, size: 18),
+            label: Text(label),
+          ),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Material(
@@ -641,12 +660,14 @@ class _NgaManualImageState extends State<_NgaManualImage> {
 
     Widget image = CachedNetworkImage(
       imageUrl: widget.url,
-      placeholder: (context, _) => const Padding(
-        padding: EdgeInsets.all(8),
-        child: SizedBox.square(
-          dimension: 24,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+      placeholder: (context, _) => Padding(
+        padding: const EdgeInsets.all(8),
+        child: isApple
+            ? const SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const AppActivityIndicator(radius: 10, strokeWidth: 2),
       ),
       errorWidget: (context, _, _) => Icon(
         Icons.broken_image_outlined,
@@ -696,13 +717,18 @@ class _NgaAlbum extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isApple = context.isAppleStyle;
     final text = (title ?? '').trim();
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: theme.dividerColor.withValues(alpha: 0.8)),
+        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
+        border: Border.all(
+          color: isApple
+              ? theme.dividerColor.withValues(alpha: 0.8)
+              : theme.colorScheme.outlineVariant,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -732,13 +758,14 @@ class _NgaHeadline extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -827,6 +854,7 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
     final hintStyle = theme.textTheme.bodySmall?.copyWith(
       color: colorScheme.onSurfaceVariant,
     );
@@ -866,11 +894,13 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
               Expanded(
                 child: TextField(
                   controller: _controller,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    hintText: '密码',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: isApple
+                      ? const InputDecoration(
+                          isDense: true,
+                          hintText: '密码',
+                          border: OutlineInputBorder(),
+                        )
+                      : const InputDecoration(isDense: true, hintText: '密码'),
                   onSubmitted: (_) => _decrypt(),
                 ),
               ),
@@ -888,7 +918,7 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
       ),
       child: child,
     );
@@ -999,23 +1029,30 @@ class _NgaQuoteBar extends StatelessWidget {
       ],
     );
 
+    final isApple = context.isAppleStyle;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
         color: colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
               onTap: () => _openQuote(context, pid: pid, tid: tid),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: isApple ? 0 : 48),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: header,
+                  ),
                 ),
-                child: header,
               ),
             ),
             if (hasBody) ...[
@@ -1070,6 +1107,7 @@ class _NgaDiceCard extends StatelessWidget {
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
     final inherited = textStyleOf?.call(context);
     final fontSize =
         inherited?.fontSize ?? theme.textTheme.bodyMedium?.fontSize ?? 14;
@@ -1080,6 +1118,9 @@ class _NgaDiceCard extends StatelessWidget {
       double.infinity,
     );
 
+    final errorAccentColor = isApple
+        ? colorScheme.error
+        : colorScheme.onErrorContainer;
     final baseStyle = (theme.textTheme.bodyMedium ?? const TextStyle())
         .copyWith(
           fontSize: fontSize,
@@ -1096,15 +1137,15 @@ class _NgaDiceCard extends StatelessWidget {
     );
     final rollValueStyle = baseStyle.copyWith(
       fontWeight: FontWeight.w600,
-      color: colorScheme.onSurface,
+      color: isError ? colorScheme.onErrorContainer : colorScheme.onSurface,
     );
     final errorTokenStyle = baseStyle.copyWith(
       fontWeight: FontWeight.w600,
-      color: colorScheme.error,
+      color: errorAccentColor,
     );
     final totalStyle = baseStyle.copyWith(
       fontWeight: FontWeight.w700,
-      color: isError ? colorScheme.error : colorScheme.primary,
+      color: isError ? errorAccentColor : colorScheme.primary,
     );
 
     return Align(
@@ -1113,13 +1154,17 @@ class _NgaDiceCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Material(
           color: isError
-              ? colorScheme.errorContainer.withValues(alpha: 0.45)
+              ? (isApple
+                    ? colorScheme.errorContainer.withValues(alpha: 0.45)
+                    : colorScheme.errorContainer)
               : colorScheme.surfaceContainerHigh,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
             side: BorderSide(
               color: isError
-                  ? colorScheme.error.withValues(alpha: 0.45)
+                  ? (isApple
+                        ? colorScheme.error.withValues(alpha: 0.45)
+                        : colorScheme.onErrorContainer.withValues(alpha: 0.25))
                   : colorScheme.outlineVariant.withValues(alpha: 0.55),
             ),
           ),
@@ -1135,7 +1180,7 @@ class _NgaDiceCard extends StatelessWidget {
                   child: Icon(
                     isError ? Icons.error_outline : Icons.casino_outlined,
                     size: iconSize,
-                    color: isError ? colorScheme.error : colorScheme.primary,
+                    color: isError ? errorAccentColor : colorScheme.primary,
                   ),
                 ),
                 const SizedBox(width: 8),

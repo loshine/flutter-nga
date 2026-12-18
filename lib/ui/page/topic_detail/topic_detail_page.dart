@@ -782,12 +782,15 @@ class _TopicDetailBody extends HookConsumerWidget {
         ? ReadableWidth(alignment: Alignment.center, child: rowContent)
         : rowContent;
 
+    final resolvedTitle = code_utils.unescapeHtml(displaySubject ?? '');
     return AppScaffold(
       embedded: embedded,
       extendBody: !isApple,
       // 多楼列表嵌套在 TabBarView 内部（depth == 1），放行垂直滚动通知让 AppBar 正常触发 scrolledUnder 变色。
       notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
-      title: Text(code_utils.unescapeHtml(displaySubject ?? "")),
+      title: isApple
+          ? Text(resolvedTitle)
+          : _buildMaterialTopicTitle(resolvedTitle),
       actions: [
         moreActionWidget,
         if (embedded && onClose != null)
@@ -837,6 +840,16 @@ void _handleTopicMenuAction(
         if (!opened) AppToast.error('无法打开浏览器');
       }, onError: (Object e) => AppToast.error('无法打开浏览器'));
   }
+}
+
+Widget _buildMaterialTopicTitle(String title) {
+  final text = Text(title, maxLines: 1, overflow: TextOverflow.ellipsis);
+  if (title.isEmpty) return text;
+  return Tooltip(
+    message: title,
+    triggerMode: TooltipTriggerMode.tap,
+    child: text,
+  );
 }
 
 Widget _buildTopicMessageState(
@@ -1126,27 +1139,35 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
           side: isHighContrast
               ? BorderSide(color: colorScheme.outline, width: 1.0)
               : BorderSide.none,
-          child: InkWell(
-            key: const ValueKey('topic_only_post_enter_topic'),
-            onTap: enterTopic,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.article_outlined,
-                    size: 20,
-                    color: colorScheme.onPrimaryContainer,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '进入主题',
-                    style: textTheme.labelLargeEmphasizedOrDefault?.copyWith(
+          child: Semantics(
+            button: true,
+            label: '进入主题',
+            excludeSemantics: true,
+            child: InkWell(
+              key: const ValueKey('topic_only_post_enter_topic'),
+              onTap: enterTopic,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 16,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.article_outlined,
+                      size: 20,
                       color: colorScheme.onPrimaryContainer,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Text(
+                      '进入主题',
+                      style: textTheme.labelLargeEmphasizedOrDefault?.copyWith(
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1157,7 +1178,9 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     final scaffold = AppScaffold(
       embedded: embedded,
       extendBody: !isApple && bottomBar != null,
-      title: Text(appBarTitle),
+      title: isApple
+          ? Text(appBarTitle)
+          : _buildMaterialTopicTitle(appBarTitle),
       actions: [
         if (isMacDesktop && resolvedTid != null)
           TextButton.icon(

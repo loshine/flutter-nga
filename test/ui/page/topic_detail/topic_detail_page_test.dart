@@ -14,7 +14,9 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
+import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
+import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -1815,6 +1817,155 @@ void main() {
         expect(
           tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
           isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'TopicPageSelectDialog drops slider divisions when maxVal > 20 and disables isDense in Material',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeBuilder.buildLightTheme(Colors.brown),
+            home: const Scaffold(
+              body: TopicPageSelectDialog(currentPage: 5, maxPage: 50),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<Slider>(find.byType(Slider)).divisions, isNull);
+        final input = tester.widget<TextField>(
+          find.byKey(const ValueKey('page_jump_input')),
+        );
+        expect(input.decoration?.isDense, isFalse);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeBuilder.buildLightTheme(Colors.brown),
+            home: const Scaffold(
+              body: TopicPageSelectDialog(currentPage: 2, maxPage: 10),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<Slider>(find.byType(Slider)).divisions, 9);
+      },
+    );
+
+    testWidgets(
+      'ReplyDetailDialog uses surfaceContainerHighest StadiumBorder capsule and 48dp hit targets in Material',
+      (tester) async {
+        final theme = ThemeBuilder.buildLightTheme(Colors.brown);
+        final repo = _LocateTopicRepository(
+          (_) async => null,
+          onGetTopicReplies: (_) async => TopicDetailData(
+            replyList: {
+              '0': Reply.fromJson({
+                'tid': 2,
+                'pid': 100,
+                'lou': 1,
+                'authorid': 7,
+                'content': '测试回复内容',
+                'postdate': '2026-07-20 12:00',
+                'score': 3,
+              }),
+            },
+            userList: {'7': User(uid: 7, username: '测试作者')},
+            groupList: const {},
+            medalList: const {},
+            reputationList: const {},
+            rows: 1,
+            currentRows: 1,
+            replyPageRows: 20,
+            topic: const Topic(tid: 2, subject: '测试主题'),
+            hotReplies: const [],
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(body: ReplyDetailDialog(pid: 100, tid: 2)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final likeFinder = find.byTooltip('赞');
+        expect(likeFinder, findsOneWidget);
+        expect(tester.getSize(likeFinder), const Size(48, 48));
+
+        final capsule = tester.widget<Material>(
+          find
+              .ancestor(of: find.text('3'), matching: find.byType(Material))
+              .first,
+        );
+        expect(capsule.color, theme.colorScheme.surfaceContainerHighest);
+        expect(capsule.shape, const StadiumBorder());
+      },
+    );
+
+    testWidgets(
+      'Material onlyPost floating pill exposes Semantics button and title uses Tooltip',
+      (tester) async {
+        final repo = _LocateTopicRepository(
+          (_) async => null,
+          onGetTopicReplies: (_) async => TopicDetailData(
+            topic: const Topic(tid: 2, subject: '这是一个非常长的帖子标题用于测试提示'),
+            replyList: {
+              '0': Reply.fromJson({
+                'tid': 2,
+                'pid': 100,
+                'lou': 0,
+                'authorid': 7,
+                'content': '单楼正文',
+                'postdate': '2026-07-20 12:00',
+              }),
+            },
+            userList: {'7': User(uid: 7, username: '测试作者')},
+            groupList: const {},
+            medalList: const {},
+            reputationList: const {},
+            rows: 1,
+            currentRows: 1,
+            replyPageRows: 20,
+            hotReplies: const [],
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+            child: MaterialApp(
+              theme: ThemeBuilder.buildLightTheme(Colors.brown),
+              home: const TopicDetailPage(
+                2,
+                10,
+                initialPid: 100,
+                onlyPost: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Tooltip && w.message == '这是一个非常长的帖子标题用于测试提示',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                w.properties.button == true &&
+                w.properties.label == '进入主题',
+          ),
+          findsOneWidget,
         );
       },
     );

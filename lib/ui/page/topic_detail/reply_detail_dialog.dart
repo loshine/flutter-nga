@@ -214,12 +214,14 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
       fallbackText: widget.reply.postDate,
       config: timeConfig,
     );
-    final thumbBg = colorScheme.surfaceContainerHigh;
+    final thumbBg = isApple
+        ? colorScheme.surfaceContainerHigh
+        : colorScheme.surfaceContainerHighest;
     final thumbFgActive = colorScheme.primary;
     final thumbFgInactive = colorScheme.onSurfaceVariant;
     final isLiked = widget.reply.recommend == 1;
     final isDisliked = widget.reply.recommend == -1;
-    final reactionTapSize = isMac ? 32.0 : 44.0;
+    final reactionTapSize = isApple ? (isMac ? 32.0 : 44.0) : 48.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -281,7 +283,11 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
             children: [
               Material(
                 color: thumbBg,
-                borderRadius: BorderRadius.circular(isApple ? 8 : 6),
+                shape: isApple
+                    ? RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      )
+                    : Dimen.shapeFull,
                 clipBehavior: Clip.antiAlias,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -354,7 +360,9 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
                 postDateText,
                 style: TextStyle(
                   fontSize: Dimen.bodySmall,
-                  color: Theme.of(context).textTheme.bodyMedium?.color,
+                  color: isApple
+                      ? Theme.of(context).textTheme.bodyMedium?.color
+                      : colorScheme.onSurfaceVariant,
                 ),
               ),
             ],
