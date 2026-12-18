@@ -620,4 +620,62 @@ void main() {
       expect(find.text('恢复默认布局'), findsNothing);
     },
   );
+
+  testWidgets('Material 双栏选中态使用内缩 16dp 实色 secondaryContainer 且分割线走主题色', (
+    tester,
+  ) async {
+    final theme = ThemeData(useMaterial3: true, colorSchemeSeed: Colors.brown);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Column(
+              children: [
+                TopicListItemWidget(
+                  selected: true,
+                  topic: const Topic(
+                    tid: 1,
+                    fid: 10,
+                    author: '作者',
+                    subject: '选中帖子',
+                    lastPost: 0,
+                    replies: 1,
+                    type: 0,
+                  ),
+                ),
+                TopicListItemWidget(
+                  selected: false,
+                  topic: const Topic(
+                    tid: 2,
+                    fid: 10,
+                    author: '作者',
+                    subject: '未选中帖子',
+                    lastPost: 0,
+                    replies: 1,
+                    type: 0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final selectedMaterial = tester.widget<Material>(
+      find
+          .ancestor(
+            of: find.text('选中帖子', findRichText: true),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(selectedMaterial.color, theme.colorScheme.secondaryContainer);
+    expect(selectedMaterial.borderRadius, BorderRadius.circular(16));
+
+    final divider = tester.widget<Divider>(find.byType(Divider));
+    expect(divider.color, isNull);
+  });
 }

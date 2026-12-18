@@ -284,11 +284,13 @@ class _HomePageContent extends HookConsumerWidget {
       return const AppleWorkspaceShell();
     }
 
-    // 双击当前导航项回到顶部，点击其他项正常切换
+    // Material 单次重选当前激活 Tab 立即触发回顶；Apple 侧保持双击回顶
     void onDestinationSelected(int i) {
       if (i != safeIndex) {
         doubleTap.reset();
         ref.read(homeIndexProvider.notifier).setIndex(i);
+      } else if (!isApple) {
+        if (i == 0) scrollToTop.fire();
       } else if (doubleTap.tap() && i == 0) {
         scrollToTop.fire();
       }
@@ -322,6 +324,7 @@ class _HomePageContent extends HookConsumerWidget {
                     ref,
                     safeIndex,
                     destinations,
+                    unreadTotal,
                     pageList,
                     onDestinationSelected,
                     onTitleTap,
@@ -393,6 +396,8 @@ class _HomePageContent extends HookConsumerWidget {
       title: _buildAnimatedTitle(context, index, onTitleTap),
       actions: _getActionsByPage(context, ref, index),
       automaticallyImplyLeading: false,
+      // 版块 / 收藏 / 消息顶部自带 surface 色阶二级栏，滚动时保持 AppBar 同色阶避免夹心色差
+      scrolledUnderElevation: index == 3 ? null : 0,
       body: _buildAnimatedBody(context, index, pageList),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
@@ -439,6 +444,7 @@ class _HomePageContent extends HookConsumerWidget {
     WidgetRef ref,
     int index,
     List<NavigationDestination> destinations,
+    int unreadTotal,
     List<Widget> pageList,
     ValueChanged<int> onDestinationSelected,
     VoidCallback? onTitleTap, {
@@ -448,11 +454,12 @@ class _HomePageContent extends HookConsumerWidget {
         ? _buildExpandedDrawer(
             context,
             index,
-            destinations,
+            unreadTotal,
             onDestinationSelected,
           )
         : NavigationRail(
             extended: false,
+            groupAlignment: 0.0,
             selectedIndex: index,
             onDestinationSelected: onDestinationSelected,
             labelType: NavigationRailLabelType.all,
@@ -481,6 +488,8 @@ class _HomePageContent extends HookConsumerWidget {
               title: _buildAnimatedTitle(context, index, onTitleTap),
               actions: _getActionsByPage(context, ref, index),
               automaticallyImplyLeading: false,
+              // 版块 / 收藏 / 消息顶部自带 surface 色阶二级栏，滚动时保持 AppBar 同色阶避免夹心色差
+              scrolledUnderElevation: index == 3 ? null : 0,
               body: _buildAnimatedBody(context, index, pageList),
               primaryAction: _buildPrimaryAction(context, ref, index),
             ),
@@ -490,11 +499,11 @@ class _HomePageContent extends HookConsumerWidget {
     );
   }
 
-  /// 大屏永久侧边导航栏（M3 NavigationDrawer）：选中胶囊整体包裹 icon 与文字。
+  /// 大屏永久侧边导航栏（M3 NavigationDrawer）：选中胶囊整体包裹 icon 与文字，未读角标放 trailing。
   Widget _buildExpandedDrawer(
     BuildContext context,
     int index,
-    List<NavigationDestination> destinations,
+    int unreadTotal,
     ValueChanged<int> onDestinationSelected,
   ) {
     final theme = Theme.of(context);
@@ -545,12 +554,35 @@ class _HomePageContent extends HookConsumerWidget {
               ),
             ),
             children: [
-              for (final d in destinations)
-                NavigationDrawerDestination(
-                  icon: d.icon,
-                  selectedIcon: d.selectedIcon,
-                  label: Text(d.label),
+              NavigationDrawerDestination(
+                icon: Icon(AppIcons.forum(context)),
+                selectedIcon: Icon(AppIcons.forum(context, filled: true)),
+                label: const Text('版块'),
+              ),
+              NavigationDrawerDestination(
+                icon: Icon(AppIcons.bookmark(context)),
+                selectedIcon: Icon(AppIcons.bookmark(context, filled: true)),
+                label: const Text('收藏'),
+              ),
+              NavigationDrawerDestination(
+                icon: Icon(AppIcons.mail(context)),
+                selectedIcon: Icon(AppIcons.mail(context, filled: true)),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('消息'),
+                    if (unreadTotal > 0) ...[
+                      const SizedBox(width: Dimen.spacingS),
+                      Badge.count(count: unreadTotal),
+                    ],
+                  ],
                 ),
+              ),
+              NavigationDrawerDestination(
+                icon: Icon(AppIcons.person(context)),
+                selectedIcon: Icon(AppIcons.person(context, filled: true)),
+                label: const Text('我的'),
+              ),
             ],
           ),
         ),

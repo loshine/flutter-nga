@@ -163,44 +163,47 @@ class _ForumGroupHeader extends StatelessWidget {
       color: colorScheme.surface,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            leftPadding,
-            isApple ? 14 : 12,
-            rightPadding,
-            isApple ? 8 : 12,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  group.name,
-                  style: isApple
-                      ? TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.onSurfaceVariant,
-                          letterSpacing: 0.1,
-                        )
-                      : textTheme.titleSmall?.copyWith(
-                          color: colorScheme.primary,
-                        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: isApple ? 0 : 48),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              leftPadding,
+              isApple ? 14 : 12,
+              rightPadding,
+              isApple ? 8 : 12,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    group.name,
+                    style: isApple
+                        ? TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onSurfaceVariant,
+                            letterSpacing: 0.1,
+                          )
+                        : textTheme.titleSmall?.copyWith(
+                            color: colorScheme.primary,
+                          ),
+                  ),
                 ),
-              ),
-              AnimatedRotation(
-                turns: expanded ? 0 : -0.25,
-                duration: Motion.resolveDuration(
-                  context,
-                  Motion.durationShort4,
+                AnimatedRotation(
+                  turns: expanded ? 0 : -0.25,
+                  duration: Motion.resolveDuration(
+                    context,
+                    Motion.durationShort4,
+                  ),
+                  curve: Motion.emphasized,
+                  child: Icon(
+                    AppIcons.expandMore(context),
+                    size: isApple ? 14 : 22,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
-                curve: Motion.emphasized,
-                child: Icon(
-                  AppIcons.expandMore(context),
-                  size: isApple ? 14 : 22,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

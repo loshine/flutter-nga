@@ -203,6 +203,7 @@ void main() {
 
       final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
       expect(rail.extended, isFalse);
+      expect(rail.groupAlignment, 0.0);
       expect(rail.labelType, NavigationRailLabelType.all);
       expect(
         find.descendant(
@@ -278,7 +279,30 @@ void main() {
       expect(fabRect.right, greaterThan(800));
       expect(fabRect.bottom, greaterThan(600));
 
-      // 点击「我的」切换到第四个目标，选中胶囊随之切换
+      // 展开抽屉的未读角标位于「消息」标签旁（不再叠在图标上）
+      final drawerBadge = tester.widget<Badge>(
+        find.descendant(
+          of: find.byType(NavigationDrawer),
+          matching: find.byType(Badge),
+        ),
+      );
+      expect(drawerBadge.isLabelVisible, isTrue);
+      expect((drawerBadge.label as Text?)?.data, '7');
+      expect(
+        find.descendant(
+          of: find.byType(Badge),
+          matching: find.byIcon(Icons.mail_outline),
+        ),
+        findsNothing,
+      );
+
+      // 「版块」Tab 带二级栏，AppBar scrolledUnderElevation 为 0 避免夹心色差
+      expect(
+        tester.widget<AppBar>(find.byType(AppBar)).scrolledUnderElevation,
+        0,
+      );
+
+      // 点击「我的」切换到第四个目标，选中胶囊随之切换，且「我的」Tab 恢复默认 scrolledUnderElevation
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationDrawer),
@@ -291,6 +315,10 @@ void main() {
             .widget<NavigationDrawer>(find.byType(NavigationDrawer))
             .selectedIndex,
         3,
+      );
+      expect(
+        tester.widget<AppBar>(find.byType(AppBar)).scrolledUnderElevation,
+        isNull,
       );
     },
   );

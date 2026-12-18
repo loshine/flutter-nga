@@ -3,17 +3,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 class ChildForumItemWidget extends StatelessWidget {
   final ChildForum childForum;
   final void Function(ChildForum childForum, bool subscribed)?
   onToggleSubscription;
+  final bool asCard;
 
   const ChildForumItemWidget(
     this.childForum, {
     super.key,
     this.onToggleSubscription,
+    this.asCard = false,
   });
 
   @override
@@ -22,53 +25,69 @@ class ChildForumItemWidget extends StatelessWidget {
     final isApple = context.isAppleStyle;
     final desc = childForum.desc?.trim();
 
-    return InkWell(
-      onTap: () => Routes.navigateToWithParams(context, Routes.FORUM_DETAIL, {
+    void openForum() {
+      Routes.navigateToWithParams(context, Routes.FORUM_DETAIL, {
         'fid': '${childForum.fid}',
         'name': childForum.name,
         'type': '${childForum.type}',
-      }),
+      });
+    }
+
+    final tile = ListTile(
+      onTap: asCard && !isApple ? openForum : null,
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: CachedNetworkImage(
+          width: 48,
+          height: 48,
+          fit: BoxFit.cover,
+          imageUrl: childForum.getIconUrl(),
+          placeholder: (context, url) => Image.asset(
+            'images/default_forum_icon.png',
+            width: 48,
+            height: 48,
+          ),
+          errorWidget: (context, url, err) => Image.asset(
+            'images/default_forum_icon.png',
+            width: 48,
+            height: 48,
+          ),
+        ),
+      ),
+      title: Text(
+        childForum.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: desc != null && desc.isNotEmpty
+          ? Text(desc, maxLines: 1, overflow: TextOverflow.ellipsis)
+          : null,
+      trailing: tid != null && onToggleSubscription != null
+          ? Tooltip(
+              message: '在父版显示主题',
+              child: AppSwitch(
+                value: childForum.selected,
+                onChanged: (v) => onToggleSubscription!(childForum, v),
+              ),
+            )
+          : null,
+    );
+
+    if (asCard && !isApple) {
+      return Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(Dimen.radiusM),
+        clipBehavior: Clip.antiAlias,
+        child: Center(child: tile),
+      );
+    }
+
+    return InkWell(
+      onTap: openForum,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ListTile(
-            leading: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: CachedNetworkImage(
-                width: 48,
-                height: 48,
-                fit: BoxFit.cover,
-                imageUrl: childForum.getIconUrl(),
-                placeholder: (context, url) => Image.asset(
-                  'images/default_forum_icon.png',
-                  width: 48,
-                  height: 48,
-                ),
-                errorWidget: (context, url, err) => Image.asset(
-                  'images/default_forum_icon.png',
-                  width: 48,
-                  height: 48,
-                ),
-              ),
-            ),
-            title: Text(
-              childForum.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: desc != null && desc.isNotEmpty
-                ? Text(desc, maxLines: 1, overflow: TextOverflow.ellipsis)
-                : null,
-            trailing: tid != null && onToggleSubscription != null
-                ? Tooltip(
-                    message: '在父版显示主题',
-                    child: AppSwitch(
-                      value: childForum.selected,
-                      onChanged: (v) => onToggleSubscription!(childForum, v),
-                    ),
-                  )
-                : null,
-          ),
+          tile,
           Divider(
             height: isApple ? 0.5 : 1,
             thickness: isApple ? 0.5 : null,

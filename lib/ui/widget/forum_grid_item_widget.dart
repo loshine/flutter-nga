@@ -134,8 +134,12 @@ class ForumGridItemWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
     final isAppleCard = cardStyle ?? context.isMacDesktopAppleStyle;
     final metrics = _ForumCardMetrics.of(isAppleCard: isAppleCard);
+    final iconRadius = !isAppleCard && !isApple
+        ? Dimen.radiusM
+        : metrics.iconRadius;
 
     void handleTap() {
       if (onTap != null) {
@@ -163,7 +167,7 @@ class ForumGridItemWidget extends StatelessWidget {
           width: metrics.iconSize,
           height: metrics.iconSize,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(metrics.iconRadius),
+            borderRadius: BorderRadius.circular(iconRadius),
           ),
           clipBehavior: Clip.antiAlias,
           child: CachedNetworkImage(
@@ -217,7 +221,9 @@ class ForumGridItemWidget extends StatelessWidget {
     return GestureDetector(
       onSecondaryTapDown: onSecondaryTapDown,
       child: InkWell(
-        borderRadius: BorderRadius.circular(Dimen.radiusM),
+        borderRadius: BorderRadius.circular(
+          isApple ? Dimen.radiusM : Dimen.radiusL,
+        ),
         onTap: handleTap,
         onLongPress: onLongPress,
         child: content,

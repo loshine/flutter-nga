@@ -472,4 +472,33 @@ void main() {
     expect(appBar.notificationPredicate(nestedVertical), isTrue);
     expect(appBar.notificationPredicate(horizontalSwipe), isFalse);
   });
+
+  testWidgets('Material 版块详情使用固定等分 Primary Tabs、最新帖避让 FAB 且宽屏子版使用圆角卡片', (
+    tester,
+  ) async {
+    final child = ChildForum(101, '卡片子版', 202, parentId: -7955747);
+    await pumpForumPage(
+      tester,
+      subForums: [child],
+      style: AppDesignStyle.material,
+      surfaceSize: const Size(900, 800),
+    );
+
+    final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+    expect(tabBar.isScrollable, isFalse);
+
+    final latestList = tester.widget<ListView>(find.byType(ListView).first);
+    expect((latestList.padding as EdgeInsets).bottom, greaterThanOrEqualTo(88));
+
+    await tester.tap(find.text('子版'));
+    await settleFrames(tester);
+    expect(find.text('卡片子版'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(GridView),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
+    );
+  });
 }

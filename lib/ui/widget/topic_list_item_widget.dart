@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -96,32 +97,47 @@ class TopicListItemWidget extends ConsumerWidget {
       );
     }
 
+    final effectiveColorScheme = selected
+        ? colorScheme.copyWith(
+            onSurface: colorScheme.onSecondaryContainer,
+            onSurfaceVariant: colorScheme.onSecondaryContainer.withValues(
+              alpha: 0.8,
+            ),
+          )
+        : colorScheme;
+    final effectiveTextTheme = selected
+        ? textTheme.apply(
+            bodyColor: colorScheme.onSecondaryContainer,
+            displayColor: colorScheme.onSecondaryContainer,
+          )
+        : textTheme;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Material(
-          color: selected
-              ? colorScheme.secondaryContainer.withValues(alpha: 0.45)
-              : Colors.transparent,
-          child: InkWell(
-            onTap: () => _handleTap(context, topic, ref),
-            onLongPress: onLongPress,
-            child: DecoratedBox(
-              decoration: selected
-                  ? BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: colorScheme.primary, width: 3),
-                      ),
-                    )
-                  : const BoxDecoration(),
+        Padding(
+          padding: selected
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
+              : EdgeInsets.zero,
+          child: Material(
+            color: selected
+                ? colorScheme.secondaryContainer
+                : Colors.transparent,
+            borderRadius: selected
+                ? BorderRadius.circular(Dimen.radiusL)
+                : BorderRadius.zero,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _handleTap(context, topic, ref),
+              onLongPress: onLongPress,
               child: Opacity(
                 opacity: alpha,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
-                    selected ? 13 : 16,
-                    16,
-                    trailing == null ? 16 : 4,
-                    16,
+                    selected ? 8 : 16,
+                    selected ? 14 : 16,
+                    trailing == null ? (selected ? 8 : 16) : 4,
+                    selected ? 14 : 16,
                   ),
                   child: _withTrailing(
                     Column(
@@ -133,8 +149,8 @@ class TopicListItemWidget extends ConsumerWidget {
                           miscStyle: topic.miscStyle,
                           titleSizeMultiple: titleSizeMultiple,
                           lineHeight: lineHeight,
-                          textTheme: textTheme,
-                          colorScheme: colorScheme,
+                          textTheme: effectiveTextTheme,
+                          colorScheme: effectiveColorScheme,
                           parentName: topic.parent?.name,
                           locked: topic.locked(),
                           isAssemble: topic.isAssemble(),
@@ -149,40 +165,46 @@ class TopicListItemWidget extends ConsumerWidget {
                           topic: topic,
                           layout: metaLayout,
                           timeConfig: timeConfig,
-                          colorScheme: colorScheme,
-                          textTheme: textTheme,
+                          colorScheme: effectiveColorScheme,
+                          textTheme: effectiveTextTheme,
                           blockMode: blockMode,
                         ),
                       ],
                     ),
+                    trailingColor: selected
+                        ? colorScheme.onSecondaryContainer
+                        : null,
                   ),
                 ),
               ),
             ),
           ),
         ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: colorScheme.surfaceContainerHighest,
-        ),
+        if (!selected) const Divider(height: 1),
       ],
     );
   }
 
-  Widget _withTrailing(Widget content) {
+  Widget _withTrailing(Widget content, {Color? trailingColor}) {
     final trailing = this.trailing;
     if (trailing == null) return content;
+    final styledTrailing = trailingColor == null
+        ? trailing
+        : IconTheme.merge(
+            data: IconThemeData(color: trailingColor),
+            child: trailing,
+          );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: content),
-        trailing,
+        styledTrailing,
       ],
     );
   }
 
   Widget _buildCollapsedCard(BuildContext context, ColorScheme colorScheme) {
+    final isApple = context.isAppleStyle;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -195,11 +217,14 @@ class TopicListItemWidget extends ConsumerWidget {
             style: TextStyle(color: colorScheme.onSurfaceVariant),
           ),
         ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: colorScheme.surfaceContainerHighest,
-        ),
+        if (isApple)
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: colorScheme.surfaceContainerHighest,
+          )
+        else
+          const Divider(height: 1),
       ],
     );
   }

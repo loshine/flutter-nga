@@ -10,6 +10,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/forum_grid_item_widget.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -47,6 +48,11 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
         final baseHorizontal = useAppleCards
             ? 20.0
             : (isWide ? Dimen.spacingL : 0.0);
+        final showEmptyGuide =
+            !context.isAppleStyle &&
+            forums.isEmpty &&
+            state.isInitialized &&
+            !state.isSyncing;
         return Stack(
           children: [
             RefreshIndicator.adaptive(
@@ -57,33 +63,53 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                   AppToast.error(error);
                 }
               },
-              child: GridView.builder(
-                controller: scrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  math.max(baseHorizontal, mediaPadding.left),
-                  useAppleCards ? 16 : (isWide ? Dimen.spacingS : 0),
-                  math.max(baseHorizontal, mediaPadding.right),
-                  mediaPadding.bottom + (context.isAppleStyle ? 16 : 88),
-                ),
-                gridDelegate: buildForumGridDelegate(
-                  availableWidth: constraints.maxWidth,
-                  isWide: isWide,
-                  useAppleCards: useAppleCards,
-                  textScaler: MediaQuery.textScalerOf(context),
-                ),
-                itemCount: forums.length,
-                itemBuilder: (_, index) => ForumGridItemWidget(
-                  forums[index],
-                  cardStyle: useAppleCards,
-                  onTap: widget.onForumTap != null
-                      ? () => widget.onForumTap!(forums[index])
-                      : null,
-                  onLongPress: () => _showDeleteDialog(notifier, forums[index]),
-                  onSecondaryTapDown: (_) =>
-                      _showDeleteDialog(notifier, forums[index]),
-                ),
-              ),
+              child: showEmptyGuide
+                  ? CustomScrollView(
+                      controller: scrollController,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: ListStatusView(
+                            icon: Icons.star_outline,
+                            message: '暂无收藏版块\n可在版块页点击星标收藏或点右下角添加',
+                            onRetry: state.error != null
+                                ? () => notifier.refresh().catchError(
+                                    AppToast.error,
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ],
+                    )
+                  : GridView.builder(
+                      controller: scrollController,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(
+                        math.max(baseHorizontal, mediaPadding.left),
+                        useAppleCards ? 16 : (isWide ? Dimen.spacingS : 0),
+                        math.max(baseHorizontal, mediaPadding.right),
+                        mediaPadding.bottom + (context.isAppleStyle ? 16 : 88),
+                      ),
+                      gridDelegate: buildForumGridDelegate(
+                        availableWidth: constraints.maxWidth,
+                        isWide: isWide,
+                        useAppleCards: useAppleCards,
+                        textScaler: MediaQuery.textScalerOf(context),
+                      ),
+                      itemCount: forums.length,
+                      itemBuilder: (_, index) => ForumGridItemWidget(
+                        forums[index],
+                        cardStyle: useAppleCards,
+                        onTap: widget.onForumTap != null
+                            ? () => widget.onForumTap!(forums[index])
+                            : null,
+                        onLongPress: () =>
+                            _showDeleteDialog(notifier, forums[index]),
+                        onSecondaryTapDown: (_) =>
+                            _showDeleteDialog(notifier, forums[index]),
+                      ),
+                    ),
             ),
             if (state.isSyncing && forums.isEmpty)
               const Center(child: AppActivityIndicator()),

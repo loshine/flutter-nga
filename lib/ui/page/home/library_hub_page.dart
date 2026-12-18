@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/home/home_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/ui/page/history/topic_history_list_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
@@ -39,6 +40,7 @@ class LibraryHubPage extends ConsumerWidget {
             ),
           ),
         ),
+        if (!context.isAppleStyle) const Divider(height: 1),
         Expanded(
           child: IndexedStack(
             index: tab,

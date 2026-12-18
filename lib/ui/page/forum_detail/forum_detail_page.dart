@@ -280,12 +280,7 @@ class ForumDetailPage extends HookConsumerWidget {
                   ),
                 ),
               )
-            : TabBar(
-                controller: tabController,
-                tabs: tabs,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-              ),
+            : TabBar(controller: tabController, tabs: tabs),
         actions: [
           AnimatedOpacity(
             key: const ValueKey('forum_actions_opacity'),
@@ -320,7 +315,9 @@ class ForumDetailPage extends HookConsumerWidget {
                     onRetry: refreshController.callRefreshImmediately,
                     child: ReadableListPadding(
                       builder: (context, padding) => ListView.builder(
-                        padding: padding,
+                        padding: isApple
+                            ? padding
+                            : padding + const EdgeInsets.only(bottom: 88),
                         controller: latestScrollController,
                         itemCount: topics.length,
                         itemBuilder: (context, index) {

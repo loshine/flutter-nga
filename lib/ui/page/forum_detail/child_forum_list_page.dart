@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
@@ -36,6 +37,7 @@ class ChildForumListPage extends StatelessWidget {
               builder: (context, constraints) {
                 if (constraints.maxWidth >= kCompactBreakpoint) {
                   final mediaPadding = MediaQuery.paddingOf(context);
+                  final isApple = context.isAppleStyle;
                   return GridView.builder(
                     padding: EdgeInsets.fromLTRB(
                       math.max(16.0, mediaPadding.left),
@@ -43,17 +45,17 @@ class ChildForumListPage extends StatelessWidget {
                       math.max(16.0, mediaPadding.right),
                       16 + mediaPadding.bottom,
                     ),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 420,
-                          mainAxisExtent: 84,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 4,
-                        ),
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 420,
+                      mainAxisExtent: 84,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: isApple ? 4 : 12,
+                    ),
                     itemCount: subForums.length,
                     itemBuilder: (_, index) => ChildForumItemWidget(
                       subForums[index],
                       onToggleSubscription: onToggleSubscription,
+                      asCard: !isApple,
                     ),
                   );
                 }

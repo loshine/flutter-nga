@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
+import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/hooks/undo_snack_bar_hook.dart';
 
 class TopicHistoryListPage extends HookConsumerWidget {
@@ -32,6 +34,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
+    final loadStatus = useListLoadStatus();
     final selectedHistory = useState<({int? id, SelectedTopic topic})?>(null);
     final historyState = ref.watch(topicHistoryListProvider);
     final notifier = ref.read(topicHistoryListProvider.notifier);
@@ -46,12 +49,14 @@ class TopicHistoryListPage extends HookConsumerWidget {
       try {
         await notifier.refresh();
         if (!context.mounted) return;
+        loadStatus.succeed();
         refreshController.finishRefresh();
         refreshController.resetFooter();
       } catch (err) {
         if (!context.mounted) return;
+        final hasData = !ref.read(topicHistoryListProvider).isEmpty;
+        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
         refreshController.finishRefresh(IndicatorResult.fail);
-        AppToast.error(err);
       }
     }
 
@@ -132,6 +137,8 @@ class TopicHistoryListPage extends HookConsumerWidget {
           child: _buildChild(
             paneContext,
             historyState,
+            loadStatus,
+            refreshController,
             (history) => remove(paneContext, history),
             selectedHistoryId: isTwoPane ? selectedHistory.value?.id : null,
             onSelect: isTwoPane ? selectHistory : null,
@@ -222,24 +229,37 @@ class TopicHistoryListPage extends HookConsumerWidget {
   Widget _buildChild(
     BuildContext context,
     TopicHistoryListState historyState,
+    ListLoadStatus loadStatus,
+    EasyRefreshController refreshController,
     ValueChanged<TopicHistory> onRemove, {
     int? selectedHistoryId,
     ValueChanged<TopicHistory>? onSelect,
   }) {
-    if (!historyState.isEmpty) {
-      return ReadableListPadding(
-        builder: (context, padding) => ListView.builder(
-          padding: padding,
-          itemCount: historyState.list.length,
-          itemBuilder: (_, position) => _buildListItem(
-            context,
-            historyState.list[position],
-            onRemove,
-            selectedHistoryId: selectedHistoryId,
-            onSelect: onSelect,
-          ),
+    final listWidget = ReadableListPadding(
+      builder: (context, padding) => ListView.builder(
+        padding: padding,
+        itemCount: historyState.list.length,
+        itemBuilder: (_, position) => _buildListItem(
+          context,
+          historyState.list[position],
+          onRemove,
+          selectedHistoryId: selectedHistoryId,
+          onSelect: onSelect,
         ),
+      ),
+    );
+    if (!context.isAppleStyle) {
+      return ListStatusSwitcher(
+        status: loadStatus,
+        isEmpty: historyState.isEmpty,
+        emptyMessage: '暂无浏览历史',
+        emptyIcon: Icons.history,
+        onRetry: refreshController.callRefreshImmediately,
+        child: listWidget,
       );
+    }
+    if (!historyState.isEmpty) {
+      return listWidget;
     } else {
       return const CustomScrollView(
         physics: AlwaysScrollableScrollPhysics(),
