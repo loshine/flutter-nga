@@ -284,11 +284,17 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
     final video = _videoController;
     final fraction = _dragFraction;
     final shouldResume = _wasPlayingBeforeDrag;
-    setState(() {
+    if (mounted) {
+      setState(() {
+        _dragging = false;
+        _dragFraction = null;
+        _wasPlayingBeforeDrag = false;
+      });
+    } else {
       _dragging = false;
       _dragFraction = null;
       _wasPlayingBeforeDrag = false;
-    });
+    }
     if (video == null ||
         fraction == null ||
         _latestValue.duration <= Duration.zero) {

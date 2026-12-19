@@ -25,18 +25,15 @@ class MaterialExpressiveVideoControls extends StatefulWidget {
 class _MaterialExpressiveVideoControlsState
     extends State<MaterialExpressiveVideoControls>
     with VideoControlsStateMixin<MaterialExpressiveVideoControls> {
-  bool _pendingDragCleanup = false;
+  final _speedWidthCache = _TextWidthCache();
+  final _timeWidthCache = _TextWidthCache();
 
-  Future<void> _openSpeedSheet() async {
-    final video = videoController;
-    if (video == null) return;
-    cancelHideTimer();
-    final speeds = chewie.playbackSpeeds;
-    final current = latestValue.playbackSpeed;
-    final titleText =
-        chewie.optionsTranslation?.playbackSpeedButtonText ?? '倍速播放';
-
-    final selected = await showModalBottomSheet<double>(
+  Future<T?> _showControlsSheet<T>({
+    required EdgeInsets padding,
+    required Widget Function(BuildContext sheetContext, ThemeData theme)
+    builder,
+  }) {
+    return showModalBottomSheet<T>(
       context: context,
       useRootNavigator: chewie.useRootNavigator,
       isScrollControlled: true,
@@ -47,46 +44,68 @@ class _MaterialExpressiveVideoControlsState
       ),
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
-        final colorScheme = theme.colorScheme;
         return SafeArea(
           top: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: padding,
+            child: builder(sheetContext, theme),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openSpeedSheet() async {
+    final video = videoController;
+    if (video == null) return;
+    cancelHideTimer();
+    final speeds = chewie.playbackSpeeds;
+    final current = latestValue.playbackSpeed;
+    final titleText =
+        chewie.optionsTranslation?.playbackSpeedButtonText ?? '倍速播放';
+
+    final selected = await _showControlsSheet<double>(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      builder: (sheetContext, theme) {
+        final colorScheme = theme.colorScheme;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              titleText,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
               children: [
-                Text(
-                  titleText,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    for (final speed in speeds)
-                      ChoiceChip(
+                for (final speed in speeds)
+                  Builder(
+                    builder: (_) {
+                      final isSelected = (speed - current).abs() < 0.01;
+                      return ChoiceChip(
                         label: Text(formatPlaybackSpeed(speed)),
-                        selected: (speed - current).abs() < 0.01,
+                        selected: isSelected,
                         selectedColor: colorScheme.primaryContainer,
                         labelStyle: TextStyle(
                           fontWeight: FontWeight.w600,
-                          color: (speed - current).abs() < 0.01
+                          color: isSelected
                               ? colorScheme.onPrimaryContainer
                               : colorScheme.onSurface,
                         ),
                         shape: const StadiumBorder(),
                         onSelected: (_) =>
                             Navigator.of(sheetContext).pop(speed),
-                      ),
-                  ],
-                ),
+                      );
+                    },
+                  ),
               ],
             ),
-          ),
+          ],
         );
       },
     );
@@ -110,79 +129,61 @@ class _MaterialExpressiveVideoControlsState
     var openSpeedAfterClose = false;
     var toggleMuteAfterClose = false;
     final isMuted = latestValue.volume <= 0;
-    await showModalBottomSheet<void>(
-      context: context,
-      useRootNavigator: chewie.useRootNavigator,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (sheetContext) {
-        final colorScheme = Theme.of(sheetContext).colorScheme;
-        final textTheme = Theme.of(sheetContext).textTheme;
-        return SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (showMute)
-                  ListTile(
-                    leading: Icon(
-                      isMuted
-                          ? Icons.volume_up_rounded
-                          : Icons.volume_off_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    title: Text(isMuted ? '取消静音' : '静音'),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(Dimen.radiusM),
-                    ),
-                    onTap: () {
-                      toggleMuteAfterClose = true;
-                      Navigator.of(sheetContext).pop();
-                    },
+    await _showControlsSheet<void>(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+      builder: (sheetContext, theme) {
+        final colorScheme = theme.colorScheme;
+        final textTheme = theme.textTheme;
+        final tileShape = RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusM),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (showMute)
+              ListTile(
+                leading: Icon(
+                  isMuted ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                title: Text(isMuted ? '取消静音' : '静音'),
+                shape: tileShape,
+                onTap: () {
+                  toggleMuteAfterClose = true;
+                  Navigator.of(sheetContext).pop();
+                },
+              ),
+            if (showSpeed)
+              ListTile(
+                leading: Icon(
+                  Icons.speed_rounded,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                title: const Text('播放速度'),
+                trailing: Text(
+                  formatPlaybackSpeed(latestValue.playbackSpeed),
+                  style: textTheme.labelLarge?.copyWith(
+                    color: colorScheme.primary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                if (showSpeed)
-                  ListTile(
-                    leading: Icon(
-                      Icons.speed_rounded,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    title: const Text('播放速度'),
-                    trailing: Text(
-                      formatPlaybackSpeed(latestValue.playbackSpeed),
-                      style: textTheme.labelLarge?.copyWith(
-                        color: colorScheme.primary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(Dimen.radiusM),
-                    ),
-                    onTap: () {
-                      openSpeedAfterClose = true;
-                      Navigator.of(sheetContext).pop();
-                    },
-                  ),
-                for (final item in extra)
-                  ListTile(
-                    leading: Icon(
-                      item.iconData,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    title: Text(item.title),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(Dimen.radiusM),
-                    ),
-                    onTap: () => item.onTap(sheetContext),
-                  ),
-              ],
-            ),
-          ),
+                ),
+                shape: tileShape,
+                onTap: () {
+                  openSpeedAfterClose = true;
+                  Navigator.of(sheetContext).pop();
+                },
+              ),
+            for (final item in extra)
+              ListTile(
+                leading: Icon(
+                  item.iconData,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                title: Text(item.title),
+                shape: tileShape,
+                onTap: () => item.onTap(sheetContext),
+              ),
+          ],
         );
       },
     );
@@ -205,23 +206,6 @@ class _MaterialExpressiveVideoControlsState
         : colorScheme.inversePrimary;
   }
 
-  static double _measureSingleLineWidth(
-    String text, {
-    required TextStyle? style,
-    required TextScaler textScaler,
-    required TextDirection textDirection,
-  }) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      maxLines: 1,
-      textDirection: textDirection,
-      textScaler: textScaler,
-    )..layout();
-    final width = painter.width;
-    painter.dispose();
-    return width;
-  }
-
   @override
   Widget build(BuildContext context) {
     if (latestValue.hasError) {
@@ -231,11 +215,12 @@ class _MaterialExpressiveVideoControlsState
       );
     }
 
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
     final accentOnDark = _accentOnDarkScrim(colorScheme);
     final isFullScreen = chewie.isFullScreen;
     final duration = latestValue.duration;
-
     final isBuffering = latestValue.isBuffering && !dragging;
 
     return MouseRegion(
@@ -267,221 +252,47 @@ class _MaterialExpressiveVideoControlsState
                 ignoring: hideControls,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final availableHeight = constraints.maxHeight;
-                    final availableWidth = constraints.maxWidth;
-                    // 仅按当前控件的实际布局高度判定紧凑模式：全屏路由过渡期间共享控制器的
-                    // isFullScreen 会先翻转为 true，而原内联播放器仍按小尺寸重建。
-                    final isCompactHeight =
-                        availableHeight.isFinite && availableHeight < 192;
-                    final isUltraCompactHeight =
-                        isCompactHeight && availableHeight < 130;
-                    final useFullScreenMetrics =
-                        isFullScreen && !isCompactHeight;
-                    final topInset = useFullScreenMetrics ? 12.0 : 6.0;
-                    final bottomInset = useFullScreenMetrics
-                        ? 12.0
-                        : (isCompactHeight ? 2.0 : 4.0);
-                    final buttonExtent = useFullScreenMetrics
-                        ? 44.0
-                        : (isUltraCompactHeight
-                              ? 32.0
-                              : (isCompactHeight ? 36.0 : 40.0));
-                    final sliderHeight = isUltraCompactHeight
-                        ? 22.0
-                        : (isCompactHeight ? 24.0 : 40.0);
-                    final playButtonSize = isUltraCompactHeight
-                        ? 44.0
-                        : (isCompactHeight ? 48.0 : 56.0);
-                    final secondaryButtonExtent = isUltraCompactHeight
-                        ? 40.0
-                        : (isCompactHeight ? 44.0 : 48.0);
-                    final textTheme = Theme.of(context).textTheme;
                     final textScaler = MediaQuery.textScalerOf(context);
                     final textDirection = Directionality.of(context);
                     final labelSmallSize =
                         textTheme.labelSmall?.fontSize ?? 11.0;
-                    final scaledTimeHeight =
-                        textScaler.scale(labelSmallSize) * 1.45 + 10.0;
-                    final estimatedMetaRowHeight = math.max(
-                      buttonExtent,
-                      scaledTimeHeight,
-                    );
-                    const minPlayableCenterHeight = 40.0;
-                    // 超矮视频（如窄容器内 3:1 视频或叠加 2x 大字号）若继续渲染两行底栏会挤占
-                    // 中央播放钮至不可操作甚至溢出，切换为精简单行控制区以保住 >=40dp 主按钮热区。
-                    final isMinimalHeight =
-                        isCompactHeight &&
-                        (availableHeight -
-                                (sliderHeight +
-                                    estimatedMetaRowHeight +
-                                    bottomInset)) <
-                            minPlayableCenterHeight;
-                    final showMinimalSlider =
-                        isMinimalHeight && availableHeight >= 64.0;
-                    final showSlider = !isMinimalHeight || showMinimalSlider;
-                    if (dragging && !showSlider && !_pendingDragCleanup) {
-                      _pendingDragCleanup = true;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        _pendingDragCleanup = false;
-                        if (mounted && dragging) {
-                          unawaited(onSeekDragEnd());
-                        }
-                      });
-                    }
-                    // 高度充足时三段分区（顶部浮岛 / 中央播放组 / 底部栏）；
-                    // 紧凑高度下将顶部辅助动作收进底部元信息行；窄屏或大字号下依据实测文本宽度
-                    // 依次将倍速、静音收进「更多」菜单，避免顶部浮岛溢出或时间胶囊被挤到省略。
-                    final showTopCluster = !isCompactHeight;
                     final speedLabel = formatPlaybackSpeed(
                       latestValue.playbackSpeed,
                     );
-                    final speedTextStyle = textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    );
-                    final measuredSpeedWidth = _measureSingleLineWidth(
-                      speedLabel,
-                      style: speedTextStyle,
-                      textScaler: textScaler,
-                      textDirection: textDirection,
-                    );
-                    final topSpeedButtonWidth =
-                        math.max(buttonExtent, measuredSpeedWidth + 16.0) + 2.0;
-                    final topInnerBudget = math.max(0.0, availableWidth - 24.0);
-                    final topMuteWidth = chewie.allowMuting
-                        ? buttonExtent
-                        : 0.0;
-                    final baseTopMoreWidth = hasMoreOptions
-                        ? buttonExtent
-                        : 0.0;
-                    final showTopSpeedInline =
-                        showTopCluster &&
-                        chewie.allowPlaybackSpeedChanging &&
-                        (topSpeedButtonWidth +
-                                topMuteWidth +
-                                baseTopMoreWidth <=
-                            topInnerBudget);
-                    final includeSpeedInTopMore =
-                        showTopCluster &&
-                        chewie.allowPlaybackSpeedChanging &&
-                        !showTopSpeedInline;
-                    final topNeedsMore =
-                        hasMoreOptions || includeSpeedInTopMore;
-                    final showTopMuteInline =
-                        showTopCluster &&
-                        chewie.allowMuting &&
-                        ((showTopSpeedInline ? topSpeedButtonWidth : 0.0) +
-                                topMuteWidth +
-                                (topNeedsMore ? buttonExtent : 0.0) <=
-                            topInnerBudget);
-                    final includeMuteInTopMore =
-                        showTopCluster &&
-                        chewie.allowMuting &&
-                        !showTopMuteInline;
-                    final showTopMore =
-                        hasMoreOptions ||
-                        includeSpeedInTopMore ||
-                        includeMuteInTopMore;
+                    final positionText = formatMediaDuration(displayedPosition);
+                    final durationText = formatMediaDuration(duration);
+                    final fullTimeText = '$positionText / $durationText';
 
-                    final bottomHorizontalPadding =
-                        (isCompactHeight && availableWidth < 220) ? 8.0 : 12.0;
-                    final metaRowWidth = math.max(
-                      0.0,
-                      availableWidth - bottomHorizontalPadding * 2,
-                    );
-                    final fullTimeText =
-                        '${formatMediaDuration(displayedPosition)} / ${formatMediaDuration(duration)}';
-                    final timeTextStyle = textTheme.labelSmall?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    );
-                    final measuredFullTimeWidth = _measureSingleLineWidth(
-                      fullTimeText,
-                      style: timeTextStyle,
+                    final layout = _VideoControlsLayout.resolve(
+                      availableWidth: constraints.maxWidth,
+                      availableHeight: constraints.maxHeight,
+                      isFullScreen: isFullScreen,
+                      allowPlaybackSpeedChanging:
+                          chewie.allowPlaybackSpeedChanging,
+                      allowMuting: chewie.allowMuting,
+                      allowFullScreen: chewie.allowFullScreen,
+                      hasMoreOptions: hasMoreOptions,
+                      labelSmallSize: labelSmallSize,
                       textScaler: textScaler,
-                      textDirection: textDirection,
+                      fullTimeLength: fullTimeText.length,
+                      measureSpeedWidth: () => _speedWidthCache.measure(
+                        speedLabel,
+                        style: textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        textScaler: textScaler,
+                        textDirection: textDirection,
+                      ),
+                      measureFullTimeWidth: () => _timeWidthCache.measure(
+                        fullTimeText,
+                        style: textTheme.labelSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        textScaler: textScaler,
+                        textDirection: textDirection,
+                      ),
                     );
-                    final proportionalFullTimeWidth =
-                        textScaler.scale(labelSmallSize) *
-                        fullTimeText.length *
-                        0.54;
-                    final targetTimeTextWidth = math.min(
-                      measuredFullTimeWidth,
-                      proportionalFullTimeWidth,
-                    );
-                    final targetTimePillWidth = targetTimeTextWidth + 18.0;
-                    final fullScreenWidth = chewie.allowFullScreen
-                        ? buttonExtent
-                        : 0.0;
-                    final compactSpeedButtonWidth =
-                        math.max(buttonExtent, measuredSpeedWidth + 12.0) + 2.0;
-                    final compactMuteWidth = chewie.allowMuting
-                        ? buttonExtent
-                        : 0.0;
-                    final showSpeedInline =
-                        !showTopCluster &&
-                        !isMinimalHeight &&
-                        availableWidth >= 280 &&
-                        chewie.allowPlaybackSpeedChanging &&
-                        (targetTimePillWidth +
-                                4.0 +
-                                compactSpeedButtonWidth +
-                                compactMuteWidth +
-                                (hasMoreOptions ? buttonExtent : 0.0) +
-                                fullScreenWidth <=
-                            metaRowWidth);
-                    final includeSpeedInBottomMore =
-                        !showTopCluster &&
-                        !showSpeedInline &&
-                        chewie.allowPlaybackSpeedChanging;
-                    final compactNeedsMoreBeforeMute =
-                        hasMoreOptions || includeSpeedInBottomMore;
-                    final showMuteInlineInCompact =
-                        !showTopCluster &&
-                        !isMinimalHeight &&
-                        chewie.allowMuting &&
-                        (targetTimePillWidth +
-                                4.0 +
-                                (showSpeedInline
-                                    ? compactSpeedButtonWidth
-                                    : 0.0) +
-                                compactMuteWidth +
-                                (compactNeedsMoreBeforeMute
-                                    ? buttonExtent
-                                    : 0.0) +
-                                fullScreenWidth <=
-                            metaRowWidth);
-                    final showMuteInlineInMinimal =
-                        isMinimalHeight &&
-                        availableWidth >= 200 &&
-                        chewie.allowMuting;
-                    final showBottomMuteInline = isMinimalHeight
-                        ? showMuteInlineInMinimal
-                        : showMuteInlineInCompact;
-                    final includeMuteInBottomMore =
-                        !showTopCluster &&
-                        chewie.allowMuting &&
-                        !showBottomMuteInline;
-                    final showBottomMore =
-                        hasMoreOptions ||
-                        includeSpeedInBottomMore ||
-                        includeMuteInBottomMore;
-                    final usedMetaActionWidth =
-                        (!showTopCluster && showSpeedInline
-                            ? compactSpeedButtonWidth
-                            : 0.0) +
-                        (!showTopCluster && showMuteInlineInCompact
-                            ? buttonExtent
-                            : 0.0) +
-                        (!showTopCluster && showBottomMore
-                            ? buttonExtent
-                            : 0.0) +
-                        fullScreenWidth +
-                        4.0;
-                    final availableTimeTextWidth =
-                        metaRowWidth - usedMetaActionWidth - 18.0;
-                    final showCompactPositionOnly =
-                        !isMinimalHeight &&
-                        availableTimeTextWidth < targetTimeTextWidth;
 
                     return Stack(
                       fit: StackFit.expand,
@@ -532,24 +343,21 @@ class _MaterialExpressiveVideoControlsState
                         Positioned.fill(
                           child: Column(
                             children: [
-                              if (showTopCluster)
+                              if (layout.showTopCluster)
                                 Padding(
                                   padding: EdgeInsets.fromLTRB(
                                     8,
-                                    topInset,
+                                    layout.topInset,
                                     8,
                                     0,
                                   ),
                                   child: Align(
                                     alignment: Alignment.topRight,
                                     child: _buildTopFloatingCluster(
+                                      layout: layout,
                                       accentOnDark: accentOnDark,
-                                      buttonExtent: buttonExtent,
-                                      showSpeed: showTopSpeedInline,
-                                      showMute: showTopMuteInline,
-                                      showMore: showTopMore,
-                                      includeSpeedInMore: includeSpeedInTopMore,
-                                      includeMuteInMore: includeMuteInTopMore,
+                                      textTheme: textTheme,
+                                      speedLabel: speedLabel,
                                     ),
                                   ),
                                 ),
@@ -557,65 +365,45 @@ class _MaterialExpressiveVideoControlsState
                                 child: Center(
                                   child: FittedBox(
                                     fit: BoxFit.scaleDown,
-                                    child: isMinimalHeight
+                                    child: layout.isMinimalHeight
                                         ? _buildMinimalExpressiveActions(
                                             colorScheme,
+                                            layout: layout,
                                             isBuffering: isBuffering,
-                                            isFullScreen: isFullScreen,
-                                            showMute: showMuteInlineInMinimal,
-                                            showMore: showBottomMore,
-                                            includeSpeedInMore:
-                                                includeSpeedInBottomMore,
-                                            includeMuteInMore:
-                                                includeMuteInBottomMore,
                                           )
                                         : _buildCenterExpressiveActions(
                                             colorScheme,
                                             isBuffering: isBuffering,
-                                            playButtonSize: playButtonSize,
+                                            playButtonSize:
+                                                layout.playButtonSize,
                                             secondaryButtonExtent:
-                                                secondaryButtonExtent,
-                                            actionGap: isCompactHeight
+                                                layout.secondaryButtonExtent,
+                                            actionGap: layout.isCompactHeight
                                                 ? 12.0
                                                 : 18.0,
                                           ),
                                   ),
                                 ),
                               ),
-                              if (showSlider || !isMinimalHeight)
+                              if (layout.showSlider || !layout.isMinimalHeight)
                                 Padding(
                                   padding: EdgeInsets.fromLTRB(
-                                    isMinimalHeight
+                                    layout.isMinimalHeight
                                         ? 12
-                                        : bottomHorizontalPadding,
+                                        : layout.bottomHorizontalPadding,
                                     0,
-                                    isMinimalHeight
+                                    layout.isMinimalHeight
                                         ? 12
-                                        : bottomHorizontalPadding,
-                                    bottomInset,
+                                        : layout.bottomHorizontalPadding,
+                                    layout.bottomInset,
                                   ),
                                   child: _buildBottomExpressiveBar(
+                                    layout: layout,
                                     accentOnDark: accentOnDark,
-                                    isFullScreen: isFullScreen,
-                                    buttonExtent: buttonExtent,
-                                    sliderHeight: isMinimalHeight
-                                        ? 18.0
-                                        : sliderHeight,
-                                    showSlider: showSlider,
-                                    showMetaRow: !isMinimalHeight,
-                                    includeInlineCluster: !showTopCluster,
-                                    showSpeedInline: showSpeedInline,
-                                    showMuteInline: showMuteInlineInCompact,
-                                    showMore: showBottomMore,
-                                    includeSpeedInMore:
-                                        includeSpeedInBottomMore,
-                                    includeMuteInMore: includeMuteInBottomMore,
-                                    showCompactPositionOnly:
-                                        showCompactPositionOnly,
-                                    displayedPosition: displayedPosition,
-                                    totalDuration: duration,
-                                    progressFraction: progressFraction,
-                                    bufferedFraction: bufferedFraction,
+                                    textTheme: textTheme,
+                                    speedLabel: speedLabel,
+                                    positionText: positionText,
+                                    durationText: durationText,
                                   ),
                                 ),
                             ],
@@ -685,16 +473,95 @@ class _MaterialExpressiveVideoControlsState
     );
   }
 
+  Widget _buildSpeedButton({
+    required String label,
+    required Color accentOnDark,
+    required TextTheme textTheme,
+    required double buttonExtent,
+    required double horizontalPadding,
+  }) {
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Dimen.radiusL),
+        onTap: () => unawaited(_openSpeedSheet()),
+        child: Container(
+          constraints: BoxConstraints(
+            minWidth: buttonExtent,
+            minHeight: buttonExtent,
+          ),
+          alignment: Alignment.center,
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: Text(
+            label,
+            style: textTheme.labelMedium?.copyWith(
+              color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
+                  ? accentOnDark
+                  : Colors.white,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMuteButton({required double touchExtent, double iconSize = 20}) {
+    final isMuted = latestValue.volume <= 0;
+    return _ExpressiveSmallIconButton(
+      tooltip: isMuted ? '取消静音' : '静音',
+      icon: isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+      iconSize: iconSize,
+      touchExtent: touchExtent,
+      onTap: () => unawaited(toggleMute()),
+    );
+  }
+
+  Widget _buildMoreButton({
+    required double touchExtent,
+    required bool includeSpeed,
+    required bool includeMute,
+    double iconSize = 20,
+  }) {
+    return _ExpressiveSmallIconButton(
+      tooltip: '更多操作',
+      icon: Icons.more_vert_rounded,
+      iconSize: iconSize,
+      touchExtent: touchExtent,
+      onTap: () => unawaited(
+        _openOptionsSheet(
+          includeSpeedOption: includeSpeed,
+          includeMuteOption: includeMute,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFullScreenButton({
+    required double touchExtent,
+    required double iconSize,
+  }) {
+    final isFullScreen = chewie.isFullScreen;
+    return _ExpressiveSmallIconButton(
+      tooltip: isFullScreen ? '退出全屏' : '全屏播放',
+      icon: isFullScreen
+          ? Icons.fullscreen_exit_rounded
+          : Icons.fullscreen_rounded,
+      iconSize: iconSize,
+      touchExtent: touchExtent,
+      onTap: () {
+        chewie.toggleFullScreen();
+        restartHideTimerIfPlaying();
+      },
+    );
+  }
+
   Widget _buildMinimalExpressiveActions(
     ColorScheme colorScheme, {
+    required _VideoControlsLayout layout,
     required bool isBuffering,
-    required bool isFullScreen,
-    required bool showMute,
-    required bool showMore,
-    required bool includeSpeedInMore,
-    required bool includeMuteInMore,
   }) {
-    final isMuted = latestValue.volume <= 0;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
@@ -706,44 +573,21 @@ class _MaterialExpressiveVideoControlsState
             isBuffering: isBuffering,
             playButtonSize: 40,
           ),
-          if (showMute || showMore || chewie.allowFullScreen)
+          if (layout.showMuteInlineInMinimal ||
+              layout.showBottomMore ||
+              chewie.allowFullScreen)
             const SizedBox(width: 8),
-          if (showMute)
-            _ExpressiveSmallIconButton(
-              tooltip: isMuted ? '取消静音' : '静音',
-              icon: isMuted
-                  ? Icons.volume_off_rounded
-                  : Icons.volume_up_rounded,
-              iconSize: 18,
+          if (layout.showMuteInlineInMinimal)
+            _buildMuteButton(touchExtent: 36, iconSize: 18),
+          if (layout.showBottomMore)
+            _buildMoreButton(
               touchExtent: 36,
-              onTap: () => unawaited(toggleMute()),
-            ),
-          if (showMore)
-            _ExpressiveSmallIconButton(
-              tooltip: '更多操作',
-              icon: Icons.more_vert_rounded,
               iconSize: 18,
-              touchExtent: 36,
-              onTap: () => unawaited(
-                _openOptionsSheet(
-                  includeSpeedOption: includeSpeedInMore,
-                  includeMuteOption: includeMuteInMore,
-                ),
-              ),
+              includeSpeed: layout.includeSpeedInBottomMore,
+              includeMute: layout.includeMuteInBottomMore,
             ),
           if (chewie.allowFullScreen)
-            _ExpressiveSmallIconButton(
-              tooltip: isFullScreen ? '退出全屏' : '全屏播放',
-              icon: isFullScreen
-                  ? Icons.fullscreen_exit_rounded
-                  : Icons.fullscreen_rounded,
-              iconSize: 20,
-              touchExtent: 36,
-              onTap: () {
-                chewie.toggleFullScreen();
-                restartHideTimerIfPlaying();
-              },
-            ),
+            _buildFullScreenButton(touchExtent: 36, iconSize: 20),
         ],
       ),
     );
@@ -784,16 +628,11 @@ class _MaterialExpressiveVideoControlsState
   }
 
   Widget _buildTopFloatingCluster({
+    required _VideoControlsLayout layout,
     required Color accentOnDark,
-    required double buttonExtent,
-    required bool showSpeed,
-    required bool showMute,
-    required bool showMore,
-    required bool includeSpeedInMore,
-    required bool includeMuteInMore,
+    required TextTheme textTheme,
+    required String speedLabel,
   }) {
-    final isMuted = latestValue.volume <= 0;
-    final textTheme = Theme.of(context).textTheme;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0x88141418),
@@ -804,52 +643,21 @@ class _MaterialExpressiveVideoControlsState
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (showSpeed)
-              Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(Dimen.radiusL),
-                  onTap: () => unawaited(_openSpeedSheet()),
-                  child: Container(
-                    constraints: BoxConstraints(
-                      minWidth: buttonExtent,
-                      minHeight: buttonExtent,
-                    ),
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Text(
-                      formatPlaybackSpeed(latestValue.playbackSpeed),
-                      style: textTheme.labelMedium?.copyWith(
-                        color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
-                            ? accentOnDark
-                            : Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
+            if (layout.showTopSpeedInline)
+              _buildSpeedButton(
+                label: speedLabel,
+                accentOnDark: accentOnDark,
+                textTheme: textTheme,
+                buttonExtent: layout.buttonExtent,
+                horizontalPadding: 8,
               ),
-            if (showMute)
-              _ExpressiveSmallIconButton(
-                tooltip: isMuted ? '取消静音' : '静音',
-                icon: isMuted
-                    ? Icons.volume_off_rounded
-                    : Icons.volume_up_rounded,
-                touchExtent: buttonExtent,
-                onTap: () => unawaited(toggleMute()),
-              ),
-            if (showMore)
-              _ExpressiveSmallIconButton(
-                tooltip: '更多操作',
-                icon: Icons.more_vert_rounded,
-                touchExtent: buttonExtent,
-                onTap: () => unawaited(
-                  _openOptionsSheet(
-                    includeSpeedOption: includeSpeedInMore,
-                    includeMuteOption: includeMuteInMore,
-                  ),
-                ),
+            if (layout.showTopMuteInline)
+              _buildMuteButton(touchExtent: layout.buttonExtent),
+            if (layout.showTopMore)
+              _buildMoreButton(
+                touchExtent: layout.buttonExtent,
+                includeSpeed: layout.includeSpeedInTopMore,
+                includeMute: layout.includeMuteInTopMore,
               ),
           ],
         ),
@@ -858,31 +666,19 @@ class _MaterialExpressiveVideoControlsState
   }
 
   Widget _buildBottomExpressiveBar({
+    required _VideoControlsLayout layout,
     required Color accentOnDark,
-    required bool isFullScreen,
-    required double buttonExtent,
-    required double sliderHeight,
-    required bool showSlider,
-    required bool showMetaRow,
-    required bool includeInlineCluster,
-    required bool showSpeedInline,
-    required bool showMuteInline,
-    required bool showMore,
-    required bool includeSpeedInMore,
-    required bool includeMuteInMore,
-    required bool showCompactPositionOnly,
-    required Duration displayedPosition,
-    required Duration totalDuration,
-    required double progressFraction,
-    required double bufferedFraction,
+    required TextTheme textTheme,
+    required String speedLabel,
+    required String positionText,
+    required String durationText,
   }) {
-    final textTheme = Theme.of(context).textTheme;
-    final isMuted = latestValue.volume <= 0;
-    final compactIconSize = buttonExtent < 38 ? 18.0 : 20.0;
+    final compactIconSize = layout.buttonExtent < 38 ? 18.0 : 20.0;
+    final includeInlineCluster = !layout.showTopCluster;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showSlider)
+        if (layout.showSlider)
           MaterialExpressiveProgressSlider(
             key: const Key('m3_video_controls_progress_slider'),
             progress: progressFraction,
@@ -891,16 +687,17 @@ class _MaterialExpressiveVideoControlsState
             inactiveColor: Colors.white.withValues(alpha: 0.24),
             bufferedColor: Colors.white.withValues(alpha: 0.44),
             thumbColor: accentOnDark,
-            height: sliderHeight,
+            height: layout.isMinimalHeight ? 18.0 : layout.sliderHeight,
             dragging: dragging,
             enabled:
-                chewie.draggableProgressBar && totalDuration > Duration.zero,
+                chewie.draggableProgressBar &&
+                latestValue.duration > Duration.zero,
             onTapSeek: (f) => unawaited(onSeekTap(f)),
             onDragStart: onSeekDragStart,
             onDragUpdate: onSeekDragUpdate,
             onDragEnd: (f) => unawaited(onSeekDragEnd(f)),
           ),
-        if (showMetaRow)
+        if (!layout.isMinimalHeight)
           Row(
             key: const Key('m3_video_controls_meta_row'),
             children: [
@@ -925,15 +722,15 @@ class _MaterialExpressiveVideoControlsState
                       TextSpan(
                         children: [
                           TextSpan(
-                            text: formatMediaDuration(displayedPosition),
+                            text: positionText,
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          if (!showCompactPositionOnly)
+                          if (!layout.showCompactPositionOnly)
                             TextSpan(
-                              text: ' / ${formatMediaDuration(totalDuration)}',
+                              text: ' / $durationText',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.72),
                                 fontWeight: FontWeight.w500,
@@ -951,71 +748,299 @@ class _MaterialExpressiveVideoControlsState
                 ),
               ),
               const SizedBox(width: 4),
-              if (includeInlineCluster && showSpeedInline)
-                Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(Dimen.radiusL),
-                    onTap: () => unawaited(_openSpeedSheet()),
-                    child: Container(
-                      constraints: BoxConstraints(
-                        minWidth: buttonExtent,
-                        minHeight: buttonExtent,
-                      ),
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        formatPlaybackSpeed(latestValue.playbackSpeed),
-                        style: textTheme.labelMedium?.copyWith(
-                          color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
-                              ? accentOnDark
-                              : Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ),
+              if (layout.showSpeedInline)
+                _buildSpeedButton(
+                  label: speedLabel,
+                  accentOnDark: accentOnDark,
+                  textTheme: textTheme,
+                  buttonExtent: layout.buttonExtent,
+                  horizontalPadding: 6,
                 ),
-              if (includeInlineCluster && showMuteInline)
-                _ExpressiveSmallIconButton(
-                  tooltip: isMuted ? '取消静音' : '静音',
-                  icon: isMuted
-                      ? Icons.volume_off_rounded
-                      : Icons.volume_up_rounded,
+              if (layout.showMuteInlineInCompact)
+                _buildMuteButton(
+                  touchExtent: layout.buttonExtent,
                   iconSize: compactIconSize,
-                  touchExtent: buttonExtent,
-                  onTap: () => unawaited(toggleMute()),
                 ),
-              if (includeInlineCluster && showMore)
-                _ExpressiveSmallIconButton(
-                  tooltip: '更多操作',
-                  icon: Icons.more_vert_rounded,
+              if (includeInlineCluster && layout.showBottomMore)
+                _buildMoreButton(
+                  touchExtent: layout.buttonExtent,
                   iconSize: compactIconSize,
-                  touchExtent: buttonExtent,
-                  onTap: () => unawaited(
-                    _openOptionsSheet(
-                      includeSpeedOption: includeSpeedInMore,
-                      includeMuteOption: includeMuteInMore,
-                    ),
-                  ),
+                  includeSpeed: layout.includeSpeedInBottomMore,
+                  includeMute: layout.includeMuteInBottomMore,
                 ),
               if (chewie.allowFullScreen)
-                _ExpressiveSmallIconButton(
-                  tooltip: isFullScreen ? '退出全屏' : '全屏播放',
-                  icon: isFullScreen
-                      ? Icons.fullscreen_exit_rounded
-                      : Icons.fullscreen_rounded,
+                _buildFullScreenButton(
+                  touchExtent: layout.buttonExtent,
                   iconSize: includeInlineCluster ? compactIconSize + 2 : 22,
-                  touchExtent: buttonExtent,
-                  onTap: () {
-                    chewie.toggleFullScreen();
-                    restartHideTimerIfPlaying();
-                  },
                 ),
             ],
           ),
       ],
+    );
+  }
+}
+
+class _TextWidthCache {
+  String? _text;
+  TextStyle? _style;
+  TextScaler? _textScaler;
+  TextDirection? _textDirection;
+  double? _width;
+
+  double measure(
+    String text, {
+    required TextStyle? style,
+    required TextScaler textScaler,
+    required TextDirection textDirection,
+  }) {
+    if (_width != null &&
+        _text == text &&
+        _style == style &&
+        _textScaler == textScaler &&
+        _textDirection == textDirection) {
+      return _width!;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    _text = text;
+    _style = style;
+    _textScaler = textScaler;
+    _textDirection = textDirection;
+    _width = width;
+    return width;
+  }
+}
+
+class _VideoControlsLayout {
+  const _VideoControlsLayout({
+    required this.isCompactHeight,
+    required this.isMinimalHeight,
+    required this.showTopCluster,
+    required this.showSlider,
+    required this.topInset,
+    required this.bottomInset,
+    required this.bottomHorizontalPadding,
+    required this.buttonExtent,
+    required this.sliderHeight,
+    required this.playButtonSize,
+    required this.secondaryButtonExtent,
+    required this.showTopSpeedInline,
+    required this.showTopMuteInline,
+    required this.showTopMore,
+    required this.includeSpeedInTopMore,
+    required this.includeMuteInTopMore,
+    required this.showSpeedInline,
+    required this.showMuteInlineInCompact,
+    required this.showMuteInlineInMinimal,
+    required this.showBottomMore,
+    required this.includeSpeedInBottomMore,
+    required this.includeMuteInBottomMore,
+    required this.showCompactPositionOnly,
+  });
+
+  final bool isCompactHeight;
+  final bool isMinimalHeight;
+  final bool showTopCluster;
+  final bool showSlider;
+  final double topInset;
+  final double bottomInset;
+  final double bottomHorizontalPadding;
+  final double buttonExtent;
+  final double sliderHeight;
+  final double playButtonSize;
+  final double secondaryButtonExtent;
+  final bool showTopSpeedInline;
+  final bool showTopMuteInline;
+  final bool showTopMore;
+  final bool includeSpeedInTopMore;
+  final bool includeMuteInTopMore;
+  final bool showSpeedInline;
+  final bool showMuteInlineInCompact;
+  final bool showMuteInlineInMinimal;
+  final bool showBottomMore;
+  final bool includeSpeedInBottomMore;
+  final bool includeMuteInBottomMore;
+  final bool showCompactPositionOnly;
+
+  static _VideoControlsLayout resolve({
+    required double availableWidth,
+    required double availableHeight,
+    required bool isFullScreen,
+    required bool allowPlaybackSpeedChanging,
+    required bool allowMuting,
+    required bool allowFullScreen,
+    required bool hasMoreOptions,
+    required double labelSmallSize,
+    required TextScaler textScaler,
+    required int fullTimeLength,
+    required double Function() measureSpeedWidth,
+    required double Function() measureFullTimeWidth,
+  }) {
+    // 仅按当前控件的实际布局高度判定紧凑模式：全屏路由过渡期间共享控制器的
+    // isFullScreen 会先翻转为 true，而原内联播放器仍按小尺寸重建。
+    final isCompactHeight = availableHeight.isFinite && availableHeight < 192;
+    final isUltraCompactHeight = isCompactHeight && availableHeight < 130;
+    final useFullScreenMetrics = isFullScreen && !isCompactHeight;
+    final topInset = useFullScreenMetrics ? 12.0 : 6.0;
+    final bottomInset = useFullScreenMetrics
+        ? 12.0
+        : (isCompactHeight ? 2.0 : 4.0);
+    final buttonExtent = useFullScreenMetrics
+        ? 44.0
+        : (isUltraCompactHeight ? 32.0 : (isCompactHeight ? 36.0 : 40.0));
+    final sliderHeight = isUltraCompactHeight
+        ? 22.0
+        : (isCompactHeight ? 24.0 : 40.0);
+    final playButtonSize = isUltraCompactHeight
+        ? 44.0
+        : (isCompactHeight ? 48.0 : 56.0);
+    final secondaryButtonExtent = isUltraCompactHeight
+        ? 40.0
+        : (isCompactHeight ? 44.0 : 48.0);
+    final scaledTimeHeight = textScaler.scale(labelSmallSize) * 1.45 + 10.0;
+    final estimatedMetaRowHeight = math.max(buttonExtent, scaledTimeHeight);
+    const minPlayableCenterHeight = 40.0;
+    // 超矮视频（如窄容器内 3:1 视频或叠加 2x 大字号）若继续渲染两行底栏会挤占
+    // 中央播放钮至不可操作甚至溢出，切换为精简单行控制区以保住 >=40dp 主按钮热区。
+    final isMinimalHeight =
+        isCompactHeight &&
+        (availableHeight -
+                (sliderHeight + estimatedMetaRowHeight + bottomInset)) <
+            minPlayableCenterHeight;
+    final showSlider = !isMinimalHeight || availableHeight >= 64.0;
+    final showTopCluster = !isCompactHeight;
+
+    final muteWidth = allowMuting ? buttonExtent : 0.0;
+    final baseMoreWidth = hasMoreOptions ? buttonExtent : 0.0;
+    final fullScreenWidth = allowFullScreen ? buttonExtent : 0.0;
+    final bottomHorizontalPadding = (isCompactHeight && availableWidth < 220)
+        ? 8.0
+        : 12.0;
+    final metaRowWidth = math.max(
+      0.0,
+      availableWidth - bottomHorizontalPadding * 2,
+    );
+
+    final needSpeedWidth =
+        allowPlaybackSpeedChanging &&
+        (showTopCluster || (!isMinimalHeight && availableWidth >= 280));
+    final measuredSpeedWidth = needSpeedWidth ? measureSpeedWidth() : 0.0;
+
+    var showTopSpeedInline = false;
+    var includeSpeedInTopMore = false;
+    var showTopMuteInline = false;
+    var includeMuteInTopMore = false;
+    var showTopMore = false;
+    if (showTopCluster) {
+      final topSpeedButtonWidth =
+          math.max(buttonExtent, measuredSpeedWidth + 16.0) + 2.0;
+      final topInnerBudget = math.max(0.0, availableWidth - 24.0);
+      showTopSpeedInline =
+          allowPlaybackSpeedChanging &&
+          (topSpeedButtonWidth + muteWidth + baseMoreWidth <= topInnerBudget);
+      includeSpeedInTopMore = allowPlaybackSpeedChanging && !showTopSpeedInline;
+      final topNeedsMore = hasMoreOptions || includeSpeedInTopMore;
+      showTopMuteInline =
+          allowMuting &&
+          ((showTopSpeedInline ? topSpeedButtonWidth : 0.0) +
+                  muteWidth +
+                  (topNeedsMore ? buttonExtent : 0.0) <=
+              topInnerBudget);
+      includeMuteInTopMore = allowMuting && !showTopMuteInline;
+      showTopMore = topNeedsMore || includeMuteInTopMore;
+    }
+
+    var targetTimeTextWidth = 0.0;
+    if (!isMinimalHeight) {
+      final measuredFullTimeWidth = measureFullTimeWidth();
+      final proportionalFullTimeWidth =
+          textScaler.scale(labelSmallSize) * fullTimeLength * 0.54;
+      targetTimeTextWidth = math.min(
+        measuredFullTimeWidth,
+        proportionalFullTimeWidth,
+      );
+    }
+    final targetTimePillWidth = targetTimeTextWidth + 18.0;
+
+    final compactSpeedButtonWidth =
+        math.max(buttonExtent, measuredSpeedWidth + 12.0) + 2.0;
+    final showSpeedInline =
+        !showTopCluster &&
+        !isMinimalHeight &&
+        availableWidth >= 280 &&
+        allowPlaybackSpeedChanging &&
+        (targetTimePillWidth +
+                4.0 +
+                compactSpeedButtonWidth +
+                muteWidth +
+                baseMoreWidth +
+                fullScreenWidth <=
+            metaRowWidth);
+    final includeSpeedInBottomMore =
+        !showTopCluster && !showSpeedInline && allowPlaybackSpeedChanging;
+    final compactNeedsMoreBeforeMute =
+        hasMoreOptions || includeSpeedInBottomMore;
+    final showMuteInlineInCompact =
+        !showTopCluster &&
+        !isMinimalHeight &&
+        allowMuting &&
+        (targetTimePillWidth +
+                4.0 +
+                (showSpeedInline ? compactSpeedButtonWidth : 0.0) +
+                muteWidth +
+                (compactNeedsMoreBeforeMute ? buttonExtent : 0.0) +
+                fullScreenWidth <=
+            metaRowWidth);
+    final showMuteInlineInMinimal =
+        isMinimalHeight && availableWidth >= 200 && allowMuting;
+    final showBottomMuteInline = isMinimalHeight
+        ? showMuteInlineInMinimal
+        : showMuteInlineInCompact;
+    final includeMuteInBottomMore =
+        !showTopCluster && allowMuting && !showBottomMuteInline;
+    final showBottomMore =
+        compactNeedsMoreBeforeMute || includeMuteInBottomMore;
+
+    final usedMetaActionWidth =
+        (showSpeedInline ? compactSpeedButtonWidth : 0.0) +
+        (showMuteInlineInCompact ? buttonExtent : 0.0) +
+        (!showTopCluster && showBottomMore ? buttonExtent : 0.0) +
+        fullScreenWidth +
+        4.0;
+    final availableTimeTextWidth = metaRowWidth - usedMetaActionWidth - 18.0;
+    final showCompactPositionOnly =
+        !isMinimalHeight && availableTimeTextWidth < targetTimeTextWidth;
+
+    return _VideoControlsLayout(
+      isCompactHeight: isCompactHeight,
+      isMinimalHeight: isMinimalHeight,
+      showTopCluster: showTopCluster,
+      showSlider: showSlider,
+      topInset: topInset,
+      bottomInset: bottomInset,
+      bottomHorizontalPadding: bottomHorizontalPadding,
+      buttonExtent: buttonExtent,
+      sliderHeight: sliderHeight,
+      playButtonSize: playButtonSize,
+      secondaryButtonExtent: secondaryButtonExtent,
+      showTopSpeedInline: showTopSpeedInline,
+      showTopMuteInline: showTopMuteInline,
+      showTopMore: showTopMore,
+      includeSpeedInTopMore: includeSpeedInTopMore,
+      includeMuteInTopMore: includeMuteInTopMore,
+      showSpeedInline: showSpeedInline,
+      showMuteInlineInCompact: showMuteInlineInCompact,
+      showMuteInlineInMinimal: showMuteInlineInMinimal,
+      showBottomMore: showBottomMore,
+      includeSpeedInBottomMore: includeSpeedInBottomMore,
+      includeMuteInBottomMore: includeMuteInBottomMore,
+      showCompactPositionOnly: showCompactPositionOnly,
     );
   }
 }

@@ -408,6 +408,7 @@ class _InteractiveAudioTimelineScopeState
     final notifier = ref.read(inlineAudioPlayerProvider.notifier);
 
     void seekToMs(double ms) {
+      if (!mounted) return;
       setState(() => _draggingMs = null);
       unawaited(notifier.seek(widget.url, Duration(milliseconds: ms.round())));
     }

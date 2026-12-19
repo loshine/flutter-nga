@@ -760,6 +760,69 @@ void main() {
       },
     );
 
+    Future<void> pumpMaterialVideoPlayer(
+      WidgetTester tester, {
+      String url = 'https://img.nga.cn/attachments/demo.mp4',
+      double? width,
+      double? height,
+      int? initialWidth,
+      int? initialHeight,
+      double? textScale,
+      ColorScheme? colorScheme,
+      Widget? body,
+    }) async {
+      final player =
+          body ??
+          SizedBox(
+            width: width,
+            height: height,
+            child: NgaVideoPlayer(
+              url: url,
+              mode: NgaVideoPlayMode.standardPlayer,
+              initialWidth: initialWidth,
+              initialHeight: initialHeight,
+              platformSupportedOverride: true,
+            ),
+          );
+      final home = textScale == null
+          ? Scaffold(body: player)
+          : Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(textScale)),
+                child: Scaffold(body: player),
+              ),
+            );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: AppDesignStyleScope(
+            style: AppDesignStyle.material,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeData(
+                colorScheme:
+                    colorScheme ??
+                    ColorScheme.fromSeed(seedColor: Colors.brown),
+                useMaterial3: true,
+              ),
+              home: home,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<void> tearDownPlayer(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }
+
     testWidgets(
       'MaterialExpressiveVideoControls enforces touch targets and dark-scrim contrast colors',
       (tester) async {
@@ -769,34 +832,12 @@ void main() {
             brightness: brightness,
           );
 
-          await tester.pumpWidget(
-            ProviderScope(
-              child: AppDesignStyleScope(
-                style: AppDesignStyle.material,
-                nativeLiquidGlassSupported: false,
-                macTitlebarInset: 0,
-                child: MaterialApp(
-                  theme: ThemeData(colorScheme: scheme, useMaterial3: true),
-                  home: const Scaffold(
-                    body: SizedBox(
-                      width: 400,
-                      height: 240,
-                      child: NgaVideoPlayer(
-                        url: 'https://img.nga.cn/attachments/demo.mp4',
-                        mode: NgaVideoPlayMode.standardPlayer,
-                        platformSupportedOverride: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          await pumpMaterialVideoPlayer(
+            tester,
+            width: 400,
+            height: 240,
+            colorScheme: scheme,
           );
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-          await tester.pump();
-          await tester.pump();
-          await tester.pump();
 
           final rewindSize = tester.getSize(find.byTooltip('快退 10 秒'));
           expect(rewindSize.width, greaterThanOrEqualTo(48));
@@ -832,8 +873,7 @@ void main() {
                 : scheme.onPrimaryContainer,
           );
 
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump();
+          await tearDownPlayer(tester);
         }
       },
     );
@@ -842,37 +882,12 @@ void main() {
       'MaterialExpressiveVideoControls keeps all interactive targets non-overlapping on compact and ultra-compact inline players',
       (tester) async {
         for (final boxSize in const [Size(240, 135), Size(220, 115)]) {
-          await tester.pumpWidget(
-            ProviderScope(
-              child: AppDesignStyleScope(
-                style: AppDesignStyle.material,
-                nativeLiquidGlassSupported: false,
-                macTitlebarInset: 0,
-                child: MaterialApp(
-                  theme: ThemeData(
-                    colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                    useMaterial3: true,
-                  ),
-                  home: Scaffold(
-                    body: SizedBox(
-                      width: boxSize.width,
-                      height: boxSize.height,
-                      child: const NgaVideoPlayer(
-                        url: 'https://img.nga.cn/attachments/compact.mp4',
-                        mode: NgaVideoPlayMode.standardPlayer,
-                        platformSupportedOverride: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          await pumpMaterialVideoPlayer(
+            tester,
+            url: 'https://img.nga.cn/attachments/compact.mp4',
+            width: boxSize.width,
+            height: boxSize.height,
           );
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-          await tester.pump();
-          await tester.pump();
-          await tester.pump();
 
           final rewindFinder = find.byTooltip('快退 10 秒');
           final playButtonFinder = find.byKey(
@@ -929,8 +944,7 @@ void main() {
 
           expect(tester.takeException(), isNull);
 
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump();
+          await tearDownPlayer(tester);
         }
       },
     );
@@ -939,43 +953,13 @@ void main() {
       'MaterialExpressiveVideoControls keeps targets clear under 2x text scale, avoids time-pill truncation, and exposes playback speed via more menu on narrow compact players',
       (tester) async {
         // 1) 220x115 + 2.0x 大字号：进度条与播放按钮仍严格零重叠，点击进度条不会误触暂停
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeData(
-                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                  useMaterial3: true,
-                ),
-                home: Builder(
-                  builder: (context) => MediaQuery(
-                    data: MediaQuery.of(context)
-                        .copyWith(textScaler: const TextScaler.linear(2.0)),
-                    child: const Scaffold(
-                      body: SizedBox(
-                        width: 220,
-                        height: 115,
-                        child: NgaVideoPlayer(
-                          url: 'https://img.nga.cn/attachments/large_font.mp4',
-                          mode: NgaVideoPlayMode.standardPlayer,
-                          platformSupportedOverride: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/large_font.mp4',
+          width: 220,
+          height: 115,
+          textScale: 2.0,
         );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump();
 
         final playRect = tester.getRect(
           find.byKey(const Key('m3_video_play_pause_button')),
@@ -996,82 +980,30 @@ void main() {
         expect(largeFontPlayer.position, greaterThan(Duration.zero));
         expect(tester.takeException(), isNull);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+        await tearDownPlayer(tester);
 
         // 2) 320x180 紧凑高度：时间胶囊拿到充足剩余空间，不被 Spacer 砍半
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeData(
-                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                  useMaterial3: true,
-                ),
-                home: const Scaffold(
-                  body: SizedBox(
-                    width: 320,
-                    height: 180,
-                    child: NgaVideoPlayer(
-                      url: 'https://img.nga.cn/attachments/time_pill.mp4',
-                      mode: NgaVideoPlayMode.standardPlayer,
-                      platformSupportedOverride: true,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/time_pill.mp4',
+          width: 320,
+          height: 180,
         );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump();
 
         final timePillRect = tester.getRect(
           find.byKey(const Key('m3_video_controls_time_pill')),
         );
         expect(timePillRect.width, greaterThan(72));
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+        await tearDownPlayer(tester);
 
         // 3) 240x135 窄矮屏：隐藏内联倍速按钮后可通过「更多操作 -> 播放速度」切换倍速
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeData(
-                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                  useMaterial3: true,
-                ),
-                home: const Scaffold(
-                  body: SizedBox(
-                    width: 240,
-                    height: 135,
-                    child: NgaVideoPlayer(
-                      url: 'https://img.nga.cn/attachments/narrow_speed.mp4',
-                      mode: NgaVideoPlayMode.standardPlayer,
-                      platformSupportedOverride: true,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/narrow_speed.mp4',
+          width: 240,
+          height: 135,
         );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump();
 
         final narrowPlayer = fakePlatform.players.values.last;
         expect(find.text('1x'), findsNothing);
@@ -1087,8 +1019,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(narrowPlayer.playbackSpeed, 1.5);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+        await tearDownPlayer(tester);
       },
     );
 
@@ -1099,37 +1030,12 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeData(
-                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                  useMaterial3: true,
-                ),
-                home: const Scaffold(
-                  body: SizedBox(
-                    width: 240,
-                    height: 135,
-                    child: NgaVideoPlayer(
-                      url: 'https://img.nga.cn/attachments/fullscreen_edge.mp4',
-                      mode: NgaVideoPlayMode.standardPlayer,
-                      platformSupportedOverride: true,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/fullscreen_edge.mp4',
+          width: 240,
+          height: 135,
         );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump();
 
         // 1) 在 700×360 矮横屏打开 240×135 窄屏视频的「更多操作」面板（含 3 项）：可滚动零溢出
         await tester.tap(find.byTooltip('更多操作'));
@@ -1160,8 +1066,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+        await tearDownPlayer(tester);
       },
     );
 
@@ -1171,44 +1076,14 @@ void main() {
         fakePlatform.videoSize = const Size(300, 100);
 
         for (final width in const [220.0, 165.0]) {
-          await tester.pumpWidget(
-            ProviderScope(
-              child: AppDesignStyleScope(
-                style: AppDesignStyle.material,
-                nativeLiquidGlassSupported: false,
-                macTitlebarInset: 0,
-                child: MaterialApp(
-                  theme: ThemeData(
-                    colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                    useMaterial3: true,
-                  ),
-                  home: Builder(
-                    builder: (context) => MediaQuery(
-                      data: MediaQuery.of(context)
-                          .copyWith(textScaler: const TextScaler.linear(2.0)),
-                      child: Scaffold(
-                        body: SizedBox(
-                          width: width,
-                          child: const NgaVideoPlayer(
-                            url: 'https://img.nga.cn/attachments/wide_3_1.mp4',
-                            mode: NgaVideoPlayMode.standardPlayer,
-                            initialWidth: 300,
-                            initialHeight: 100,
-                            platformSupportedOverride: true,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          await pumpMaterialVideoPlayer(
+            tester,
+            url: 'https://img.nga.cn/attachments/wide_3_1.mp4',
+            width: width,
+            initialWidth: 300,
+            initialHeight: 100,
+            textScale: 2.0,
           );
-          await tester.pump();
-          await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-          await tester.pump();
-          await tester.pump();
-          await tester.pump();
 
           expect(tester.takeException(), isNull);
 
@@ -1255,8 +1130,7 @@ void main() {
             expect(player.volume, 0.0);
           }
 
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump();
+          await tearDownPlayer(tester);
         }
       },
     );
@@ -1267,44 +1141,14 @@ void main() {
         // 1) 390×1000 竖屏视频在 320dp 宽容器（限高 420dp → 实际宽 163.8dp）+ 1.9x 大字号 + 1.25x 倍速：
         // 顶部浮岛按实测宽度将倍速收进「更多操作」，避免横向溢出
         fakePlatform.videoSize = const Size(390, 1000);
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeData(
-                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                  useMaterial3: true,
-                ),
-                home: Builder(
-                  builder: (context) => MediaQuery(
-                    data: MediaQuery.of(context)
-                        .copyWith(textScaler: const TextScaler.linear(1.9)),
-                    child: const Scaffold(
-                      body: SizedBox(
-                        width: 320,
-                        child: NgaVideoPlayer(
-                          url: 'https://img.nga.cn/attachments/tall_narrow.mp4',
-                          mode: NgaVideoPlayMode.standardPlayer,
-                          initialWidth: 390,
-                          initialHeight: 1000,
-                          platformSupportedOverride: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/tall_narrow.mp4',
+          width: 320,
+          initialWidth: 390,
+          initialHeight: 1000,
+          textScale: 1.9,
         );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump();
 
         final tallChewie = tester.widget<Chewie>(find.byType(Chewie));
         await tallChewie.controller.videoPlayerController.setPlaybackSpeed(
@@ -1327,43 +1171,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(fakePlatform.players.values.last.playbackSpeed, 1.5);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+        await tearDownPlayer(tester);
 
         // 2) 180dp 宽 16:9 紧凑视频：静音收入「更多操作」，为时间胶囊保留充足宽度避免省略总时长
         fakePlatform.videoSize = const Size(640, 360);
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeData(
-                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                  useMaterial3: true,
-                ),
-                home: const Scaffold(
-                  body: SizedBox(
-                    width: 180,
-                    child: NgaVideoPlayer(
-                      url: 'https://img.nga.cn/attachments/narrow_16_9.mp4',
-                      mode: NgaVideoPlayMode.standardPlayer,
-                      initialWidth: 640,
-                      initialHeight: 360,
-                      platformSupportedOverride: true,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/narrow_16_9.mp4',
+          width: 180,
+          initialWidth: 640,
+          initialHeight: 360,
         );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump();
 
         expect(tester.takeException(), isNull);
         expect(find.byTooltip('静音'), findsNothing);
@@ -1384,8 +1202,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(narrowCompactPlayer.volume, 0.0);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+        await tearDownPlayer(tester);
       },
     );
 
@@ -1396,41 +1213,22 @@ void main() {
         final widthNotifier = ValueNotifier<double>(330.0);
         addTearDown(widthNotifier.dispose);
 
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeData(
-                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                  useMaterial3: true,
-                ),
-                home: Scaffold(
-                  body: ValueListenableBuilder<double>(
-                    valueListenable: widthNotifier,
-                    builder: (context, width, _) => SizedBox(
-                      width: width,
-                      child: const NgaVideoPlayer(
-                        url: 'https://img.nga.cn/attachments/drag_resize.mp4',
-                        mode: NgaVideoPlayMode.standardPlayer,
-                        initialWidth: 300,
-                        initialHeight: 100,
-                        platformSupportedOverride: true,
-                      ),
-                    ),
-                  ),
-                ),
+        await pumpMaterialVideoPlayer(
+          tester,
+          body: ValueListenableBuilder<double>(
+            valueListenable: widthNotifier,
+            builder: (context, width, _) => SizedBox(
+              width: width,
+              child: const NgaVideoPlayer(
+                url: 'https://img.nga.cn/attachments/drag_resize.mp4',
+                mode: NgaVideoPlayMode.standardPlayer,
+                initialWidth: 300,
+                initialHeight: 100,
+                platformSupportedOverride: true,
               ),
             ),
           ),
         );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump();
 
         final player = fakePlatform.players.values.last;
         expect(player.isPlaying, isTrue);
@@ -1490,8 +1288,7 @@ void main() {
         expect(player.isPlaying, isTrue);
         expect(tester.takeException(), isNull);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+        await tearDownPlayer(tester);
       },
     );
   });

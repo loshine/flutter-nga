@@ -37,8 +37,42 @@ class MediaProgressScrubHost extends StatefulWidget {
 class _MediaProgressScrubHostState extends State<MediaProgressScrubHost> {
   bool _internalDragging = false;
   double? _lastRatio;
+  bool _pendingDragTeardown = false;
 
   bool get _isDragging => widget.dragging ?? _internalDragging;
+
+  @override
+  void didUpdateWidget(covariant MediaProgressScrubHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled && !widget.enabled && _isDragging) {
+      _scheduleDragTeardown();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_isDragging && !_pendingDragTeardown) {
+      final ratio = _lastRatio ?? widget.progress.clamp(0.0, 1.0);
+      final onDragEnd = widget.onDragEnd;
+      _lastRatio = null;
+      _internalDragging = false;
+      if (onDragEnd != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => onDragEnd(ratio));
+      }
+    }
+    super.dispose();
+  }
+
+  void _scheduleDragTeardown() {
+    if (_pendingDragTeardown) return;
+    _pendingDragTeardown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pendingDragTeardown = false;
+      if (mounted && _isDragging) {
+        _finishDrag();
+      }
+    });
+  }
 
   double _fractionFor(double dx) {
     final width = (context.findRenderObject() as RenderBox?)?.size.width ?? 0.0;
