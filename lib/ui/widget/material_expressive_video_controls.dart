@@ -189,12 +189,14 @@ class _MaterialExpressiveVideoControlsState
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final availableHeight = constraints.maxHeight;
+                    final availableWidth = constraints.maxWidth;
                     final isCompactHeight =
                         !isFullScreen &&
                         availableHeight.isFinite &&
-                        availableHeight < 180;
+                        availableHeight < 192;
                     final isUltraCompactHeight =
                         isCompactHeight && availableHeight < 130;
+                    final topInset = isFullScreen ? 12.0 : 6.0;
                     final bottomInset = isFullScreen
                         ? 12.0
                         : (isCompactHeight ? 2.0 : 4.0);
@@ -211,7 +213,13 @@ class _MaterialExpressiveVideoControlsState
                         : (isCompactHeight ? 48.0 : 56.0);
                     final secondaryButtonExtent = isUltraCompactHeight
                         ? 40.0
-                        : 48.0;
+                        : (isCompactHeight ? 44.0 : 48.0);
+                    // 高度充足时三段分区（顶部浮岛 / 中央播放组 / 底部栏）；
+                    // 紧凑高度下将顶部辅助动作收进底部元信息行，上方空间完全留给中央播放组。
+                    final showTopCluster = !isCompactHeight;
+                    final topBarHeight = showTopCluster
+                        ? topInset + buttonExtent + 4.0
+                        : 0.0;
                     final bottomBarHeight =
                         bottomInset + buttonExtent + sliderHeight;
 
@@ -260,7 +268,7 @@ class _MaterialExpressiveVideoControlsState
                             ),
                           ),
                         ),
-                        // 底部进度条 + 时间/全屏栏
+                        // 底部进度条 + 时间/操作栏
                         Positioned(
                           left: 12,
                           right: 12,
@@ -270,15 +278,19 @@ class _MaterialExpressiveVideoControlsState
                             isFullScreen: isFullScreen,
                             buttonExtent: buttonExtent,
                             sliderHeight: sliderHeight,
+                            includeInlineCluster: !showTopCluster,
+                            showSpeedInline:
+                                !showTopCluster && availableWidth >= 280,
+                            showMore: hasMoreOptions,
                             displayedPosition: displayedPosition,
                             totalDuration: duration,
                             progressFraction: progressFraction,
                             bufferedFraction: bufferedFraction,
                           ),
                         ),
-                        // 居中 Expressive 主操作组：严格约束在底部控制栏上方空间，确保与进度条热区零重叠
+                        // 居中 Expressive 主操作组：严格限定在顶部浮岛下方与底部控制栏上方，确保三段物理零重叠
                         Positioned(
-                          top: 0,
+                          top: topBarHeight,
                           left: 0,
                           right: 0,
                           bottom: bottomBarHeight,
@@ -292,16 +304,17 @@ class _MaterialExpressiveVideoControlsState
                             ),
                           ),
                         ),
-                        // 顶部右上浮岛
-                        Positioned(
-                          top: isFullScreen ? 12 : (isCompactHeight ? 2 : 6),
-                          right: 8,
-                          child: _buildTopFloatingCluster(
-                            accentOnDark: accentOnDark,
-                            buttonExtent: buttonExtent,
-                            showMore: hasMoreOptions,
+                        // 顶部右上浮岛（仅在三段分区高度充足时显示）
+                        if (showTopCluster)
+                          Positioned(
+                            top: topInset,
+                            right: 8,
+                            child: _buildTopFloatingCluster(
+                              accentOnDark: accentOnDark,
+                              buttonExtent: buttonExtent,
+                              showMore: hasMoreOptions,
+                            ),
                           ),
-                        ),
                       ],
                     );
                   },
@@ -454,12 +467,17 @@ class _MaterialExpressiveVideoControlsState
     required bool isFullScreen,
     required double buttonExtent,
     required double sliderHeight,
+    required bool includeInlineCluster,
+    required bool showSpeedInline,
+    required bool showMore,
     required Duration displayedPosition,
     required Duration totalDuration,
     required double progressFraction,
     required double bufferedFraction,
   }) {
     final textTheme = Theme.of(context).textTheme;
+    final isMuted = latestValue.volume <= 0;
+    final compactIconSize = buttonExtent < 38 ? 18.0 : 20.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -482,48 +500,98 @@ class _MaterialExpressiveVideoControlsState
         Row(
           key: const Key('m3_video_controls_meta_row'),
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0x88141418),
-                borderRadius: BorderRadius.circular(Dimen.radiusS),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  width: 0.5,
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0x88141418),
+                  borderRadius: BorderRadius.circular(Dimen.radiusS),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    width: 0.5,
+                  ),
                 ),
-              ),
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: formatMediaDuration(displayedPosition),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: formatMediaDuration(displayedPosition),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    TextSpan(
-                      text: ' / ${formatMediaDuration(totalDuration)}',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontWeight: FontWeight.w500,
+                      TextSpan(
+                        text: ' / ${formatMediaDuration(totalDuration)}',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                style: textTheme.labelSmall?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelSmall?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),
             const Spacer(),
+            if (includeInlineCluster &&
+                showSpeedInline &&
+                chewie.allowPlaybackSpeedChanging)
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(Dimen.radiusL),
+                  onTap: () => unawaited(_openSpeedSheet()),
+                  child: Container(
+                    constraints: BoxConstraints(
+                      minWidth: buttonExtent,
+                      minHeight: buttonExtent,
+                    ),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      formatPlaybackSpeed(latestValue.playbackSpeed),
+                      style: textTheme.labelMedium?.copyWith(
+                        color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
+                            ? accentOnDark
+                            : Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (includeInlineCluster && chewie.allowMuting)
+              _ExpressiveSmallIconButton(
+                tooltip: isMuted ? '取消静音' : '静音',
+                icon: isMuted
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
+                iconSize: compactIconSize,
+                touchExtent: buttonExtent,
+                onTap: () => unawaited(toggleMute()),
+              ),
+            if (includeInlineCluster && showMore)
+              _ExpressiveSmallIconButton(
+                tooltip: '更多操作',
+                icon: Icons.more_vert_rounded,
+                iconSize: compactIconSize,
+                touchExtent: buttonExtent,
+                onTap: () => unawaited(_openOptionsSheet()),
+              ),
             if (chewie.allowFullScreen)
               _ExpressiveSmallIconButton(
                 tooltip: isFullScreen ? '退出全屏' : '全屏播放',
                 icon: isFullScreen
                     ? Icons.fullscreen_exit_rounded
                     : Icons.fullscreen_rounded,
-                iconSize: 22,
+                iconSize: includeInlineCluster ? compactIconSize + 2 : 22,
                 touchExtent: buttonExtent,
                 onTap: () {
                   chewie.toggleFullScreen();

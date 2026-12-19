@@ -836,66 +836,99 @@ void main() {
     );
 
     testWidgets(
-      'MaterialExpressiveVideoControls keeps seek target clear of play button on compact 240x135 inline player',
+      'MaterialExpressiveVideoControls keeps all interactive targets non-overlapping on compact and ultra-compact inline players',
       (tester) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.material,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeData(
-                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
-                  useMaterial3: true,
-                ),
-                home: const Scaffold(
-                  body: SizedBox(
-                    width: 240,
-                    height: 135,
-                    child: NgaVideoPlayer(
-                      url: 'https://img.nga.cn/attachments/compact.mp4',
-                      mode: NgaVideoPlayMode.standardPlayer,
-                      platformSupportedOverride: true,
+        for (final boxSize in const [Size(240, 135), Size(220, 115)]) {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: AppDesignStyleScope(
+                style: AppDesignStyle.material,
+                nativeLiquidGlassSupported: false,
+                macTitlebarInset: 0,
+                child: MaterialApp(
+                  theme: ThemeData(
+                    colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                    useMaterial3: true,
+                  ),
+                  home: Scaffold(
+                    body: SizedBox(
+                      width: boxSize.width,
+                      height: boxSize.height,
+                      child: const NgaVideoPlayer(
+                        url: 'https://img.nga.cn/attachments/compact.mp4',
+                        mode: NgaVideoPlayMode.standardPlayer,
+                        platformSupportedOverride: true,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-        await tester.pump();
-        await tester.pump();
-        await tester.pump();
+          );
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
 
-        final playButtonFinder = find.byKey(
-          const Key('m3_video_play_pause_button'),
-        );
-        final sliderFinder = find.byKey(
-          const Key('m3_video_controls_progress_slider'),
-        );
-        final playRect = tester.getRect(playButtonFinder);
-        final sliderRect = tester.getRect(sliderFinder);
+          final rewindFinder = find.byTooltip('快退 10 秒');
+          final playButtonFinder = find.byKey(
+            const Key('m3_video_play_pause_button'),
+          );
+          final forwardFinder = find.byTooltip('快进 10 秒');
+          final sliderFinder = find.byKey(
+            const Key('m3_video_controls_progress_slider'),
+          );
+          final muteFinder = find.byTooltip('静音');
+          final fullScreenFinder = find.byTooltip('全屏播放');
 
-        // 中央播放按钮与底部进度条热区零重叠，点击中心正常切换播放态而非触发 seek
-        expect(playRect.overlaps(sliderRect), isFalse);
-        expect(playRect.bottom, lessThanOrEqualTo(sliderRect.top));
+          final centerRects = [
+            tester.getRect(rewindFinder),
+            tester.getRect(playButtonFinder),
+            tester.getRect(forwardFinder),
+          ];
+          final bottomRects = [
+            tester.getRect(sliderFinder),
+            tester.getRect(muteFinder),
+            tester.getRect(fullScreenFinder),
+          ];
 
-        final player = fakePlatform.players.values.last;
-        expect(player.isPlaying, isTrue);
+          // 中央播放组与底部进度条、静音、全屏热区严格零重叠
+          for (final centerRect in centerRects) {
+            for (final bottomRect in bottomRects) {
+              expect(centerRect.overlaps(bottomRect), isFalse);
+              expect(centerRect.bottom, lessThanOrEqualTo(bottomRect.top));
+            }
+          }
 
-        await tester.tap(playButtonFinder);
-        await tester.pump();
-        expect(player.isPlaying, isFalse);
+          final player = fakePlatform.players.values.last;
+          expect(player.isPlaying, isTrue);
+          expect(player.volume, 1.0);
 
-        await tester.tap(playButtonFinder);
-        await tester.pump();
-        expect(player.isPlaying, isTrue);
+          // 点击快进 10 秒不会误触静音
+          await tester.tap(forwardFinder);
+          await tester.pump();
+          expect(player.volume, 1.0);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
+          // 点击静音按钮正常静音
+          await tester.tap(muteFinder);
+          await tester.pump();
+          expect(player.volume, 0.0);
+
+          // 点击播放/暂停按钮正常切换播放状态
+          await tester.tap(playButtonFinder);
+          await tester.pump();
+          expect(player.isPlaying, isFalse);
+
+          await tester.tap(playButtonFinder);
+          await tester.pump();
+          expect(player.isPlaying, isTrue);
+
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        }
       },
     );
   });
