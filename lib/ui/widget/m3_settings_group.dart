@@ -20,6 +20,17 @@ class M3SettingsGroup extends StatelessWidget {
   final List<Widget> children;
   final double dividerIndent;
 
+  /// M3E 2025.12 Segmented Expressive List 圆角计算：
+  /// 组外角 16dp（`Dimen.radiusL`），组内相邻角 4dp（`Dimen.radiusXS`）。
+  static BorderRadius segmentedItemBorderRadius(int index, int count) {
+    const outerRadius = Radius.circular(Dimen.radiusL);
+    const innerRadius = Radius.circular(Dimen.radiusXS);
+    return BorderRadius.vertical(
+      top: index == 0 ? outerRadius : innerRadius,
+      bottom: index == count - 1 ? outerRadius : innerRadius,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -60,8 +71,6 @@ class M3SettingsGroup extends StatelessWidget {
         ),
       );
     } else {
-      const outerRadius = Radius.circular(Dimen.radiusL);
-      const innerRadius = Radius.circular(Dimen.radiusXS);
       content = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -70,10 +79,7 @@ class M3SettingsGroup extends StatelessWidget {
             Material(
               color: colorScheme.surfaceContainer,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(
-                  top: i == 0 ? outerRadius : innerRadius,
-                  bottom: i == children.length - 1 ? outerRadius : innerRadius,
-                ),
+                borderRadius: segmentedItemBorderRadius(i, children.length),
               ),
               clipBehavior: Clip.antiAlias,
               child: children[i],

@@ -7,6 +7,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
@@ -109,22 +110,53 @@ class BlocklistItemsPage extends HookConsumerWidget {
           ? ListStatusView(icon: emptyIcon, message: emptyMessage)
           : ReadableListPadding(
               builder: (context, padding) {
-                final listPadding = context.isAppleStyle
-                    ? padding
-                    : padding + const EdgeInsets.only(bottom: 88);
-                return ListView.builder(
+                final isApple = context.isAppleStyle;
+                if (isApple) {
+                  return ListView.builder(
+                    padding: padding,
+                    itemCount: items.length,
+                    itemBuilder: (context, index) {
+                      final item = items[index];
+                      final displayName = code_utils.unescapeHtml(item);
+                      return ListTile(
+                        key: ValueKey('$keyPrefix$item'),
+                        title: Text(displayName),
+                        trailing: IconButton(
+                          icon: Icon(AppIcons.delete(context)),
+                          tooltip: '移除屏蔽',
+                          onPressed: () => remove(item),
+                        ),
+                      );
+                    },
+                  );
+                }
+                final colorScheme = Theme.of(context).colorScheme;
+                final listPadding =
+                    padding + const EdgeInsets.fromLTRB(12, 12, 12, 88);
+                return ListView.separated(
                   padding: listPadding,
                   itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 2),
                   itemBuilder: (context, index) {
                     final item = items[index];
                     final displayName = code_utils.unescapeHtml(item);
-                    return ListTile(
-                      key: ValueKey('$keyPrefix$item'),
-                      title: Text(displayName),
-                      trailing: IconButton(
-                        icon: Icon(AppIcons.delete(context)),
-                        tooltip: '移除屏蔽',
-                        onPressed: () => remove(item),
+                    return Material(
+                      color: colorScheme.surfaceContainer,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: M3SettingsGroup.segmentedItemBorderRadius(
+                          index,
+                          items.length,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        key: ValueKey('$keyPrefix$item'),
+                        title: Text(displayName),
+                        trailing: IconButton(
+                          icon: Icon(AppIcons.delete(context)),
+                          tooltip: '移除屏蔽',
+                          onPressed: () => remove(item),
+                        ),
                       ),
                     );
                   },
