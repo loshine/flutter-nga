@@ -186,78 +186,125 @@ class _MaterialExpressiveVideoControlsState
               curve: Motion.expressiveDefaultEffectsCurve,
               child: IgnorePointer(
                 ignoring: hideControls,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // 顶部柔和渐变
-                    const Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: 68,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Color(0x9E000000), Colors.transparent],
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final availableHeight = constraints.maxHeight;
+                    final isCompactHeight =
+                        !isFullScreen &&
+                        availableHeight.isFinite &&
+                        availableHeight < 180;
+                    final isUltraCompactHeight =
+                        isCompactHeight && availableHeight < 130;
+                    final bottomInset = isFullScreen
+                        ? 12.0
+                        : (isCompactHeight ? 2.0 : 4.0);
+                    final buttonExtent = isFullScreen
+                        ? 44.0
+                        : (isUltraCompactHeight
+                              ? 32.0
+                              : (isCompactHeight ? 36.0 : 40.0));
+                    final sliderHeight = isUltraCompactHeight
+                        ? 22.0
+                        : (isCompactHeight ? 24.0 : 40.0);
+                    final playButtonSize = isUltraCompactHeight
+                        ? 44.0
+                        : (isCompactHeight ? 48.0 : 56.0);
+                    final secondaryButtonExtent = isUltraCompactHeight
+                        ? 40.0
+                        : 48.0;
+                    final bottomBarHeight =
+                        bottomInset + buttonExtent + sliderHeight;
+
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // 顶部柔和渐变
+                        const Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: 68,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0x9E000000),
+                                    Colors.transparent,
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    // 底部柔和渐变
-                    const Positioned(
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      height: 92,
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.bottomCenter,
-                              end: Alignment.topCenter,
-                              colors: [Color(0xC2000000), Colors.transparent],
+                        // 底部柔和渐变
+                        const Positioned(
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
+                          height: 92,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.bottomCenter,
+                                  end: Alignment.topCenter,
+                                  colors: [
+                                    Color(0xC2000000),
+                                    Colors.transparent,
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    // 居中 Expressive 主操作组（微向上偏移，与底部进度条热区拉开舒适间距）
-                    Align(
-                      alignment: const Alignment(0, -0.14),
-                      child: _buildCenterExpressiveActions(
-                        colorScheme,
-                        isBuffering: isBuffering,
-                      ),
-                    ),
-                    // 顶部右上浮岛
-                    Positioned(
-                      top: isFullScreen ? 12 : 6,
-                      right: 8,
-                      child: _buildTopFloatingCluster(
-                        accentOnDark: accentOnDark,
-                        isFullScreen: isFullScreen,
-                        showMore: hasMoreOptions,
-                      ),
-                    ),
-                    // 底部进度条 + 时间/全屏栏
-                    Positioned(
-                      left: 12,
-                      right: 12,
-                      bottom: isFullScreen ? 12 : 4,
-                      child: _buildBottomExpressiveBar(
-                        accentOnDark: accentOnDark,
-                        isFullScreen: isFullScreen,
-                        displayedPosition: displayedPosition,
-                        totalDuration: duration,
-                        progressFraction: progressFraction,
-                        bufferedFraction: bufferedFraction,
-                      ),
-                    ),
-                  ],
+                        // 底部进度条 + 时间/全屏栏
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: bottomInset,
+                          child: _buildBottomExpressiveBar(
+                            accentOnDark: accentOnDark,
+                            isFullScreen: isFullScreen,
+                            buttonExtent: buttonExtent,
+                            sliderHeight: sliderHeight,
+                            displayedPosition: displayedPosition,
+                            totalDuration: duration,
+                            progressFraction: progressFraction,
+                            bufferedFraction: bufferedFraction,
+                          ),
+                        ),
+                        // 居中 Expressive 主操作组：严格约束在底部控制栏上方空间，确保与进度条热区零重叠
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          bottom: bottomBarHeight,
+                          child: Center(
+                            child: _buildCenterExpressiveActions(
+                              colorScheme,
+                              isBuffering: isBuffering,
+                              playButtonSize: playButtonSize,
+                              secondaryButtonExtent: secondaryButtonExtent,
+                              actionGap: isCompactHeight ? 12.0 : 18.0,
+                            ),
+                          ),
+                        ),
+                        // 顶部右上浮岛
+                        Positioned(
+                          top: isFullScreen ? 12 : (isCompactHeight ? 2 : 6),
+                          right: 8,
+                          child: _buildTopFloatingCluster(
+                            accentOnDark: accentOnDark,
+                            buttonExtent: buttonExtent,
+                            showMore: hasMoreOptions,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -270,6 +317,9 @@ class _MaterialExpressiveVideoControlsState
   Widget _buildCenterExpressiveActions(
     ColorScheme colorScheme, {
     required bool isBuffering,
+    required double playButtonSize,
+    required double secondaryButtonExtent,
+    required double actionGap,
   }) {
     final isPlaying = latestValue.isPlaying;
     final isDark = colorScheme.brightness == Brightness.dark;
@@ -284,6 +334,7 @@ class _MaterialExpressiveVideoControlsState
     final playIcon = isPlaying
         ? Icons.pause_rounded
         : (isCompleted ? Icons.replay_rounded : Icons.play_arrow_rounded);
+    final playIconSize = playButtonSize >= 56 ? 32.0 : 28.0;
 
     return Row(
       key: const Key('m3_video_controls_center_actions'),
@@ -292,15 +343,16 @@ class _MaterialExpressiveVideoControlsState
         _ExpressiveSecondaryCircleButton(
           tooltip: '快退 10 秒',
           icon: Icons.replay_10_rounded,
+          touchExtent: secondaryButtonExtent,
           onTap: () => unawaited(seekBy(const Duration(seconds: -10))),
         ),
-        const SizedBox(width: 18),
+        SizedBox(width: actionGap),
         MaterialExpressiveMorphButton(
           key: const Key('m3_video_play_pause_button'),
           surfaceKey: const Key('m3_video_play_pause_button_surface'),
           tooltip: isPlaying ? '暂停' : (isCompleted ? '重播' : '播放'),
-          size: 56,
-          borderRadius: isPlaying ? 16 : 28,
+          size: playButtonSize,
+          borderRadius: isPlaying ? 16 : playButtonSize / 2,
           backgroundColor: centerBackground,
           foregroundColor: centerForeground,
           boxShadow: [
@@ -319,12 +371,13 @@ class _MaterialExpressiveVideoControlsState
                     color: centerForeground,
                   ),
                 )
-              : Icon(playIcon, color: centerForeground, size: 32),
+              : Icon(playIcon, color: centerForeground, size: playIconSize),
         ),
-        const SizedBox(width: 18),
+        SizedBox(width: actionGap),
         _ExpressiveSecondaryCircleButton(
           tooltip: '快进 10 秒',
           icon: Icons.forward_10_rounded,
+          touchExtent: secondaryButtonExtent,
           onTap: () => unawaited(seekBy(const Duration(seconds: 10))),
         ),
       ],
@@ -333,12 +386,11 @@ class _MaterialExpressiveVideoControlsState
 
   Widget _buildTopFloatingCluster({
     required Color accentOnDark,
-    required bool isFullScreen,
+    required double buttonExtent,
     required bool showMore,
   }) {
     final isMuted = latestValue.volume <= 0;
     final textTheme = Theme.of(context).textTheme;
-    final buttonExtent = _buttonExtent(isFullScreen);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0x88141418),
@@ -397,18 +449,17 @@ class _MaterialExpressiveVideoControlsState
     );
   }
 
-  double _buttonExtent(bool isFullScreen) => isFullScreen ? 44.0 : 40.0;
-
   Widget _buildBottomExpressiveBar({
     required Color accentOnDark,
     required bool isFullScreen,
+    required double buttonExtent,
+    required double sliderHeight,
     required Duration displayedPosition,
     required Duration totalDuration,
     required double progressFraction,
     required double bufferedFraction,
   }) {
     final textTheme = Theme.of(context).textTheme;
-    final buttonExtent = _buttonExtent(isFullScreen);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -420,7 +471,7 @@ class _MaterialExpressiveVideoControlsState
           inactiveColor: Colors.white.withValues(alpha: 0.24),
           bufferedColor: Colors.white.withValues(alpha: 0.44),
           thumbColor: accentOnDark,
-          height: 40,
+          height: sliderHeight,
           dragging: dragging,
           enabled: chewie.draggableProgressBar && totalDuration > Duration.zero,
           onTapSeek: (f) => unawaited(onSeekTap(f)),
@@ -491,18 +542,21 @@ class _ExpressiveSecondaryCircleButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onTap,
+    this.touchExtent = 48,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onTap;
+  final double touchExtent;
 
   @override
   Widget build(BuildContext context) {
+    final visualExtent = (touchExtent - 4).clamp(32.0, 44.0);
     return Tooltip(
       message: tooltip,
       child: SizedBox.square(
-        dimension: 48,
+        dimension: touchExtent,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
@@ -524,7 +578,7 @@ class _ExpressiveSecondaryCircleButton extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
                 child: SizedBox.square(
-                  dimension: 44,
+                  dimension: visualExtent,
                   child: Icon(icon, color: Colors.white, size: 22),
                 ),
               ),

@@ -834,5 +834,69 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls keeps seek target clear of play button on compact 240x135 inline player',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                  useMaterial3: true,
+                ),
+                home: const Scaffold(
+                  body: SizedBox(
+                    width: 240,
+                    height: 135,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/compact.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final playButtonFinder = find.byKey(
+          const Key('m3_video_play_pause_button'),
+        );
+        final sliderFinder = find.byKey(
+          const Key('m3_video_controls_progress_slider'),
+        );
+        final playRect = tester.getRect(playButtonFinder);
+        final sliderRect = tester.getRect(sliderFinder);
+
+        // 中央播放按钮与底部进度条热区零重叠，点击中心正常切换播放态而非触发 seek
+        expect(playRect.overlaps(sliderRect), isFalse);
+        expect(playRect.bottom, lessThanOrEqualTo(sliderRect.top));
+
+        final player = fakePlatform.players.values.last;
+        expect(player.isPlaying, isTrue);
+
+        await tester.tap(playButtonFinder);
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+
+        await tester.tap(playButtonFinder);
+        await tester.pump();
+        expect(player.isPlaying, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }
