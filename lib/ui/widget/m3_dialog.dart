@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show SemanticsRole;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
@@ -163,12 +164,17 @@ class M3SelectionSheet extends StatelessWidget {
     required this.children,
     this.closeLabel = '关闭',
     this.isRadioGroup = true,
+    this.selectOnArrowNavigation = true,
   });
 
   final String title;
   final List<Widget> children;
   final String closeLabel;
   final bool isRadioGroup;
+
+  /// 方向键移动焦点时是否立即触发选中回调。
+  /// 点选即提交并关闭（或弹出二级输入框）的面板应设为 `false`，由 Enter / Space 确认提交。
+  final bool selectOnArrowNavigation;
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +202,10 @@ class M3SelectionSheet extends StatelessWidget {
           Flexible(
             child: SingleChildScrollView(
               child: isRadioGroup
-                  ? M3SelectionRadioGroup(child: optionColumn)
+                  ? M3SelectionRadioGroup(
+                      selectOnArrowNavigation: selectOnArrowNavigation,
+                      child: optionColumn,
+                    )
                   : optionColumn,
             ),
           ),
@@ -221,12 +230,17 @@ class M3SelectionSheet extends StatelessWidget {
 
 /// 为自定义单选项提供与 Flutter [RadioGroup] 等价的桌面键盘分组导航与无障碍角色：
 /// - Tab / Shift+Tab 进出分组时直达当前选中项（无选中项时聚焦首项），跳过其余未选项；
-/// - 方向键（上下左右）在已启用选项间循环切换焦点并触发选中；
-/// - Space 触发当前聚焦项选中。
+/// - 方向键（上下左右）在已启用选项间循环移动焦点并滚入可见区域，[selectOnArrowNavigation] 为 true 时同步触发选中；
+/// - Space / Enter 触发当前聚焦项选中。
 class M3SelectionRadioGroup extends StatefulWidget {
-  const M3SelectionRadioGroup({super.key, required this.child});
+  const M3SelectionRadioGroup({
+    super.key,
+    required this.child,
+    this.selectOnArrowNavigation = true,
+  });
 
   final Widget child;
+  final bool selectOnArrowNavigation;
 
   @override
   State<M3SelectionRadioGroup> createState() => _M3SelectionRadioGroupState();
@@ -294,7 +308,7 @@ class _M3SelectionRadioGroupState extends State<M3SelectionRadioGroup> {
   void _activateFocused() {
     for (final option in _options) {
       if (option.radioEnabled && option.radioFocusNode.hasFocus) {
-        if (!option.radioSelected) {
+        if (!widget.selectOnArrowNavigation || !option.radioSelected) {
           option.onRadioSelect();
         }
         return;
@@ -322,12 +336,29 @@ class _M3SelectionRadioGroupState extends State<M3SelectionRadioGroup> {
     final ordered = forward ? sorted : sorted.reversed.toList();
     final currentIndex = ordered.indexOf(currentFocus);
     if (currentIndex < 0) return;
+    final wrapped = currentIndex == ordered.length - 1;
     final nextFocus = ordered[(currentIndex + 1) % ordered.length];
     final nextOption = enabledOptions.firstWhere(
       (o) => o.radioFocusNode == nextFocus,
     );
     nextFocus.requestFocus();
-    nextOption.onRadioSelect();
+    final targetContext = nextOption.mounted
+        ? nextOption.context
+        : nextFocus.context;
+    if (targetContext != null) {
+      final alignToEnd = forward ? !wrapped : wrapped;
+      unawaited(
+        Scrollable.ensureVisible(
+          targetContext,
+          alignmentPolicy: alignToEnd
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+              : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ),
+      );
+    }
+    if (widget.selectOnArrowNavigation) {
+      nextOption.onRadioSelect();
+    }
   }
 
   @override

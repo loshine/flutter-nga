@@ -90,13 +90,15 @@ Future<T?> showAppActionMenu<T>({
                 ),
                 const SizedBox(width: 8),
               ],
-              Text(
-                action.label,
-                style: TextStyle(
-                  fontSize: isMac ? 13 : 14,
-                  color: action.destructive
-                      ? colorScheme.error
-                      : colorScheme.onSurface,
+              Flexible(
+                child: Text(
+                  action.label,
+                  style: TextStyle(
+                    fontSize: isMac ? 13 : 14,
+                    color: action.destructive
+                        ? colorScheme.error
+                        : colorScheme.onSurface,
+                  ),
                 ),
               ),
             ],
@@ -206,11 +208,13 @@ class AppMoreMenuButtonState<T> extends State<AppMoreMenuButton<T>> {
                             : colorScheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: 12),
-                      Text(
-                        action.label,
-                        style: action.destructive
-                            ? TextStyle(color: colorScheme.error)
-                            : null,
+                      Flexible(
+                        child: Text(
+                          action.label,
+                          style: action.destructive
+                              ? TextStyle(color: colorScheme.error)
+                              : null,
+                        ),
                       ),
                     ],
                   )

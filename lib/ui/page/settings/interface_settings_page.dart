@@ -1103,6 +1103,7 @@ class _TimePatternSelectionSheet extends ConsumerWidget {
 
     return M3SelectionSheet(
       title: '选择时间格式',
+      selectOnArrowNavigation: false,
       children: [
         for (final pattern in TimeDisplayPattern.values)
           M3SelectionOptionTile(

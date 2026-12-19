@@ -441,6 +441,61 @@ void main() {
   });
 
   testWidgets(
+    'AppMoreMenuButton with icons wraps long labels without overflow at 360dp and 3x text scale',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      String? selected;
+      await tester.pumpWidget(
+        AppDesignStyleScope(
+          style: AppDesignStyle.material,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(3.0),
+            ),
+            child: MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(
+                ThemeBuilder.buildLightTheme(Colors.brown),
+                isAppleStyle: false,
+              ),
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.topRight,
+                  child: AppMoreMenuButton<String>(
+                    tooltip: '楼层操作',
+                    onSelected: (v) => selected = v,
+                    actionsBuilder: () => const [
+                      AppMenuAction(
+                        value: 'copy_link',
+                        label: '复制楼层链接',
+                        icon: Icons.link_outlined,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byTooltip('楼层操作'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('复制楼层链接'));
+      await tester.pumpAndSettle();
+      expect(selected, 'copy_link');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'AppToast Material uses >=44dp close button, onContainer icons, and high contrast colors',
     (tester) async {
       final highContrastTheme = ThemeBuilder.applyDesignStyle(

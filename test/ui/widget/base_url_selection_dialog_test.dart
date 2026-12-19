@@ -200,12 +200,40 @@ void main() {
   );
 
   testWidgets(
-    'Material radio group supports Tab to selected option and arrow keys to cycle selection',
+    'Material radio group moves focus on arrows without closing and commits on Space/Enter',
     (tester) async {
-      final notifier = await _pumpDialog(
-        tester,
-        initialConfig: BaseUrlPresets.ngaBbs,
+      final notifier = _FakeBaseUrlSettingsNotifier(
+        isLoading: false,
+        initialConfig: BaseUrlPresets.ngaOfficial,
       );
+      final theme = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: false,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [baseUrlSettingsProvider.overrideWith(() => notifier)],
+          child: AppDesignStyleScope(
+            style: AppDesignStyle.material,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => FilledButton(
+                    onPressed: () => BaseUrlSelectionDialog.show(context),
+                    child: const Text('打开服务器选择'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('打开服务器选择'));
+      await tester.pumpAndSettle();
 
       FocusNode tileFocusNode(int index) => tester
           .widget<InkWell>(
@@ -216,40 +244,46 @@ void main() {
           )
           .focusNode!;
 
-      // 按 Tab 进入单选组直接聚焦当前选中项（索引 1：ngaBbs），跳过第 0 项
+      // 按 Tab 进入单选组直接聚焦当前选中项（索引 0：ngaOfficial）
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
-      expect(tileFocusNode(1).hasFocus, isTrue);
-      expect(tileFocusNode(0).hasFocus, isFalse);
+      expect(tileFocusNode(0).hasFocus, isTrue);
 
-      // 再次按 Tab 直接跳出单选组到「关闭」按钮，不遍历未选项
+      // 连续按向下键可在未关闭面板的前提下依次移焦到第 2 项、第 3 项
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(find.byType(M3SelectionSheet), findsOneWidget);
+      expect(notifier.selected, isEmpty);
+      expect(tileFocusNode(1).hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(find.byType(M3SelectionSheet), findsOneWidget);
+      expect(notifier.selected, isEmpty);
+      expect(tileFocusNode(2).hasFocus, isTrue);
+
+      // 再按 Tab 直接跳出单选组到「关闭」按钮，不遍历未选项
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
       expect(tileFocusNode(0).hasFocus, isFalse);
       expect(tileFocusNode(1).hasFocus, isFalse);
       expect(tileFocusNode(2).hasFocus, isFalse);
 
-      // Shift+Tab 回到单选组仍聚焦当前选中项 ngaBbs
+      // Shift+Tab 回到单选组仍聚焦当前选中项 ngaOfficial
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump();
-      expect(tileFocusNode(1).hasFocus, isTrue);
-
-      // 按上方向键切换到上一项 ngaOfficial 并移动焦点
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pumpAndSettle();
-      expect(notifier.selected, [BaseUrlPresets.ngaOfficial]);
       expect(tileFocusNode(0).hasFocus, isTrue);
 
-      // 按下方向键切回 ngaBbs 并移动焦点
+      // 移焦到第 2 项后按 Space 提交选中并关闭面板
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      expect(notifier.selected, [
-        BaseUrlPresets.ngaOfficial,
-        BaseUrlPresets.ngaBbs,
-      ]);
+      await tester.pump();
       expect(tileFocusNode(1).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(notifier.selected, [BaseUrlPresets.ngaBbs]);
+      expect(find.byType(M3SelectionSheet), findsNothing);
     },
   );
 }

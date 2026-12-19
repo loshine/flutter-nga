@@ -42,6 +42,7 @@ class UserAgentSelectionDialog extends ConsumerWidget {
         topPadding: 20,
         child: M3SelectionSheet(
           title: '选择 User-Agent',
+          selectOnArrowNavigation: false,
           children: [
             for (final config in options)
               IgnorePointer(

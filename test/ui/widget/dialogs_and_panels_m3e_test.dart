@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -422,6 +423,55 @@ void main() {
       final fileLabel = tester.widget<Text>(find.text('very_long_archive.zip'));
       expect(fileLabel.style?.fontSize, theme.textTheme.labelSmall?.fontSize);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('LineHeightSelectionDialog 高度受限时方向键切选同步将聚焦项滚入可见区域', (
+      tester,
+    ) async {
+      setUpTestPreferences();
+      await tester.pumpWidget(
+        _wrapApp(
+          const SizedBox(
+            width: 360,
+            height: 242,
+            child: LineHeightSelectionDialog(embedded: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scrollRect = tester.getRect(find.byType(SingleChildScrollView));
+      final lastTileFinder = find.byType(M3SelectionOptionTile).last;
+      expect(
+        tester.getRect(lastTileFinder).bottom,
+        greaterThan(scrollRect.bottom),
+      );
+
+      // 默认选中第 1 项（MEDIUM），Tab 直达第 1 项后连续按 3 次向下键选中并滚动到最后一项
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+      }
+
+      final lastTile = tester.widget<M3SelectionOptionTile>(lastTileFinder);
+      expect(lastTile.selected, isTrue);
+      final lastRect = tester.getRect(lastTileFinder);
+      expect(lastRect.bottom, lessThanOrEqualTo(scrollRect.bottom + 0.5));
+      expect(lastRect.top, greaterThanOrEqualTo(scrollRect.top - 0.5));
+
+      // 再次按下向下键回绕到第 0 项，应同步滚回顶部可见区域
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      final firstTileFinder = find.byType(M3SelectionOptionTile).first;
+      expect(
+        tester.widget<M3SelectionOptionTile>(firstTileFinder).selected,
+        isTrue,
+      );
+      final firstRect = tester.getRect(firstTileFinder);
+      expect(firstRect.top, greaterThanOrEqualTo(scrollRect.top - 0.5));
+      expect(firstRect.bottom, lessThanOrEqualTo(scrollRect.bottom + 0.5));
     });
   });
 }

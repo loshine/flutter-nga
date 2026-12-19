@@ -334,6 +334,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         builder: (sheetContext) => M3SelectionSheet(
           title: resolvedTitle,
           closeLabel: '取消',
+          selectOnArrowNavigation: false,
           children: [
             for (var index = 0; index < options.length; index++)
               M3SelectionOptionTile(
