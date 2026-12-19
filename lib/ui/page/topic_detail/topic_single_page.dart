@@ -10,7 +10,6 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
-import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/hot_replies_section.dart';
@@ -51,7 +50,8 @@ class TopicSinglePage extends HookConsumerWidget {
   /// 跳转原楼层回调，参数为楼层号（lou）
   final ValueChanged<int>? onJumpToFloor;
 
-  /// 跳转指定页码回调，参数为 1-based 页码（非末页上拉翻页、末页上拉刷新跨入下一页时触发）
+  /// 跳转指定页码回调，参数为 1-based 页码（非末页上拉翻页、末页上拉刷新跨入下一页时触发；
+  /// 为 `null` 时禁用上拉自动翻页，底部上拉仅刷新当前页）。
   final ValueChanged<int>? onJumpToPage;
 
   @override
@@ -72,15 +72,13 @@ class TopicSinglePage extends HookConsumerWidget {
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
-    final isAtLastPage = ref.watch(
-      topicDetailProvider(detailProviderKey).select((s) => page >= s.maxPage),
-    );
-    final autoNextPage =
+    final jumpToPage = onJumpToPage;
+    final turnNextOnPullUp =
+        jumpToPage != null &&
         ref.watch(
-          interfaceSettingsProvider.select((s) => s.pullUpAutoNextPage),
-        ) &&
-        onJumpToPage != null;
-    final turnNextOnPullUp = !isAtLastPage && autoNextPage;
+          topicDetailProvider(detailProviderKey)
+              .select((s) => page < s.maxPage),
+        );
     final blockFilter = ref.watch(blockFilterProvider);
     final currentEditVersion = ref.read(topicReplyEditedTickProvider(tid));
     final canPullUp = state.replyList.isNotEmpty;
@@ -279,33 +277,26 @@ class TopicSinglePage extends HookConsumerWidget {
       // 非末页且开启自动翻页时直接翻到下一页，无需重拉当前页。
       if (turnNextOnPullUp) {
         refreshController.finishLoad();
-        onJumpToPage!(page + 1);
+        jumpToPage(page + 1);
         return;
       }
-      if (!autoNextPage) {
-        final next = await refreshPage();
-        if (!context.mounted) return;
-        refreshController.finishLoad(
-          next != null ? IndicatorResult.success : IndicatorResult.fail,
-        );
-        return;
-      }
-      final previousState = ref.read(topicSinglePageProvider(providerKey));
-      final previousCount = previousState.replyList.length;
-      final previousLastPid = previousState.replyList.isEmpty
+      final previousState = jumpToPage == null
           ? null
-          : previousState.replyList.last.pid;
-      final previousMaxPage = ref
-          .read(topicDetailProvider(detailProviderKey))
-          .maxPage;
+          : ref.read(topicSinglePageProvider(providerKey));
+      final previousMaxPage = jumpToPage == null
+          ? 0
+          : ref.read(topicDetailProvider(detailProviderKey)).maxPage;
       final next = await refreshPage();
       if (!context.mounted) return;
-      if (next == null) {
-        refreshController.finishLoad(IndicatorResult.fail);
-        return;
-      }
-      refreshController.finishLoad();
+      refreshController.finishLoad(
+        next != null ? IndicatorResult.success : IndicatorResult.fail,
+      );
+      if (next == null || jumpToPage == null) return;
       if (next.maxPage > page && next.maxPage > previousMaxPage) {
+        final previousCount = previousState!.replyList.length;
+        final previousLastPid = previousState.replyList.isEmpty
+            ? null
+            : previousState.replyList.last.pid;
         final hasNewOnCurrentPage =
             next.replyList.length > previousCount ||
             (next.replyList.isNotEmpty &&
@@ -313,7 +304,7 @@ class TopicSinglePage extends HookConsumerWidget {
         if (hasNewOnCurrentPage) {
           AppToast.info('当前页已更新，第 ${page + 1} 页有更多新回复');
         } else {
-          onJumpToPage?.call(page + 1);
+          jumpToPage(page + 1);
         }
       }
     }

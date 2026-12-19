@@ -70,20 +70,12 @@ void main() {
       isTrue,
     );
 
-    await tester.scrollUntilVisible(find.text('楼层底栏快捷操作'), 200);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('楼层底栏快捷操作'));
-    await tester.pumpAndSettle();
-
-    await tester.scrollUntilVisible(find.text('左右滑动翻页'), 200);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('左右滑动翻页'));
-    await tester.pumpAndSettle();
-
-    await tester.scrollUntilVisible(find.text('上拉自动翻页'), 200);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('上拉自动翻页'));
-    await tester.pumpAndSettle();
+    for (final label in const ['楼层底栏快捷操作', '左右滑动翻页', '上拉自动翻页']) {
+      await tester.scrollUntilVisible(find.text(label), 200);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
 
     expect(
       container.read(interfaceSettingsProvider).replyBottomActionsEnabled,
