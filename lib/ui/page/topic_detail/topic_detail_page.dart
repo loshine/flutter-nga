@@ -474,6 +474,9 @@ class _TopicDetailBody extends HookConsumerWidget {
         ref.watch(
           interfaceSettingsProvider.select((s) => s.swipePageTurnEnabled),
         );
+    final pullUpAutoNextPage = ref.watch(
+      interfaceSettingsProvider.select((s) => s.pullUpAutoNextPage),
+    );
 
     // 启用横滑翻页时，手指刚拖动出偏移即挂载目标相邻页，避免拖动过程中出现空白页。
     useEffect(() {
@@ -549,7 +552,9 @@ class _TopicDetailBody extends HookConsumerWidget {
               }
             },
             onJumpToFloor: jumpToFloor,
-            onJumpToPage: (targetPage) => goToPage(targetPage - 1),
+            onJumpToPage: pullUpAutoNextPage
+                ? (targetPage) => goToPage(targetPage - 1)
+                : null,
           )
         else
           const SizedBox.shrink(),

@@ -321,6 +321,9 @@ class InterfaceSettingsState {
   /// 帖子详情页是否启用左右滑动翻页（默认关闭，macOS 桌面端不生效）。
   final bool swipePageTurnEnabled;
 
+  /// 帖子详情页底部上拉加载更多时是否自动翻到下一页（默认开启；关闭后仅刷新当前页）。
+  final bool pullUpAutoNextPage;
+
   /// 帖子楼层是否采用底栏快捷操作样式（默认开启：发帖时间显示在楼层号旁，
   /// 底栏展示回复与更多操作；关闭后恢复经典样式）。
   final bool replyBottomActionsEnabled;
@@ -337,6 +340,7 @@ class InterfaceSettingsState {
     this.lineHeight = CustomLineHeight.MEDIUM,
     this.topicCardMetaLayout = TopicCardMetaLayout.defaultTwoLine,
     this.swipePageTurnEnabled = false,
+    this.pullUpAutoNextPage = true,
     this.replyBottomActionsEnabled = true,
     this.replyOpenMode = ReplyOpenMode.locateInTopic,
     this.timeDisplayConfig = TimeDisplayConfig.defaults,
@@ -348,6 +352,7 @@ class InterfaceSettingsState {
     CustomLineHeight? lineHeight,
     TopicCardMetaLayout? topicCardMetaLayout,
     bool? swipePageTurnEnabled,
+    bool? pullUpAutoNextPage,
     bool? replyBottomActionsEnabled,
     ReplyOpenMode? replyOpenMode,
     TimeDisplayConfig? timeDisplayConfig,
@@ -358,6 +363,7 @@ class InterfaceSettingsState {
       lineHeight: lineHeight ?? this.lineHeight,
       topicCardMetaLayout: topicCardMetaLayout ?? this.topicCardMetaLayout,
       swipePageTurnEnabled: swipePageTurnEnabled ?? this.swipePageTurnEnabled,
+      pullUpAutoNextPage: pullUpAutoNextPage ?? this.pullUpAutoNextPage,
       replyBottomActionsEnabled:
           replyBottomActionsEnabled ?? this.replyBottomActionsEnabled,
       replyOpenMode: replyOpenMode ?? this.replyOpenMode,
@@ -374,6 +380,7 @@ class InterfaceSettingsState {
           other.lineHeight == lineHeight &&
           other.topicCardMetaLayout == topicCardMetaLayout &&
           other.swipePageTurnEnabled == swipePageTurnEnabled &&
+          other.pullUpAutoNextPage == pullUpAutoNextPage &&
           other.replyBottomActionsEnabled == replyBottomActionsEnabled &&
           other.replyOpenMode == replyOpenMode &&
           other.timeDisplayConfig == timeDisplayConfig;
@@ -385,6 +392,7 @@ class InterfaceSettingsState {
     lineHeight,
     topicCardMetaLayout,
     swipePageTurnEnabled,
+    pullUpAutoNextPage,
     replyBottomActionsEnabled,
     replyOpenMode,
     timeDisplayConfig,
@@ -423,6 +431,8 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     );
     final swipePageTurnEnabled =
         settings.getBool(PrefsKeys.uiSwipePageTurnEnabled) ?? false;
+    final pullUpAutoNextPage =
+        settings.getBool(PrefsKeys.uiPullUpAutoNextPage) ?? true;
     final replyBottomActionsEnabled =
         settings.getBool(PrefsKeys.uiReplyBottomActionsEnabled) ?? true;
     final replyOpenMode = ReplyOpenMode.fromStorage(
@@ -446,6 +456,7 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
       lineHeight: _getLineHeightByIndex(lineHeightIndex),
       topicCardMetaLayout: metaLayout,
       swipePageTurnEnabled: swipePageTurnEnabled,
+      pullUpAutoNextPage: pullUpAutoNextPage,
       replyBottomActionsEnabled: replyBottomActionsEnabled,
       replyOpenMode: replyOpenMode,
       timeDisplayConfig: timeDisplayConfig,
@@ -499,6 +510,13 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     state = state.copyWith(swipePageTurnEnabled: enabled);
     final settings = await _settings;
     await settings.setBool(PrefsKeys.uiSwipePageTurnEnabled, enabled);
+  }
+
+  Future<void> setPullUpAutoNextPage(bool enabled) async {
+    if (enabled == state.pullUpAutoNextPage) return;
+    state = state.copyWith(pullUpAutoNextPage: enabled);
+    final settings = await _settings;
+    await settings.setBool(PrefsKeys.uiPullUpAutoNextPage, enabled);
   }
 
   Future<void> setReplyBottomActionsEnabled(bool enabled) async {

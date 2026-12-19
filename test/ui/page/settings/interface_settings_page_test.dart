@@ -65,14 +65,17 @@ void main() {
       container.read(interfaceSettingsProvider).swipePageTurnEnabled,
       isFalse,
     );
+    expect(
+      container.read(interfaceSettingsProvider).pullUpAutoNextPage,
+      isTrue,
+    );
 
-    await tester.scrollUntilVisible(find.text('左右滑动翻页'), 200);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('楼层底栏快捷操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('左右滑动翻页'));
-    await tester.pumpAndSettle();
+    for (final label in const ['楼层底栏快捷操作', '左右滑动翻页', '上拉自动翻页']) {
+      await tester.scrollUntilVisible(find.text(label), 200);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
 
     expect(
       container.read(interfaceSettingsProvider).replyBottomActionsEnabled,
@@ -81,6 +84,10 @@ void main() {
     expect(
       container.read(interfaceSettingsProvider).swipePageTurnEnabled,
       isTrue,
+    );
+    expect(
+      container.read(interfaceSettingsProvider).pullUpAutoNextPage,
+      isFalse,
     );
 
     // 新建容器模拟冷启动，确认从 SharedPreferencesWithCache 恢复。
@@ -92,6 +99,7 @@ void main() {
       isFalse,
     );
     expect(fresh.read(interfaceSettingsProvider).swipePageTurnEnabled, isTrue);
+    expect(fresh.read(interfaceSettingsProvider).pullUpAutoNextPage, isFalse);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('回复打开方式设置持久化并可通过 ensureInitialized 恢复', (tester) async {
@@ -131,10 +139,11 @@ void main() {
 
     await pumpSettingsPage(tester);
 
-    await tester.scrollUntilVisible(find.text('楼层底栏快捷操作'), 200);
+    await tester.scrollUntilVisible(find.text('上拉自动翻页'), 200);
     await tester.pumpAndSettle();
     expect(find.text('楼层底栏快捷操作'), findsOneWidget);
     expect(find.text('左右滑动翻页'), findsNothing);
+    expect(find.text('上拉自动翻页'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('时间显示设置（社交/全部、格式、当年显示年份）持久化并恢复', (tester) async {

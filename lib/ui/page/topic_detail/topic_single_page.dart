@@ -50,7 +50,8 @@ class TopicSinglePage extends HookConsumerWidget {
   /// 跳转原楼层回调，参数为楼层号（lou）
   final ValueChanged<int>? onJumpToFloor;
 
-  /// 跳转指定页码回调，参数为 1-based 页码（非末页上拉翻页、末页上拉刷新跨入下一页时触发）
+  /// 跳转指定页码回调，参数为 1-based 页码（非末页上拉翻页、末页上拉刷新跨入下一页时触发；
+  /// 为 `null` 时禁用上拉自动翻页，底部上拉仅刷新当前页）。
   final ValueChanged<int>? onJumpToPage;
 
   @override
@@ -71,13 +72,16 @@ class TopicSinglePage extends HookConsumerWidget {
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
-    final isAtLastPage = ref.watch(
-      topicDetailProvider(detailProviderKey).select((s) => page >= s.maxPage),
-    );
+    final jumpToPage = onJumpToPage;
+    final turnNextOnPullUp =
+        jumpToPage != null &&
+        ref.watch(
+          topicDetailProvider(detailProviderKey)
+              .select((s) => page < s.maxPage),
+        );
     final blockFilter = ref.watch(blockFilterProvider);
     final currentEditVersion = ref.read(topicReplyEditedTickProvider(tid));
-    final canPullUp =
-        state.replyList.isNotEmpty && (isAtLastPage || onJumpToPage != null);
+    final canPullUp = state.replyList.isNotEmpty;
     final isApple = context.isAppleStyle;
     final needsInitialLoad =
         state.replyList.isEmpty || state.syncedEditVersion < currentEditVersion;
@@ -270,28 +274,29 @@ class TopicSinglePage extends HookConsumerWidget {
     }
 
     Future<void> handlePullUp() async {
-      // 非末页到达底部触发上拉加载更多时直接翻到下一页，无需重拉当前页。
-      if (!isAtLastPage) {
+      // 非末页且开启自动翻页时直接翻到下一页，无需重拉当前页。
+      if (turnNextOnPullUp) {
         refreshController.finishLoad();
-        onJumpToPage?.call(page + 1);
+        jumpToPage(page + 1);
         return;
       }
-      final previousState = ref.read(topicSinglePageProvider(providerKey));
-      final previousCount = previousState.replyList.length;
-      final previousLastPid = previousState.replyList.isEmpty
+      final previousState = jumpToPage == null
           ? null
-          : previousState.replyList.last.pid;
-      final previousMaxPage = ref
-          .read(topicDetailProvider(detailProviderKey))
-          .maxPage;
+          : ref.read(topicSinglePageProvider(providerKey));
+      final previousMaxPage = jumpToPage == null
+          ? 0
+          : ref.read(topicDetailProvider(detailProviderKey)).maxPage;
       final next = await refreshPage();
       if (!context.mounted) return;
-      if (next == null) {
-        refreshController.finishLoad(IndicatorResult.fail);
-        return;
-      }
-      refreshController.finishLoad();
+      refreshController.finishLoad(
+        next != null ? IndicatorResult.success : IndicatorResult.fail,
+      );
+      if (next == null || jumpToPage == null) return;
       if (next.maxPage > page && next.maxPage > previousMaxPage) {
+        final previousCount = previousState!.replyList.length;
+        final previousLastPid = previousState.replyList.isEmpty
+            ? null
+            : previousState.replyList.last.pid;
         final hasNewOnCurrentPage =
             next.replyList.length > previousCount ||
             (next.replyList.isNotEmpty &&
@@ -299,7 +304,7 @@ class TopicSinglePage extends HookConsumerWidget {
         if (hasNewOnCurrentPage) {
           AppToast.info('当前页已更新，第 ${page + 1} 页有更多新回复');
         } else {
-          onJumpToPage?.call(page + 1);
+          jumpToPage(page + 1);
         }
       }
     }
@@ -358,11 +363,11 @@ class TopicSinglePage extends HookConsumerWidget {
             : M3ExpressiveLoadFooter(
                 infiniteOffset: null,
                 avoidFloatingBottomBar: true,
-                dragText: isAtLastPage ? '上拉刷新当前页' : '上拉加载下一页',
-                armedText: isAtLastPage ? '松开刷新' : '松开加载下一页',
-                readyText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
-                processingText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
-                processedText: isAtLastPage ? '刷新完成' : '已跳转下一页',
+                dragText: turnNextOnPullUp ? '上拉加载下一页' : '上拉刷新当前页',
+                armedText: turnNextOnPullUp ? '松开加载下一页' : '松开刷新',
+                readyText: turnNextOnPullUp ? '正在加载下一页...' : '正在刷新...',
+                processingText: turnNextOnPullUp ? '正在加载下一页...' : '正在刷新...',
+                processedText: turnNextOnPullUp ? '已跳转下一页' : '刷新完成',
                 failedText: '刷新失败',
                 noMoreText: '暂无新回复',
               ),

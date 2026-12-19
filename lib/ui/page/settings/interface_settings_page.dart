@@ -207,6 +207,12 @@ class InterfaceSettingsPage extends HookConsumerWidget {
               value: state.swipePageTurnEnabled,
               onChanged: notifier.setSwipePageTurnEnabled,
             ),
+          M3SettingsSwitchTile(
+            title: "上拉自动翻页",
+            subtitle: "底部上拉加载更多时自动翻到下一页，关闭后仅刷新当前页",
+            value: state.pullUpAutoNextPage,
+            onChanged: notifier.setPullUpAutoNextPage,
+          ),
         ],
       ),
       M3SettingsGroup(
