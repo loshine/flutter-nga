@@ -3,10 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
+import 'package:flutter_nga/utils/theme_builder.dart';
 
 void main() {
   testWidgets('renders quoted reply content in a dialog', (tester) async {
@@ -142,6 +144,59 @@ void main() {
     expect(find.text('真实作者'), findsOneWidget);
     expect(find.text('路人甲'), findsNothing);
   });
+
+  testWidgets(
+    'Material narrow 320dp dialog keeps 48dp reaction targets without date row overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final reply = Reply(
+        content: '窄屏弹窗正文',
+        tid: 456,
+        pid: 128,
+        authorId: 1,
+        score: 13,
+        postDate: '2021-07-20 12:00',
+        commentList: [],
+        attachmentList: [],
+      );
+      final state = TopicReplyState(
+        replyList: [reply],
+        userList: [User(uid: 1, username: '回复用户')],
+        hasLoaded: true,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            topicReplyProvider(128)
+                .overrideWith(() => _FakeTopicReplyNotifier(128, state)),
+          ],
+          child: AppDesignStyleScope(
+            style: AppDesignStyle.material,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(
+                ThemeBuilder.buildLightTheme(Colors.brown),
+                isAppleStyle: false,
+              ),
+              home: const Scaffold(body: ReplyDetailDialog(pid: 128)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('13'), findsOneWidget);
+      expect(find.text('2021-07-20 12:00'), findsOneWidget);
+      expect(tester.getSize(find.byTooltip('赞')), const Size(48, 48));
+      expect(tester.getSize(find.byTooltip('踩')), const Size(48, 48));
+    },
+  );
 }
 
 class _FakeTopicReplyNotifier extends TopicReplyNotifier {

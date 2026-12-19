@@ -18,11 +18,13 @@ typedef ChildForumSubscriptionChanged = void Function(
 class ChildForumListPage extends StatelessWidget {
   final ForumInfo? forumInfo;
   final ChildForumSubscriptionChanged? onToggleSubscription;
+  final ScrollController? scrollController;
 
   const ChildForumListPage(
     this.forumInfo, {
     super.key,
     this.onToggleSubscription,
+    this.scrollController,
   });
 
   @override
@@ -43,6 +45,7 @@ class ChildForumListPage extends StatelessWidget {
                   final mediaPadding = MediaQuery.paddingOf(context);
                   final isApple = context.isAppleStyle;
                   return GridView.builder(
+                    controller: scrollController,
                     padding: EdgeInsets.fromLTRB(
                       math.max(16.0, mediaPadding.left),
                       12,
@@ -65,6 +68,7 @@ class ChildForumListPage extends StatelessWidget {
                 }
                 return ReadableListPadding(
                   builder: (context, padding) => ListView.builder(
+                    controller: scrollController,
                     padding: padding,
                     itemCount: subForums.length,
                     itemBuilder: (_, index) => ChildForumItemWidget(

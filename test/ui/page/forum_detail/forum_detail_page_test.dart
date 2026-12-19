@@ -78,6 +78,7 @@ void main() {
     WidgetTester tester, {
     required List<ChildForum> subForums,
     int? topForumId,
+    int topicCount = 1,
     AppDesignStyle style = AppDesignStyle.material,
     Size? surfaceSize,
     void Function(Uri uri)? onOpenTopic,
@@ -90,6 +91,19 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
     }
 
+    final generatedTopics = List.generate(
+      topicCount,
+      (index) => Topic(
+        tid: index + 1,
+        fid: -7955747,
+        type: 0,
+        subject: index == 0 ? '测试主题' : '测试主题 ${index + 1}',
+        author: '测试作者',
+        replies: 5 + index,
+        lastPost: 1700000000 - index * 60,
+      ),
+    );
+
     final container = ProviderContainer(
       overrides: [
         forumDetailProvider.overrideWith2(
@@ -98,17 +112,7 @@ void main() {
             (k) => ForumDetailState(
               page: 1,
               maxPage: 1,
-              list: const [
-                Topic(
-                  tid: 1,
-                  fid: -7955747,
-                  type: 0,
-                  subject: '测试主题',
-                  author: '测试作者',
-                  replies: 5,
-                  lastPost: 1700000000,
-                ),
-              ],
+              list: generatedTopics,
               info: ForumInfo(
                 fid: k.fid,
                 topForumId: topForumId,
@@ -131,6 +135,10 @@ void main() {
     );
     addTearDown(container.dispose);
 
+    final resolvedTheme = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.brown),
+      isAppleStyle: style == AppDesignStyle.apple,
+    );
     const forumPage = ForumDetailPage(fid: -7955747, name: '晴风村', type: 0);
     final Widget app;
     if (onOpenTopic != null) {
@@ -148,15 +156,9 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      app = MaterialApp.router(
-        theme: ThemeBuilder.buildLightTheme(Colors.brown),
-        routerConfig: router,
-      );
+      app = MaterialApp.router(theme: resolvedTheme, routerConfig: router);
     } else {
-      app = MaterialApp(
-        theme: ThemeBuilder.buildLightTheme(Colors.brown),
-        home: forumPage,
-      );
+      app = MaterialApp(theme: resolvedTheme, home: forumPage);
     }
 
     await tester.pumpWidget(
@@ -500,5 +502,51 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('Material 版块详情切去顶部子版再切回已滚动的最新列表时同步恢复 AppBar 滚动态底色', (
+    tester,
+  ) async {
+    final child = ChildForum(101, '子版一', 202, parentId: -7955747);
+    await pumpForumPage(
+      tester,
+      subForums: [child],
+      topicCount: 25,
+      style: AppDesignStyle.material,
+      surfaceSize: const Size(390, 844),
+    );
+
+    final colorScheme = Theme.of(tester.element(find.byType(AppBar)))
+        .colorScheme;
+    Color? appBarBg() => tester
+        .widget<Material>(
+          find
+              .descendant(
+                of: find.byType(AppBar),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .color;
+
+    expect(appBarBg(), colorScheme.surface);
+
+    // 滚动「最新」列表至 430dp，AppBar 变为滚动态 surfaceContainer
+    await tester.drag(
+      find.byKey(const ValueKey('forum_latest_tab')),
+      const Offset(0, -430),
+    );
+    await settleFrames(tester);
+    expect(appBarBg(), colorScheme.surfaceContainer);
+
+    // 切到位于顶部的「子版」Tab，AppBar 回到未滚动底色 surface
+    await tester.tap(find.text('子版'));
+    await settleFrames(tester);
+    expect(appBarBg(), colorScheme.surface);
+
+    // 切回保持滚动位置的「最新」Tab，AppBar 立即恢复 surfaceContainer 无需二次滚动
+    await tester.tap(find.text('最新'));
+    await settleFrames(tester);
+    expect(appBarBg(), colorScheme.surfaceContainer);
   });
 }

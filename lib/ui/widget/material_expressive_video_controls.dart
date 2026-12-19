@@ -25,6 +25,8 @@ class MaterialExpressiveVideoControls extends StatefulWidget {
 class _MaterialExpressiveVideoControlsState
     extends State<MaterialExpressiveVideoControls>
     with VideoControlsStateMixin<MaterialExpressiveVideoControls> {
+  bool _pendingDragCleanup = false;
+
   Future<void> _openSpeedSheet() async {
     final video = videoController;
     if (video == null) return;
@@ -316,6 +318,16 @@ class _MaterialExpressiveVideoControlsState
                             minPlayableCenterHeight;
                     final showMinimalSlider =
                         isMinimalHeight && availableHeight >= 64.0;
+                    final showSlider = !isMinimalHeight || showMinimalSlider;
+                    if (dragging && !showSlider && !_pendingDragCleanup) {
+                      _pendingDragCleanup = true;
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        _pendingDragCleanup = false;
+                        if (mounted && dragging) {
+                          unawaited(onSeekDragEnd());
+                        }
+                      });
+                    }
                     // 高度充足时三段分区（顶部浮岛 / 中央播放组 / 底部栏）；
                     // 紧凑高度下将顶部辅助动作收进底部元信息行；窄屏或大字号下依据实测文本宽度
                     // 依次将倍速、静音收进「更多」菜单，避免顶部浮岛溢出或时间胶囊被挤到省略。
@@ -570,19 +582,27 @@ class _MaterialExpressiveVideoControlsState
                                   ),
                                 ),
                               ),
-                              if (!isMinimalHeight)
+                              if (showSlider || !isMinimalHeight)
                                 Padding(
                                   padding: EdgeInsets.fromLTRB(
-                                    bottomHorizontalPadding,
+                                    isMinimalHeight
+                                        ? 12
+                                        : bottomHorizontalPadding,
                                     0,
-                                    bottomHorizontalPadding,
+                                    isMinimalHeight
+                                        ? 12
+                                        : bottomHorizontalPadding,
                                     bottomInset,
                                   ),
                                   child: _buildBottomExpressiveBar(
                                     accentOnDark: accentOnDark,
                                     isFullScreen: isFullScreen,
                                     buttonExtent: buttonExtent,
-                                    sliderHeight: sliderHeight,
+                                    sliderHeight: isMinimalHeight
+                                        ? 18.0
+                                        : sliderHeight,
+                                    showSlider: showSlider,
+                                    showMetaRow: !isMinimalHeight,
                                     includeInlineCluster: !showTopCluster,
                                     showSpeedInline: showSpeedInline,
                                     showMuteInline: showMuteInlineInCompact,
@@ -596,40 +616,6 @@ class _MaterialExpressiveVideoControlsState
                                     totalDuration: duration,
                                     progressFraction: progressFraction,
                                     bufferedFraction: bufferedFraction,
-                                  ),
-                                )
-                              else if (showMinimalSlider)
-                                Padding(
-                                  padding: EdgeInsets.fromLTRB(
-                                    12,
-                                    0,
-                                    12,
-                                    bottomInset,
-                                  ),
-                                  child: MaterialExpressiveProgressSlider(
-                                    key: const Key(
-                                      'm3_video_controls_progress_slider',
-                                    ),
-                                    progress: progressFraction,
-                                    buffered: bufferedFraction,
-                                    activeColor: accentOnDark,
-                                    inactiveColor: Colors.white.withValues(
-                                      alpha: 0.24,
-                                    ),
-                                    bufferedColor: Colors.white.withValues(
-                                      alpha: 0.44,
-                                    ),
-                                    thumbColor: accentOnDark,
-                                    height: 18,
-                                    dragging: dragging,
-                                    enabled:
-                                        chewie.draggableProgressBar &&
-                                        duration > Duration.zero,
-                                    onTapSeek: (f) => unawaited(onSeekTap(f)),
-                                    onDragStart: onSeekDragStart,
-                                    onDragUpdate: onSeekDragUpdate,
-                                    onDragEnd: (f) =>
-                                        unawaited(onSeekDragEnd(f)),
                                   ),
                                 ),
                             ],
@@ -876,6 +862,8 @@ class _MaterialExpressiveVideoControlsState
     required bool isFullScreen,
     required double buttonExtent,
     required double sliderHeight,
+    required bool showSlider,
+    required bool showMetaRow,
     required bool includeInlineCluster,
     required bool showSpeedInline,
     required bool showMuteInline,
@@ -894,136 +882,139 @@ class _MaterialExpressiveVideoControlsState
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        MaterialExpressiveProgressSlider(
-          key: const Key('m3_video_controls_progress_slider'),
-          progress: progressFraction,
-          buffered: bufferedFraction,
-          activeColor: accentOnDark,
-          inactiveColor: Colors.white.withValues(alpha: 0.24),
-          bufferedColor: Colors.white.withValues(alpha: 0.44),
-          thumbColor: accentOnDark,
-          height: sliderHeight,
-          dragging: dragging,
-          enabled: chewie.draggableProgressBar && totalDuration > Duration.zero,
-          onTapSeek: (f) => unawaited(onSeekTap(f)),
-          onDragStart: onSeekDragStart,
-          onDragUpdate: onSeekDragUpdate,
-          onDragEnd: (f) => unawaited(onSeekDragEnd(f)),
-        ),
-        Row(
-          key: const Key('m3_video_controls_meta_row'),
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Container(
-                  key: const Key('m3_video_controls_time_pill'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0x88141418),
-                    borderRadius: BorderRadius.circular(Dimen.radiusS),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.14),
-                      width: 0.5,
+        if (showSlider)
+          MaterialExpressiveProgressSlider(
+            key: const Key('m3_video_controls_progress_slider'),
+            progress: progressFraction,
+            buffered: bufferedFraction,
+            activeColor: accentOnDark,
+            inactiveColor: Colors.white.withValues(alpha: 0.24),
+            bufferedColor: Colors.white.withValues(alpha: 0.44),
+            thumbColor: accentOnDark,
+            height: sliderHeight,
+            dragging: dragging,
+            enabled:
+                chewie.draggableProgressBar && totalDuration > Duration.zero,
+            onTapSeek: (f) => unawaited(onSeekTap(f)),
+            onDragStart: onSeekDragStart,
+            onDragUpdate: onSeekDragUpdate,
+            onDragEnd: (f) => unawaited(onSeekDragEnd(f)),
+          ),
+        if (showMetaRow)
+          Row(
+            key: const Key('m3_video_controls_meta_row'),
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    key: const Key('m3_video_controls_time_pill'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
                     ),
-                  ),
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: formatMediaDuration(displayedPosition),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (!showCompactPositionOnly)
+                    decoration: BoxDecoration(
+                      color: const Color(0x88141418),
+                      borderRadius: BorderRadius.circular(Dimen.radiusS),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        width: 0.5,
+                      ),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
                           TextSpan(
-                            text: ' / ${formatMediaDuration(totalDuration)}',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.72),
-                              fontWeight: FontWeight.w500,
+                            text: formatMediaDuration(displayedPosition),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                      ],
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.labelSmall?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            if (includeInlineCluster && showSpeedInline)
-              Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(Dimen.radiusL),
-                  onTap: () => unawaited(_openSpeedSheet()),
-                  child: Container(
-                    constraints: BoxConstraints(
-                      minWidth: buttonExtent,
-                      minHeight: buttonExtent,
-                    ),
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      formatPlaybackSpeed(latestValue.playbackSpeed),
-                      style: textTheme.labelMedium?.copyWith(
-                        color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
-                            ? accentOnDark
-                            : Colors.white,
-                        fontWeight: FontWeight.w700,
+                          if (!showCompactPositionOnly)
+                            TextSpan(
+                              text: ' / ${formatMediaDuration(totalDuration)}',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.72),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                 ),
               ),
-            if (includeInlineCluster && showMuteInline)
-              _ExpressiveSmallIconButton(
-                tooltip: isMuted ? '取消静音' : '静音',
-                icon: isMuted
-                    ? Icons.volume_off_rounded
-                    : Icons.volume_up_rounded,
-                iconSize: compactIconSize,
-                touchExtent: buttonExtent,
-                onTap: () => unawaited(toggleMute()),
-              ),
-            if (includeInlineCluster && showMore)
-              _ExpressiveSmallIconButton(
-                tooltip: '更多操作',
-                icon: Icons.more_vert_rounded,
-                iconSize: compactIconSize,
-                touchExtent: buttonExtent,
-                onTap: () => unawaited(
-                  _openOptionsSheet(
-                    includeSpeedOption: includeSpeedInMore,
-                    includeMuteOption: includeMuteInMore,
+              const SizedBox(width: 4),
+              if (includeInlineCluster && showSpeedInline)
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(Dimen.radiusL),
+                    onTap: () => unawaited(_openSpeedSheet()),
+                    child: Container(
+                      constraints: BoxConstraints(
+                        minWidth: buttonExtent,
+                        minHeight: buttonExtent,
+                      ),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        formatPlaybackSpeed(latestValue.playbackSpeed),
+                        style: textTheme.labelMedium?.copyWith(
+                          color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
+                              ? accentOnDark
+                              : Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            if (chewie.allowFullScreen)
-              _ExpressiveSmallIconButton(
-                tooltip: isFullScreen ? '退出全屏' : '全屏播放',
-                icon: isFullScreen
-                    ? Icons.fullscreen_exit_rounded
-                    : Icons.fullscreen_rounded,
-                iconSize: includeInlineCluster ? compactIconSize + 2 : 22,
-                touchExtent: buttonExtent,
-                onTap: () {
-                  chewie.toggleFullScreen();
-                  restartHideTimerIfPlaying();
-                },
-              ),
-          ],
-        ),
+              if (includeInlineCluster && showMuteInline)
+                _ExpressiveSmallIconButton(
+                  tooltip: isMuted ? '取消静音' : '静音',
+                  icon: isMuted
+                      ? Icons.volume_off_rounded
+                      : Icons.volume_up_rounded,
+                  iconSize: compactIconSize,
+                  touchExtent: buttonExtent,
+                  onTap: () => unawaited(toggleMute()),
+                ),
+              if (includeInlineCluster && showMore)
+                _ExpressiveSmallIconButton(
+                  tooltip: '更多操作',
+                  icon: Icons.more_vert_rounded,
+                  iconSize: compactIconSize,
+                  touchExtent: buttonExtent,
+                  onTap: () => unawaited(
+                    _openOptionsSheet(
+                      includeSpeedOption: includeSpeedInMore,
+                      includeMuteOption: includeMuteInMore,
+                    ),
+                  ),
+                ),
+              if (chewie.allowFullScreen)
+                _ExpressiveSmallIconButton(
+                  tooltip: isFullScreen ? '退出全屏' : '全屏播放',
+                  icon: isFullScreen
+                      ? Icons.fullscreen_exit_rounded
+                      : Icons.fullscreen_rounded,
+                  iconSize: includeInlineCluster ? compactIconSize + 2 : 22,
+                  touchExtent: buttonExtent,
+                  onTap: () {
+                    chewie.toggleFullScreen();
+                    restartHideTimerIfPlaying();
+                  },
+                ),
+            ],
+          ),
       ],
     );
   }

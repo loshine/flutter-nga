@@ -355,14 +355,19 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
                   ],
                 ),
               ),
-              const Spacer(),
-              Text(
-                postDateText,
-                style: TextStyle(
-                  fontSize: Dimen.bodySmall,
-                  color: isApple
-                      ? Theme.of(context).textTheme.bodyMedium?.color
-                      : colorScheme.onSurfaceVariant,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  postDateText,
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: Dimen.bodySmall,
+                    color: isApple
+                        ? Theme.of(context).textTheme.bodyMedium?.color
+                        : colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ],

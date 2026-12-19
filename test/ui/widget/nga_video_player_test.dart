@@ -1388,5 +1388,111 @@ void main() {
         await tester.pump();
       },
     );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls preserves drag end and resumes playback when resizing into minimal layout mid-drag',
+      (tester) async {
+        fakePlatform.videoSize = const Size(300, 100);
+        final widthNotifier = ValueNotifier<double>(330.0);
+        addTearDown(widthNotifier.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                  useMaterial3: true,
+                ),
+                home: Scaffold(
+                  body: ValueListenableBuilder<double>(
+                    valueListenable: widthNotifier,
+                    builder: (context, width, _) => SizedBox(
+                      width: width,
+                      child: const NgaVideoPlayer(
+                        url: 'https://img.nga.cn/attachments/drag_resize.mp4',
+                        mode: NgaVideoPlayMode.standardPlayer,
+                        initialWidth: 300,
+                        initialHeight: 100,
+                        platformSupportedOverride: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final player = fakePlatform.players.values.last;
+        expect(player.isPlaying, isTrue);
+
+        // 1) 在 330dp 宽（紧凑两段式）开始拖拽进度条，中途缩窄到 280dp（极简带进度条）再松手
+        final sliderFinder = find.byKey(
+          const Key('m3_video_controls_progress_slider'),
+        );
+        final startPoint = tester.getCenter(sliderFinder);
+        final gesture = await tester.startGesture(startPoint);
+        await gesture.moveBy(const Offset(36, 0));
+        await tester.pump();
+
+        expect(player.isPlaying, isFalse);
+        expect(
+          tester
+              .widget<MaterialExpressiveProgressSlider>(sliderFinder)
+              .dragging,
+          isTrue,
+        );
+
+        // 中途窗口缩窄进入极简布局，进度条子树保持稳定
+        widthNotifier.value = 280.0;
+        await tester.pump();
+        expect(sliderFinder, findsOneWidget);
+
+        await gesture.up();
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          tester
+              .widget<MaterialExpressiveProgressSlider>(sliderFinder)
+              .dragging,
+          isFalse,
+        );
+        expect(player.isPlaying, isTrue);
+        expect(player.position, greaterThan(Duration.zero));
+
+        // 2) 拖拽中途直接缩窄到 165dp（极简隐藏进度条）：自动收尾拖拽并恢复播放
+        widthNotifier.value = 330.0;
+        await tester.pump();
+        final secondGesture = await tester.startGesture(
+          tester.getCenter(sliderFinder),
+        );
+        await secondGesture.moveBy(const Offset(24, 0));
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+
+        widthNotifier.value = 165.0;
+        await tester.pump();
+        await tester.pump();
+        await secondGesture.up();
+        await tester.pump();
+
+        expect(sliderFinder, findsNothing);
+        expect(player.isPlaying, isTrue);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }
