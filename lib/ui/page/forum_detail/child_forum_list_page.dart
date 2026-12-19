@@ -32,7 +32,11 @@ class ChildForumListPage extends StatelessWidget {
       context: context,
       removeTop: true,
       child: subForums == null || subForums.isEmpty
-          ? const ListStatusView(icon: Icons.forum_outlined, message: '暂无子版块')
+          ? const ListStatusView(
+              icon: Icons.forum_outlined,
+              message: '暂无子版块',
+              scrollable: true,
+            )
           : LayoutBuilder(
               builder: (context, constraints) {
                 if (constraints.maxWidth >= kCompactBreakpoint) {

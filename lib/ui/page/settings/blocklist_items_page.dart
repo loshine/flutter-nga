@@ -107,7 +107,11 @@ class BlocklistItemsPage extends HookConsumerWidget {
         ),
       ],
       body: items.isEmpty
-          ? ListStatusView(icon: emptyIcon, message: emptyMessage)
+          ? ListStatusView(
+              icon: emptyIcon,
+              message: emptyMessage,
+              scrollable: true,
+            )
           : ReadableListPadding(
               builder: (context, padding) {
                 final isApple = context.isAppleStyle;

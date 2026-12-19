@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -16,22 +18,29 @@ class ListStatusView extends StatelessWidget {
     this.onRetry,
     this.actionLabel,
     this.onAction,
+    this.scrollable = false,
   }) : _isAuthError = false;
 
   /// 首次加载失败：展示错误原因；未登录错误展示「去登录」，其余错误展示「重试」。
-  ListStatusView.error(Object error, {super.key, this.onRetry, this.onAction})
-    : _isAuthError = isAuthRequiredError(error),
-      icon = isAuthRequiredError(error)
-          ? Icons.lock_outline
-          : Icons.cloud_off_outlined,
-      message = errorMessage(error, fallback: '加载失败'),
-      actionLabel = isAuthRequiredError(error) ? '去登录' : '重试';
+  ListStatusView.error(
+    Object error, {
+    super.key,
+    this.onRetry,
+    this.onAction,
+    this.scrollable = false,
+  }) : _isAuthError = isAuthRequiredError(error),
+       icon = isAuthRequiredError(error)
+           ? Icons.lock_outline
+           : Icons.cloud_off_outlined,
+       message = errorMessage(error, fallback: '加载失败'),
+       actionLabel = isAuthRequiredError(error) ? '去登录' : '重试';
 
   final IconData icon;
   final String message;
   final VoidCallback? onRetry;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final bool scrollable;
   final bool _isAuthError;
 
   Future<void> _handleDefaultLogin(BuildContext context) async {
@@ -52,7 +61,7 @@ class ListStatusView extends StatelessWidget {
         : (onAction ?? onRetry);
     final label = actionLabel ?? (_isAuthError ? '去登录' : '重试');
 
-    return Center(
+    final content = Center(
       child: Padding(
         padding: const EdgeInsets.all(Dimen.spacingXL),
         child: Column(
@@ -109,6 +118,21 @@ class ListStatusView extends StatelessWidget {
         ),
       ),
     );
+    if (!scrollable) return content;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: bottomPadding),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: constraints.hasBoundedHeight
+                ? math.max(0, constraints.maxHeight - bottomPadding)
+                : 0,
+          ),
+          child: content,
+        ),
+      ),
+    );
   }
 }
 
@@ -156,9 +180,19 @@ class ListStatusSwitcher extends StatelessWidget {
     } else {
       return child;
     }
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    // 不显式覆写 physics，保留外层 EasyRefresh 通过 ScrollConfiguration 注入的
+    // _ERScrollPhysics，确保空态/错误态支持下拉刷新与「重试」触发 callRefreshImmediately。
     return CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: [SliverFillRemaining(hasScrollBody: false, child: view)],
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottomPadding),
+            child: view,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -432,20 +432,10 @@ class PublishPage extends HookConsumerWidget {
       }
       if (prepareError.value != null) {
         if (!isApple) {
-          return LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.hasBoundedHeight
-                      ? constraints.maxHeight
-                      : 0,
-                ),
-                child: ListStatusView.error(
-                  prepareError.value!,
-                  onRetry: () => prepareAttempt.value++,
-                ),
-              ),
-            ),
+          return ListStatusView.error(
+            prepareError.value!,
+            onRetry: () => prepareAttempt.value++,
+            scrollable: true,
           );
         }
         return Center(

@@ -50,7 +50,7 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
         final baseHorizontal = useAppleCards
             ? 20.0
             : (isWide ? Dimen.spacingL : 0.0);
-        final showEmptyGuide =
+        final showStatusView =
             !context.isAppleStyle &&
             forums.isEmpty &&
             state.isInitialized &&
@@ -69,21 +69,28 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                   AppToast.error(error);
                 }
               },
-              childBuilder: (context, physics) => showEmptyGuide
+              childBuilder: (context, physics) => showStatusView
                   ? CustomScrollView(
                       controller: scrollController,
                       physics: physics,
                       slivers: [
                         SliverFillRemaining(
                           hasScrollBody: false,
-                          child: ListStatusView(
-                            icon: Icons.star_outline,
-                            message: '暂无收藏版块\n可在版块页点击星标收藏或点右下角添加',
-                            onRetry: state.error != null
-                                ? () => notifier.refresh().catchError(
-                                    AppToast.error,
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              bottom: mediaPadding.bottom + 88,
+                            ),
+                            child: state.error != null
+                                ? ListStatusView.error(
+                                    state.error!,
+                                    onRetry: () => notifier
+                                        .refresh()
+                                        .catchError(AppToast.error),
                                   )
-                                : null,
+                                : const ListStatusView(
+                                    icon: Icons.star_outline,
+                                    message: '暂无收藏版块\n可在版块页点击星标收藏或点右下角添加',
+                                  ),
                           ),
                         ),
                       ],

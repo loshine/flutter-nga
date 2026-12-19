@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:adaptive_theme/adaptive_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -859,30 +861,43 @@ Widget _buildTopicMessageState(
 }) {
   final colorScheme = Theme.of(context).colorScheme;
   final textTheme = Theme.of(context).textTheme;
-  return Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            AppIcons.resolve(context, Icons.cloud_off_outlined),
-            size: 36,
-            color: colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            style: textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
+  final bottomPadding = MediaQuery.paddingOf(context).bottom;
+  return LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      padding: EdgeInsets.only(bottom: bottomPadding),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: constraints.hasBoundedHeight
+              ? math.max(0, constraints.maxHeight - bottomPadding)
+              : 0,
+        ),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  AppIcons.resolve(context, Icons.cloud_off_outlined),
+                  size: 36,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  message,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                if (onRetry != null) ...[
+                  const SizedBox(height: 12),
+                  TextButton(onPressed: onRetry, child: const Text('重试')),
+                ],
+              ],
             ),
-            textAlign: TextAlign.center,
           ),
-          if (onRetry != null) ...[
-            const SizedBox(height: 12),
-            TextButton(onPressed: onRetry, child: const Text('重试')),
-          ],
-        ],
+        ),
       ),
     ),
   );
@@ -1304,7 +1319,10 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     }
 
     if (state.isLoading || !state.hasLoaded) {
-      return const Center(child: AppActivityIndicator());
+      return Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        child: const Center(child: AppActivityIndicator()),
+      );
     }
 
     return _buildTopicMessageState(

@@ -43,6 +43,7 @@ class AboutPage extends HookConsumerWidget {
             : ListStatusView.error(
                 error,
                 onRetry: () => ref.invalidate(appInfoProvider),
+                scrollable: true,
               ),
         data: (appInfo) {
           final brandHeader = Column(

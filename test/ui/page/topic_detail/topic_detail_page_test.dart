@@ -1998,6 +1998,149 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'Material topic error status clears floating bottom bar in landscape viewport and retry is tappable',
+      (tester) async {
+        tester.view.physicalSize = const Size(640, 360);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+        tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+        final previousHeaderBuilder = EasyRefresh.defaultHeaderBuilder;
+        EasyRefresh.defaultHeaderBuilder = () =>
+            const M3ExpressiveRefreshHeader();
+        addTearDown(() {
+          EasyRefresh.defaultHeaderBuilder = previousHeaderBuilder;
+          tester.view.reset();
+        });
+
+        var refreshCount = 0;
+        final container = ProviderContainer(
+          overrides: [
+            topicSinglePageProvider.overrideWith2(
+              (key) => _QueuedTopicSinglePageNotifier(key, () async {
+                refreshCount++;
+                throw Exception('网络请求失败');
+              }),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeBuilder.applyDesignStyle(
+                  ThemeBuilder.buildLightTheme(Colors.brown),
+                  isAppleStyle: false,
+                ),
+                home: const TopicDetailPage(2, 10),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(refreshCount, 1);
+
+        final retryFinder = find.text('重试');
+        expect(retryFinder, findsOneWidget);
+        final scrollable = tester.widget<CustomScrollView>(
+          find.byType(CustomScrollView),
+        );
+        expect(scrollable, isNotNull);
+
+        // 滚到底部后，重试按钮完整热区应露出在悬浮底栏胶囊上方且零重叠
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -240));
+        await tester.pumpAndSettle();
+
+        final retryButtonFinder = find.ancestor(
+          of: retryFinder,
+          matching: find.byType(FilledButton),
+        );
+        final retryRect = tester.getRect(retryButtonFinder);
+        final floatingToolbarRect = tester.getRect(
+          find.byKey(const ValueKey('topic_material_floating_toolbar')),
+        );
+        expect(retryRect.overlaps(floatingToolbarRect), isFalse);
+        expect(retryRect.bottom, lessThanOrEqualTo(floatingToolbarRect.top));
+
+        await tester.tap(retryFinder);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(refreshCount, 2);
+      },
+    );
+
+    testWidgets(
+      'Material onlyPost error state avoids floating enter-topic pill in short viewport and retry does not open topic',
+      (tester) async {
+        tester.view.physicalSize = const Size(640, 320);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var attempts = 0;
+        final repo = _LocateTopicRepository(
+          (_) async => null,
+          onGetTopicReplies: (_) async {
+            attempts++;
+            throw Exception('加载单楼失败');
+          },
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeBuilder.applyDesignStyle(
+                  ThemeBuilder.buildLightTheme(Colors.brown),
+                  isAppleStyle: false,
+                ),
+                home: const TopicDetailPage(
+                  2,
+                  10,
+                  initialPid: 100,
+                  onlyPost: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(attempts, 1);
+
+        final retryFinder = find.text('重试');
+        final enterTopicFinder = find.byKey(
+          const ValueKey('topic_only_post_enter_topic'),
+        );
+        expect(retryFinder, findsOneWidget);
+        expect(enterTopicFinder, findsOneWidget);
+
+        final retryRect = tester.getRect(retryFinder);
+        final enterTopicRect = tester.getRect(enterTopicFinder);
+        expect(retryRect.overlaps(enterTopicRect), isFalse);
+        expect(retryRect.bottom, lessThanOrEqualTo(enterTopicRect.top));
+
+        await tester.tap(retryFinder);
+        await tester.pumpAndSettle();
+        expect(attempts, 2);
+      },
+    );
   });
 }
 
