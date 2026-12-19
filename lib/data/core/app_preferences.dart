@@ -24,6 +24,7 @@ abstract final class PrefsKeys {
   static const uiLineHeight = 'ui_lineHeight';
   static const uiTopicCardMetaLayout = 'ui_topicCardMetaLayout';
   static const uiSwipePageTurnEnabled = 'ui_swipePageTurnEnabled';
+  static const uiPullUpAutoNextPage = 'ui_pullUpAutoNextPage';
   static const uiReplyBottomActionsEnabled = 'ui_replyBottomActionsEnabled';
   static const uiReplyOpenMode = 'ui_replyOpenMode';
   static const uiTimeDisplayMode = 'ui_timeDisplayMode';
@@ -49,6 +50,7 @@ abstract final class PrefsKeys {
     uiLineHeight,
     uiTopicCardMetaLayout,
     uiSwipePageTurnEnabled,
+    uiPullUpAutoNextPage,
     uiReplyBottomActionsEnabled,
     uiReplyOpenMode,
     uiTimeDisplayMode,

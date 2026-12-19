@@ -1188,6 +1188,141 @@ void main() {
       expect(find.textContaining('新增楼层', findRichText: true), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+    testWidgets('关闭上拉自动翻页时，非末页上拉改为刷新当前页且不翻页', (tester) async {
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      final harness = _TopicRequestHarness();
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2(harness.createNotifier),
+          interfaceSettingsProvider.overrideWith(
+            () => FixedInterfaceSettingsNotifier(
+              const InterfaceSettingsState(pullUpAutoNextPage: false),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container
+          .read(topicSinglePageProvider(page1Key).notifier)
+          .state = _cachedPageState(
+        maxPage: 2,
+        maxFloor: 25,
+        pid: 10,
+        content: '第一页旧内容',
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final easyRefresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
+      expect(easyRefresh.onLoad, isNotNull);
+      final footer = easyRefresh.footer as M3ExpressiveLoadFooter;
+      expect(footer.dragText, '上拉刷新当前页');
+
+      final loadFuture = easyRefresh.onLoad!();
+      await harness.waitForRefreshStart(tester, page1Key);
+      await harness.completeAndSettle(
+        tester,
+        page1Key,
+        _cachedPageState(
+          maxPage: 3,
+          maxFloor: 45,
+          pid: 10,
+          content: '第一页刷新后内容',
+        ),
+      );
+      await loadFuture;
+
+      expect(
+        container
+            .read(topicDetailProvider((tid: 2, authorid: null)))
+            .currentPage,
+        1,
+      );
+      expect(find.text('1/3'), findsOneWidget);
+      expect(
+        find.textContaining('第一页刷新后内容', findRichText: true),
+        findsOneWidget,
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('关闭上拉自动翻页时，末页上拉刷新跨入下一页也不自动跳转', (tester) async {
+      const page1Key = (tid: 2, page: 1, authorid: null);
+      var page2Requested = false;
+      final container = ProviderContainer(
+        overrides: [
+          topicSinglePageProvider.overrideWith2((key) {
+            if (key == page1Key) {
+              return _QueuedTopicSinglePageNotifier(
+                key,
+                () async => _cachedPageState(
+                  maxPage: 2,
+                  maxFloor: 21,
+                  pid: 10,
+                  content: '第一页原内容',
+                ),
+              );
+            }
+            page2Requested = true;
+            return _QueuedTopicSinglePageNotifier(
+              key,
+              () async => _cachedPageState(
+                maxPage: 2,
+                maxFloor: 21,
+                pid: 21,
+                content: '第二页新楼层',
+              ),
+            );
+          }),
+          interfaceSettingsProvider.overrideWith(
+            () => FixedInterfaceSettingsNotifier(
+              const InterfaceSettingsState(pullUpAutoNextPage: false),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container
+          .read(topicSinglePageProvider(page1Key).notifier)
+          .state = _cachedPageState(
+        maxPage: 1,
+        maxFloor: 20,
+        pid: 10,
+        content: '第一页原内容',
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final easyRefresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
+      expect(easyRefresh.onLoad, isNotNull);
+      await easyRefresh.onLoad!();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(
+        container
+            .read(topicDetailProvider((tid: 2, authorid: null)))
+            .currentPage,
+        1,
+      );
+      expect(find.text('1/2'), findsOneWidget);
+      expect(page2Requested, isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
     testWidgets('左右滑动翻页开关控制 TabBarView 手势翻页，macOS 保持禁用', (tester) async {
       const page1Key = (tid: 2, page: 1, authorid: null);
       const page2Key = (tid: 2, page: 2, authorid: null);

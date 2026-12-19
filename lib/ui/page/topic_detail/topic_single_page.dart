@@ -10,6 +10,7 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/hot_replies_section.dart';
@@ -74,10 +75,15 @@ class TopicSinglePage extends HookConsumerWidget {
     final isAtLastPage = ref.watch(
       topicDetailProvider(detailProviderKey).select((s) => page >= s.maxPage),
     );
+    final autoNextPage =
+        ref.watch(
+          interfaceSettingsProvider.select((s) => s.pullUpAutoNextPage),
+        ) &&
+        onJumpToPage != null;
+    final turnNextOnPullUp = !isAtLastPage && autoNextPage;
     final blockFilter = ref.watch(blockFilterProvider);
     final currentEditVersion = ref.read(topicReplyEditedTickProvider(tid));
-    final canPullUp =
-        state.replyList.isNotEmpty && (isAtLastPage || onJumpToPage != null);
+    final canPullUp = state.replyList.isNotEmpty;
     final isApple = context.isAppleStyle;
     final needsInitialLoad =
         state.replyList.isEmpty || state.syncedEditVersion < currentEditVersion;
@@ -270,10 +276,18 @@ class TopicSinglePage extends HookConsumerWidget {
     }
 
     Future<void> handlePullUp() async {
-      // 非末页到达底部触发上拉加载更多时直接翻到下一页，无需重拉当前页。
-      if (!isAtLastPage) {
+      // 非末页且开启自动翻页时直接翻到下一页，无需重拉当前页。
+      if (turnNextOnPullUp) {
         refreshController.finishLoad();
-        onJumpToPage?.call(page + 1);
+        onJumpToPage!(page + 1);
+        return;
+      }
+      if (!autoNextPage) {
+        final next = await refreshPage();
+        if (!context.mounted) return;
+        refreshController.finishLoad(
+          next != null ? IndicatorResult.success : IndicatorResult.fail,
+        );
         return;
       }
       final previousState = ref.read(topicSinglePageProvider(providerKey));
@@ -358,11 +372,11 @@ class TopicSinglePage extends HookConsumerWidget {
             : M3ExpressiveLoadFooter(
                 infiniteOffset: null,
                 avoidFloatingBottomBar: true,
-                dragText: isAtLastPage ? '上拉刷新当前页' : '上拉加载下一页',
-                armedText: isAtLastPage ? '松开刷新' : '松开加载下一页',
-                readyText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
-                processingText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
-                processedText: isAtLastPage ? '刷新完成' : '已跳转下一页',
+                dragText: turnNextOnPullUp ? '上拉加载下一页' : '上拉刷新当前页',
+                armedText: turnNextOnPullUp ? '松开加载下一页' : '松开刷新',
+                readyText: turnNextOnPullUp ? '正在加载下一页...' : '正在刷新...',
+                processingText: turnNextOnPullUp ? '正在加载下一页...' : '正在刷新...',
+                processedText: turnNextOnPullUp ? '已跳转下一页' : '刷新完成',
                 failedText: '刷新失败',
                 noMoreText: '暂无新回复',
               ),
