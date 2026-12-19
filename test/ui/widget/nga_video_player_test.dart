@@ -528,6 +528,58 @@ void main() {
       expect(p.disposed, isTrue);
       await stop(t);
     });
+    testWidgets(
+      'tapping blank area toggles controls visibility when paused or completed',
+      (t) async {
+        final p = await start(t, standard: true);
+        final chewieRect = t.getRect(find.byType(Chewie));
+        final blankPoint = chewieRect.topLeft + const Offset(16, 16);
+
+        double controlsOpacity() =>
+            t.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity;
+
+        // 暂停态点击空白处隐藏，期间缓冲事件不应意外重新唤出，再点恢复显示。
+        await t.tap(play);
+        await pump(t);
+        expect(p.isPlaying, isFalse);
+        expect(controlsOpacity(), 1.0);
+
+        await t.tapAt(blankPoint);
+        await pump(t);
+        expect(controlsOpacity(), 0.0);
+
+        p.controller.add(VideoEvent(eventType: VideoEventType.bufferingStart));
+        p.controller.add(VideoEvent(eventType: VideoEventType.bufferingEnd));
+        await pump(t);
+        expect(controlsOpacity(), 0.0);
+
+        await t.tapAt(blankPoint);
+        await pump(t);
+        expect(controlsOpacity(), 1.0);
+
+        // 播放至结束时控制栏自动显示，随后点击空白处同样可隐藏与再显示。
+        await t.tap(play);
+        await pump(t);
+        await t.tapAt(blankPoint);
+        await pump(t);
+        expect(controlsOpacity(), 0.0);
+
+        p.controller.add(end);
+        await pump(t);
+        expect(controlsOpacity(), 1.0);
+
+        await t.tapAt(blankPoint);
+        await pump(t);
+        expect(controlsOpacity(), 0.0);
+
+        await t.tapAt(blankPoint);
+        await pump(t);
+        expect(controlsOpacity(), 1.0);
+
+        await stop(t);
+      },
+    );
+
     testWidgets('fullscreen error retry', (t) async {
       final p = await start(t, standard: true);
       await t.tap(find.byTooltip('全屏播放'));

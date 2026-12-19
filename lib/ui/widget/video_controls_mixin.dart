@@ -159,7 +159,7 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
     }
 
     setState(() {
-      if (!next.isPlaying && !_dragging) {
+      if (prev.isPlaying && !next.isPlaying && !_dragging) {
         _hideControls = false;
       }
     });
@@ -208,7 +208,7 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
       if (_latestValue.isPlaying) {
         restartHideTimer();
       }
-    } else if (_latestValue.isPlaying) {
+    } else {
       _hideTimer?.cancel();
       setState(() => _hideControls = true);
     }
