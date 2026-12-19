@@ -131,7 +131,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
                     if (constraints.maxHeight < (isFullScreen ? 144 : 130) ||
                         constraints.maxWidth < 220 ||
                         MediaQuery.textScalerOf(context).scale(12) > 17) {
-                      return _buildCompactBar(isFullScreen);
+                      return _buildCompactBar();
                     }
                     return Padding(
                       padding: EdgeInsets.fromLTRB(
@@ -143,10 +143,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildTopBar(
-                            isFullScreen: isFullScreen,
-                            showMore: hasMoreOptions,
-                          ),
+                          _buildTopBar(),
                           _buildBottomDualRowBar(
                             displayedPosition: displayedPosition,
                             totalDuration: duration,
@@ -192,19 +189,29 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
     );
   }
 
-  Widget _buildFullScreenButton(bool isFullScreen) => _AppleIconButton(
-    tooltip: isFullScreen ? '退出全屏' : '全屏播放',
-    icon: isFullScreen
-        ? CupertinoIcons.arrow_down_right_arrow_up_left
-        : CupertinoIcons.arrow_up_left_arrow_down_right,
-    size: 16,
-    onTap: () {
-      chewie.toggleFullScreen();
-      restartHideTimerIfPlaying();
-    },
+  Widget _buildFullScreenButton() {
+    final isFullScreen = chewie.isFullScreen;
+    return _AppleIconButton(
+      tooltip: isFullScreen ? '退出全屏' : '全屏播放',
+      icon: isFullScreen
+          ? CupertinoIcons.arrow_down_right_arrow_up_left
+          : CupertinoIcons.arrow_up_left_arrow_down_right,
+      size: 16,
+      onTap: () {
+        chewie.toggleFullScreen();
+        restartHideTimerIfPlaying();
+      },
+    );
+  }
+
+  Widget _buildMoreButton() => _AppleIconButton(
+    tooltip: '更多操作',
+    icon: CupertinoIcons.ellipsis,
+    size: 17,
+    onTap: () => unawaited(_openOptionsSheet()),
   );
 
-  Widget _buildCompactBar(bool isFullScreen) {
+  Widget _buildCompactBar() {
     return Center(
       child: _AppleCapsule(
         child: Row(
@@ -212,26 +219,20 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
           children: [
             _buildPlayButton(),
             if (chewie.allowMuting) _buildMuteButton(),
-            if (chewie.allowFullScreen) _buildFullScreenButton(isFullScreen),
-            if (hasMoreOptions)
-              _AppleIconButton(
-                tooltip: '更多操作',
-                icon: CupertinoIcons.ellipsis,
-                size: 17,
-                onTap: () => unawaited(_openOptionsSheet()),
-              ),
+            if (chewie.allowFullScreen) _buildFullScreenButton(),
+            if (hasMoreOptions) _buildMoreButton(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildTopBar({required bool isFullScreen, required bool showMore}) {
+  Widget _buildTopBar() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         if (chewie.allowFullScreen)
-          _AppleCapsule(child: _buildFullScreenButton(isFullScreen))
+          _AppleCapsule(child: _buildFullScreenButton())
         else
           const SizedBox.shrink(),
         _AppleCapsule(
@@ -239,13 +240,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
             mainAxisSize: MainAxisSize.min,
             children: [
               if (chewie.allowMuting) _buildMuteButton(),
-              if (showMore)
-                _AppleIconButton(
-                  tooltip: '更多操作',
-                  icon: CupertinoIcons.ellipsis,
-                  size: 17,
-                  onTap: () => unawaited(_openOptionsSheet()),
-                ),
+              if (hasMoreOptions) _buildMoreButton(),
             ],
           ),
         ),

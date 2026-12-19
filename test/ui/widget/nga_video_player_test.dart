@@ -523,8 +523,7 @@ void main() {
       final p = fakePlatform.players.values.single;
       c.jumpTo(1600);
       await pump(t);
-      await t.runAsync(() => Future<void>.delayed(Duration.zero));
-      await pump(t);
+      await flushDispose(t);
       expect(t.takeException(), isNull);
       expect(p.disposed, isTrue);
       await stop(t);

@@ -27,8 +27,13 @@ class NgaVideoController extends VideoPlayerController {
 
   /// Android 部分硬解（如 Exynos C2 H.264）在 EOS 后调用 MediaCodec.flush() 会卡死数十秒，
   /// 已播完时需重建播放器而不是复用旧实例 seekTo。
-  bool get needsFreshPlayerAfterEnd =>
+  bool get _needsFreshPlayerAfterEnd =>
       _isAndroid && onAndroidReload != null && isVideoPositionAtEnd(value);
+
+  /// 在已暂停状态下撤销尚未完成的重播或拖动恢复意图，避免多余的原生 pause IPC。
+  void cancelPendingPlay() {
+    _pauseEpoch++;
+  }
 
   @override
   Future<void> pause() {
@@ -40,7 +45,7 @@ class NgaVideoController extends VideoPlayerController {
   Future<void> play() async {
     if (_disposed || !value.isInitialized) return;
     if (isVideoPositionAtEnd(value)) {
-      if (needsFreshPlayerAfterEnd) {
+      if (_needsFreshPlayerAfterEnd) {
         await onAndroidReload!(autoPlay: true);
         return;
       }
@@ -63,6 +68,14 @@ class NgaVideoController extends VideoPlayerController {
       }
       return;
     }
+    if (_needsFreshPlayerAfterEnd &&
+        (position < value.duration || value.duration <= Duration.zero)) {
+      await onAndroidReload!(
+        initialPosition: position > Duration.zero ? position : null,
+        autoPlay: false,
+      );
+      return;
+    }
     await super.seekTo(position);
   }
 
@@ -70,13 +83,6 @@ class NgaVideoController extends VideoPlayerController {
   Future<void> seekFromControls(Duration target) async {
     final duration = value.duration;
     if (target < duration || duration <= Duration.zero) {
-      if (needsFreshPlayerAfterEnd) {
-        await onAndroidReload!(
-          initialPosition: target > Duration.zero ? target : null,
-          autoPlay: false,
-        );
-        return;
-      }
       return seekTo(target);
     }
     if (value.isPlaying) await pause();

@@ -214,17 +214,6 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
     }
   }
 
-  Future<bool> _exitFullScreenBeforeReloadIfNeeded(
-    NgaVideoController video,
-  ) async {
-    if (!chewie.isFullScreen || !video.needsFreshPlayerAfterEnd) return true;
-    final route = ModalRoute.of(context);
-    if (route == null || !route.isCurrent) return false;
-    Navigator.of(context).pop();
-    await route.completed;
-    return true;
-  }
-
   Future<void> togglePlayPause() async {
     final video = _videoController;
     if (video == null) return;
@@ -235,7 +224,6 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
         setState(() => _hideControls = false);
       }
     } else {
-      if (!await _exitFullScreenBeforeReloadIfNeeded(video)) return;
       await video.play();
       if (mounted) {
         setState(() => _hideControls = false);
@@ -251,12 +239,7 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
       0,
       _latestValue.duration.inMilliseconds,
     );
-    final target = Duration(milliseconds: targetMs);
-    if (target < _latestValue.duration &&
-        !await _exitFullScreenBeforeReloadIfNeeded(video)) {
-      return;
-    }
-    await video.seekFromControls(target);
+    await video.seekFromControls(Duration(milliseconds: targetMs));
     restartHideTimerIfPlaying();
   }
 
@@ -315,12 +298,7 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
       return;
     }
     final targetMs = (_latestValue.duration.inMilliseconds * fraction).round();
-    final target = Duration(milliseconds: targetMs);
-    if (target < _latestValue.duration &&
-        !await _exitFullScreenBeforeReloadIfNeeded(video)) {
-      return;
-    }
-    await video.seekFromControls(target);
+    await video.seekFromControls(Duration(milliseconds: targetMs));
     if (mounted &&
         video == _videoController &&
         resumeEpoch == video.pauseEpoch &&
@@ -335,12 +313,7 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
     if (video == null || _latestValue.duration <= Duration.zero) return;
     final clamped = fraction.clamp(0.0, 1.0);
     final targetMs = (_latestValue.duration.inMilliseconds * clamped).round();
-    final target = Duration(milliseconds: targetMs);
-    if (target < _latestValue.duration &&
-        !await _exitFullScreenBeforeReloadIfNeeded(video)) {
-      return;
-    }
-    await video.seekFromControls(target);
+    await video.seekFromControls(Duration(milliseconds: targetMs));
     restartHideTimerIfPlaying();
   }
 
