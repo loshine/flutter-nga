@@ -152,7 +152,7 @@ class M3SettingsTile extends StatelessWidget {
       color: selected
           ? (isApple
                 ? colorScheme.primary.withValues(alpha: 0.14)
-                : colorScheme.secondaryContainer.withValues(alpha: 0.6))
+                : colorScheme.secondaryContainer)
           : Colors.transparent,
       child: InkWell(
         onTap: onTap,

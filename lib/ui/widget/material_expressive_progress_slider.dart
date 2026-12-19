@@ -120,6 +120,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                     right: 0,
                     child: AnimatedContainer(
                       duration: transitionDuration,
+                      curve: Motion.expressiveFastEffectsCurve,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: inactiveColor,
@@ -133,6 +134,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                     width: bufferedRightWidth,
                     child: AnimatedContainer(
                       duration: transitionDuration,
+                      curve: Motion.expressiveFastEffectsCurve,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: bufferedColor,
@@ -146,6 +148,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                     width: activeWidth,
                     child: AnimatedContainer(
                       duration: transitionDuration,
+                      curve: Motion.expressiveFastEffectsCurve,
                       height: trackHeight,
                       decoration: BoxDecoration(
                         color: activeColor,
@@ -171,6 +174,7 @@ class MaterialExpressiveProgressSlider extends StatelessWidget {
                     width: _thumbWidth,
                     child: AnimatedContainer(
                       duration: transitionDuration,
+                      curve: Motion.expressiveFastEffectsCurve,
                       height: thumbHeight,
                       decoration: BoxDecoration(
                         color: thumbColor,

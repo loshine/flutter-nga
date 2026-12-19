@@ -112,7 +112,7 @@ class ImportCookiesDialog extends HookWidget {
                 ? AppActivityIndicator(
                     radius: 8,
                     strokeWidth: 2,
-                    color: isApple ? null : colorScheme.onPrimary,
+                    color: isApple ? null : colorScheme.onSurfaceVariant,
                   )
                 : const Text('确定'),
           ),

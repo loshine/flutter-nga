@@ -86,46 +86,47 @@ Widget _wrapApp(
 
 void main() {
   group('表单弹窗 Material 回归标准 Outlined 输入框', () {
-    testWidgets('CustomForumDialog Material 分支继承主题输入框，提交指示器使用 onPrimary', (
-      tester,
-    ) async {
-      final completer = Completer<bool>();
-      await tester.pumpWidget(
-        _wrapApp(
-          const CustomForumDialog(),
-          overrides: [
-            favouriteForumListProvider.overrideWith(
-              () => _FakeFavouriteForumListNotifier(completer),
-            ),
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'CustomForumDialog Material 分支继承主题输入框，禁用提交指示器使用 onSurfaceVariant',
+      (tester) async {
+        final completer = Completer<bool>();
+        await tester.pumpWidget(
+          _wrapApp(
+            const CustomForumDialog(),
+            overrides: [
+              favouriteForumListProvider.overrideWith(
+                () => _FakeFavouriteForumListNotifier(completer),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      final fields = tester.widgetList<TextField>(find.byType(TextField));
-      for (final field in fields) {
-        expect(field.decoration?.filled, isNull);
-        expect(field.decoration?.fillColor, isNull);
-        expect(field.decoration?.border, isNull);
-        expect(field.decoration?.focusedBorder, isNull);
-      }
+        final fields = tester.widgetList<TextField>(find.byType(TextField));
+        for (final field in fields) {
+          expect(field.decoration?.filled, isNull);
+          expect(field.decoration?.fillColor, isNull);
+          expect(field.decoration?.border, isNull);
+          expect(field.decoration?.focusedBorder, isNull);
+        }
 
-      await tester.enterText(find.byType(TextField).first, '-7');
-      await tester.enterText(find.byType(TextField).last, '大漩涡');
-      await tester.tap(find.text('添加'));
-      await tester.pump();
+        await tester.enterText(find.byType(TextField).first, '-7');
+        await tester.enterText(find.byType(TextField).last, '大漩涡');
+        await tester.tap(find.text('添加'));
+        await tester.pump();
 
-      final indicator = tester.widget<AppActivityIndicator>(
-        find.byType(AppActivityIndicator),
-      );
-      final colorScheme = Theme.of(
-        tester.element(find.byType(CustomForumDialog)),
-      ).colorScheme;
-      expect(indicator.color, colorScheme.onPrimary);
+        final indicator = tester.widget<AppActivityIndicator>(
+          find.byType(AppActivityIndicator),
+        );
+        final colorScheme = Theme.of(
+          tester.element(find.byType(CustomForumDialog)),
+        ).colorScheme;
+        expect(indicator.color, colorScheme.onSurfaceVariant);
 
-      completer.complete(false);
-      await tester.pumpAndSettle();
-    });
+        completer.complete(false);
+        await tester.pumpAndSettle();
+      },
+    );
 
     testWidgets('ImportCookiesDialog Material 继承主题输入框，Apple 保留原填充圆角边框', (
       tester,
@@ -164,7 +165,7 @@ void main() {
       final colorScheme = Theme.of(
         tester.element(find.byType(ImportCookiesDialog)),
       ).colorScheme;
-      expect(indicator.color, colorScheme.onPrimary);
+      expect(indicator.color, colorScheme.onSurfaceVariant);
 
       completer.complete();
       await tester.pumpAndSettle();

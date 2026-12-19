@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/forum_grid_item_widget.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
@@ -55,7 +57,11 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
             !state.isSyncing;
         return Stack(
           children: [
-            RefreshIndicator.adaptive(
+            EasyRefresh.builder(
+              header: context.isAppleStyle
+                  ? const CupertinoHeader()
+                  : const M3ExpressiveRefreshHeader(),
+              footer: const NotLoadFooter(),
               onRefresh: () async {
                 try {
                   await notifier.refresh();
@@ -63,10 +69,10 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                   AppToast.error(error);
                 }
               },
-              child: showEmptyGuide
+              childBuilder: (context, physics) => showEmptyGuide
                   ? CustomScrollView(
                       controller: scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
+                      physics: physics,
                       slivers: [
                         SliverFillRemaining(
                           hasScrollBody: false,
@@ -84,7 +90,7 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                     )
                   : GridView.builder(
                       controller: scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
+                      physics: physics,
                       padding: EdgeInsets.fromLTRB(
                         math.max(baseHorizontal, mediaPadding.left),
                         useAppleCards ? 16 : (isWide ? Dimen.spacingS : 0),

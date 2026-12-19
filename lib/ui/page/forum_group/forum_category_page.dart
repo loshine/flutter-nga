@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/forum_grid_item_widget.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/scroll_to_top.dart';
@@ -74,7 +76,11 @@ class ForumCategoryPage extends HookConsumerWidget {
           textScaler: MediaQuery.textScalerOf(context),
         );
 
-        return RefreshIndicator.adaptive(
+        return EasyRefresh.builder(
+          header: context.isAppleStyle
+              ? const CupertinoHeader()
+              : const M3ExpressiveRefreshHeader(),
+          footer: const NotLoadFooter(),
           onRefresh: () async {
             try {
               await ref.read(forumCategoryListProvider.notifier).refresh();
@@ -82,9 +88,9 @@ class ForumCategoryPage extends HookConsumerWidget {
               AppToast.error(error);
             }
           },
-          child: CustomScrollView(
+          childBuilder: (context, physics) => CustomScrollView(
             controller: scrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
+            physics: physics,
             slivers: [
               if (useAppleCards && !showGroupName)
                 const SliverToBoxAdapter(child: SizedBox(height: 16)),

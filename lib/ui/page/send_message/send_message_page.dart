@@ -120,7 +120,7 @@ class SendMessagePage extends HookConsumerWidget {
     final Widget? leading = asDialog
         ? IconButton(
             tooltip: '关闭',
-            icon: Icon(AppIcons.close(context), size: 18),
+            icon: Icon(AppIcons.close(context), size: isApple ? 18 : null),
             onPressed: () => Navigator.of(context).maybePop(),
           )
         : (isApple
@@ -158,7 +158,7 @@ class SendMessagePage extends HookConsumerWidget {
                       ? AppActivityIndicator(
                           radius: 8,
                           strokeWidth: 2,
-                          color: colorScheme.onPrimary,
+                          color: colorScheme.onSurfaceVariant,
                         )
                       : const Icon(Icons.send, size: 16),
                   label: const Text('发送'),
@@ -178,7 +178,7 @@ class SendMessagePage extends HookConsumerWidget {
                       ? AppActivityIndicator(
                           radius: 9,
                           strokeWidth: 2,
-                          color: colorScheme.onPrimary,
+                          color: colorScheme.onSurfaceVariant,
                         )
                       : const Icon(Icons.send, size: 20),
                 ),

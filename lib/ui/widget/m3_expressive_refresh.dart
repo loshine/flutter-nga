@@ -124,7 +124,8 @@ class _M3ExpressiveRefreshHeaderIndicator extends StatelessWidget {
     final isDisappearing =
         state.mode == IndicatorMode.processed ||
         state.mode == IndicatorMode.done;
-    final dragScale = state.mode == IndicatorMode.drag
+    final reducedMotion = Motion.isReducedMotion(context);
+    final dragScale = !reducedMotion && state.mode == IndicatorMode.drag
         ? 0.65 + 0.35 * pullFraction
         : 1.0;
     final dragOpacity = state.mode == IndicatorMode.drag

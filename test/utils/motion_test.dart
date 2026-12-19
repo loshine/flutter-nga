@@ -13,6 +13,8 @@ void main() {
       expect(Motion.expressiveDefaultSpatial, Springs.expressiveDefaultSpatial);
       expect(Motion.expressiveFastEffects, Springs.expressiveFastEffects);
       expect(Motion.standardDefaultSpatial, Springs.standardDefaultSpatial);
+      expect(Motion.emphasized, Curves.easeInOutCubicEmphasized);
+      expect(Motion.emphasized, isNot(Motion.standard));
 
       // Effects 弹簧为临界阻尼（ratio == 1.0），确保无过冲
       final effectsRatio =

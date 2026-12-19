@@ -65,11 +65,10 @@ class _HomePageContent extends HookConsumerWidget {
   ) {
     final isApple = context.isAppleStyle;
 
-    Widget withBadge(Widget icon, {bool selected = false}) {
+    Widget withBadge(Widget icon) {
       return Badge.count(
         count: unreadTotal,
         isLabelVisible: unreadTotal > 0,
-        offset: !isApple && selected ? const Offset(6, -5) : null,
         child: icon,
       );
     }
@@ -87,10 +86,7 @@ class _HomePageContent extends HookConsumerWidget {
       ),
       NavigationDestination(
         icon: withBadge(Icon(AppIcons.mail(context))),
-        selectedIcon: withBadge(
-          Icon(AppIcons.mail(context, filled: !isApple)),
-          selected: true,
-        ),
+        selectedIcon: withBadge(Icon(AppIcons.mail(context, filled: !isApple))),
         label: '消息',
       ),
       NavigationDestination(

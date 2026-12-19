@@ -159,7 +159,7 @@ class CustomForumDialog extends HookConsumerWidget {
                   child: AppActivityIndicator(
                     radius: 8,
                     strokeWidth: 2,
-                    color: isApple ? null : colorScheme.onPrimary,
+                    color: isApple ? null : colorScheme.onSurfaceVariant,
                   ),
                 )
               : const Text("添加"),

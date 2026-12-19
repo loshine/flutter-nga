@@ -219,7 +219,7 @@ class TopicSinglePage extends HookConsumerWidget {
                     context,
                     Motion.durationShort4,
                   ),
-                  curve: Curves.easeOut,
+                  curve: Motion.emphasizedDecelerate,
                   alignment: 0.1,
                 );
                 if (isLast) {
@@ -602,7 +602,7 @@ class _TopicFloorSlotState extends State<_TopicFloorSlot> {
         final isHighlighted = activePid == pid;
         return AnimatedContainer(
           duration: Motion.resolveDuration(context, Motion.durationMedium2),
-          curve: Curves.easeOut,
+          curve: Motion.expressiveDefaultEffectsCurve,
           color: isHighlighted
               ? Theme.of(context).colorScheme.primaryContainer
                     .withValues(alpha: 0.45)

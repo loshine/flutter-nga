@@ -9,9 +9,18 @@ class ScrollToTopSignal extends ChangeNotifier {
 }
 
 /// 把 [controller] 滚回顶部。离顶部很远时先跳到较近的位置再动画，
-/// 避免长列表动画途中构建大量列表项。
+/// 避免长列表动画途中构建大量列表项；系统开启减弱动画时直接跳转。
 Future<void> scrollToTop(ScrollController controller) async {
   if (!controller.hasClients) return;
+  final disableAnimations = WidgetsBinding
+      .instance
+      .platformDispatcher
+      .accessibilityFeatures
+      .disableAnimations;
+  if (disableAnimations) {
+    controller.jumpTo(0);
+    return;
+  }
   final position = controller.position;
   final nearby = position.viewportDimension * 2;
   if (position.pixels > nearby) controller.jumpTo(nearby);

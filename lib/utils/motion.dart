@@ -96,8 +96,8 @@ class Motion {
 
   // ============ Easing 曲线 ============
 
-  /// 标准 Emphasized 曲线 (最常用)
-  static const Curve emphasized = Cubic(0.2, 0.0, 0.0, 1.0);
+  /// 标准 Emphasized 曲线 (最常用，对应 M3 规范 `Curves.easeInOutCubicEmphasized`)
+  static const Curve emphasized = Curves.easeInOutCubicEmphasized;
 
   /// Emphasized 加速 (退出动画)
   static const Curve emphasizedAccelerate = Cubic(0.3, 0.0, 0.8, 0.15);
