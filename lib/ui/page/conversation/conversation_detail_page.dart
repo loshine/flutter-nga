@@ -182,6 +182,7 @@ class ConversationDetailPage extends HookConsumerWidget {
       ],
       body: EasyRefresh(
         controller: refreshController,
+        triggerAxis: Axis.vertical,
         onRefresh: onRefresh,
         onLoad: state.enablePullUp ? onLoading : null,
         child: ReadableListPadding(

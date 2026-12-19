@@ -137,69 +137,76 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
     final lou = reply.lou ?? 0;
     final canJump = pid > 0 || (lou > 0 && widget.onJumpToFloor != null);
 
-    final contentWidget = NgaHtmlContentWidget(
-      content: reply.content,
-      authorId: reply.authorId,
-      tid: reply.tid,
-      pid: reply.pid,
-      postDateTimestamp: reply.postDateTimestamp,
-      quoteBodyByPid: widget.quoteBodyByPid,
+    final contentWidget = SizedBox(
+      width: double.infinity,
+      child: NgaHtmlContentWidget(
+        content: reply.content,
+        authorId: reply.authorId,
+        tid: reply.tid,
+        pid: reply.pid,
+        postDateTimestamp: reply.postDateTimestamp,
+        quoteBodyByPid: widget.quoteBodyByPid,
+        horizontalPadding: 12,
+      ),
     );
 
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              AvatarWidget(widget.user?.avatar, size: 28),
-              const SizedBox(width: 8),
-              Expanded(
-                child: UsernameText(
-                  username: widget.user?.username ?? '',
-                  uid: widget.user?.uid ?? reply.authorId,
-                  style: textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (lou > 0)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(
-                    '$lou楼',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              // pid 优先打开原回复，缺失时回退到楼层跳转
-              if (canJump)
-                TextButton(
-                  onPressed: _jumpToOriginal,
-                  style: context.isAppleStyle
-                      ? TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(48, 36),
-                        )
-                      : TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          minimumSize: const Size(48, 48),
-                        ),
-                  child: Text(
-                    '[原帖]',
-                    style: textTheme.labelMedium?.copyWith(
-                      color: colorScheme.primary,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                AvatarWidget(widget.user?.avatar, size: 28),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: UsernameText(
+                    username: widget.user?.username ?? '',
+                    uid: widget.user?.uid ?? reply.authorId,
+                    style: textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-            ],
+                if (lou > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      '$lou楼',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                // pid 优先打开原回复，缺失时回退到楼层跳转
+                if (canJump)
+                  TextButton(
+                    onPressed: _jumpToOriginal,
+                    style: context.isAppleStyle
+                        ? TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(48, 36),
+                          )
+                        : TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            minimumSize: const Size(48, 48),
+                          ),
+                    child: Text(
+                      '[原帖]',
+                      style: textTheme.labelMedium?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           reply.content.length > _collapseThreshold

@@ -265,15 +265,13 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
           height: code_utils.isStringEmpty(widget.reply.content) ? 0 : null,
           // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
           width: double.infinity,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 16, right: 16),
-            child: NgaHtmlContentWidget(
-              content: widget.reply.content,
-              authorId: widget.reply.authorId,
-              tid: widget.reply.tid,
-              pid: widget.reply.pid,
-              postDateTimestamp: widget.reply.postDateTimestamp,
-            ),
+          child: NgaHtmlContentWidget(
+            content: widget.reply.content,
+            authorId: widget.reply.authorId,
+            tid: widget.reply.tid,
+            pid: widget.reply.pid,
+            postDateTimestamp: widget.reply.postDateTimestamp,
+            horizontalPadding: 16,
           ),
         ),
         Padding(

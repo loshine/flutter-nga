@@ -428,46 +428,45 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           height: code_utils.isStringEmpty(contentReply.content) ? 0 : null,
           // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
           width: double.infinity,
-          child: Padding(
-            padding: EdgeInsets.only(left: 16, right: 16),
-            // 长按选择、复制正文或划词引用回复；链接、图片、折叠块等点击手势照常生效。
-            child: SelectionArea(
-              onSelectionChanged: (selected) {
-                _selectedText = selected?.plainText ?? '';
-              },
-              contextMenuBuilder: (menuContext, selectableRegionState) {
-                final items = List<ContextMenuButtonItem>.from(
-                  selectableRegionState.contextMenuButtonItems,
+          // 长按选择、复制正文或划词引用回复；链接、图片、折叠块等点击手势照常生效。
+          // 左右 16dp 留白交给 NgaHtmlContentWidget 内部处理，使宽表格横向滚动可滑到边缘。
+          child: SelectionArea(
+            onSelectionChanged: (selected) {
+              _selectedText = selected?.plainText ?? '';
+            },
+            contextMenuBuilder: (menuContext, selectableRegionState) {
+              final items = List<ContextMenuButtonItem>.from(
+                selectableRegionState.contextMenuButtonItems,
+              );
+              final selected = _selectedText.trim();
+              if (selected.isNotEmpty &&
+                  _effectiveTid != null &&
+                  _hasExplicitPostTarget) {
+                items.insert(
+                  0,
+                  ContextMenuButtonItem(
+                    label: '引用回复',
+                    onPressed: () {
+                      selectableRegionState.hideToolbar();
+                      _openPartialQuote(selected);
+                    },
+                  ),
                 );
-                final selected = _selectedText.trim();
-                if (selected.isNotEmpty &&
-                    _effectiveTid != null &&
-                    _hasExplicitPostTarget) {
-                  items.insert(
-                    0,
-                    ContextMenuButtonItem(
-                      label: '引用回复',
-                      onPressed: () {
-                        selectableRegionState.hideToolbar();
-                        _openPartialQuote(selected);
-                      },
-                    ),
-                  );
-                }
-                return AdaptiveTextSelectionToolbar.buttonItems(
-                  anchors: selectableRegionState.contextMenuAnchors,
-                  buttonItems: items,
-                );
-              },
-              child: NgaHtmlContentWidget(
-                content: contentReply.content,
-                authorId: contentReply.authorId,
-                tid: contentReply.tid,
-                pid: contentReply.pid,
-                postDateTimestamp: contentReply.postDateTimestamp,
-                quoteBodyByPid: widget.quoteBodyByPid,
-                textDecoration: blockDecoration,
-              ),
+              }
+              return AdaptiveTextSelectionToolbar.buttonItems(
+                anchors: selectableRegionState.contextMenuAnchors,
+                buttonItems: items,
+              );
+            },
+            child: NgaHtmlContentWidget(
+              content: contentReply.content,
+              authorId: contentReply.authorId,
+              tid: contentReply.tid,
+              pid: contentReply.pid,
+              postDateTimestamp: contentReply.postDateTimestamp,
+              quoteBodyByPid: widget.quoteBodyByPid,
+              textDecoration: blockDecoration,
+              horizontalPadding: 16,
             ),
           ),
         ),

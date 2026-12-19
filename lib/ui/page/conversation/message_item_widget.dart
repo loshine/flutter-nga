@@ -84,9 +84,15 @@ class MessageItemWidget extends StatelessWidget {
         );
       }
       children.add(
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: NgaHtmlContentWidget(content: message.content),
+        SizedBox(
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: NgaHtmlContentWidget(
+              content: message.content,
+              horizontalPadding: 16,
+            ),
+          ),
         ),
       );
       children.add(const Divider(height: 1));
@@ -104,64 +110,76 @@ class MessageItemWidget extends StatelessWidget {
         borderRadius: BorderRadius.circular(Dimen.radiusL),
         clipBehavior: Clip.antiAlias,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(vertical: 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AvatarWidget(
-                    message.user.avatar,
-                    size: 36,
-                    username: message.user.username,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name_utils.getShowName(message.user.username ?? ''),
-                          style: textTheme.titleSmallEmphasizedOrSemiBold
-                              ?.copyWith(color: colorScheme.onSurface),
-                        ),
-                        if (message.isHidden || message.ip != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              [
-                                if (message.isHidden) '[隐藏]',
-                                if (message.ip != null) message.ip!,
-                              ].join(' '),
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AvatarWidget(
+                      message.user.avatar,
+                      size: 36,
+                      username: message.user.username,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name_utils.getShowName(message.user.username ?? ''),
+                            style: textTheme.titleSmallEmphasizedOrSemiBold
+                                ?.copyWith(color: colorScheme.onSurface),
+                          ),
+                          if (message.isHidden || message.ip != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                [
+                                  if (message.isHidden) '[隐藏]',
+                                  if (message.ip != null) message.ip!,
+                                ].join(' '),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    code_utils.formatPostDate((message.time ?? 0) * 1000),
-                    style: textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                    const SizedBox(width: 8),
+                    Text(
+                      code_utils.formatPostDate((message.time ?? 0) * 1000),
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (hasSubject) ...[
                 const SizedBox(height: Dimen.spacingM),
-                Text(
-                  code_utils.unescapeHtml(message.subject),
-                  style: textTheme.titleMediumEmphasizedOrBold?.copyWith(
-                    color: colorScheme.onSurface,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    code_utils.unescapeHtml(message.subject),
+                    style: textTheme.titleMediumEmphasizedOrBold?.copyWith(
+                      color: colorScheme.onSurface,
+                    ),
                   ),
                 ),
               ],
               const SizedBox(height: Dimen.spacingM),
-              NgaHtmlContentWidget(content: message.content),
+              SizedBox(
+                width: double.infinity,
+                child: NgaHtmlContentWidget(
+                  content: message.content,
+                  horizontalPadding: 16,
+                ),
+              ),
             ],
           ),
         ),

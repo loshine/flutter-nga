@@ -34,6 +34,7 @@ class NgaHtml extends StatelessWidget {
     super.key,
     this.textStyle,
     this.decorateBlocks = true,
+    this.horizontalPadding = 0,
   });
 
   final String html;
@@ -44,6 +45,13 @@ class NgaHtml extends StatelessWidget {
   /// 是否给引用块 / 表格加背景与边框（帖子正文开启，评论沿用默认外观）。
   final bool decorateBlocks;
 
+  /// 正文左右内边距。大于 0 时，顶层横向可滚动表格会铺满全宽并把该留白
+  /// 放进滚动内容内部，让横向滑动时内容可以顺畅滚到屏幕边缘；其余正文仍
+  /// 保持相同的左右边距。
+  final double horizontalPadding;
+
+  static final _tableTagPattern = RegExp(r'<table\b', caseSensitive: false);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -53,15 +61,22 @@ class NgaHtml extends StatelessWidget {
     final unknownColor = theme.textTheme.bodySmall?.color?.withValues(
       alpha: 0.75,
     );
+    final useBleedLayout =
+        horizontalPadding > 0 && _tableTagPattern.hasMatch(html);
 
-    return HtmlWidget(
+    final widget = HtmlWidget(
       html,
       textStyle: textStyle,
       // 全项目统一使用 material_ui，直接指定模式跳过 auto 下的双主题查找。
       materialThemeMode: MaterialThemeMode.materialUi,
       // 长楼层（>1 万字符）默认会异步构建，列表里会先占位再跳变高度；与旧版一致保持同步。
       buildAsync: false,
-      factoryBuilder: NgaHtmlWidgetFactory.new,
+      renderMode: useBleedLayout
+          ? _BleedColumnMode(horizontalPadding)
+          : RenderMode.column,
+      factoryBuilder: () => NgaHtmlWidgetFactory(
+        horizontalPadding: useBleedLayout ? horizontalPadding : 0,
+      ),
       customWidgetBuilder: _buildCustomWidget,
       customStylesBuilder: (element) {
         switch (element.localName) {
@@ -114,7 +129,7 @@ class NgaHtml extends StatelessWidget {
             };
           case 'table':
             return {
-              'margin': '8px',
+              'margin': '8px 0',
               if (!_isNoBorderTable(element)) 'border': border,
               'border-collapse': 'collapse',
             };
@@ -133,6 +148,53 @@ class NgaHtml extends StatelessWidget {
         Routes.onLinkTap(context, url);
         return true;
       },
+    );
+
+    if (horizontalPadding > 0 && !useBleedLayout) {
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        child: widget,
+      );
+    }
+    return widget;
+  }
+}
+
+bool _isBleedWidget(Widget? widget) {
+  var current = widget;
+  while (current is CssBlock) {
+    current = current.child;
+  }
+  return current is _BleedPassthrough;
+}
+
+class _BleedPassthrough extends StatelessWidget {
+  const _BleedPassthrough({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+class _BleedColumnMode extends RenderMode {
+  const _BleedColumnMode(this.horizontalPadding);
+
+  final double horizontalPadding;
+
+  @override
+  Widget buildBodyWidget(
+    WidgetFactory wf,
+    BuildContext context,
+    List<Widget> children,
+  ) {
+    final built = wf.buildColumnWidget(context, children);
+    if (horizontalPadding <= 0 || _isBleedWidget(built)) {
+      return built;
+    }
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      child: built,
     );
   }
 }
@@ -262,6 +324,10 @@ class RenderEmoticonBaseline extends RenderProxyBox {
 
 /// 注册 NGA 自定义块级标签，并把图片加载 / 失败占位换成 material_ui 组件。
 class NgaHtmlWidgetFactory extends WidgetFactory {
+  NgaHtmlWidgetFactory({this.horizontalPadding = 0});
+
+  final double horizontalPadding;
+
   BuildOp? _quoteOp;
   BuildOp? _diceOp;
   BuildOp? _albumOp;
@@ -271,9 +337,66 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _audioOp;
   BuildOp? _videoOp;
   BuildOp? _dictOp;
+  BuildOp? _bleedMarkerOp;
+
+  final _bleedContainerCache = Expando<bool>();
+
+  static const _transparentContainers = {
+    'html',
+    'body',
+    'div',
+    'center',
+    'section',
+    'main',
+    'article',
+  };
+
+  static final _boxStylePattern = RegExp(
+    r'(?<![-\w])(?:border|background|padding|margin)\s*:',
+    caseSensitive: false,
+  );
+
+  bool _isTransparentContainer(dom.Element element) {
+    if (!_transparentContainers.contains(element.localName)) return false;
+    final style = element.attributes['style'];
+    return style == null || !_boxStylePattern.hasMatch(style);
+  }
+
+  bool _isBleedContainer(dom.Element element) {
+    final cached = _bleedContainerCache[element];
+    if (cached != null) return cached;
+    if (!_isTransparentContainer(element)) {
+      return _bleedContainerCache[element] = false;
+    }
+    for (final child in element.children) {
+      if (child.localName == 'table' || _isBleedContainer(child)) {
+        return _bleedContainerCache[element] = true;
+      }
+    }
+    return _bleedContainerCache[element] = false;
+  }
+
+  bool _isTopLevelTable(dom.Element element) {
+    if (element.localName != 'table') return false;
+    var parent = element.parent;
+    while (parent != null && parent.localName != 'root') {
+      if (!_isTransparentContainer(parent)) return false;
+      parent = parent.parent;
+    }
+    return true;
+  }
 
   @override
   void parse(BuildTree tree) {
+    if (horizontalPadding > 0 &&
+        (_isTopLevelTable(tree.element) || _isBleedContainer(tree.element))) {
+      tree.register(
+        _bleedMarkerOp ??= BuildOp(
+          priority: 1 << 30,
+          onRenderBlock: (_, child) => _BleedPassthrough(child: child),
+        ),
+      );
+    }
     switch (tree.element.localName) {
       case 'br':
         // 对齐 flutter_html：块元素后紧跟的第一个换行不再额外占一行。
@@ -422,6 +545,51 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         );
     }
     super.parse(tree);
+  }
+
+  @override
+  Widget buildColumnWidget(
+    BuildContext context,
+    List<Widget> children, {
+    CrossAxisAlignment? crossAxisAlignment,
+    TextDirection? dir,
+  }) {
+    if (horizontalPadding > 0 && children.any(_isBleedWidget)) {
+      final padded = [
+        for (final child in children)
+          _isBleedWidget(child)
+              ? child
+              : Padding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                  child: child,
+                ),
+      ];
+      final built = super.buildColumnWidget(
+        context,
+        padded,
+        crossAxisAlignment: crossAxisAlignment,
+        dir: dir,
+      );
+      return _isBleedWidget(built) ? built : _BleedPassthrough(child: built);
+    }
+    return super.buildColumnWidget(
+      context,
+      children,
+      crossAxisAlignment: crossAxisAlignment,
+      dir: dir,
+    );
+  }
+
+  @override
+  Widget? buildHorizontalScrollView(BuildTree tree, Widget child) {
+    if (horizontalPadding > 0 && _isTopLevelTable(tree.element)) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        child: child,
+      );
+    }
+    return super.buildHorizontalScrollView(tree, child);
   }
 
   static final _widthDecl = RegExp(r'(?<![-\w])width\s*:[^;]*;?');

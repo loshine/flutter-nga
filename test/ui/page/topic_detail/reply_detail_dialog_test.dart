@@ -79,13 +79,70 @@ void main() {
       find.ancestor(of: contentFinder, matching: find.byType(Column)).first,
     );
     final content = tester.getRect(contentFinder);
-    expect(content.left, column.left + 16);
-    expect(content.right, column.right - 16);
+    expect(content.left, column.left);
+    expect(content.right, column.right);
     final text = tester.getRect(
       find.textContaining('短正文', findRichText: true).first,
     );
-    expect(text.left, content.left);
+    expect(text.left, column.left + 16);
   });
+
+  testWidgets(
+    'wide table in reply dialog scrolls edge-to-edge with inner padding',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final reply = Reply(
+        content: '回复开头\n[table][tr][td]列一[/td][td]列二[/td][td]很长很长的一段表格说明内容用来触发横向滚动[/td][/tr][/table]',
+        tid: 456,
+        pid: 129,
+        postDate: '2026-12-19 22:00',
+        commentList: [],
+        attachmentList: [],
+      );
+      final state = TopicReplyState(
+        replyList: [reply],
+        userList: [User(uid: 1, username: '回复用户')],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            topicReplyProvider(129)
+                .overrideWith(() => _FakeTopicReplyNotifier(129, state)),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: ReplyDetailDialog(pid: 129)),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final contentFinder = find.byType(NgaHtmlContentWidget);
+      final column = tester.getRect(
+        find.ancestor(of: contentFinder, matching: find.byType(Column)).first,
+      );
+      final tableScrollFinder = find.byWidgetPredicate(
+        (w) =>
+            w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+      );
+      final tableScroll = tester.widget<SingleChildScrollView>(
+        tableScrollFinder,
+      );
+      final tableRect = tester.getRect(tableScrollFinder);
+      expect(tableRect.left, column.left);
+      expect(tableRect.right, column.right);
+      expect(tableScroll.padding, const EdgeInsets.symmetric(horizontal: 16));
+      expect(
+        tester
+            .getRect(find.textContaining('回复开头', findRichText: true).first)
+            .left,
+        column.left + 16,
+      );
+    },
+  );
 
   testWidgets('shows retry view when loading reply fails', (tester) async {
     const errorState = TopicReplyState(hasLoaded: true, error: 'network error');
