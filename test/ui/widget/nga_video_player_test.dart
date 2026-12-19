@@ -1260,5 +1260,133 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls collapses top speed on narrow tall portrait videos and moves mute to menu on 180dp compact videos',
+      (tester) async {
+        // 1) 390×1000 竖屏视频在 320dp 宽容器（限高 420dp → 实际宽 163.8dp）+ 1.9x 大字号 + 1.25x 倍速：
+        // 顶部浮岛按实测宽度将倍速收进「更多操作」，避免横向溢出
+        fakePlatform.videoSize = const Size(390, 1000);
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                  useMaterial3: true,
+                ),
+                home: Builder(
+                  builder: (context) => MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(textScaler: const TextScaler.linear(1.9)),
+                    child: const Scaffold(
+                      body: SizedBox(
+                        width: 320,
+                        child: NgaVideoPlayer(
+                          url: 'https://img.nga.cn/attachments/tall_narrow.mp4',
+                          mode: NgaVideoPlayMode.standardPlayer,
+                          initialWidth: 390,
+                          initialHeight: 1000,
+                          platformSupportedOverride: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final tallChewie = tester.widget<Chewie>(find.byType(Chewie));
+        await tallChewie.controller.videoPlayerController.setPlaybackSpeed(
+          1.25,
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('1.25x'), findsNothing);
+        expect(find.byTooltip('静音'), findsOneWidget);
+        expect(find.byTooltip('更多操作'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('播放速度'), findsOneWidget);
+        await tester.tap(find.text('播放速度'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1.5x'));
+        await tester.pumpAndSettle();
+        expect(fakePlatform.players.values.last.playbackSpeed, 1.5);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        // 2) 180dp 宽 16:9 紧凑视频：静音收入「更多操作」，为时间胶囊保留充足宽度避免省略总时长
+        fakePlatform.videoSize = const Size(640, 360);
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                  useMaterial3: true,
+                ),
+                home: const Scaffold(
+                  body: SizedBox(
+                    width: 180,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/narrow_16_9.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      initialWidth: 640,
+                      initialHeight: 360,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byTooltip('静音'), findsNothing);
+        expect(find.byTooltip('更多操作'), findsOneWidget);
+
+        final timePillRect = tester.getRect(
+          find.byKey(const Key('m3_video_controls_time_pill')),
+        );
+        // 胶囊总宽 >= 88dp（扣除左右各 8dp padding + 边框后净文本宽 >= 71dp，可完整显示 00:00 / 00:10）
+        expect(timePillRect.width, greaterThanOrEqualTo(88));
+
+        final narrowCompactPlayer = fakePlatform.players.values.last;
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('静音'), findsOneWidget);
+        expect(find.text('播放速度'), findsOneWidget);
+        await tester.tap(find.text('静音'));
+        await tester.pumpAndSettle();
+        expect(narrowCompactPlayer.volume, 0.0);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }
