@@ -1,4 +1,3 @@
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/user_agent_config.dart';
@@ -38,42 +37,31 @@ class UserAgentSelectionDialog extends ConsumerWidget {
         .toList();
 
     if (!isApple) {
-      final sheet = M3SelectionSheet(
-        title: '选择 User-Agent',
-        children: [
-          for (final config in options)
-            IgnorePointer(
-              ignoring: state.isLoading,
-              child: Opacity(
-                opacity: state.isLoading ? 0.5 : 1,
-                child: M3SelectionOptionTile(
-                  title: config.name,
-                  subtitle: config.isDeviceSpecific
-                      ? '根据当前设备自动选择'
-                      : (config.userAgent.isEmpty
-                            ? '点击后输入自定义 User-Agent'
-                            : config.userAgent),
-                  selected: state.currentConfig == config,
-                  enabled: !state.isLoading,
-                  onTap: () {
-                    if (state.isLoading) return;
-                    _onSelectConfig(context, ref, state, config);
-                  },
+      return M3SelectionDialogFrame(
+        embedded: embedded,
+        topPadding: 20,
+        child: M3SelectionSheet(
+          title: '选择 User-Agent',
+          children: [
+            for (final config in options)
+              IgnorePointer(
+                ignoring: state.isLoading,
+                child: Opacity(
+                  opacity: state.isLoading ? 0.5 : 1,
+                  child: M3SelectionOptionTile(
+                    title: config.name,
+                    subtitle: config.isDeviceSpecific
+                        ? '根据当前设备自动选择'
+                        : (config.userAgent.isEmpty
+                              ? '点击后输入自定义 User-Agent'
+                              : config.userAgent),
+                    selected: state.currentConfig == config,
+                    enabled: !state.isLoading,
+                    onTap: () => _onSelectConfig(context, ref, state, config),
+                  ),
                 ),
               ),
-            ),
-        ],
-      );
-      if (embedded) return sheet;
-      return Dialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Dimen.radiusXL),
-        ),
-        backgroundColor: colorScheme.surfaceContainerHigh,
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Padding(padding: const EdgeInsets.only(top: 20), child: sheet),
+          ],
         ),
       );
     }
@@ -163,13 +151,11 @@ class UserAgentSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 '选择 User-Agent',
-                textAlign: isApple ? TextAlign.center : TextAlign.start,
-                style:
-                    (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                        ?.copyWith(
-                          color: colorScheme.onSurface,
-                          fontWeight: isApple ? FontWeight.w600 : null,
-                        ),
+                textAlign: TextAlign.center,
+                style: textTheme.titleMedium?.copyWith(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -236,51 +222,19 @@ class UserAgentSelectionDialog extends ConsumerWidget {
   Future<String?> _showCustomUserAgentInput(
     BuildContext context, {
     required String initialValue,
-  }) async {
-    return showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return HookBuilder(
-          builder: (context) {
-            final controller = useTextEditingController(text: initialValue);
-            final errorText = useState<String?>(null);
-
-            void submit() {
-              final trimmed = controller.text.trim();
-              if (trimmed.isEmpty) {
-                errorText.value = 'User-Agent 不能为空';
-                return;
-              }
-              Navigator.of(dialogContext).pop(trimmed);
-            }
-
-            return M3Dialog(
-              title: '自定义 User-Agent',
-              content: TextField(
-                controller: controller,
-                autofocus: true,
-                minLines: 1,
-                maxLines: 3,
-                textInputAction: TextInputAction.done,
-                onChanged: (_) {
-                  if (errorText.value != null) errorText.value = null;
-                },
-                onSubmitted: (_) => submit(),
-                decoration: InputDecoration(
-                  hintText: 'Mozilla/5.0 ...',
-                  errorText: errorText.value,
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
-                ),
-                FilledButton(onPressed: submit, child: const Text('确定')),
-              ],
-            );
-          },
-        );
+  }) {
+    return showM3TextInputDialog(
+      context,
+      title: '自定义 User-Agent',
+      initialValue: initialValue,
+      hintText: 'Mozilla/5.0 ...',
+      minLines: 1,
+      maxLines: 3,
+      validator: (input) {
+        final trimmed = input.trim();
+        return trimmed.isEmpty
+            ? (value: null, error: 'User-Agent 不能为空')
+            : (value: trimmed, error: null);
       },
     );
   }

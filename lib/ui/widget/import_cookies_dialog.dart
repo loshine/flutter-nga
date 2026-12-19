@@ -48,39 +48,31 @@ class ImportCookiesDialog extends HookWidget {
       }
     }
 
-    final decoration = isApple
-        ? InputDecoration(
-            labelText: 'Cookies',
-            hintText: '粘贴包含 ngaPassportUid、ngaPassportCid、ngaPassportUrlencodedUname 的 Cookies',
-            errorText: errorText.value,
-            errorMaxLines: 3,
-            filled: true,
-            fillColor: colorScheme.surfaceContainerLow,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(
-                color: colorScheme.outlineVariant,
-                width: 0.5,
-              ),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(
-                color: colorScheme.outlineVariant,
-                width: 0.5,
-              ),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+    final appleBorder = isApple
+        ? OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(
+              color: colorScheme.outlineVariant,
+              width: 0.5,
             ),
           )
-        : InputDecoration(
-            labelText: 'Cookies',
-            hintText: '粘贴包含 ngaPassportUid、ngaPassportCid、ngaPassportUrlencodedUname 的 Cookies',
-            errorText: errorText.value,
-            errorMaxLines: 3,
-          );
+        : null;
+    final decoration = InputDecoration(
+      labelText: 'Cookies',
+      hintText: '粘贴包含 ngaPassportUid、ngaPassportCid、ngaPassportUrlencodedUname 的 Cookies',
+      errorText: errorText.value,
+      errorMaxLines: 3,
+      filled: isApple ? true : null,
+      fillColor: isApple ? colorScheme.surfaceContainerLow : null,
+      border: appleBorder,
+      enabledBorder: appleBorder,
+      focusedBorder: isApple
+          ? OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+            )
+          : null,
+    );
 
     return PopScope(
       canPop: !submitting.value,

@@ -185,18 +185,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
       ),
     );
 
-    if (embedded) return body;
-
-    return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Dimen.radiusXL),
-      ),
-      backgroundColor: colorScheme.surfaceContainerHigh,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: body,
-      ),
-    );
+    return M3SelectionDialogFrame(embedded: embedded, child: body);
   }
 }
 

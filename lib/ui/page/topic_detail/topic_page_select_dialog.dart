@@ -6,7 +6,6 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
-import 'package:flutter_nga/utils/dimen.dart';
 
 typedef PageSelectedCallback = Function(bool, int);
 
@@ -251,15 +250,6 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
       );
     }
 
-    return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Dimen.radiusXL),
-      ),
-      backgroundColor: colorScheme.surfaceContainerHigh,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: body,
-      ),
-    );
+    return M3SelectionDialogFrame(child: body);
   }
 }

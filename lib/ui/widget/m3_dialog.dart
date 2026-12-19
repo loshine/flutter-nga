@@ -107,23 +107,52 @@ Future<T?> showM3SelectionSheet<T>({
 
   return showDialog<T>(
     context: context,
-    builder: (dialogContext) => Dialog(
+    builder: (dialogContext) => M3SelectionDialogFrame(
+      maxWidth: maxDialogWidth,
+      // 子面板在 embedded 模式下按带 DragHandle 的 BottomSheet 预留了 4dp 顶部间距，
+      // Dialog 无拖动手柄，在此补足 20dp 以对齐 M3 Dialog 的 24dp 顶部规范。
+      topPadding: 20,
+      child: builder(dialogContext),
+    ),
+  );
+}
+
+/// 独立展示模式（`!embedded`）下的标准 M3 Dialog 外壳。
+class M3SelectionDialogFrame extends StatelessWidget {
+  const M3SelectionDialogFrame({
+    super.key,
+    required this.child,
+    this.embedded = false,
+    this.maxWidth = 440,
+    this.topPadding = 0,
+  });
+
+  final Widget child;
+  final bool embedded;
+  final double maxWidth;
+  final double topPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    if (embedded) return child;
+    final content = topPadding > 0
+        ? Padding(
+            padding: EdgeInsets.only(top: topPadding),
+            child: child,
+          )
+        : child;
+    return Dialog(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Dimen.radiusXL),
       ),
-      backgroundColor: Theme.of(dialogContext).colorScheme.surfaceContainerHigh,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxDialogWidth),
-        // 子面板在 embedded 模式下按带 DragHandle 的 BottomSheet 预留了 4dp 顶部间距，
-        // Dialog 无拖动手柄，在此补足 20dp 以对齐 M3 Dialog 的 24dp 顶部规范。
-        child: Padding(
-          padding: const EdgeInsets.only(top: 20),
-          child: builder(dialogContext),
-        ),
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: content,
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// 配合 [showM3SelectionSheet] 使用的单选面板骨架：含自适应标题、可滚动选项列表与关闭按钮。
@@ -249,6 +278,9 @@ class _M3SelectionRadioGroupState extends State<M3SelectionRadioGroup> {
   late final _M3RadioGroupShortcutManager _shortcutManager =
       _M3RadioGroupShortcutManager(shortcuts: _shortcuts, state: this);
 
+  late final _SkipUnselectedM3OptionPolicy _policy =
+      _SkipUnselectedM3OptionPolicy(_options);
+
   void register(M3RadioOptionClient option) => _options.add(option);
 
   void unregister(M3RadioOptionClient option) => _options.remove(option);
@@ -306,7 +338,7 @@ class _M3SelectionRadioGroupState extends State<M3SelectionRadioGroup> {
       child: Shortcuts.manager(
         manager: _shortcutManager,
         child: FocusTraversalGroup(
-          policy: _SkipUnselectedM3OptionPolicy(_options),
+          policy: _policy,
           child: _M3SelectionRadioGroupScope(state: this, child: widget.child),
         ),
       ),
@@ -355,13 +387,27 @@ class _SkipUnselectedM3OptionPolicy extends ReadingOrderTraversalPolicy {
 
   final Set<M3RadioOptionClient> options;
 
+  Set<FocusNode> _nodesToSkip(
+    M3RadioOptionClient representative,
+    FocusNode currentNode,
+  ) {
+    return options
+        .where(
+          (option) =>
+              option != representative && option.radioFocusNode != currentNode,
+        )
+        .map((option) => option.radioFocusNode)
+        .toSet();
+  }
+
   @override
   Iterable<FocusNode> sortDescendants(
     Iterable<FocusNode> descendants,
     FocusNode currentNode,
   ) {
-    final nodesInReadOrder = super.sortDescendants(descendants, currentNode);
-    if (options.isEmpty) return nodesInReadOrder;
+    if (options.isEmpty) {
+      return super.sortDescendants(descendants, currentNode);
+    }
 
     M3RadioOptionClient? representative;
     for (final option in options) {
@@ -370,30 +416,28 @@ class _SkipUnselectedM3OptionPolicy extends ReadingOrderTraversalPolicy {
         break;
       }
     }
-    if (representative == null) {
-      final byNode = <FocusNode, M3RadioOptionClient>{
-        for (final option in options)
-          if (option.radioEnabled) option.radioFocusNode: option,
-      };
-      for (final node in nodesInReadOrder) {
-        final matched = byNode[node];
-        if (matched != null) {
-          representative = matched;
-          break;
-        }
+    if (representative != null) {
+      final nodesToSkip = _nodesToSkip(representative, currentNode);
+      final filtered = descendants.where((node) => !nodesToSkip.contains(node));
+      return super.sortDescendants(filtered, currentNode);
+    }
+
+    final nodesInReadOrder = super.sortDescendants(descendants, currentNode);
+    final byNode = <FocusNode, M3RadioOptionClient>{
+      for (final option in options)
+        if (option.radioEnabled) option.radioFocusNode: option,
+    };
+    for (final node in nodesInReadOrder) {
+      final matched = byNode[node];
+      if (matched != null) {
+        representative = matched;
+        break;
       }
     }
     if (representative == null) return nodesInReadOrder;
 
-    final nodesToSkip = options
-        .where(
-          (option) =>
-              option != representative && option.radioFocusNode != currentNode,
-        )
-        .map((option) => option.radioFocusNode)
-        .toSet();
-    final filtered = descendants.where((node) => !nodesToSkip.contains(node));
-    return super.sortDescendants(filtered, currentNode);
+    final nodesToSkip = _nodesToSkip(representative, currentNode);
+    return nodesInReadOrder.where((node) => !nodesToSkip.contains(node));
   }
 }
 
@@ -703,6 +747,232 @@ class M3ConfirmDialog extends StatelessWidget {
               : null,
           child: Text(confirmText),
         ),
+      ],
+    );
+  }
+}
+
+/// 轻量动作选项列表面板（用于字号、颜色等点击即插入并关闭的面板）。
+class M3ActionListSheet extends StatelessWidget {
+  const M3ActionListSheet({
+    super.key,
+    required this.title,
+    required this.itemCount,
+    required this.itemBuilder,
+    this.embedded = false,
+    this.maxListHeight = 360,
+    this.cancelLabel = '取消',
+  });
+
+  final String title;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final bool embedded;
+  final double maxListHeight;
+  final String cancelLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final isApple = context.isAppleStyle;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(24, embedded ? 4 : 24, 24, 8),
+          child: Text(
+            title,
+            textAlign: isApple ? TextAlign.center : TextAlign.start,
+            style: _dialogTitleStyle(context, isApple: isApple),
+          ),
+        ),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxListHeight),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: itemCount,
+              itemBuilder: itemBuilder,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(cancelLabel),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return M3SelectionDialogFrame(embedded: embedded, child: content);
+  }
+}
+
+/// 配合 [M3ActionListSheet] 使用的列表动作项：
+/// Apple 维持紧凑行内边距；Material 使用内缩圆角行且满足 ≥48dp 最小触控高度。
+class M3ActionListTile extends StatelessWidget {
+  const M3ActionListTile({
+    super.key,
+    required this.leading,
+    required this.label,
+    required this.onTap,
+  });
+
+  final Widget leading;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+
+    final row = Row(
+      children: [
+        leading,
+        const SizedBox(width: 16),
+        Text(
+          label,
+          style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
+        ),
+      ],
+    );
+
+    if (isApple) {
+      return InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          child: row,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(Dimen.radiusM),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Dimen.radiusM),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              child: row,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 通用单字段校验输入弹窗，返回校验并规范化后的字符串，取消返回 null。
+Future<String?> showM3TextInputDialog(
+  BuildContext context, {
+  required String title,
+  required String initialValue,
+  required String hintText,
+  required ({String? value, String? error}) Function(String input) validator,
+  TextInputType? keyboardType,
+  int? minLines,
+  int? maxLines = 1,
+}) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _M3TextInputDialog(
+      title: title,
+      initialValue: initialValue,
+      hintText: hintText,
+      validator: validator,
+      keyboardType: keyboardType,
+      minLines: minLines,
+      maxLines: maxLines,
+    ),
+  );
+}
+
+class _M3TextInputDialog extends StatefulWidget {
+  const _M3TextInputDialog({
+    required this.title,
+    required this.initialValue,
+    required this.hintText,
+    required this.validator,
+    this.keyboardType,
+    this.minLines,
+    this.maxLines,
+  });
+
+  final String title;
+  final String initialValue;
+  final String hintText;
+  final ({String? value, String? error}) Function(String input) validator;
+  final TextInputType? keyboardType;
+  final int? minLines;
+  final int? maxLines;
+
+  @override
+  State<_M3TextInputDialog> createState() => _M3TextInputDialogState();
+}
+
+class _M3TextInputDialogState extends State<_M3TextInputDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialValue,
+  );
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final result = widget.validator(_controller.text);
+    if (result.value == null) {
+      setState(() => _errorText = result.error);
+      return;
+    }
+    Navigator.of(context).pop(result.value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return M3Dialog(
+      title: widget.title,
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        keyboardType: widget.keyboardType,
+        minLines: widget.minLines,
+        maxLines: widget.maxLines,
+        textInputAction: TextInputAction.done,
+        onChanged: (_) {
+          if (_errorText != null) setState(() => _errorText = null);
+        },
+        decoration: InputDecoration(
+          hintText: widget.hintText,
+          errorText: _errorText,
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('确定')),
       ],
     );
   }

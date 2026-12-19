@@ -1,4 +1,3 @@
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/base_url_config.dart';
@@ -38,38 +37,27 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
         .toList();
 
     if (!isApple) {
-      final sheet = M3SelectionSheet(
-        title: '选择服务器',
-        children: [
-          for (final config in options)
-            IgnorePointer(
-              ignoring: state.isLoading,
-              child: Opacity(
-                opacity: state.isLoading ? 0.5 : 1,
-                child: M3SelectionOptionTile(
-                  title: config.name,
-                  subtitle: config.url.isEmpty ? '点击后输入自定义地址' : config.url,
-                  selected: state.currentConfig == config,
-                  enabled: !state.isLoading,
-                  onTap: () {
-                    if (state.isLoading) return;
-                    _onSelectConfig(context, ref, state, config);
-                  },
+      return M3SelectionDialogFrame(
+        embedded: embedded,
+        topPadding: 20,
+        child: M3SelectionSheet(
+          title: '选择服务器',
+          children: [
+            for (final config in options)
+              IgnorePointer(
+                ignoring: state.isLoading,
+                child: Opacity(
+                  opacity: state.isLoading ? 0.5 : 1,
+                  child: M3SelectionOptionTile(
+                    title: config.name,
+                    subtitle: config.url.isEmpty ? '点击后输入自定义地址' : config.url,
+                    selected: state.currentConfig == config,
+                    enabled: !state.isLoading,
+                    onTap: () => _onSelectConfig(context, ref, state, config),
+                  ),
                 ),
               ),
-            ),
-        ],
-      );
-      if (embedded) return sheet;
-      return Dialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Dimen.radiusXL),
-        ),
-        backgroundColor: colorScheme.surfaceContainerHigh,
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Padding(padding: const EdgeInsets.only(top: 20), child: sheet),
+          ],
         ),
       );
     }
@@ -151,13 +139,11 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 '选择服务器',
-                textAlign: isApple ? TextAlign.center : TextAlign.start,
-                style:
-                    (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                        ?.copyWith(
-                          color: colorScheme.onSurface,
-                          fontWeight: isApple ? FontWeight.w600 : null,
-                        ),
+                textAlign: TextAlign.center,
+                style: textTheme.titleMedium?.copyWith(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -222,50 +208,18 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
   Future<String?> _showCustomBaseUrlInput(
     BuildContext context, {
     required String initialValue,
-  }) async {
-    return showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return HookBuilder(
-          builder: (context) {
-            final controller = useTextEditingController(text: initialValue);
-            final errorText = useState<String?>(null);
-
-            void submit() {
-              final normalized = _normalizeBaseUrl(controller.text);
-              if (normalized == null) {
-                errorText.value = '请输入有效的 http/https 地址';
-                return;
-              }
-              Navigator.of(dialogContext).pop(normalized);
-            }
-
-            return M3Dialog(
-              title: '自定义服务器地址',
-              content: TextField(
-                controller: controller,
-                autofocus: true,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.done,
-                onChanged: (_) {
-                  if (errorText.value != null) errorText.value = null;
-                },
-                decoration: InputDecoration(
-                  hintText: 'https://example.com/',
-                  errorText: errorText.value,
-                ),
-                onSubmitted: (_) => submit(),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
-                ),
-                FilledButton(onPressed: submit, child: const Text('确定')),
-              ],
-            );
-          },
-        );
+  }) {
+    return showM3TextInputDialog(
+      context,
+      title: '自定义服务器地址',
+      initialValue: initialValue,
+      hintText: 'https://example.com/',
+      keyboardType: TextInputType.url,
+      validator: (input) {
+        final normalized = _normalizeBaseUrl(input);
+        return normalized == null
+            ? (value: null, error: '请输入有效的 http/https 地址')
+            : (value: normalized, error: null);
       },
     );
   }
