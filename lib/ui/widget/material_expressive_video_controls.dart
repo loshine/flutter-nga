@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -36,6 +37,8 @@ class _MaterialExpressiveVideoControlsState
     final selected = await showModalBottomSheet<double>(
       context: context,
       useRootNavigator: chewie.useRootNavigator,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -45,7 +48,7 @@ class _MaterialExpressiveVideoControlsState
         final colorScheme = theme.colorScheme;
         return SafeArea(
           top: false,
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -92,16 +95,24 @@ class _MaterialExpressiveVideoControlsState
     restartHideTimerIfPlaying();
   }
 
-  Future<void> _openOptionsSheet({bool includeSpeedOption = false}) async {
+  Future<void> _openOptionsSheet({
+    bool includeSpeedOption = false,
+    bool includeMuteOption = false,
+  }) async {
     final extra = chewie.additionalOptions?.call(context) ?? const [];
     final showSpeed = includeSpeedOption && chewie.allowPlaybackSpeedChanging;
-    if (extra.isEmpty && !showSpeed) return;
+    final showMute = includeMuteOption && chewie.allowMuting;
+    if (extra.isEmpty && !showSpeed && !showMute) return;
     cancelHideTimer();
 
     var openSpeedAfterClose = false;
+    var toggleMuteAfterClose = false;
+    final isMuted = latestValue.volume <= 0;
     await showModalBottomSheet<void>(
       context: context,
       useRootNavigator: chewie.useRootNavigator,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -111,11 +122,28 @@ class _MaterialExpressiveVideoControlsState
         final textTheme = Theme.of(sheetContext).textTheme;
         return SafeArea(
           top: false,
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (showMute)
+                  ListTile(
+                    leading: Icon(
+                      isMuted
+                          ? Icons.volume_up_rounded
+                          : Icons.volume_off_rounded,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    title: Text(isMuted ? '取消静音' : '静音'),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(Dimen.radiusM),
+                    ),
+                    onTap: () {
+                      toggleMuteAfterClose = true;
+                      Navigator.of(sheetContext).pop();
+                    },
+                  ),
                 if (showSpeed)
                   ListTile(
                     leading: Icon(
@@ -157,6 +185,9 @@ class _MaterialExpressiveVideoControlsState
       },
     );
 
+    if (toggleMuteAfterClose && mounted) {
+      await toggleMute();
+    }
     if (openSpeedAfterClose && mounted) {
       await _openSpeedSheet();
       return;
@@ -219,17 +250,19 @@ class _MaterialExpressiveVideoControlsState
                   builder: (context, constraints) {
                     final availableHeight = constraints.maxHeight;
                     final availableWidth = constraints.maxWidth;
+                    // 仅按当前控件的实际布局高度判定紧凑模式：全屏路由过渡期间共享控制器的
+                    // isFullScreen 会先翻转为 true，而原内联播放器仍按小尺寸重建。
                     final isCompactHeight =
-                        !isFullScreen &&
-                        availableHeight.isFinite &&
-                        availableHeight < 192;
+                        availableHeight.isFinite && availableHeight < 192;
                     final isUltraCompactHeight =
                         isCompactHeight && availableHeight < 130;
-                    final topInset = isFullScreen ? 12.0 : 6.0;
-                    final bottomInset = isFullScreen
+                    final useFullScreenMetrics =
+                        isFullScreen && !isCompactHeight;
+                    final topInset = useFullScreenMetrics ? 12.0 : 6.0;
+                    final bottomInset = useFullScreenMetrics
                         ? 12.0
                         : (isCompactHeight ? 2.0 : 4.0);
-                    final buttonExtent = isFullScreen
+                    final buttonExtent = useFullScreenMetrics
                         ? 44.0
                         : (isUltraCompactHeight
                               ? 32.0
@@ -243,19 +276,54 @@ class _MaterialExpressiveVideoControlsState
                     final secondaryButtonExtent = isUltraCompactHeight
                         ? 40.0
                         : (isCompactHeight ? 44.0 : 48.0);
+                    final labelSmallSize =
+                        Theme.of(context).textTheme.labelSmall?.fontSize ??
+                        11.0;
+                    final scaledTimeHeight =
+                        MediaQuery.textScalerOf(context).scale(labelSmallSize) *
+                            1.45 +
+                        10.0;
+                    final estimatedMetaRowHeight = math.max(
+                      buttonExtent,
+                      scaledTimeHeight,
+                    );
+                    const minPlayableCenterHeight = 40.0;
+                    // 超矮视频（如窄容器内 3:1 视频或叠加 2x 大字号）若继续渲染两行底栏会挤占
+                    // 中央播放钮至不可操作甚至溢出，切换为精简单行控制区以保住 >=40dp 主按钮热区。
+                    final isMinimalHeight =
+                        isCompactHeight &&
+                        (availableHeight -
+                                (sliderHeight +
+                                    estimatedMetaRowHeight +
+                                    bottomInset)) <
+                            minPlayableCenterHeight;
+                    final showMinimalSlider =
+                        isMinimalHeight && availableHeight >= 64.0;
                     // 高度充足时三段分区（顶部浮岛 / 中央播放组 / 底部栏）；
                     // 紧凑高度下将顶部辅助动作收进底部元信息行，窄屏时将倍速收入「更多」菜单，
                     // 并以 Column + Expanded 按实际内容高度分区，避免大字号下与播放按钮重叠。
                     final showTopCluster = !isCompactHeight;
                     final showSpeedInline =
                         !showTopCluster &&
+                        !isMinimalHeight &&
                         availableWidth >= 280 &&
                         chewie.allowPlaybackSpeedChanging;
                     final includeSpeedInMore =
                         !showTopCluster &&
                         !showSpeedInline &&
                         chewie.allowPlaybackSpeedChanging;
-                    final showBottomMore = hasMoreOptions || includeSpeedInMore;
+                    final showMuteInlineInMinimal =
+                        isMinimalHeight &&
+                        availableWidth >= 200 &&
+                        chewie.allowMuting;
+                    final includeMuteInMore =
+                        isMinimalHeight &&
+                        !showMuteInlineInMinimal &&
+                        chewie.allowMuting;
+                    final showBottomMore =
+                        hasMoreOptions ||
+                        includeSpeedInMore ||
+                        includeMuteInMore;
 
                     return Stack(
                       fit: StackFit.expand,
@@ -302,7 +370,7 @@ class _MaterialExpressiveVideoControlsState
                             ),
                           ),
                         ),
-                        // 按实际内容高度物理划分三段/两段控制区，确保大字号与任意尺寸下零重叠
+                        // 按实际内容高度物理划分三段/两段/极简控制区，确保大字号与任意尺寸下零重叠
                         Positioned.fill(
                           child: Column(
                             children: [
@@ -325,39 +393,88 @@ class _MaterialExpressiveVideoControlsState
                                 child: Center(
                                   child: FittedBox(
                                     fit: BoxFit.scaleDown,
-                                    child: _buildCenterExpressiveActions(
-                                      colorScheme,
-                                      isBuffering: isBuffering,
-                                      playButtonSize: playButtonSize,
-                                      secondaryButtonExtent:
-                                          secondaryButtonExtent,
-                                      actionGap: isCompactHeight ? 12.0 : 18.0,
-                                    ),
+                                    child: isMinimalHeight
+                                        ? _buildMinimalExpressiveActions(
+                                            colorScheme,
+                                            isBuffering: isBuffering,
+                                            isFullScreen: isFullScreen,
+                                            showMute: showMuteInlineInMinimal,
+                                            showMore: showBottomMore,
+                                            includeSpeedInMore:
+                                                includeSpeedInMore,
+                                            includeMuteInMore:
+                                                includeMuteInMore,
+                                          )
+                                        : _buildCenterExpressiveActions(
+                                            colorScheme,
+                                            isBuffering: isBuffering,
+                                            playButtonSize: playButtonSize,
+                                            secondaryButtonExtent:
+                                                secondaryButtonExtent,
+                                            actionGap: isCompactHeight
+                                                ? 12.0
+                                                : 18.0,
+                                          ),
                                   ),
                                 ),
                               ),
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  12,
-                                  0,
-                                  12,
-                                  bottomInset,
+                              if (!isMinimalHeight)
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    12,
+                                    0,
+                                    12,
+                                    bottomInset,
+                                  ),
+                                  child: _buildBottomExpressiveBar(
+                                    accentOnDark: accentOnDark,
+                                    isFullScreen: isFullScreen,
+                                    buttonExtent: buttonExtent,
+                                    sliderHeight: sliderHeight,
+                                    includeInlineCluster: !showTopCluster,
+                                    showSpeedInline: showSpeedInline,
+                                    showMore: showBottomMore,
+                                    includeSpeedInMore: includeSpeedInMore,
+                                    displayedPosition: displayedPosition,
+                                    totalDuration: duration,
+                                    progressFraction: progressFraction,
+                                    bufferedFraction: bufferedFraction,
+                                  ),
+                                )
+                              else if (showMinimalSlider)
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    12,
+                                    0,
+                                    12,
+                                    bottomInset,
+                                  ),
+                                  child: MaterialExpressiveProgressSlider(
+                                    key: const Key(
+                                      'm3_video_controls_progress_slider',
+                                    ),
+                                    progress: progressFraction,
+                                    buffered: bufferedFraction,
+                                    activeColor: accentOnDark,
+                                    inactiveColor: Colors.white.withValues(
+                                      alpha: 0.24,
+                                    ),
+                                    bufferedColor: Colors.white.withValues(
+                                      alpha: 0.44,
+                                    ),
+                                    thumbColor: accentOnDark,
+                                    height: 18,
+                                    dragging: dragging,
+                                    enabled:
+                                        chewie.draggableProgressBar &&
+                                        duration > Duration.zero,
+                                    onTapSeek: (f) => unawaited(onSeekTap(f)),
+                                    onDragStart: onSeekDragStart,
+                                    onDragUpdate: onSeekDragUpdate,
+                                    onDragEnd: (f) =>
+                                        unawaited(onSeekDragEnd(f)),
+                                  ),
                                 ),
-                                child: _buildBottomExpressiveBar(
-                                  accentOnDark: accentOnDark,
-                                  isFullScreen: isFullScreen,
-                                  buttonExtent: buttonExtent,
-                                  sliderHeight: sliderHeight,
-                                  includeInlineCluster: !showTopCluster,
-                                  showSpeedInline: showSpeedInline,
-                                  showMore: showBottomMore,
-                                  includeSpeedInMore: includeSpeedInMore,
-                                  displayedPosition: displayedPosition,
-                                  totalDuration: duration,
-                                  progressFraction: progressFraction,
-                                  bufferedFraction: bufferedFraction,
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -373,12 +490,10 @@ class _MaterialExpressiveVideoControlsState
     );
   }
 
-  Widget _buildCenterExpressiveActions(
+  Widget _buildPlayPauseMorphButton(
     ColorScheme colorScheme, {
     required bool isBuffering,
     required double playButtonSize,
-    required double secondaryButtonExtent,
-    required double actionGap,
   }) {
     final isPlaying = latestValue.isPlaying;
     final isDark = colorScheme.brightness == Brightness.dark;
@@ -393,8 +508,111 @@ class _MaterialExpressiveVideoControlsState
     final playIcon = isPlaying
         ? Icons.pause_rounded
         : (isCompleted ? Icons.replay_rounded : Icons.play_arrow_rounded);
-    final playIconSize = playButtonSize >= 56 ? 32.0 : 28.0;
+    final playIconSize = playButtonSize >= 56
+        ? 32.0
+        : (playButtonSize >= 44 ? 28.0 : 24.0);
 
+    return MaterialExpressiveMorphButton(
+      key: const Key('m3_video_play_pause_button'),
+      surfaceKey: const Key('m3_video_play_pause_button_surface'),
+      tooltip: isPlaying ? '暂停' : (isCompleted ? '重播' : '播放'),
+      size: playButtonSize,
+      borderRadius: isPlaying
+          ? (playButtonSize >= 44 ? 16 : 12)
+          : playButtonSize / 2,
+      backgroundColor: centerBackground,
+      foregroundColor: centerForeground,
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.28),
+          blurRadius: 12,
+          offset: const Offset(0, 3),
+        ),
+      ],
+      onTap: () => unawaited(togglePlayPause()),
+      child: isBuffering
+          ? SizedBox.square(
+              dimension: playButtonSize >= 44 ? 24 : 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.8,
+                color: centerForeground,
+              ),
+            )
+          : Icon(playIcon, color: centerForeground, size: playIconSize),
+    );
+  }
+
+  Widget _buildMinimalExpressiveActions(
+    ColorScheme colorScheme, {
+    required bool isBuffering,
+    required bool isFullScreen,
+    required bool showMute,
+    required bool showMore,
+    required bool includeSpeedInMore,
+    required bool includeMuteInMore,
+  }) {
+    final isMuted = latestValue.volume <= 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        key: const Key('m3_video_controls_center_actions'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildPlayPauseMorphButton(
+            colorScheme,
+            isBuffering: isBuffering,
+            playButtonSize: 40,
+          ),
+          if (showMute || showMore || chewie.allowFullScreen)
+            const SizedBox(width: 8),
+          if (showMute)
+            _ExpressiveSmallIconButton(
+              tooltip: isMuted ? '取消静音' : '静音',
+              icon: isMuted
+                  ? Icons.volume_off_rounded
+                  : Icons.volume_up_rounded,
+              iconSize: 18,
+              touchExtent: 36,
+              onTap: () => unawaited(toggleMute()),
+            ),
+          if (showMore)
+            _ExpressiveSmallIconButton(
+              tooltip: '更多操作',
+              icon: Icons.more_vert_rounded,
+              iconSize: 18,
+              touchExtent: 36,
+              onTap: () => unawaited(
+                _openOptionsSheet(
+                  includeSpeedOption: includeSpeedInMore,
+                  includeMuteOption: includeMuteInMore,
+                ),
+              ),
+            ),
+          if (chewie.allowFullScreen)
+            _ExpressiveSmallIconButton(
+              tooltip: isFullScreen ? '退出全屏' : '全屏播放',
+              icon: isFullScreen
+                  ? Icons.fullscreen_exit_rounded
+                  : Icons.fullscreen_rounded,
+              iconSize: 20,
+              touchExtent: 36,
+              onTap: () {
+                chewie.toggleFullScreen();
+                restartHideTimerIfPlaying();
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCenterExpressiveActions(
+    ColorScheme colorScheme, {
+    required bool isBuffering,
+    required double playButtonSize,
+    required double secondaryButtonExtent,
+    required double actionGap,
+  }) {
     return Row(
       key: const Key('m3_video_controls_center_actions'),
       mainAxisSize: MainAxisSize.min,
@@ -406,31 +624,10 @@ class _MaterialExpressiveVideoControlsState
           onTap: () => unawaited(seekBy(const Duration(seconds: -10))),
         ),
         SizedBox(width: actionGap),
-        MaterialExpressiveMorphButton(
-          key: const Key('m3_video_play_pause_button'),
-          surfaceKey: const Key('m3_video_play_pause_button_surface'),
-          tooltip: isPlaying ? '暂停' : (isCompleted ? '重播' : '播放'),
-          size: playButtonSize,
-          borderRadius: isPlaying ? 16 : playButtonSize / 2,
-          backgroundColor: centerBackground,
-          foregroundColor: centerForeground,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.28),
-              blurRadius: 12,
-              offset: const Offset(0, 3),
-            ),
-          ],
-          onTap: () => unawaited(togglePlayPause()),
-          child: isBuffering
-              ? SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.8,
-                    color: centerForeground,
-                  ),
-                )
-              : Icon(playIcon, color: centerForeground, size: playIconSize),
+        _buildPlayPauseMorphButton(
+          colorScheme,
+          isBuffering: isBuffering,
+          playButtonSize: playButtonSize,
         ),
         SizedBox(width: actionGap),
         _ExpressiveSecondaryCircleButton(

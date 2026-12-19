@@ -1091,5 +1091,174 @@ void main() {
         await tester.pump();
       },
     );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls stays overflow-free during compact fullscreen transition and in landscape options sheet',
+      (tester) async {
+        tester.view.physicalSize = const Size(700, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                  useMaterial3: true,
+                ),
+                home: const Scaffold(
+                  body: SizedBox(
+                    width: 240,
+                    height: 135,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/fullscreen_edge.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        // 1) 在 700×360 矮横屏打开 240×135 窄屏视频的「更多操作」面板（含 3 项）：可滚动零溢出
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('播放速度'), findsOneWidget);
+        expect(find.text('下载视频'), findsOneWidget);
+        expect(find.text('使用外部浏览器打开'), findsOneWidget);
+
+        // 点击「播放速度」进入倍速面板同样零溢出
+        await tester.tap(find.text('播放速度'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('1.25x'));
+        await tester.pumpAndSettle();
+        expect(fakePlatform.players.values.last.playbackSpeed, 1.25);
+
+        // 2) 点击全屏：Chewie 先切换共享 isFullScreen，过渡帧内联 240×135 控制栏按真实约束布局零溢出
+        await tester.tap(find.byTooltip('全屏播放'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byTooltip('退出全屏').last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls preserves playable button hit area on ultra-short 3:1 videos under 2x text scale',
+      (tester) async {
+        fakePlatform.videoSize = const Size(300, 100);
+
+        for (final width in const [220.0, 165.0]) {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: AppDesignStyleScope(
+                style: AppDesignStyle.material,
+                nativeLiquidGlassSupported: false,
+                macTitlebarInset: 0,
+                child: MaterialApp(
+                  theme: ThemeData(
+                    colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                    useMaterial3: true,
+                  ),
+                  home: Builder(
+                    builder: (context) => MediaQuery(
+                      data: MediaQuery.of(context)
+                          .copyWith(textScaler: const TextScaler.linear(2.0)),
+                      child: Scaffold(
+                        body: SizedBox(
+                          width: width,
+                          child: const NgaVideoPlayer(
+                            url: 'https://img.nga.cn/attachments/wide_3_1.mp4',
+                            mode: NgaVideoPlayMode.standardPlayer,
+                            initialWidth: 300,
+                            initialHeight: 100,
+                            platformSupportedOverride: true,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+
+          expect(tester.takeException(), isNull);
+
+          final playFinder = find.byKey(
+            const Key('m3_video_play_pause_button'),
+          );
+          final playRect = tester.getRect(playFinder);
+          expect(
+            playRect.width,
+            greaterThanOrEqualTo(36),
+            reason: 'width=$width (3:1, 2x font) 播放按钮实际渲染宽度应 >=36dp',
+          );
+          expect(
+            playRect.height,
+            greaterThanOrEqualTo(36),
+            reason: 'width=$width (3:1, 2x font) 播放按钮实际渲染高度应 >=36dp',
+          );
+
+          final sliderFinder = find.byKey(
+            const Key('m3_video_controls_progress_slider'),
+          );
+          if (width == 220.0) {
+            expect(sliderFinder, findsOneWidget);
+            final sliderRect = tester.getRect(sliderFinder);
+            expect(playRect.overlaps(sliderRect), isFalse);
+            expect(playRect.bottom, lessThanOrEqualTo(sliderRect.top));
+          }
+
+          final player = fakePlatform.players.values.last;
+          expect(player.isPlaying, isTrue);
+          await tester.tap(playFinder);
+          await tester.pump();
+          expect(player.isPlaying, isFalse);
+
+          // 165dp 超窄超矮下，静音和倍速均可通过「更多操作」面板操作
+          if (width == 165.0) {
+            await tester.tap(find.byTooltip('更多操作'));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.text('静音'), findsOneWidget);
+            expect(find.text('播放速度'), findsOneWidget);
+            await tester.tap(find.text('静音'));
+            await tester.pumpAndSettle();
+            expect(player.volume, 0.0);
+          }
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        }
+      },
+    );
   });
 }
