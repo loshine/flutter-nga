@@ -522,9 +522,31 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _syncChromelessOverlayMode();
   }
 
+  Future<void> _reloadCompletedOnAndroid(
+    NgaVideoController source, {
+    Duration? initialPosition,
+    required bool autoPlay,
+  }) async {
+    if (!mounted || !identical(_videoController, source)) return;
+    final volume = source.value.volume;
+    final speed = source.value.playbackSpeed;
+    await _initializeAndPlay(
+      muted: volume <= 0,
+      volume: volume,
+      playbackSpeed: speed,
+      showControls: _showChewieControls || !_isAutoplayMode,
+      initialPosition: initialPosition,
+      autoPlay: autoPlay,
+    );
+  }
+
   Future<void> _initializeAndPlay({
     required bool muted,
     required bool showControls,
+    double? volume,
+    double playbackSpeed = 1.0,
+    Duration? initialPosition,
+    bool autoPlay = true,
   }) async {
     final trimmedUrl = widget.url.trim();
     final uri = Uri.tryParse(trimmedUrl);
@@ -538,6 +560,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       return;
     }
 
+    final effectiveVolume = volume ?? (muted ? 0.0 : 1.0);
+    final effectiveMuted = effectiveVolume <= 0;
+
     final epoch = ++_initEpoch;
     _disposeControllers();
     _pauseRequestedDuringInit = false;
@@ -547,19 +572,35 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       _showChewieControls = showControls;
     });
 
-    if (!muted || !widget.mode.isAutoplay) {
+    if (autoPlay && (!effectiveMuted || !widget.mode.isAutoplay)) {
       _wasAudiblePlaying = true;
       _coordinator?.activateAudibleVideo(_token);
     }
 
-    final controller = NgaVideoController(videoUri: uri, muted: muted);
+    late final NgaVideoController controller;
+    controller = NgaVideoController(
+      videoUri: uri,
+      muted: effectiveMuted,
+      onAndroidReload: ({initialPosition, required autoPlay}) =>
+          _reloadCompletedOnAndroid(
+            controller,
+            initialPosition: initialPosition,
+            autoPlay: autoPlay,
+          ),
+    );
     _initializingController = controller;
     try {
       await controller.initialize().timeout(const Duration(seconds: 20));
       if (!mounted || epoch != _initEpoch) return;
 
       await controller.setLooping(widget.mode.isLooping);
-      await controller.setVolume(muted ? 0.0 : 1.0);
+      await controller.setVolume(effectiveVolume);
+      if ((playbackSpeed - 1.0).abs() > 0.01) {
+        await controller.setPlaybackSpeed(playbackSpeed);
+      }
+      if (initialPosition != null && initialPosition > Duration.zero) {
+        await controller.seekTo(initialPosition);
+      }
 
       if (!mounted || epoch != _initEpoch) return;
       _initializingController = null;
@@ -584,11 +625,14 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       final pausedDuringInit = _pauseRequestedDuringInit;
       _pauseRequestedDuringInit = false;
       final shouldPlayNow =
-          !pausedDuringInit && _pageVisible && (_inViewport || showControls);
+          autoPlay &&
+          !pausedDuringInit &&
+          _pageVisible &&
+          (_inViewport || showControls);
       if (shouldPlayNow) {
         await controller.play();
       } else {
-        if (!pausedDuringInit) {
+        if (autoPlay && !pausedDuringInit) {
           _pausedByViewport = true;
         }
         if (_wasAudiblePlaying) {
@@ -755,7 +799,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       return;
     }
 
-    if (controller == null || !controller.value.isInitialized) {
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        controller.needsFreshPlayerAfterEnd) {
       unawaited(_initializeAndPlay(muted: true, showControls: true));
       return;
     }

@@ -1,20 +1,34 @@
 import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
 
+typedef AndroidVideoReloadHandler = Future<void> Function({
+  Duration? initialPosition,
+  required bool autoPlay,
+});
+
 /// 让内联画面和两种全屏控制栏共用播放意图。暂停可取消尚未完成的重播或拖动恢复。
 class NgaVideoController extends VideoPlayerController {
-  NgaVideoController({required Uri videoUri, required bool muted})
-    : super.networkUrl(
-        videoUri,
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: muted),
-      );
+  NgaVideoController({
+    required Uri videoUri,
+    required bool muted,
+    this.onAndroidReload,
+  }) : super.networkUrl(
+         videoUri,
+         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: muted),
+       );
 
+  final AndroidVideoReloadHandler? onAndroidReload;
   int _pauseEpoch = 0;
   int get pauseEpoch => _pauseEpoch;
   bool _disposed = false;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Android 部分硬解（如 Exynos C2 H.264）在 EOS 后调用 MediaCodec.flush() 会卡死数十秒，
+  /// 已播完时需重建播放器而不是复用旧实例 seekTo。
+  bool get needsFreshPlayerAfterEnd =>
+      _isAndroid && onAndroidReload != null && isVideoPositionAtEnd(value);
 
   @override
   Future<void> pause() {
@@ -26,6 +40,10 @@ class NgaVideoController extends VideoPlayerController {
   Future<void> play() async {
     if (_disposed || !value.isInitialized) return;
     if (isVideoPositionAtEnd(value)) {
+      if (needsFreshPlayerAfterEnd) {
+        await onAndroidReload!(autoPlay: true);
+        return;
+      }
       final epoch = _pauseEpoch;
       await seekTo(Duration.zero);
       if (_disposed || epoch != _pauseEpoch || !value.isInitialized) return;
@@ -52,6 +70,13 @@ class NgaVideoController extends VideoPlayerController {
   Future<void> seekFromControls(Duration target) async {
     final duration = value.duration;
     if (target < duration || duration <= Duration.zero) {
+      if (needsFreshPlayerAfterEnd) {
+        await onAndroidReload!(
+          initialPosition: target > Duration.zero ? target : null,
+          autoPlay: false,
+        );
+        return;
+      }
       return seekTo(target);
     }
     if (value.isPlaying) await pause();

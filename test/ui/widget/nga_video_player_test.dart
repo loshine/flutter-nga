@@ -216,6 +216,11 @@ void main() {
       }
     }
 
+    Future<void> flushDispose(WidgetTester t) async {
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await pump(t);
+    }
+
     Future<_FakePlayerRecord> start(
       WidgetTester t, {
       bool standard = false,
@@ -264,24 +269,88 @@ void main() {
     final play = find.byKey(const Key('m3_video_play_pause_button'));
     final end = VideoEvent(eventType: VideoEventType.completed);
 
-    testWidgets('Android replay skips the native end seek and works twice', (
+    testWidgets('Android replay rebuilds player without native end seek', (
       t,
     ) async {
-      final p = await start(t);
+      var current = await start(t);
       expect(fakePlatform.mixWithOthers, isTrue);
       for (final button in [replay, play]) {
-        p.controller.add(end);
+        current.controller.add(end);
         await pump(t);
-        expect(p.isPlaying, isFalse);
+        expect(current.isPlaying, isFalse);
         expect(fakePlatform.seeks, isNot(contains(fakePlatform.videoDuration)));
         expect(find.byTooltip('重播'), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         await t.tap(button);
         await pump(t);
-        expect(p.isPlaying, isTrue);
-        expect(p.position, Duration.zero);
+        await flushDispose(t);
+        expect(current.disposed, isTrue);
+        current = fakePlatform.players.values.last;
+        expect(current.isPlaying, isTrue);
+        expect(current.position, Duration.zero);
+        expect(current.volume, 0.0);
       }
-      expect(p.playCalls, 3);
+      expect(fakePlatform.players.length, 3);
+      expect(fakePlatform.seeks, isEmpty);
+      await stop(t);
+    });
+
+    testWidgets('Android replay preserves volume and playback speed', (
+      t,
+    ) async {
+      final first = await start(t, standard: true);
+      final chewie = t.widget<Chewie>(find.byType(Chewie));
+      await chewie.controller.videoPlayerController.setPlaybackSpeed(1.5);
+      await pump(t);
+      first.controller.add(end);
+      await pump(t);
+      await t.tap(play);
+      await pump(t);
+      await flushDispose(t);
+      expect(first.disposed, isTrue);
+      final replayed = fakePlatform.players.values.last;
+      expect(replayed.isPlaying, isTrue);
+      expect(replayed.volume, 1.0);
+      expect(replayed.playbackSpeed, 1.5);
+      await stop(t);
+    });
+
+    testWidgets(
+      'Android seek backward after completion rebuilds player paused at target',
+      (t) async {
+        final first = await start(t, standard: true);
+        first.controller.add(end);
+        await pump(t);
+        final slider = find.byKey(
+          const Key('m3_video_controls_progress_slider'),
+        );
+        await t.tapAt(t.getRect(slider).center);
+        await pump(t);
+        await flushDispose(t);
+        expect(first.disposed, isTrue);
+        final reloaded = fakePlatform.players.values.last;
+        expect(reloaded.isPlaying, isFalse);
+        expect(reloaded.position.inSeconds, inInclusiveRange(4, 6));
+        await stop(t);
+      },
+    );
+
+    testWidgets('Android fullscreen replay exits fullscreen and rebuilds', (
+      t,
+    ) async {
+      final first = await start(t, standard: true);
+      await t.tap(find.byTooltip('全屏播放'));
+      await t.pumpAndSettle();
+      first.controller.add(end);
+      await pump(t);
+      await t.tap(play.last);
+      await t.pumpAndSettle();
+      await flushDispose(t);
+      expect(t.takeException(), isNull);
+      expect(fakePlatform.players.length, 2);
+      expect(fakePlatform.players.values.last.isPlaying, isTrue);
+      expect(first.disposed, isTrue);
+      expect(find.byType(Chewie), findsOneWidget);
       await stop(t);
     });
 
@@ -309,11 +378,12 @@ void main() {
       await pump(t);
       await t.tap(replay);
       await pump(t);
-      expect(p.position, Duration.zero);
+      final current = fakePlatform.players.values.last;
+      expect(current.position, Duration.zero);
       fakePlatform.pauseGate!.complete();
       await pump(t);
-      expect(p.position, Duration.zero);
-      expect(p.isPlaying, isTrue);
+      expect(current.position, Duration.zero);
+      expect(current.isPlaying, isTrue);
       await stop(t);
     });
     testWidgets('push route while playing', (t) async {
@@ -344,7 +414,25 @@ void main() {
       );
       await stop(t);
     });
-    testWidgets('pauseAll during replay seek', (t) async {
+    testWidgets('pauseAll during Android replay init', (t) async {
+      final p = await start(t);
+      p.controller.add(end);
+      await pump(t);
+      fakePlatform.initGate = Completer<void>();
+      await t.tap(replay);
+      await pump(t);
+      final scope = ProviderScope.containerOf(
+        t.element(find.byType(NgaVideoPlayer)),
+        listen: false,
+      );
+      scope.read(inlineVideoPlaybackProvider.notifier).pauseAll();
+      await pump(t);
+      fakePlatform.initGate!.complete();
+      await pump(t);
+      expect(fakePlatform.players.values.last.isPlaying, isFalse);
+      await stop(t);
+    });
+    testWidgets('pauseAll during non-Android replay seek', (t) async {
       final p = await start(t);
       p.controller.add(end);
       await pump(t);
@@ -361,7 +449,7 @@ void main() {
       await pump(t);
       expect(p.isPlaying, isFalse);
       await stop(t);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     testWidgets('standard scroll', (t) async {
       final c = ScrollController();
       addTearDown(c.dispose);
