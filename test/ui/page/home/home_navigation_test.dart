@@ -24,6 +24,7 @@ import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
 import 'package:flutter_nga/ui/page/home/home_page.dart';
+import 'package:flutter_nga/ui/page/mine/mine_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -773,6 +774,63 @@ void main() {
 
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'switching from Mine tab back to Forum tab resets AppBar scrolledUnder background on mobile and desktop',
+    (tester) async {
+      for (final size in const [Size(400, 420), Size(1000, 420)]) {
+        await _pumpHome(
+          tester,
+          size: size,
+          user: const UserInfo(uid: 1, username: '测试用户'),
+        );
+
+        final isDesktop = size.width >= 840;
+        final navFinder = isDesktop
+            ? find.byType(NavigationDrawer)
+            : find.byType(NavigationBar);
+
+        // 切到「我的」Tab（允许 AppBar 触发 scrolledUnder 变色）
+        await tester.tap(
+          find.descendant(of: navFinder, matching: find.text('我的')),
+        );
+        await tester.pumpAndSettle();
+
+        final colorScheme = Theme.of(tester.element(find.byType(AppBar)))
+            .colorScheme;
+        Color? appBarRenderedColor() {
+          final appBarMaterial = tester.widget<Material>(
+            find
+                .descendant(
+                  of: find.byType(AppBar),
+                  matching: find.byType(Material),
+                )
+                .first,
+          );
+          return appBarMaterial.color;
+        }
+
+        // 在「我的」Tab 下滑触发 AppBar 进入 scrolledUnder（surfaceContainer）
+        final mineScrollable = find.descendant(
+          of: find.byType(MinePage),
+          matching: find.byType(Scrollable),
+        );
+        await tester.drag(mineScrollable.first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+        expect(appBarRenderedColor(), colorScheme.surfaceContainer);
+
+        // 切回「版块」Tab 后 AppBar 滚动态应立即重置回 surface，不残留 surfaceContainer
+        await tester.tap(
+          find.descendant(of: navFinder, matching: find.text('版块')),
+        );
+        await tester.pumpAndSettle();
+        expect(appBarRenderedColor(), colorScheme.surface);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
     },
   );
 }

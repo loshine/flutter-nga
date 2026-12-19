@@ -103,6 +103,8 @@ class AppScaffold extends StatelessWidget {
         resizeToAvoidBottomInset: resizeToAvoidBottomInset,
         appBar: showAppBar
             ? AppBar(
+                // 切换滚动监听策略时重置 AppBar 内部 _scrolledUnder 状态，防止切换 Tab 后残留滚动态底色。
+                key: ValueKey(notificationPredicate),
                 leading: leading,
                 automaticallyImplyLeading:
                     automaticallyImplyLeading && !embedded,

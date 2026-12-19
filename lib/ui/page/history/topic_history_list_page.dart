@@ -55,7 +55,9 @@ class TopicHistoryListPage extends HookConsumerWidget {
       } catch (err) {
         if (!context.mounted) return;
         final hasData = !ref.read(topicHistoryListProvider).isEmpty;
-        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
+        final shownInlineError =
+            !context.isAppleStyle && loadStatus.fail(err, hasData: hasData);
+        if (!shownInlineError) AppToast.error(err);
         refreshController.finishRefresh(IndicatorResult.fail);
       }
     }

@@ -35,6 +35,7 @@ class _FakePlayerRecord {
   int pauseCalls = 0;
   bool disposed = false;
   Duration position = Duration.zero;
+  double playbackSpeed = 1.0;
 }
 
 class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
@@ -127,7 +128,9 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {
+    players[playerId]?.playbackSpeed = speed;
+  }
 
   @override
   Future<void> dispose(int playerId) async {
@@ -929,6 +932,163 @@ void main() {
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump();
         }
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls keeps targets clear under 2x text scale, avoids time-pill truncation, and exposes playback speed via more menu on narrow compact players',
+      (tester) async {
+        // 1) 220x115 + 2.0x 大字号：进度条与播放按钮仍严格零重叠，点击进度条不会误触暂停
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                  useMaterial3: true,
+                ),
+                home: Builder(
+                  builder: (context) => MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(textScaler: const TextScaler.linear(2.0)),
+                    child: const Scaffold(
+                      body: SizedBox(
+                        width: 220,
+                        height: 115,
+                        child: NgaVideoPlayer(
+                          url: 'https://img.nga.cn/attachments/large_font.mp4',
+                          mode: NgaVideoPlayMode.standardPlayer,
+                          platformSupportedOverride: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final playRect = tester.getRect(
+          find.byKey(const Key('m3_video_play_pause_button')),
+        );
+        final sliderFinder = find.byKey(
+          const Key('m3_video_controls_progress_slider'),
+        );
+        final sliderRect = tester.getRect(sliderFinder);
+        expect(playRect.overlaps(sliderRect), isFalse);
+        expect(playRect.bottom, lessThanOrEqualTo(sliderRect.top));
+
+        final largeFontPlayer = fakePlatform.players.values.last;
+        expect(largeFontPlayer.isPlaying, isTrue);
+        // 点击进度条上半中点触发 seek，不误触发播放暂停
+        await tester.tapAt(Offset(sliderRect.center.dx, sliderRect.top + 4));
+        await tester.pump();
+        expect(largeFontPlayer.isPlaying, isTrue);
+        expect(largeFontPlayer.position, greaterThan(Duration.zero));
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        // 2) 320x180 紧凑高度：时间胶囊拿到充足剩余空间，不被 Spacer 砍半
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                  useMaterial3: true,
+                ),
+                home: const Scaffold(
+                  body: SizedBox(
+                    width: 320,
+                    height: 180,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/time_pill.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final timePillRect = tester.getRect(
+          find.byKey(const Key('m3_video_controls_time_pill')),
+        );
+        expect(timePillRect.width, greaterThan(72));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        // 3) 240x135 窄矮屏：隐藏内联倍速按钮后可通过「更多操作 -> 播放速度」切换倍速
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeData(
+                  colorScheme: ColorScheme.fromSeed(seedColor: Colors.brown),
+                  useMaterial3: true,
+                ),
+                home: const Scaffold(
+                  body: SizedBox(
+                    width: 240,
+                    height: 135,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/narrow_speed.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+
+        final narrowPlayer = fakePlatform.players.values.last;
+        expect(find.text('1x'), findsNothing);
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('播放速度'), findsOneWidget);
+        await tester.tap(find.text('播放速度'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('1.5x'), findsOneWidget);
+        await tester.tap(find.text('1.5x'));
+        await tester.pumpAndSettle();
+        expect(narrowPlayer.playbackSpeed, 1.5);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
       },
     );
   });

@@ -1142,6 +1142,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
           child: Semantics(
             button: true,
             label: '进入主题',
+            onTap: enterTopic,
             excludeSemantics: true,
             child: InkWell(
               key: const ValueKey('topic_only_post_enter_topic'),

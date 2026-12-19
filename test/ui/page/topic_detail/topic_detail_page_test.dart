@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:easy_refresh/easy_refresh.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1567,6 +1568,21 @@ void main() {
       expect(find.text('单条回复'), findsNothing);
       expect(find.text('[0 楼]'), findsNothing);
       expect(find.text('进入主题'), findsOneWidget);
+
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+        final enterSemantics = tester.getSemantics(
+          find.byKey(const ValueKey('topic_only_post_enter_topic')),
+        );
+        expect(enterSemantics.label, '进入主题');
+        expect(enterSemantics.flagsCollection.isButton, isTrue);
+        expect(
+          enterSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+      } finally {
+        semanticsHandle.dispose();
+      }
 
       await tester.tap(
         find.byKey(const ValueKey('topic_only_post_enter_topic')),
