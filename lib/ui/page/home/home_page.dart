@@ -262,6 +262,8 @@ class _HomePageContent extends HookConsumerWidget {
     final doubleTap = useMemoized(DoubleTapDetector.new);
     final pageList = _buildPageList(scrollToTop);
     final safeIndex = index.clamp(0, pageList.length - 1);
+    final activeIndexRef = useRef(safeIndex);
+    activeIndexRef.value = safeIndex;
     final size = MediaQuery.sizeOf(context);
     final sizeClass = WindowSizeClass.fromWidth(size.width);
     final isLargeScreen = sizeClass.isMediumOrLarger;
@@ -319,6 +321,7 @@ class _HomePageContent extends HookConsumerWidget {
                     context,
                     ref,
                     safeIndex,
+                    activeIndexRef,
                     destinations,
                     unreadTotal,
                     pageList,
@@ -330,6 +333,7 @@ class _HomePageContent extends HookConsumerWidget {
                     context,
                     ref,
                     safeIndex,
+                    activeIndexRef,
                     destinations,
                     pageList,
                     onDestinationSelected,
@@ -342,8 +346,15 @@ class _HomePageContent extends HookConsumerWidget {
   Widget _buildAnimatedBody(
     BuildContext context,
     int index,
-    List<Widget> pageList,
-  ) {
+    List<Widget> pageList, {
+    ObjectRef<int>? activeIndexRef,
+  }) {
+    final page = activeIndexRef == null
+        ? pageList[index]
+        : AppBarScrollGate(
+            isActive: () => activeIndexRef.value == index,
+            child: pageList[index],
+          );
     return AnimatedSwitcher(
       duration: Motion.resolveDuration(context, Motion.durationMedium1),
       switchInCurve: Motion.emphasizedDecelerate,
@@ -358,7 +369,7 @@ class _HomePageContent extends HookConsumerWidget {
           child: child,
         ),
       ),
-      child: KeyedSubtree(key: ValueKey(index), child: pageList[index]),
+      child: KeyedSubtree(key: ValueKey(index), child: page),
     );
   }
 
@@ -383,6 +394,7 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     int index,
+    ObjectRef<int> activeIndexRef,
     List<NavigationDestination> destinations,
     List<Widget> pageList,
     ValueChanged<int> onDestinationSelected,
@@ -397,7 +409,12 @@ class _HomePageContent extends HookConsumerWidget {
       notificationPredicate: index == 3
           ? null
           : AppScaffold.neverScrollPredicate,
-      body: _buildAnimatedBody(context, index, pageList),
+      body: _buildAnimatedBody(
+        context,
+        index,
+        pageList,
+        activeIndexRef: activeIndexRef,
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
         onDestinationSelected: onDestinationSelected,
@@ -442,6 +459,7 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     int index,
+    ObjectRef<int> activeIndexRef,
     List<NavigationDestination> destinations,
     int unreadTotal,
     List<Widget> pageList,
@@ -492,7 +510,12 @@ class _HomePageContent extends HookConsumerWidget {
               notificationPredicate: index == 3
                   ? null
                   : AppScaffold.neverScrollPredicate,
-              body: _buildAnimatedBody(context, index, pageList),
+              body: _buildAnimatedBody(
+                context,
+                index,
+                pageList,
+                activeIndexRef: activeIndexRef,
+              ),
               primaryAction: _buildPrimaryAction(context, ref, index),
             ),
           ),

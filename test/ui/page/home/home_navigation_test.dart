@@ -20,6 +20,7 @@ import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
@@ -82,6 +83,18 @@ class _FakeFavouriteForumListNotifier extends FavouriteForumListNotifier {
   }
 }
 
+class _FakeFavouriteTopicListNotifier extends FavouriteTopicListNotifier {
+  _FakeFavouriteTopicListNotifier([this._topics = const []]);
+
+  final List<Topic> _topics;
+
+  @override
+  FavouriteTopicListState build() => FavouriteTopicListState(list: _topics);
+
+  @override
+  Future<FavouriteTopicListState> refresh() async => state;
+}
+
 class _RecordingForumDetailNotifier extends ForumDetailNotifier {
   _RecordingForumDetailNotifier(super.key, this.refreshedFids);
 
@@ -130,6 +143,8 @@ Future<void> _pumpHome(
   UserInfo? user,
   AppDesignStyle style = AppDesignStyle.material,
   double macTitlebarInset = 0,
+  List<Forum> favouriteForums = const [],
+  List<Topic> favouriteTopics = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -145,7 +160,10 @@ Future<void> _pumpHome(
           _FakeInterfaceSettingsNotifier.new,
         ),
         favouriteForumListProvider.overrideWith(
-          _FakeFavouriteForumListNotifier.new,
+          () => _FakeFavouriteForumListNotifier(favouriteForums),
+        ),
+        favouriteTopicListProvider.overrideWith(
+          () => _FakeFavouriteTopicListNotifier(favouriteTopics),
         ),
         forumCategoryListProvider.overrideWith(
           _FakeForumCategoryListNotifier.new,
@@ -831,6 +849,58 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
       }
+    },
+  );
+
+  testWidgets(
+    'switching from scrolled Favourite tab to un-scrolled Mine tab does not stick AppBar in scrolledUnder state',
+    (tester) async {
+      final manyTopics = List.generate(
+        25,
+        (i) => Topic(
+          tid: 1000 + i,
+          fid: -7,
+          subject: '收藏主题 $i',
+          author: '作者',
+          replies: i,
+        ),
+      );
+      await _pumpHome(
+        tester,
+        size: const Size(400, 720),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        favouriteTopics: manyTopics,
+      );
+
+      final navFinder = find.byType(NavigationBar);
+      final colorScheme = Theme.of(tester.element(find.byType(AppBar)))
+          .colorScheme;
+      Color? appBarRenderedColor() => tester
+          .widget<Material>(
+            find
+                .descendant(
+                  of: find.byType(AppBar),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .color;
+
+      // 切到「收藏」Tab（IndexedStack 内 depth == 0 的 ListView）并向下滚动
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('收藏')),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(appBarRenderedColor(), colorScheme.surface);
+
+      // 切到未滚动的「我的」Tab，退场中的「收藏」列表不应把「我的」顶栏染成 scrolledUnder
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('我的')),
+      );
+      await tester.pumpAndSettle();
+      expect(appBarRenderedColor(), colorScheme.surface);
     },
   );
 }

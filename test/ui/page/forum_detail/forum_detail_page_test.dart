@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +18,7 @@ import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
@@ -548,5 +550,64 @@ void main() {
     await tester.tap(find.text('最新'));
     await settleFrames(tester);
     expect(appBarBg(), colorScheme.surfaceContainer);
+  });
+
+  testWidgets('Material 版块详情从已滚动的最新切到顶部的精华（含 EasyRefresh）时 AppBar 恢复未滚动底色', (
+    tester,
+  ) async {
+    final prevHeader = EasyRefresh.defaultHeaderBuilder;
+    final prevFooter = EasyRefresh.defaultFooterBuilder;
+    EasyRefresh.defaultHeaderBuilder = () => const M3ExpressiveRefreshHeader();
+    EasyRefresh.defaultFooterBuilder = () => const M3ExpressiveLoadFooter();
+    addTearDown(() {
+      EasyRefresh.defaultHeaderBuilder = prevHeader;
+      EasyRefresh.defaultFooterBuilder = prevFooter;
+    });
+
+    await pumpForumPage(
+      tester,
+      subForums: const [],
+      topicCount: 25,
+      style: AppDesignStyle.material,
+      surfaceSize: const Size(390, 844),
+    );
+
+    final colorScheme = Theme.of(tester.element(find.byType(AppBar)))
+        .colorScheme;
+    Color? appBarBg() => tester
+        .widget<Material>(
+          find
+              .descendant(
+                of: find.byType(AppBar),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .color;
+
+    expect(appBarBg(), colorScheme.surface);
+
+    // 滚动「最新」列表至 430dp，AppBar 变为滚动态 surfaceContainer
+    await tester.drag(
+      find.byKey(const ValueKey('forum_latest_tab')),
+      const Offset(0, -430),
+    );
+    await settleFrames(tester);
+    expect(appBarBg(), colorScheme.surfaceContainer);
+
+    // 首次切到位于顶部的「精华」Tab（含 EasyRefresh 自动刷新），AppBar 应恢复未滚动底色 surface
+    await tester.tap(find.text('精华'));
+    await settleFrames(tester);
+    expect(appBarBg(), colorScheme.surface);
+
+    // 切回已滚动的「最新」Tab，AppBar 恢复 surfaceContainer
+    await tester.tap(find.text('最新'));
+    await settleFrames(tester);
+    expect(appBarBg(), colorScheme.surfaceContainer);
+
+    // 再次切到已加载的「精华」Tab（仍在顶部），AppBar 仍应恢复 surface
+    await tester.tap(find.text('精华'));
+    await settleFrames(tester);
+    expect(appBarBg(), colorScheme.surface);
   });
 }

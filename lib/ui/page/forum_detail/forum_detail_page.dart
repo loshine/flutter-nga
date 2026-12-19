@@ -191,7 +191,8 @@ class ForumDetailPage extends HookConsumerWidget {
             ? controllers[index]
             : null;
         final ScrollMetrics metrics;
-        if (activeController != null && activeController.hasClients) {
+        if (activeController != null &&
+            activeController.positions.length == 1) {
           metrics = activeController.position;
         } else {
           metrics = FixedScrollMetrics(
@@ -342,79 +343,88 @@ class ForumDetailPage extends HookConsumerWidget {
             return TabBarView(
               controller: tabController,
               children: [
-                KeepAliveTabView(
-                  key: const ValueKey('forum_latest_tab'),
-                  child: NotificationListener<UserScrollNotification>(
-                    onNotification: fabScroll.onNotification,
-                    child: EasyRefresh(
-                      controller: refreshController,
-                      onRefresh: onRefresh,
-                      onLoad: state.enablePullUp ? onLoading : null,
-                      child: ListStatusSwitcher(
-                        status: loadStatus,
-                        isEmpty: topics.isEmpty,
-                        emptyMessage: '暂无帖子',
-                        emptyIcon: Icons.article_outlined,
-                        onRetry: refreshController.callRefreshImmediately,
-                        child: ReadableListPadding(
-                          builder: (context, padding) => ListView.builder(
-                            padding: AppScaffold.applyMaterialFabClearance(
-                              context,
-                              padding,
+                AppBarScrollGate(
+                  isActive: () => tabController.index == 0,
+                  child: KeepAliveTabView(
+                    key: const ValueKey('forum_latest_tab'),
+                    child: NotificationListener<UserScrollNotification>(
+                      onNotification: fabScroll.onNotification,
+                      child: EasyRefresh(
+                        controller: refreshController,
+                        onRefresh: onRefresh,
+                        onLoad: state.enablePullUp ? onLoading : null,
+                        child: ListStatusSwitcher(
+                          status: loadStatus,
+                          isEmpty: topics.isEmpty,
+                          emptyMessage: '暂无帖子',
+                          emptyIcon: Icons.article_outlined,
+                          onRetry: refreshController.callRefreshImmediately,
+                          child: ReadableListPadding(
+                            builder: (context, padding) => ListView.builder(
+                              padding: AppScaffold.applyMaterialFabClearance(
+                                context,
+                                padding,
+                              ),
+                              controller: latestScrollController,
+                              itemCount: topics.length,
+                              itemBuilder: (context, index) {
+                                final topic = topics[index];
+                                return TopicListItemWidget(
+                                  topic: topic,
+                                  blockMode: blockFilter.topicMode(topic),
+                                  selected:
+                                      isTwoPane &&
+                                      selectedTopic.value?.tid == topic.tid,
+                                  onTap: isTwoPane
+                                      ? () => selectTopic(topic)
+                                      : null,
+                                );
+                              },
                             ),
-                            controller: latestScrollController,
-                            itemCount: topics.length,
-                            itemBuilder: (context, index) {
-                              final topic = topics[index];
-                              return TopicListItemWidget(
-                                topic: topic,
-                                blockMode: blockFilter.topicMode(topic),
-                                selected:
-                                    isTwoPane &&
-                                    selectedTopic.value?.tid == topic.tid,
-                                onTap: isTwoPane
-                                    ? () => selectTopic(topic)
-                                    : null,
-                              );
-                            },
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-                KeepAliveTabView(
-                  key: const ValueKey('forum_recommend_tab'),
-                  child: ForumRecommendTopicListPage(
-                    fid,
-                    type: type,
-                    scrollToTop: tabSignals[1],
-                    scrollController: recommendScrollController,
-                    selectedTid: isTwoPane ? selectedTopic.value?.tid : null,
-                    onTopicSelected: isTwoPane ? selectTopic : null,
+                AppBarScrollGate(
+                  isActive: () => tabController.index == 1,
+                  child: KeepAliveTabView(
+                    key: const ValueKey('forum_recommend_tab'),
+                    child: ForumRecommendTopicListPage(
+                      fid,
+                      type: type,
+                      scrollToTop: tabSignals[1],
+                      scrollController: recommendScrollController,
+                      selectedTid: isTwoPane ? selectedTopic.value?.tid : null,
+                      onTopicSelected: isTwoPane ? selectTopic : null,
+                    ),
                   ),
                 ),
                 if (hasSubForums)
-                  KeepAliveTabView(
-                    key: const ValueKey('forum_sub_tab'),
-                    child: ChildForumListPage(
-                      state.info,
-                      scrollController: subForumScrollController,
-                      onToggleSubscription:
-                          (ChildForum childForum, bool subscribed) async {
-                            try {
-                              await notifier.setChildForumSubscribed(
-                                childForum,
-                                subscribed,
-                              );
-                              if (!context.mounted) return;
-                              AppToast.success(
-                                subscribed ? '已在父版显示主题' : '已在父版隐藏主题',
-                              );
-                            } catch (err) {
-                              if (context.mounted) AppToast.error(err);
-                            }
-                          },
+                  AppBarScrollGate(
+                    isActive: () => tabController.index == 2,
+                    child: KeepAliveTabView(
+                      key: const ValueKey('forum_sub_tab'),
+                      child: ChildForumListPage(
+                        state.info,
+                        scrollController: subForumScrollController,
+                        onToggleSubscription:
+                            (ChildForum childForum, bool subscribed) async {
+                              try {
+                                await notifier.setChildForumSubscribed(
+                                  childForum,
+                                  subscribed,
+                                );
+                                if (!context.mounted) return;
+                                AppToast.success(
+                                  subscribed ? '已在父版显示主题' : '已在父版隐藏主题',
+                                );
+                              } catch (err) {
+                                if (context.mounted) AppToast.error(err);
+                              }
+                            },
+                      ),
                     ),
                   ),
               ],

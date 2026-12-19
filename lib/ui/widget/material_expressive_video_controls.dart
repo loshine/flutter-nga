@@ -480,26 +480,29 @@ class _MaterialExpressiveVideoControlsState
     required double buttonExtent,
     required double horizontalPadding,
   }) {
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(Dimen.radiusL),
-        onTap: () => unawaited(_openSpeedSheet()),
-        child: Container(
-          constraints: BoxConstraints(
-            minWidth: buttonExtent,
-            minHeight: buttonExtent,
-          ),
-          alignment: Alignment.center,
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          child: Text(
-            label,
-            style: textTheme.labelMedium?.copyWith(
-              color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
-                  ? accentOnDark
-                  : Colors.white,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
+    return Tooltip(
+      message: '倍速播放',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Dimen.radiusL),
+          onTap: () => unawaited(_openSpeedSheet()),
+          child: Container(
+            constraints: BoxConstraints(
+              minWidth: buttonExtent,
+              minHeight: buttonExtent,
+            ),
+            alignment: Alignment.center,
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            child: Text(
+              label,
+              style: textTheme.labelMedium?.copyWith(
+                color: (latestValue.playbackSpeed - 1.0).abs() > 0.01
+                    ? accentOnDark
+                    : Colors.white,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ),

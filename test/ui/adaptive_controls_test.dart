@@ -496,6 +496,50 @@ void main() {
   );
 
   testWidgets(
+    'AppBarScrollGate blocks scroll and metrics notifications when inactive',
+    (tester) async {
+      var active = false;
+      var scrollCount = 0;
+      var metricsCount = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              metricsCount++;
+              return false;
+            },
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (_) {
+                scrollCount++;
+                return false;
+              },
+              child: AppBarScrollGate(
+                isActive: () => active,
+                child: ListView.builder(
+                  itemCount: 30,
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: 60, child: Text('$i')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.drag(find.byType(ListView), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(scrollCount, 0);
+      expect(metricsCount, 0);
+
+      active = true;
+      await tester.drag(find.byType(ListView), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(scrollCount, greaterThan(0));
+    },
+  );
+
+  testWidgets(
     'AppToast Material uses >=44dp close button, onContainer icons, and high contrast colors',
     (tester) async {
       final highContrastTheme = ThemeBuilder.applyDesignStyle(

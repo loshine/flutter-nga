@@ -254,6 +254,31 @@ class AppScaffold extends StatelessWidget {
   }
 }
 
+/// 控制嵌套或切换中 Tab 子树的滚动通知是否向父级 `AppBar` 冒泡：
+/// 当 [isActive] 返回 `false` 时拦截 `ScrollNotification` 与 `ScrollMetricsNotification`，
+/// 防止 `AnimatedSwitcher` 退场页或 `KeepAliveTabView` 非活跃 Tab 泄漏滚动态污染顶栏底色。
+class AppBarScrollGate extends StatelessWidget {
+  const AppBarScrollGate({
+    super.key,
+    required this.isActive,
+    required this.child,
+  });
+
+  final bool Function() isActive;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) => !isActive(),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (_) => !isActive(),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// Apple 风格的顶部导航栏 / macOS 52pt 单行统一工具栏。
 class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   const AppTopBar({
