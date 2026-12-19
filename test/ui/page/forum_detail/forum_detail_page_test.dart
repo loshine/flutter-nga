@@ -477,7 +477,7 @@ void main() {
     expect(appBar.notificationPredicate(horizontalSwipe), isFalse);
   });
 
-  testWidgets('Material 版块详情使用固定等分 Primary Tabs、最新帖避让 FAB 且宽屏子版使用圆角卡片', (
+  testWidgets('Material 版块详情使用左对齐 TabBar 避免动态子版跳动、最新帖避让 FAB 且宽屏子版使用圆角卡片', (
     tester,
   ) async {
     final child = ChildForum(101, '卡片子版', 202, parentId: -7955747);
@@ -489,7 +489,8 @@ void main() {
     );
 
     final tabBar = tester.widget<TabBar>(find.byType(TabBar));
-    expect(tabBar.isScrollable, isFalse);
+    expect(tabBar.isScrollable, isTrue);
+    expect(tabBar.tabAlignment, TabAlignment.start);
 
     final latestList = tester.widget<ListView>(find.byType(ListView).first);
     expect((latestList.padding as EdgeInsets).bottom, greaterThanOrEqualTo(88));

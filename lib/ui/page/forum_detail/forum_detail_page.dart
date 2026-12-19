@@ -321,7 +321,13 @@ class ForumDetailPage extends HookConsumerWidget {
                   ),
                 ),
               )
-            : TabBar(controller: tabController, tabs: tabs),
+            : TabBar(
+                controller: tabController,
+                tabs: tabs,
+                // 「子版」需等接口返回后动态追加，左对齐可避免等宽平分在加载前后跳动。
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+              ),
         actions: [
           AnimatedOpacity(
             key: const ValueKey('forum_actions_opacity'),
