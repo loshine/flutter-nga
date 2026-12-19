@@ -214,12 +214,14 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
       fallbackText: widget.reply.postDate,
       config: timeConfig,
     );
-    final thumbBg = colorScheme.surfaceContainerHigh;
+    final thumbBg = isApple
+        ? colorScheme.surfaceContainerHigh
+        : colorScheme.surfaceContainerHighest;
     final thumbFgActive = colorScheme.primary;
     final thumbFgInactive = colorScheme.onSurfaceVariant;
     final isLiked = widget.reply.recommend == 1;
     final isDisliked = widget.reply.recommend == -1;
-    final reactionTapSize = isMac ? 32.0 : 44.0;
+    final reactionTapSize = isApple ? (isMac ? 32.0 : 44.0) : 48.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -263,15 +265,13 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
           height: code_utils.isStringEmpty(widget.reply.content) ? 0 : null,
           // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
           width: double.infinity,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 16, right: 16),
-            child: NgaHtmlContentWidget(
-              content: widget.reply.content,
-              authorId: widget.reply.authorId,
-              tid: widget.reply.tid,
-              pid: widget.reply.pid,
-              postDateTimestamp: widget.reply.postDateTimestamp,
-            ),
+          child: NgaHtmlContentWidget(
+            content: widget.reply.content,
+            authorId: widget.reply.authorId,
+            tid: widget.reply.tid,
+            pid: widget.reply.pid,
+            postDateTimestamp: widget.reply.postDateTimestamp,
+            horizontalPadding: 16,
           ),
         ),
         Padding(
@@ -281,7 +281,11 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
             children: [
               Material(
                 color: thumbBg,
-                borderRadius: BorderRadius.circular(isApple ? 8 : 6),
+                shape: isApple
+                    ? RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      )
+                    : Dimen.shapeFull,
                 clipBehavior: Clip.antiAlias,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -349,12 +353,19 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
                   ],
                 ),
               ),
-              const Spacer(),
-              Text(
-                postDateText,
-                style: TextStyle(
-                  fontSize: Dimen.bodySmall,
-                  color: Theme.of(context).textTheme.bodyMedium?.color,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  postDateText,
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: Dimen.bodySmall,
+                    color: isApple
+                        ? Theme.of(context).textTheme.bodyMedium?.color
+                        : colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
             ],

@@ -64,25 +64,66 @@ void main() {
 
       expect(readRadius(), 28.0);
 
-      // 点击触发 圆形(28) -> 圆角方形(16) 变形：中间帧应平滑插值，终点为 16
+      // 点击触发 圆形(28) -> 圆角方形(16) 变形：初期帧平滑插值，弹簧结算后精确对齐 16
       await tester.tap(find.byKey(const Key('morph_button')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 110));
+      await tester.pump(const Duration(milliseconds: 40));
       expect(readRadius(), greaterThan(16.0));
       expect(readRadius(), lessThan(28.0));
 
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 450));
       expect(readRadius(), 16.0);
 
-      // 再次点击触发 圆角方形(16) -> 圆形(28) 变形：中间帧平滑回到 28
+      // 再次点击触发 圆角方形(16) -> 圆形(28) 变形：初期帧平滑过渡，弹簧结算后精确回到 28
       await tester.tap(find.byKey(const Key('morph_button')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 110));
+      await tester.pump(const Duration(milliseconds: 40));
       expect(readRadius(), greaterThan(16.0));
       expect(readRadius(), lessThan(28.0));
 
-      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 450));
       expect(readRadius(), 28.0);
+    },
+  );
+
+  testWidgets(
+    'MaterialExpressiveMorphButton snaps immediately under reduced motion',
+    (tester) async {
+      final radiusNotifier = ValueNotifier<double>(28);
+      addTearDown(radiusNotifier.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: Scaffold(
+              body: Center(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: radiusNotifier,
+                  builder: (_, radius, _) {
+                    return MaterialExpressiveMorphButton(
+                      surfaceKey: const Key('reduced_motion_morph_surface'),
+                      size: 56,
+                      borderRadius: radius,
+                      backgroundColor: Colors.brown,
+                      foregroundColor: Colors.white,
+                      child: const Icon(Icons.play_arrow_rounded),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      radiusNotifier.value = 16;
+      await tester.pump();
+
+      final surface = tester.widget<ClipRRect>(
+        find.byKey(const Key('reduced_motion_morph_surface')),
+      );
+      expect(surface.borderRadius, BorderRadius.circular(16));
     },
   );
 }

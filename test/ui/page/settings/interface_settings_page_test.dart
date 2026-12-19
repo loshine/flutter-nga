@@ -211,4 +211,42 @@ void main() {
     expect(find.byIcon(Icons.more_vert), findsOneWidget);
     expect(find.byIcon(Icons.more_horiz), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('Material 窄屏下分段控制器独立换行展示且槽位编辑按钮保持 48dp 热区', (tester) async {
+    setUpTestPreferences();
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+
+    await pumpSettingsPage(tester);
+
+    await tester.scrollUntilVisible(find.text('卡片显示行数'), 200);
+    await tester.pumpAndSettle();
+
+    final titleRect = tester.getRect(find.text('卡片显示行数'));
+    final segmentedRect = tester.getRect(
+      find.byType(SegmentedButton<TopicMetaRowCount>),
+    );
+    expect(segmentedRect.top, greaterThan(titleRect.bottom));
+
+    // 打开槽位编辑表验证上移/下移/移除按钮维持 48dp 最小触控热区
+    await tester.scrollUntilVisible(find.text('元信息左侧'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('元信息左侧'));
+    await tester.pumpAndSettle();
+
+    for (final tooltip in const ['上移发帖作者', '下移发帖作者', '移除发帖作者']) {
+      final buttonFinder = find
+          .ancestor(
+            of: find.byTooltip(tooltip),
+            matching: find.byType(IconButton),
+          )
+          .first;
+      final button = tester.widget<IconButton>(buttonFinder);
+      expect(button.visualDensity, isNull);
+      final size = tester.getSize(buttonFinder);
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

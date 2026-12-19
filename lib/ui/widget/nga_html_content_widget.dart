@@ -21,6 +21,9 @@ class NgaHtmlContentWidget extends ConsumerWidget {
   /// 对齐官方网页 `postDispMini` 的 `noImg: 1`：列表预览中不加载大图，图片降级为链接占位。
   final bool noImg;
 
+  /// 正文左右内边距；传入后顶层宽表格的横向滚动区域会铺满全宽并把留白放在滚动内容内部。
+  final double horizontalPadding;
+
   const NgaHtmlContentWidget({
     super.key,
     required this.content,
@@ -31,6 +34,7 @@ class NgaHtmlContentWidget extends ConsumerWidget {
     this.quoteBodyByPid,
     this.textDecoration,
     this.noImg = false,
+    this.horizontalPadding = 0,
   });
 
   @override
@@ -50,6 +54,7 @@ class NgaHtmlContentWidget extends ConsumerWidget {
         quoteBodyByPid: quoteBodyByPid,
         noImg: noImg,
       ),
+      horizontalPadding: horizontalPadding,
       textStyle: TextStyle(
         fontSize: Dimen.bodyMedium * contentSizeMultiple,
         height: lineHeight.size,

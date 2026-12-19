@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/palette.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
@@ -146,6 +148,245 @@ void main() {
       );
     }
   });
+
+  test('Material design style enables M3 Expressive typography, buttons, navigation, and loading indicator', () {
+    for (final isDark in [false, true]) {
+      final base = isDark
+          ? ThemeBuilder.buildDarkTheme(Colors.brown)
+          : ThemeBuilder.buildLightTheme(Colors.brown);
+      final material = ThemeBuilder.applyDesignStyle(base, isAppleStyle: false);
+
+      expect(material.textTheme.titleMediumEmphasized, isNotNull);
+      expect(material.textTheme.bodyLargeEmphasized, isNotNull);
+      expect(material.textTheme.labelLargeEmphasized, isNotNull);
+
+      expect(
+        material.filledButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.outlinedButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.textButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.elevatedButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.iconButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+      expect(
+        material.floatingActionButtonTheme.variant,
+        StyleVariant.material3Expressive,
+      );
+
+      // 导航区域在所有断点下保持一致的 surfaceContainer 角色与 M3E 高度/字阶
+      expect(
+        material.navigationBarTheme.backgroundColor,
+        material.colorScheme.surfaceContainer,
+      );
+      expect(material.navigationBarTheme.height, 64);
+      final selectedBarLabel = material.navigationBarTheme.labelTextStyle
+          ?.resolve(const {WidgetState.selected});
+      final unselectedBarLabel = material.navigationBarTheme.labelTextStyle
+          ?.resolve(const {});
+      final disabledBarLabel = material.navigationBarTheme.labelTextStyle
+          ?.resolve(const {WidgetState.disabled});
+      expect(selectedBarLabel?.color, material.colorScheme.secondary);
+      expect(selectedBarLabel?.fontSize, 12.0);
+      expect(selectedBarLabel?.fontWeight, FontWeight.w700);
+      expect(unselectedBarLabel?.color, material.colorScheme.onSurfaceVariant);
+      expect(unselectedBarLabel?.fontSize, 12.0);
+      expect(unselectedBarLabel?.fontWeight, FontWeight.w500);
+      expect(disabledBarLabel?.fontSize, 12.0);
+      expect(disabledBarLabel?.fontWeight, FontWeight.w500);
+
+      expect(
+        material.navigationRailTheme.backgroundColor,
+        material.colorScheme.surfaceContainer,
+      );
+      expect(
+        material.navigationRailTheme.selectedLabelTextStyle?.color,
+        material.colorScheme.secondary,
+      );
+      expect(
+        material.navigationRailTheme.selectedLabelTextStyle?.fontSize,
+        12.0,
+      );
+      expect(
+        material.navigationRailTheme.selectedLabelTextStyle?.fontWeight,
+        FontWeight.w700,
+      );
+      expect(
+        material.navigationRailTheme.unselectedLabelTextStyle?.color,
+        material.colorScheme.onSurfaceVariant,
+      );
+      expect(
+        material.navigationRailTheme.unselectedLabelTextStyle?.fontSize,
+        12.0,
+      );
+      expect(
+        material.navigationRailTheme.unselectedLabelTextStyle?.fontWeight,
+        FontWeight.w500,
+      );
+
+      expect(
+        material.navigationDrawerTheme.backgroundColor,
+        material.colorScheme.surfaceContainer,
+      );
+      expect(material.navigationDrawerTheme.tileHeight, 56);
+
+      // M3E 菜单与底栏主题
+      expect(
+        material.popupMenuTheme.color,
+        material.colorScheme.surfaceContainer,
+      );
+      expect(
+        material.popupMenuTheme.shape,
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusL),
+        ),
+      );
+      expect(
+        material.menuTheme.style?.backgroundColor?.resolve(const {}),
+        material.colorScheme.surfaceContainer,
+      );
+      expect(
+        material.menuTheme.style?.shape?.resolve(const {}),
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusL),
+        ),
+      );
+      expect(material.bottomAppBarTheme.height, 64);
+
+      // 不覆写 loadingIndicatorTheme，保留 material_ui 默认高对比度配对：
+      // default 用 primary，contained 用 onPrimaryContainer on primaryContainer
+      expect(material.loadingIndicatorTheme.color, isNull);
+      expect(material.loadingIndicatorTheme.containerColor, isNull);
+
+      // AppBar 采用纯 tonal surface 滚动切换，无 surfaceTint 叠色
+      expect(material.appBarTheme.scrolledUnderElevation, 0);
+      expect(material.appBarTheme.surfaceTintColor, Colors.transparent);
+      final appBarBg = material.appBarTheme.backgroundColor;
+      expect(appBarBg, isA<WidgetStateColor>());
+      final resolvedBg = appBarBg! as WidgetStateColor;
+      expect(resolvedBg.resolve(const {}), material.colorScheme.surface);
+      expect(
+        resolvedBg.resolve(const {WidgetState.scrolledUnder}),
+        material.colorScheme.surfaceContainer,
+      );
+
+      // Material 分支不覆写 circularTrackColor，避免不定态加载圈透出闭合底轨
+      expect(material.progressIndicatorTheme.circularTrackColor, isNull);
+      expect(material.progressIndicatorTheme.strokeCap, StrokeCap.round);
+      expect(material.progressIndicatorTheme.trackGap, 4);
+      expect(
+        material.progressIndicatorTheme.linearTrackColor,
+        material.colorScheme.secondaryContainer,
+      );
+
+      // InputDecorationTheme 收敛为标准 M3 Outlined TextField
+      expect(material.inputDecorationTheme.filled, isFalse);
+      final enabledBorder = material.inputDecorationTheme.enabledBorder;
+      expect(enabledBorder, isA<OutlineInputBorder>());
+      expect(
+        (enabledBorder! as OutlineInputBorder).borderSide.color,
+        material.colorScheme.outline,
+      );
+    }
+  });
+
+  testWidgets(
+    'Material NavigationBar and NavigationRail render 12sp w700 selected and 12sp w500 unselected labels',
+    (tester) async {
+      final material = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: false,
+      );
+
+      RenderParagraph findParagraphIn(Finder root, String text) {
+        final richTextFinder = find.descendant(
+          of: root,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is RichText && widget.text.toPlainText() == text,
+          ),
+        );
+        return tester.renderObject<RenderParagraph>(richTextFinder);
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: material,
+          home: Scaffold(
+            body: NavigationRail(
+              selectedIndex: 0,
+              labelType: NavigationRailLabelType.all,
+              destinations: const [
+                NavigationRailDestination(
+                  icon: Icon(Icons.forum_outlined),
+                  label: Text('版块'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.star_outline),
+                  label: Text('收藏'),
+                ),
+              ],
+            ),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: 0,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.forum_outlined),
+                  label: '版块',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.star_outline),
+                  label: '收藏',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final barSelected = findParagraphIn(find.byType(NavigationBar), '版块');
+      final barUnselected = findParagraphIn(find.byType(NavigationBar), '收藏');
+      expect(barSelected.text.style?.fontSize, 12.0);
+      expect(barSelected.text.style?.fontWeight, FontWeight.w700);
+      expect(barSelected.text.style?.color, material.colorScheme.secondary);
+      expect(barUnselected.text.style?.fontSize, 12.0);
+      expect(barUnselected.text.style?.fontWeight, FontWeight.w500);
+      expect(
+        barUnselected.text.style?.color,
+        material.colorScheme.onSurfaceVariant,
+      );
+
+      final railSelected = findParagraphIn(find.byType(NavigationRail), '版块');
+      final railUnselected = findParagraphIn(find.byType(NavigationRail), '收藏');
+      expect(railSelected.text.style?.fontSize, 12.0);
+      expect(railSelected.text.style?.fontWeight, FontWeight.w700);
+      expect(railSelected.text.style?.color, material.colorScheme.secondary);
+      expect(railUnselected.text.style?.fontSize, 12.0);
+      expect(railUnselected.text.style?.fontWeight, FontWeight.w500);
+      expect(
+        railUnselected.text.style?.color,
+        material.colorScheme.onSurfaceVariant,
+      );
+
+      // 运行时在 Material 与 Apple 主题间切换可平滑插值，不抛 inherit 不一致异常
+      final apple = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: true,
+      );
+      expect(() => ThemeData.lerp(material, apple, 0.5), returnsNormally);
+    },
+  );
 }
 
 double _contrastRatio(Color first, Color second) {

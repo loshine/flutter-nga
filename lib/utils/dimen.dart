@@ -132,11 +132,23 @@ class Dimen {
   /// 大圆角: 16dp (FAB)
   static const double radiusL = 16;
 
+  /// 大增强圆角: 20dp (M3 Expressive CornerLargeIncreased)
+  static const double radiusLargeIncreased = 20;
+
   /// 超大圆角: 28dp (Dialog)
   static const double radiusXL = 28;
 
-  /// 完全圆角 (用于 Chip, Button)
+  /// 超大增强圆角: 32dp (M3 Expressive CornerExtraLargeIncreased)
+  static const double radiusXLIncreased = 32;
+
+  /// 特大圆角: 48dp (M3 Expressive CornerExtraExtraLarge)
+  static const double radiusXXL = 48;
+
+  /// 完全圆角 (优先使用 [shapeFull] 即 [StadiumBorder])
   static const double radiusFull = 100;
+
+  /// M3 完全圆角形状（替代硬编码 100dp 圆角）
+  static const OutlinedBorder shapeFull = StadiumBorder();
 
   // ============ 辅助方法 ============
 
@@ -144,4 +156,27 @@ class Dimen {
   static TextTheme textTheme(BuildContext context) {
     return Theme.of(context).textTheme;
   }
+}
+
+/// Material 3 Expressive 2025 Emphasized 字阶空安全回退扩展（仅用于 Material 分支）。
+/// 当单测或回退主题未提供 2025 Emphasized 字阶时，平滑降级到同级标准字阶。
+extension NgaEmphasizedTextTheme on TextTheme {
+  TextStyle? get headlineSmallEmphasizedOrDefault =>
+      headlineSmallEmphasized ?? headlineSmall;
+
+  TextStyle? get titleMediumEmphasizedOrBold =>
+      titleMediumEmphasized ??
+      titleMedium?.copyWith(fontWeight: FontWeight.bold);
+
+  TextStyle? get titleSmallEmphasizedOrSemiBold =>
+      titleSmallEmphasized ?? titleSmall?.copyWith(fontWeight: FontWeight.w600);
+
+  TextStyle? get bodyLargeEmphasizedOrSemiBold =>
+      bodyLargeEmphasized ?? bodyLarge?.copyWith(fontWeight: FontWeight.w600);
+
+  TextStyle? get labelLargeEmphasizedOrDefault =>
+      labelLargeEmphasized ?? labelLarge;
+
+  TextStyle? get labelLargeEmphasizedOrBold =>
+      labelLargeEmphasized ?? labelLarge?.copyWith(fontWeight: FontWeight.bold);
 }

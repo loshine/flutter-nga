@@ -20,6 +20,7 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/apple_native_service.dart';
@@ -171,7 +172,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   late final GoRouter _router;
   late final DeepLinkController _deepLinkController;
   final TopRouteObserver _topRouteObserver = TopRouteObserver();
-  (int, int, bool)? _lastRefreshConfig;
+  bool? _lastRefreshIsApple;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -339,41 +340,37 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                         systemNavigationBarColor: Colors.transparent,
                         systemNavigationBarContrastEnforced: false,
                       );
-              final refreshConfig = (
-                colorScheme.primary.toARGB32(),
-                colorScheme.surfaceContainerHighest.toARGB32(),
-                isAppleStyle,
-              );
-              if (_lastRefreshConfig != refreshConfig) {
-                _lastRefreshConfig = refreshConfig;
+              if (_lastRefreshIsApple != isAppleStyle) {
+                _lastRefreshIsApple = isAppleStyle;
                 EasyRefresh.defaultHeaderBuilder = isAppleStyle
                     ? () => const CupertinoHeader()
-                    : () => MaterialHeader(
-                        triggerOffset: 50,
-                        color: colorScheme.primary,
-                        backgroundColor: colorScheme.surfaceContainerHighest,
-                      );
+                    : () => const M3ExpressiveRefreshHeader();
                 EasyRefresh.defaultFooterBuilder = isAppleStyle
                     ? () => const CupertinoFooter()
-                    : () => const ClassicFooter();
+                    : () => const M3ExpressiveLoadFooter();
               }
+              final appContent = AppToastOverlay(
+                child: ScrollConfiguration(
+                  behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
+                  child: child!,
+                ),
+              );
+              // 仅 Apple 风格在根部包裹 CupertinoTheme：CupertinoTheme 会注入
+              // IconTheme(color: primary)，若包在 Material 分支外层会覆盖 Material 默认
+              // IconTheme，导致 IconButton.filled 前景色被染成 primary 与背景融为一体。
+              // Material 分支的偶发 Cupertino 控件已由 ThemeData.cupertinoOverrideTheme 覆盖。
               return AnnotatedRegion<SystemUiOverlayStyle>(
                 value: overlayStyle,
-                child: CupertinoTheme(
-                  data: ThemeBuilder.buildCupertinoTheme(
-                    colorScheme,
-                    isMacDesktop: isMacDesktop,
-                    isHighContrast: MediaQuery.highContrastOf(context),
-                  ),
-                  child: AppToastOverlay(
-                    child: ScrollConfiguration(
-                      behavior: SimpleScrollBehavior(
-                        isAppleStyle: isAppleStyle,
-                      ),
-                      child: child!,
-                    ),
-                  ),
-                ),
+                child: isAppleStyle
+                    ? CupertinoTheme(
+                        data: ThemeBuilder.buildCupertinoTheme(
+                          colorScheme,
+                          isMacDesktop: isMacDesktop,
+                          isHighContrast: MediaQuery.highContrastOf(context),
+                        ),
+                        child: appContent,
+                      )
+                    : appContent,
               );
             },
             theme: styledLight,

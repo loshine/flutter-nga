@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,8 +10,11 @@ import 'package:flutter_nga/providers/forum/favourite_forum_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/forum_grid_item_widget.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
@@ -47,9 +51,18 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
         final baseHorizontal = useAppleCards
             ? 20.0
             : (isWide ? Dimen.spacingL : 0.0);
+        final showStatusView =
+            !context.isAppleStyle &&
+            forums.isEmpty &&
+            state.isInitialized &&
+            !state.isSyncing;
         return Stack(
           children: [
-            RefreshIndicator.adaptive(
+            EasyRefresh.builder(
+              header: context.isAppleStyle
+                  ? const CupertinoHeader()
+                  : const M3ExpressiveRefreshHeader(),
+              footer: const NotLoadFooter(),
               onRefresh: () async {
                 try {
                   await notifier.refresh();
@@ -57,33 +70,65 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                   AppToast.error(error);
                 }
               },
-              child: GridView.builder(
-                controller: scrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  math.max(baseHorizontal, mediaPadding.left),
-                  useAppleCards ? 16 : (isWide ? Dimen.spacingS : 0),
-                  math.max(baseHorizontal, mediaPadding.right),
-                  mediaPadding.bottom + (context.isAppleStyle ? 16 : 88),
-                ),
-                gridDelegate: buildForumGridDelegate(
-                  availableWidth: constraints.maxWidth,
-                  isWide: isWide,
-                  useAppleCards: useAppleCards,
-                  textScaler: MediaQuery.textScalerOf(context),
-                ),
-                itemCount: forums.length,
-                itemBuilder: (_, index) => ForumGridItemWidget(
-                  forums[index],
-                  cardStyle: useAppleCards,
-                  onTap: widget.onForumTap != null
-                      ? () => widget.onForumTap!(forums[index])
-                      : null,
-                  onLongPress: () => _showDeleteDialog(notifier, forums[index]),
-                  onSecondaryTapDown: (_) =>
-                      _showDeleteDialog(notifier, forums[index]),
-                ),
-              ),
+              childBuilder: (context, physics) => showStatusView
+                  ? CustomScrollView(
+                      controller: scrollController,
+                      physics: physics,
+                      slivers: [
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              bottom:
+                                  mediaPadding.bottom +
+                                  AppScaffold.materialFabClearance,
+                            ),
+                            child: state.error != null
+                                ? ListStatusView.error(
+                                    state.error!,
+                                    onRetry: () => notifier
+                                        .refresh()
+                                        .catchError(AppToast.error),
+                                  )
+                                : const ListStatusView(
+                                    icon: Icons.star_outline,
+                                    message: '暂无收藏版块\n可在版块页点击星标收藏或点右下角添加',
+                                  ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : GridView.builder(
+                      controller: scrollController,
+                      physics: physics,
+                      padding: EdgeInsets.fromLTRB(
+                        math.max(baseHorizontal, mediaPadding.left),
+                        useAppleCards ? 16 : (isWide ? Dimen.spacingS : 0),
+                        math.max(baseHorizontal, mediaPadding.right),
+                        mediaPadding.bottom +
+                            (context.isAppleStyle
+                                ? 16
+                                : AppScaffold.materialFabClearance),
+                      ),
+                      gridDelegate: buildForumGridDelegate(
+                        availableWidth: constraints.maxWidth,
+                        isWide: isWide,
+                        useAppleCards: useAppleCards,
+                        textScaler: MediaQuery.textScalerOf(context),
+                      ),
+                      itemCount: forums.length,
+                      itemBuilder: (_, index) => ForumGridItemWidget(
+                        forums[index],
+                        cardStyle: useAppleCards,
+                        onTap: widget.onForumTap != null
+                            ? () => widget.onForumTap!(forums[index])
+                            : null,
+                        onLongPress: () =>
+                            _showDeleteDialog(notifier, forums[index]),
+                        onSecondaryTapDown: (_) =>
+                            _showDeleteDialog(notifier, forums[index]),
+                      ),
+                    ),
             ),
             if (state.isSyncing && forums.isEmpty)
               const Center(child: AppActivityIndicator()),

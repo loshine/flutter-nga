@@ -16,6 +16,7 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
   final int fid;
   final int? type;
   final ScrollToTopSignal? scrollToTop;
+  final ScrollController? scrollController;
   final int? selectedTid;
   final ValueChanged<Topic>? onTopicSelected;
 
@@ -24,6 +25,7 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
     super.key,
     this.type,
     this.scrollToTop,
+    this.scrollController,
     this.selectedTid,
     this.onTopicSelected,
   });
@@ -32,7 +34,10 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final loadStatus = useListLoadStatus();
-    final scrollController = useScrollToTopController(scrollToTop);
+    final ownedScrollController = useScrollToTopController(
+      scrollController == null ? scrollToTop : null,
+    );
+    final effectiveScrollController = scrollController ?? ownedScrollController;
     final forumKey = (fid: fid, type: type ?? 0, recommend: true);
     final state = ref.watch(forumDetailProvider(forumKey));
     final notifier = ref.read(forumDetailProvider(forumKey).notifier);
@@ -90,7 +95,7 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
         child: ReadableListPadding(
           builder: (context, padding) => ListView.builder(
             padding: padding,
-            controller: scrollController,
+            controller: effectiveScrollController,
             itemCount: topics.length,
             itemBuilder: (context, index) {
               final topic = topics[index];

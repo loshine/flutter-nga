@@ -63,90 +63,49 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
       );
     }
 
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 标题
-        TopicTitleText(
-          subject: subjectText,
-          miscStyle: history.miscStyle,
-          titleSizeMultiple: titleSizeMultiple,
-          lineHeight: lineHeight,
-          textTheme: textTheme,
-          colorScheme: colorScheme,
-          parentName: history.topicParentName,
-          locked: history.locked(),
-          isAssemble: history.isAssemble(),
-        ),
-        const SizedBox(height: 8),
-        // 元信息行
-        Row(
+    return M3SelectableTopicRow(
+      selected: selected,
+      onTap: () => _handleTap(context, history, ref),
+      onLongPress: onLongPress,
+      trailing: trailing,
+      builder: (effectiveColorScheme, effectiveTextTheme) {
+        final metaColor = effectiveColorScheme.onSurfaceVariant;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              Icons.person_outline,
-              size: 14,
-              color: colorScheme.onSurfaceVariant,
+            // 标题
+            TopicTitleText(
+              subject: subjectText,
+              miscStyle: history.miscStyle,
+              titleSizeMultiple: titleSizeMultiple,
+              lineHeight: lineHeight,
+              textTheme: effectiveTextTheme,
+              colorScheme: effectiveColorScheme,
+              parentName: history.topicParentName,
+              locked: history.locked(),
+              isAssemble: history.isAssemble(),
             ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Text(
-                name_utils.getShowName(topicHistory!.author ?? ''),
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+            const SizedBox(height: 8),
+            // 元信息行
+            Row(
+              children: [
+                Icon(Icons.person_outline, size: 14, color: metaColor),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    name_utils.getShowName(history.author ?? ''),
+                    style: effectiveTextTheme.bodySmall?.copyWith(
+                      color: metaColor,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              ],
             ),
           ],
-        ),
-      ],
-    );
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          color: selected
-              ? colorScheme.secondaryContainer.withValues(alpha: 0.45)
-              : Colors.transparent,
-          child: InkWell(
-            onTap: () => _handleTap(context, topicHistory!, ref),
-            onLongPress: onLongPress,
-            child: DecoratedBox(
-              decoration: selected
-                  ? BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: colorScheme.primary, width: 3),
-                      ),
-                    )
-                  : const BoxDecoration(),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  selected ? 13 : 16,
-                  16,
-                  trailing == null ? 16 : 4,
-                  16,
-                ),
-                child: trailing == null
-                    ? content
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: content),
-                          trailing!,
-                        ],
-                      ),
-              ),
-            ),
-          ),
-        ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: colorScheme.surfaceContainerHighest,
-        ),
-      ],
+        );
+      },
     );
   }
 

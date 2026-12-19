@@ -11,6 +11,8 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
@@ -33,6 +35,7 @@ class _FakePlayerRecord {
   int pauseCalls = 0;
   bool disposed = false;
   Duration position = Duration.zero;
+  double playbackSpeed = 1.0;
 }
 
 class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
@@ -125,7 +128,9 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {
+    players[playerId]?.playbackSpeed = speed;
+  }
 
   @override
   Future<void> dispose(int playerId) async {
@@ -429,7 +434,7 @@ void main() {
 
         await tester.tap(find.byKey(const Key('m3_video_play_pause_button')));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 450));
         expect(
           tester.widget<ClipRRect>(videoPlaySurface).borderRadius,
           BorderRadius.circular(28),
@@ -752,6 +757,538 @@ void main() {
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
+      },
+    );
+
+    Future<void> pumpMaterialVideoPlayer(
+      WidgetTester tester, {
+      String url = 'https://img.nga.cn/attachments/demo.mp4',
+      double? width,
+      double? height,
+      int? initialWidth,
+      int? initialHeight,
+      double? textScale,
+      ColorScheme? colorScheme,
+      Widget? body,
+    }) async {
+      final player =
+          body ??
+          SizedBox(
+            width: width,
+            height: height,
+            child: NgaVideoPlayer(
+              url: url,
+              mode: NgaVideoPlayMode.standardPlayer,
+              initialWidth: initialWidth,
+              initialHeight: initialHeight,
+              platformSupportedOverride: true,
+            ),
+          );
+      final home = textScale == null
+          ? Scaffold(body: player)
+          : Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(textScale)),
+                child: Scaffold(body: player),
+              ),
+            );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: AppDesignStyleScope(
+            style: AppDesignStyle.material,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeData(
+                colorScheme:
+                    colorScheme ??
+                    ColorScheme.fromSeed(seedColor: Colors.brown),
+                useMaterial3: true,
+              ),
+              home: home,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<void> tearDownPlayer(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }
+
+    testWidgets(
+      'MaterialExpressiveVideoControls enforces touch targets and dark-scrim contrast colors',
+      (tester) async {
+        for (final brightness in Brightness.values) {
+          final scheme = ColorScheme.fromSeed(
+            seedColor: Colors.brown,
+            brightness: brightness,
+          );
+
+          await pumpMaterialVideoPlayer(
+            tester,
+            width: 400,
+            height: 240,
+            colorScheme: scheme,
+          );
+
+          final rewindSize = tester.getSize(find.byTooltip('快退 10 秒'));
+          expect(rewindSize.width, greaterThanOrEqualTo(48));
+          expect(rewindSize.height, greaterThanOrEqualTo(48));
+
+          final muteSize = tester.getSize(find.byTooltip('静音'));
+          expect(muteSize.width, greaterThanOrEqualTo(40));
+          expect(muteSize.height, greaterThanOrEqualTo(40));
+
+          final slider = tester.widget<MaterialExpressiveProgressSlider>(
+            find.byKey(const Key('m3_video_controls_progress_slider')),
+          );
+          final expectedAccent = brightness == Brightness.dark
+              ? scheme.primary
+              : scheme.inversePrimary;
+          expect(slider.activeColor, expectedAccent);
+          expect(slider.thumbColor, expectedAccent);
+          expect(slider.height, 40);
+
+          final centerButton = tester.widget<MaterialExpressiveMorphButton>(
+            find.byKey(const Key('m3_video_play_pause_button')),
+          );
+          final expectedCenterBg =
+              (brightness == Brightness.dark
+                      ? scheme.primary
+                      : scheme.primaryContainer)
+                  .withValues(alpha: 0.96);
+          expect(centerButton.backgroundColor, expectedCenterBg);
+          expect(
+            centerButton.foregroundColor,
+            brightness == Brightness.dark
+                ? scheme.onPrimary
+                : scheme.onPrimaryContainer,
+          );
+
+          await tearDownPlayer(tester);
+        }
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls keeps all interactive targets non-overlapping on compact and ultra-compact inline players',
+      (tester) async {
+        for (final boxSize in const [Size(240, 135), Size(220, 115)]) {
+          await pumpMaterialVideoPlayer(
+            tester,
+            url: 'https://img.nga.cn/attachments/compact.mp4',
+            width: boxSize.width,
+            height: boxSize.height,
+          );
+
+          final rewindFinder = find.byTooltip('快退 10 秒');
+          final playButtonFinder = find.byKey(
+            const Key('m3_video_play_pause_button'),
+          );
+          final forwardFinder = find.byTooltip('快进 10 秒');
+          final sliderFinder = find.byKey(
+            const Key('m3_video_controls_progress_slider'),
+          );
+          final muteFinder = find.byTooltip('静音');
+          final fullScreenFinder = find.byTooltip('全屏播放');
+
+          final centerRects = [
+            tester.getRect(rewindFinder),
+            tester.getRect(playButtonFinder),
+            tester.getRect(forwardFinder),
+          ];
+          final bottomRects = [
+            tester.getRect(sliderFinder),
+            tester.getRect(muteFinder),
+            tester.getRect(fullScreenFinder),
+          ];
+
+          // 中央播放组与底部进度条、静音、全屏热区严格零重叠
+          for (final centerRect in centerRects) {
+            for (final bottomRect in bottomRects) {
+              expect(centerRect.overlaps(bottomRect), isFalse);
+              expect(centerRect.bottom, lessThanOrEqualTo(bottomRect.top));
+            }
+          }
+
+          final player = fakePlatform.players.values.last;
+          expect(player.isPlaying, isTrue);
+          expect(player.volume, 1.0);
+
+          // 点击快进 10 秒不会误触静音
+          await tester.tap(forwardFinder);
+          await tester.pump();
+          expect(player.volume, 1.0);
+
+          // 点击静音按钮正常静音
+          await tester.tap(muteFinder);
+          await tester.pump();
+          expect(player.volume, 0.0);
+
+          // 点击播放/暂停按钮正常切换播放状态
+          await tester.tap(playButtonFinder);
+          await tester.pump();
+          expect(player.isPlaying, isFalse);
+
+          await tester.tap(playButtonFinder);
+          await tester.pump();
+          expect(player.isPlaying, isTrue);
+
+          expect(tester.takeException(), isNull);
+
+          await tearDownPlayer(tester);
+        }
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls keeps targets clear under 2x text scale, avoids time-pill truncation, and exposes playback speed via more menu on narrow compact players',
+      (tester) async {
+        // 1) 220x115 + 2.0x 大字号：进度条与播放按钮仍严格零重叠，点击进度条不会误触暂停
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/large_font.mp4',
+          width: 220,
+          height: 115,
+          textScale: 2.0,
+        );
+
+        final playRect = tester.getRect(
+          find.byKey(const Key('m3_video_play_pause_button')),
+        );
+        final sliderFinder = find.byKey(
+          const Key('m3_video_controls_progress_slider'),
+        );
+        final sliderRect = tester.getRect(sliderFinder);
+        expect(playRect.overlaps(sliderRect), isFalse);
+        expect(playRect.bottom, lessThanOrEqualTo(sliderRect.top));
+
+        final largeFontPlayer = fakePlatform.players.values.last;
+        expect(largeFontPlayer.isPlaying, isTrue);
+        // 点击进度条上半中点触发 seek，不误触发播放暂停
+        await tester.tapAt(Offset(sliderRect.center.dx, sliderRect.top + 4));
+        await tester.pump();
+        expect(largeFontPlayer.isPlaying, isTrue);
+        expect(largeFontPlayer.position, greaterThan(Duration.zero));
+        expect(tester.takeException(), isNull);
+
+        await tearDownPlayer(tester);
+
+        // 2) 320x180 紧凑高度：时间胶囊拿到充足剩余空间，不被 Spacer 砍半
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/time_pill.mp4',
+          width: 320,
+          height: 180,
+        );
+
+        final timePillRect = tester.getRect(
+          find.byKey(const Key('m3_video_controls_time_pill')),
+        );
+        expect(timePillRect.width, greaterThan(72));
+
+        await tearDownPlayer(tester);
+
+        // 3) 240x135 窄矮屏：隐藏内联倍速按钮后可通过「更多操作 -> 播放速度」切换倍速
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/narrow_speed.mp4',
+          width: 240,
+          height: 135,
+        );
+
+        final narrowPlayer = fakePlatform.players.values.last;
+        expect(find.text('1x'), findsNothing);
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('播放速度'), findsOneWidget);
+        await tester.tap(find.text('播放速度'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('1.5x'), findsOneWidget);
+        await tester.tap(find.text('1.5x'));
+        await tester.pumpAndSettle();
+        expect(narrowPlayer.playbackSpeed, 1.5);
+
+        await tearDownPlayer(tester);
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls stays overflow-free during compact fullscreen transition and in landscape options sheet',
+      (tester) async {
+        tester.view.physicalSize = const Size(700, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/fullscreen_edge.mp4',
+          width: 240,
+          height: 135,
+        );
+
+        // 1) 在 700×360 矮横屏打开 240×135 窄屏视频的「更多操作」面板（含 3 项）：可滚动零溢出
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('播放速度'), findsOneWidget);
+        expect(find.text('下载视频'), findsOneWidget);
+        expect(find.text('使用外部浏览器打开'), findsOneWidget);
+
+        // 点击「播放速度」进入倍速面板同样零溢出
+        await tester.tap(find.text('播放速度'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('1.25x'));
+        await tester.pumpAndSettle();
+        expect(fakePlatform.players.values.last.playbackSpeed, 1.25);
+
+        // 2) 点击全屏：Chewie 先切换共享 isFullScreen，过渡帧内联 240×135 控制栏按真实约束布局零溢出
+        await tester.tap(find.byTooltip('全屏播放'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byTooltip('退出全屏').last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tearDownPlayer(tester);
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls preserves playable button hit area on ultra-short 3:1 videos under 2x text scale',
+      (tester) async {
+        fakePlatform.videoSize = const Size(300, 100);
+
+        for (final width in const [220.0, 165.0]) {
+          await pumpMaterialVideoPlayer(
+            tester,
+            url: 'https://img.nga.cn/attachments/wide_3_1.mp4',
+            width: width,
+            initialWidth: 300,
+            initialHeight: 100,
+            textScale: 2.0,
+          );
+
+          expect(tester.takeException(), isNull);
+
+          final playFinder = find.byKey(
+            const Key('m3_video_play_pause_button'),
+          );
+          final playRect = tester.getRect(playFinder);
+          expect(
+            playRect.width,
+            greaterThanOrEqualTo(36),
+            reason: 'width=$width (3:1, 2x font) 播放按钮实际渲染宽度应 >=36dp',
+          );
+          expect(
+            playRect.height,
+            greaterThanOrEqualTo(36),
+            reason: 'width=$width (3:1, 2x font) 播放按钮实际渲染高度应 >=36dp',
+          );
+
+          final sliderFinder = find.byKey(
+            const Key('m3_video_controls_progress_slider'),
+          );
+          if (width == 220.0) {
+            expect(sliderFinder, findsOneWidget);
+            final sliderRect = tester.getRect(sliderFinder);
+            expect(playRect.overlaps(sliderRect), isFalse);
+            expect(playRect.bottom, lessThanOrEqualTo(sliderRect.top));
+          }
+
+          final player = fakePlatform.players.values.last;
+          expect(player.isPlaying, isTrue);
+          await tester.tap(playFinder);
+          await tester.pump();
+          expect(player.isPlaying, isFalse);
+
+          // 165dp 超窄超矮下，静音和倍速均可通过「更多操作」面板操作
+          if (width == 165.0) {
+            await tester.tap(find.byTooltip('更多操作'));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(find.text('静音'), findsOneWidget);
+            expect(find.text('播放速度'), findsOneWidget);
+            await tester.tap(find.text('静音'));
+            await tester.pumpAndSettle();
+            expect(player.volume, 0.0);
+          }
+
+          await tearDownPlayer(tester);
+        }
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls collapses top speed on narrow tall portrait videos and moves mute to menu on 180dp compact videos',
+      (tester) async {
+        // 1) 390×1000 竖屏视频在 320dp 宽容器（限高 420dp → 实际宽 163.8dp）+ 1.9x 大字号 + 1.25x 倍速：
+        // 顶部浮岛按实测宽度将倍速收进「更多操作」，避免横向溢出
+        fakePlatform.videoSize = const Size(390, 1000);
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/tall_narrow.mp4',
+          width: 320,
+          initialWidth: 390,
+          initialHeight: 1000,
+          textScale: 1.9,
+        );
+
+        final tallChewie = tester.widget<Chewie>(find.byType(Chewie));
+        await tallChewie.controller.videoPlayerController.setPlaybackSpeed(
+          1.25,
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('1.25x'), findsNothing);
+        expect(find.byTooltip('静音'), findsOneWidget);
+        expect(find.byTooltip('更多操作'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('播放速度'), findsOneWidget);
+        await tester.tap(find.text('播放速度'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1.5x'));
+        await tester.pumpAndSettle();
+        expect(fakePlatform.players.values.last.playbackSpeed, 1.5);
+
+        await tearDownPlayer(tester);
+
+        // 2) 180dp 宽 16:9 紧凑视频：静音收入「更多操作」，为时间胶囊保留充足宽度避免省略总时长
+        fakePlatform.videoSize = const Size(640, 360);
+        await pumpMaterialVideoPlayer(
+          tester,
+          url: 'https://img.nga.cn/attachments/narrow_16_9.mp4',
+          width: 180,
+          initialWidth: 640,
+          initialHeight: 360,
+        );
+
+        expect(tester.takeException(), isNull);
+        expect(find.byTooltip('静音'), findsNothing);
+        expect(find.byTooltip('更多操作'), findsOneWidget);
+
+        final timePillRect = tester.getRect(
+          find.byKey(const Key('m3_video_controls_time_pill')),
+        );
+        // 胶囊总宽 >= 88dp（扣除左右各 8dp padding + 边框后净文本宽 >= 71dp，可完整显示 00:00 / 00:10）
+        expect(timePillRect.width, greaterThanOrEqualTo(88));
+
+        final narrowCompactPlayer = fakePlatform.players.values.last;
+        await tester.tap(find.byTooltip('更多操作'));
+        await tester.pumpAndSettle();
+        expect(find.text('静音'), findsOneWidget);
+        expect(find.text('播放速度'), findsOneWidget);
+        await tester.tap(find.text('静音'));
+        await tester.pumpAndSettle();
+        expect(narrowCompactPlayer.volume, 0.0);
+
+        await tearDownPlayer(tester);
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveVideoControls preserves drag end and resumes playback when resizing into minimal layout mid-drag',
+      (tester) async {
+        fakePlatform.videoSize = const Size(300, 100);
+        final widthNotifier = ValueNotifier<double>(330.0);
+        addTearDown(widthNotifier.dispose);
+
+        await pumpMaterialVideoPlayer(
+          tester,
+          body: ValueListenableBuilder<double>(
+            valueListenable: widthNotifier,
+            builder: (context, width, _) => SizedBox(
+              width: width,
+              child: const NgaVideoPlayer(
+                url: 'https://img.nga.cn/attachments/drag_resize.mp4',
+                mode: NgaVideoPlayMode.standardPlayer,
+                initialWidth: 300,
+                initialHeight: 100,
+                platformSupportedOverride: true,
+              ),
+            ),
+          ),
+        );
+
+        final player = fakePlatform.players.values.last;
+        expect(player.isPlaying, isTrue);
+
+        // 1) 在 330dp 宽（紧凑两段式）开始拖拽进度条，中途缩窄到 280dp（极简带进度条）再松手
+        final sliderFinder = find.byKey(
+          const Key('m3_video_controls_progress_slider'),
+        );
+        final startPoint = tester.getCenter(sliderFinder);
+        final gesture = await tester.startGesture(startPoint);
+        await gesture.moveBy(const Offset(36, 0));
+        await tester.pump();
+
+        expect(player.isPlaying, isFalse);
+        expect(
+          tester
+              .widget<MaterialExpressiveProgressSlider>(sliderFinder)
+              .dragging,
+          isTrue,
+        );
+
+        // 中途窗口缩窄进入极简布局，进度条子树保持稳定
+        widthNotifier.value = 280.0;
+        await tester.pump();
+        expect(sliderFinder, findsOneWidget);
+
+        await gesture.up();
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          tester
+              .widget<MaterialExpressiveProgressSlider>(sliderFinder)
+              .dragging,
+          isFalse,
+        );
+        expect(player.isPlaying, isTrue);
+        expect(player.position, greaterThan(Duration.zero));
+
+        // 2) 拖拽中途直接缩窄到 165dp（极简隐藏进度条）：自动收尾拖拽并恢复播放
+        widthNotifier.value = 330.0;
+        await tester.pump();
+        final secondGesture = await tester.startGesture(
+          tester.getCenter(sliderFinder),
+        );
+        await secondGesture.moveBy(const Offset(24, 0));
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+
+        widthNotifier.value = 165.0;
+        await tester.pump();
+        await tester.pump();
+        await secondGesture.up();
+        await tester.pump();
+
+        expect(sliderFinder, findsNothing);
+        expect(player.isPlaying, isTrue);
+        expect(tester.takeException(), isNull);
+
+        await tearDownPlayer(tester);
       },
     );
   });

@@ -166,8 +166,14 @@ void main() {
 
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
       expect(_richText('ROLL : 11d6=OUT OF LIMIT=ERROR'), findsOneWidget);
-      expect(_styleOf(tester, 'OUT OF LIMIT')?.color, _theme.colorScheme.error);
-      expect(_styleOf(tester, 'ERROR')?.color, _theme.colorScheme.error);
+      expect(
+        _styleOf(tester, 'OUT OF LIMIT')?.color,
+        _theme.colorScheme.onErrorContainer,
+      );
+      expect(
+        _styleOf(tester, 'ERROR')?.color,
+        _theme.colorScheme.onErrorContainer,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -267,6 +273,13 @@ void main() {
       await _pumpHtml(tester, "<collapse title='剧透'>隐藏内容</collapse>");
 
       expect(find.byType(CollapseWidget), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CollapseWidget),
+          matching: find.byType(AnimatedRotation),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('点击展开:剧透'), findsOneWidget);
       expect(_richText('隐藏内容'), findsNothing);
 
@@ -475,7 +488,7 @@ void main() {
         .whereType<Border>()
         .where((b) => b.top.width == 1);
     expect(borders, hasLength(1));
-    expect(borders.single.top.color, _theme.dividerColor);
+    expect(borders.single.top.color, _theme.colorScheme.outlineVariant);
   });
 
   testWidgets('table renders cells with borders', (tester) async {

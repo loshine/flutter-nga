@@ -10,6 +10,7 @@ import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart'
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
+import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/line_height_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
@@ -95,13 +96,27 @@ class InterfaceSettingsPage extends HookConsumerWidget {
             icon: AppIcons.lineSpacing(context),
             title: "帖子正文行间距",
             subtitle: "控制帖子正文及列表标题的行间距",
-            trailing: Text(
-              state.lineHeight.nameWithSize,
-              style: textTheme.bodyMedium?.copyWith(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
+            trailing: context.isAppleStyle
+                ? Text(
+                    state.lineHeight.nameWithSize,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  )
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 140),
+                    child: Text(
+                      state.lineHeight.nameWithSize,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
             onTap: () => _showLineHeightSelectionDialog(context),
           ),
         ],
@@ -110,25 +125,20 @@ class InterfaceSettingsPage extends HookConsumerWidget {
         title: "帖子列表卡片",
         dividerIndent: 16,
         children: [
-          M3SettingsTile(
+          _SegmentedSettingTile<TopicMetaRowCount>(
             title: '卡片显示行数',
             subtitle: metaLayout.rowCount == TopicMetaRowCount.twoLines
                 ? '标题 + 1 行元信息（默认）'
                 : '标题 + 2 行元信息（可自由组合）',
-            showChevron: false,
-            trailing: AppSegmentedControl<TopicMetaRowCount>(
-              expand: false,
-              showSelectedIcon: false,
-              segments: [
-                for (final count in TopicMetaRowCount.values)
-                  AppSegment(value: count, label: count.label),
-              ],
-              selected: metaLayout.rowCount,
-              onChanged: (count) {
-                focusListPreview();
-                notifier.setTopicMetaRowCount(count);
-              },
-            ),
+            segments: [
+              for (final count in TopicMetaRowCount.values)
+                AppSegment(value: count, label: count.label),
+            ],
+            selected: metaLayout.rowCount,
+            onChanged: (count) {
+              focusListPreview();
+              notifier.setTopicMetaRowCount(count);
+            },
           ),
           for (final slot in metaLayout.activeSlots)
             M3SettingsTile(
@@ -167,22 +177,17 @@ class InterfaceSettingsPage extends HookConsumerWidget {
         title: "帖子详情",
         dividerIndent: 16,
         children: [
-          M3SettingsTile(
+          _SegmentedSettingTile<ReplyOpenMode>(
             title: "回复打开方式",
             subtitle: state.replyOpenMode == ReplyOpenMode.locateInTopic
                 ? "点击发布的回复或回复链接时，直接进入原帖并定位楼层"
                 : "对齐网页端与 MNGA：先以单条回复页展示，再按需进入主题",
-            showChevron: false,
-            trailing: AppSegmentedControl<ReplyOpenMode>(
-              expand: false,
-              showSelectedIcon: false,
-              segments: [
-                for (final mode in ReplyOpenMode.values)
-                  AppSegment(value: mode, label: mode.label),
-              ],
-              selected: state.replyOpenMode,
-              onChanged: notifier.setReplyOpenMode,
-            ),
+            segments: [
+              for (final mode in ReplyOpenMode.values)
+                AppSegment(value: mode, label: mode.label),
+            ],
+            selected: state.replyOpenMode,
+            onChanged: notifier.setReplyOpenMode,
           ),
           M3SettingsSwitchTile(
             title: "楼层底栏快捷操作",
@@ -208,22 +213,17 @@ class InterfaceSettingsPage extends HookConsumerWidget {
         title: "时间显示",
         dividerIndent: 16,
         children: [
-          M3SettingsTile(
+          _SegmentedSettingTile<TimeDisplayMode>(
             title: "显示方式",
             subtitle: timeConfig.mode == TimeDisplayMode.social
                 ? "2 天内显示相对时间（如 5 分钟前），超过后按格式显示"
                 : "始终按下方格式完整显示具体时间",
-            showChevron: false,
-            trailing: AppSegmentedControl<TimeDisplayMode>(
-              expand: false,
-              showSelectedIcon: false,
-              segments: [
-                for (final mode in TimeDisplayMode.values)
-                  AppSegment(value: mode, label: mode.label),
-              ],
-              selected: timeConfig.mode,
-              onChanged: notifier.setTimeDisplayMode,
-            ),
+            segments: [
+              for (final mode in TimeDisplayMode.values)
+                AppSegment(value: mode, label: mode.label),
+            ],
+            selected: timeConfig.mode,
+            onChanged: notifier.setTimeDisplayMode,
           ),
           M3SettingsTile(
             title: "时间格式",
@@ -732,7 +732,7 @@ class _TopicMetaSlotEditorSheet extends ConsumerWidget {
                     style:
                         (isApple
                                 ? textTheme.titleMedium
-                                : textTheme.headlineSmall)
+                                : textTheme.headlineSmallEmphasizedOrDefault)
                             ?.copyWith(
                               color: colorScheme.onSurface,
                               fontWeight: isApple ? FontWeight.w600 : null,
@@ -914,24 +914,100 @@ class _SelectedFieldTile extends StatelessWidget {
             IconButton(
               icon: const Icon(Icons.arrow_upward, size: 18),
               tooltip: '上移${field.label}',
-              visualDensity: VisualDensity.compact,
+              visualDensity: isApple ? VisualDensity.compact : null,
               onPressed: onMoveUp,
             ),
             IconButton(
               icon: const Icon(Icons.arrow_downward, size: 18),
               tooltip: '下移${field.label}',
-              visualDensity: VisualDensity.compact,
+              visualDensity: isApple ? VisualDensity.compact : null,
               onPressed: onMoveDown,
             ),
             IconButton(
               icon: Icon(AppIcons.close(context), size: 18),
               tooltip: '移除${field.label}',
-              visualDensity: VisualDensity.compact,
+              visualDensity: isApple ? VisualDensity.compact : null,
               onPressed: onRemove,
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SegmentedSettingTile<T extends Object> extends StatelessWidget {
+  const _SegmentedSettingTile({
+    required this.title,
+    required this.subtitle,
+    required this.segments,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<AppSegment<T>> segments;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget buildInlineTile() => M3SettingsTile(
+      title: title,
+      subtitle: subtitle,
+      showChevron: false,
+      trailing: AppSegmentedControl<T>(
+        expand: false,
+        showSelectedIcon: false,
+        segments: segments,
+        selected: selected,
+        onChanged: onChanged,
+      ),
+    );
+
+    if (context.isAppleStyle) {
+      return buildInlineTile();
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= kCompactBreakpoint) {
+          return buildInlineTile();
+        }
+
+        final colorScheme = Theme.of(context).colorScheme;
+        final textTheme = Theme.of(context).textTheme;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: textTheme.bodyLarge?.copyWith(
+                  color: colorScheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: Dimen.spacingM),
+              AppSegmentedControl<T>(
+                expand: true,
+                showSelectedIcon: false,
+                segments: segments,
+                selected: selected,
+                onChanged: onChanged,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1027,6 +1103,7 @@ class _TimePatternSelectionSheet extends ConsumerWidget {
 
     return M3SelectionSheet(
       title: '选择时间格式',
+      selectOnArrowNavigation: false,
       children: [
         for (final pattern in TimeDisplayPattern.values)
           M3SelectionOptionTile(

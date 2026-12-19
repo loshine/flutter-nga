@@ -63,6 +63,8 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     int unreadTotal,
   ) {
+    final isApple = context.isAppleStyle;
+
     Widget withBadge(Widget icon) {
       return Badge.count(
         count: unreadTotal,
@@ -79,12 +81,12 @@ class _HomePageContent extends HookConsumerWidget {
       ),
       NavigationDestination(
         icon: Icon(AppIcons.bookmark(context)),
-        selectedIcon: Icon(AppIcons.bookmark(context)),
+        selectedIcon: Icon(AppIcons.bookmark(context, filled: !isApple)),
         label: '收藏',
       ),
       NavigationDestination(
         icon: withBadge(Icon(AppIcons.mail(context))),
-        selectedIcon: withBadge(Icon(AppIcons.mail(context))),
+        selectedIcon: withBadge(Icon(AppIcons.mail(context, filled: !isApple))),
         label: '消息',
       ),
       NavigationDestination(
@@ -260,6 +262,8 @@ class _HomePageContent extends HookConsumerWidget {
     final doubleTap = useMemoized(DoubleTapDetector.new);
     final pageList = _buildPageList(scrollToTop);
     final safeIndex = index.clamp(0, pageList.length - 1);
+    final activeIndexRef = useRef(safeIndex);
+    activeIndexRef.value = safeIndex;
     final size = MediaQuery.sizeOf(context);
     final sizeClass = WindowSizeClass.fromWidth(size.width);
     final isLargeScreen = sizeClass.isMediumOrLarger;
@@ -278,11 +282,13 @@ class _HomePageContent extends HookConsumerWidget {
       return const AppleWorkspaceShell();
     }
 
-    // 双击当前导航项回到顶部，点击其他项正常切换
+    // Material 单次重选当前激活 Tab 立即触发回顶；Apple 侧保持双击回顶
     void onDestinationSelected(int i) {
       if (i != safeIndex) {
         doubleTap.reset();
         ref.read(homeIndexProvider.notifier).setIndex(i);
+      } else if (!isApple) {
+        if (i == 0) scrollToTop.fire();
       } else if (doubleTap.tap() && i == 0) {
         scrollToTop.fire();
       }
@@ -315,7 +321,9 @@ class _HomePageContent extends HookConsumerWidget {
                     context,
                     ref,
                     safeIndex,
+                    activeIndexRef,
                     destinations,
+                    unreadTotal,
                     pageList,
                     onDestinationSelected,
                     onTitleTap,
@@ -325,6 +333,7 @@ class _HomePageContent extends HookConsumerWidget {
                     context,
                     ref,
                     safeIndex,
+                    activeIndexRef,
                     destinations,
                     pageList,
                     onDestinationSelected,
@@ -337,8 +346,15 @@ class _HomePageContent extends HookConsumerWidget {
   Widget _buildAnimatedBody(
     BuildContext context,
     int index,
-    List<Widget> pageList,
-  ) {
+    List<Widget> pageList, {
+    ObjectRef<int>? activeIndexRef,
+  }) {
+    final page = activeIndexRef == null
+        ? pageList[index]
+        : AppBarScrollGate(
+            isActive: () => activeIndexRef.value == index,
+            child: pageList[index],
+          );
     return AnimatedSwitcher(
       duration: Motion.resolveDuration(context, Motion.durationMedium1),
       switchInCurve: Motion.emphasizedDecelerate,
@@ -353,7 +369,7 @@ class _HomePageContent extends HookConsumerWidget {
           child: child,
         ),
       ),
-      child: KeyedSubtree(key: ValueKey(index), child: pageList[index]),
+      child: KeyedSubtree(key: ValueKey(index), child: page),
     );
   }
 
@@ -378,6 +394,7 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     int index,
+    ObjectRef<int> activeIndexRef,
     List<NavigationDestination> destinations,
     List<Widget> pageList,
     ValueChanged<int> onDestinationSelected,
@@ -385,10 +402,19 @@ class _HomePageContent extends HookConsumerWidget {
   ) {
     return AppScaffold(
       title: _buildAnimatedTitle(context, index, onTitleTap),
-      scrolledUnderElevation: index == 0 ? 0 : 2,
       actions: _getActionsByPage(context, ref, index),
       automaticallyImplyLeading: false,
-      body: _buildAnimatedBody(context, index, pageList),
+      // 版块 / 收藏 / 消息顶部自带 surface 色阶二级栏，禁止 AppBar 进入 scrolledUnder 变色避免夹心色差
+      scrolledUnderElevation: index == 3 ? null : 0,
+      notificationPredicate: index == 3
+          ? null
+          : AppScaffold.neverScrollPredicate,
+      body: _buildAnimatedBody(
+        context,
+        index,
+        pageList,
+        activeIndexRef: activeIndexRef,
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
         onDestinationSelected: onDestinationSelected,
@@ -433,7 +459,9 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     int index,
+    ObjectRef<int> activeIndexRef,
     List<NavigationDestination> destinations,
+    int unreadTotal,
     List<Widget> pageList,
     ValueChanged<int> onDestinationSelected,
     VoidCallback? onTitleTap, {
@@ -443,11 +471,12 @@ class _HomePageContent extends HookConsumerWidget {
         ? _buildExpandedDrawer(
             context,
             index,
-            destinations,
+            unreadTotal,
             onDestinationSelected,
           )
         : NavigationRail(
             extended: false,
+            groupAlignment: 0.0,
             selectedIndex: index,
             onDestinationSelected: onDestinationSelected,
             labelType: NavigationRailLabelType.all,
@@ -474,10 +503,19 @@ class _HomePageContent extends HookConsumerWidget {
             removeLeft: true,
             child: AppScaffold(
               title: _buildAnimatedTitle(context, index, onTitleTap),
-              scrolledUnderElevation: index == 0 ? 0 : 2,
               actions: _getActionsByPage(context, ref, index),
               automaticallyImplyLeading: false,
-              body: _buildAnimatedBody(context, index, pageList),
+              // 版块 / 收藏 / 消息顶部自带 surface 色阶二级栏，禁止 AppBar 进入 scrolledUnder 变色避免夹心色差
+              scrolledUnderElevation: index == 3 ? null : 0,
+              notificationPredicate: index == 3
+                  ? null
+                  : AppScaffold.neverScrollPredicate,
+              body: _buildAnimatedBody(
+                context,
+                index,
+                pageList,
+                activeIndexRef: activeIndexRef,
+              ),
               primaryAction: _buildPrimaryAction(context, ref, index),
             ),
           ),
@@ -486,11 +524,11 @@ class _HomePageContent extends HookConsumerWidget {
     );
   }
 
-  /// 大屏永久侧边导航栏（M3 NavigationDrawer）：选中胶囊整体包裹 icon 与文字。
+  /// 大屏永久侧边导航栏（M3 NavigationDrawer）：选中胶囊整体包裹 icon 与文字，未读角标放 trailing。
   Widget _buildExpandedDrawer(
     BuildContext context,
     int index,
-    List<NavigationDestination> destinations,
+    int unreadTotal,
     ValueChanged<int> onDestinationSelected,
   ) {
     final theme = Theme.of(context);
@@ -505,13 +543,14 @@ class _HomePageContent extends HookConsumerWidget {
           width: kExpandedNavDrawerWidth,
           elevation: 0,
           shape: const RoundedRectangleBorder(),
-          backgroundColor: colorScheme.surface,
+          backgroundColor:
+              drawerTheme.backgroundColor ?? colorScheme.surfaceContainer,
         ),
         child: NavigationDrawerTheme(
           data: drawerTheme.copyWith(
             indicatorSize: Size(
               kExpandedNavDrawerWidth - tileHorizontalPadding * 2,
-              drawerTheme.tileHeight ?? 52,
+              drawerTheme.tileHeight ?? 56,
             ),
           ),
           child: NavigationDrawer(
@@ -532,21 +571,43 @@ class _HomePageContent extends HookConsumerWidget {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'FNGA',
-                  style: theme.textTheme.titleMedium?.copyWith(
+                  style: theme.textTheme.titleMediumEmphasizedOrBold?.copyWith(
                     color: colorScheme.primary,
-                    fontWeight: FontWeight.bold,
                     letterSpacing: 0.5,
                   ),
                 ),
               ),
             ),
             children: [
-              for (final d in destinations)
-                NavigationDrawerDestination(
-                  icon: d.icon,
-                  selectedIcon: d.selectedIcon,
-                  label: Text(d.label),
+              NavigationDrawerDestination(
+                icon: Icon(AppIcons.forum(context)),
+                selectedIcon: Icon(AppIcons.forum(context, filled: true)),
+                label: const Text('版块'),
+              ),
+              NavigationDrawerDestination(
+                icon: Icon(AppIcons.bookmark(context)),
+                selectedIcon: Icon(AppIcons.bookmark(context, filled: true)),
+                label: const Text('收藏'),
+              ),
+              NavigationDrawerDestination(
+                icon: Icon(AppIcons.mail(context)),
+                selectedIcon: Icon(AppIcons.mail(context, filled: true)),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('消息'),
+                    if (unreadTotal > 0) ...[
+                      const SizedBox(width: Dimen.spacingS),
+                      Badge.count(count: unreadTotal),
+                    ],
+                  ],
                 ),
+              ),
+              NavigationDrawerDestination(
+                icon: Icon(AppIcons.person(context)),
+                selectedIcon: Icon(AppIcons.person(context, filled: true)),
+                label: const Text('我的'),
+              ),
             ],
           ),
         ),

@@ -8,10 +8,6 @@ class Palette {
   static const seedColorLight = Colors.brown;
   static const seedColorDark = Colors.teal;
 
-  // ============ 语义色特例（非 ColorScheme 覆盖的场景）============
-  static const colorTextLock = Color(0xFFC58080);
-  static const colorTextAssemble = Color(0xFFA0B4F0);
-
   // ============ 主题判断 ============
   static bool isDark(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark;
@@ -65,21 +61,6 @@ class Palette {
 
   @Deprecated('使用 primary(context) 替代')
   static Color getColorPrimary(BuildContext context) => primary(context);
-
-  // 保留原有静态变量以兼容旧代码（虽然不再建议直接使用）
-  static final colorPrimary = seedColorLight;
-  static final colorDarkPrimary = seedColorDark;
-
-  // 以下静态变量在M3重构中应尽量避免使用，但为了兼容性暂时保留，或映射到近似色
-  static const colorBackground = Color(0xFFFFF9E3); // 仅作为参考，实际应使用 surface
-  static const colorDivider = Color(0xFFBDBDBD); // 仅作为参考
-  static const colorIcon = Colors.black45;
-  static const colorSplash = Colors.black12;
-  static const colorHighlight = Colors.black12;
-  static const colorTextPrimary = Colors.black87;
-  static const colorTextSecondary = Colors.black54;
-  static const colorTextHintWhite = Colors.white54;
-  static const colorTextSubTitle = Color(0xFF591804);
 
   /// 引用背景色 - 使用 surfaceContainerHigh
   static Color getColorQuoteBackground(BuildContext context) {

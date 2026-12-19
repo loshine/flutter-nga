@@ -17,6 +17,7 @@ import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
@@ -218,7 +219,7 @@ class TopicSinglePage extends HookConsumerWidget {
                     context,
                     Motion.durationShort4,
                   ),
-                  curve: Curves.easeOut,
+                  curve: Motion.emphasizedDecelerate,
                   alignment: 0.1,
                 );
                 if (isLast) {
@@ -349,12 +350,14 @@ class TopicSinglePage extends HookConsumerWidget {
       },
       child: EasyRefresh(
         controller: refreshController,
+        triggerAxis: Axis.vertical,
         refreshOnStart: targetPid == null && needsInitialLoad,
         // 关闭 infiniteOffset，避免滑到底部时自动翻页或循环刷新；仅在主动上拉松手时触发。
         footer: isApple
             ? const CupertinoFooter(infiniteOffset: null)
-            : ClassicFooter(
+            : M3ExpressiveLoadFooter(
                 infiniteOffset: null,
+                avoidFloatingBottomBar: true,
                 dragText: isAtLastPage ? '上拉刷新当前页' : '上拉加载下一页',
                 armedText: isAtLastPage ? '松开刷新' : '松开加载下一页',
                 readyText: isAtLastPage ? '正在刷新...' : '正在加载下一页...',
@@ -362,7 +365,6 @@ class TopicSinglePage extends HookConsumerWidget {
                 processedText: isAtLastPage ? '刷新完成' : '已跳转下一页',
                 failedText: '刷新失败',
                 noMoreText: '暂无新回复',
-                showMessage: false,
               ),
         onRefresh: handlePullDown,
         onLoad: canPullUp ? handlePullUp : null,
@@ -601,7 +603,7 @@ class _TopicFloorSlotState extends State<_TopicFloorSlot> {
         final isHighlighted = activePid == pid;
         return AnimatedContainer(
           duration: Motion.resolveDuration(context, Motion.durationMedium2),
-          curve: Curves.easeOut,
+          curve: Motion.expressiveDefaultEffectsCurve,
           color: isHighlighted
               ? Theme.of(context).colorScheme.primaryContainer
                     .withValues(alpha: 0.45)

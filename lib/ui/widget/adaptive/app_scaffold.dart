@@ -53,6 +53,7 @@ class AppScaffold extends StatelessWidget {
     this.actions,
     this.bottom,
     this.scrolledUnderElevation,
+    this.notificationPredicate,
     this.toolbarHeight,
     this.titleSpacing,
     required this.body,
@@ -73,6 +74,7 @@ class AppScaffold extends StatelessWidget {
   final List<Widget>? actions;
   final PreferredSizeWidget? bottom;
   final double? scrolledUnderElevation;
+  final ScrollNotificationPredicate? notificationPredicate;
   final double? toolbarHeight;
   final double? titleSpacing;
   final Widget body;
@@ -85,6 +87,27 @@ class AppScaffold extends StatelessWidget {
   final bool embedded;
   final bool includeMacTitlebarInset;
 
+  /// 适用于内容列表嵌套在 `TabBarView` 内（`depth == 1`）的页面，
+  /// 仅放行 `depth <= 2` 的垂直滚动通知以触发 Material `AppBar` 的 scrolledUnder 变色。
+  static bool nestedVerticalScrollPredicate(ScrollNotification notification) =>
+      notification.metrics.axis == Axis.vertical && notification.depth <= 2;
+
+  /// 禁止 Material `AppBar` 响应滚动通知进入 `scrolledUnder` 变色（如顶部已有二级栏或搜索框）。
+  static bool neverScrollPredicate(ScrollNotification _) => false;
+
+  /// Material 风格右下角标准 FAB 的列表底部避让高度（56dp FAB + 上下间距）。
+  static const double materialFabClearance = 88.0;
+
+  /// 为带 [primaryAction] 的列表追加底部避让：Material 追加 [materialFabClearance]，Apple 保持不变。
+  static EdgeInsets applyMaterialFabClearance(
+    BuildContext context,
+    EdgeInsets padding,
+  ) {
+    return context.isAppleStyle
+        ? padding
+        : padding + const EdgeInsets.only(bottom: materialFabClearance);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;
@@ -96,6 +119,8 @@ class AppScaffold extends StatelessWidget {
         resizeToAvoidBottomInset: resizeToAvoidBottomInset,
         appBar: showAppBar
             ? AppBar(
+                // 切换滚动监听策略时重置 AppBar 内部 _scrolledUnder 状态，防止切换 Tab 后残留滚动态底色。
+                key: ValueKey(notificationPredicate),
                 leading: leading,
                 automaticallyImplyLeading:
                     automaticallyImplyLeading && !embedded,
@@ -104,6 +129,8 @@ class AppScaffold extends StatelessWidget {
                 actions: actions,
                 bottom: bottom,
                 scrolledUnderElevation: scrolledUnderElevation,
+                notificationPredicate:
+                    notificationPredicate ?? defaultScrollNotificationPredicate,
                 toolbarHeight: toolbarHeight,
                 titleSpacing: titleSpacing,
               )
@@ -149,24 +176,33 @@ class AppScaffold extends StatelessWidget {
 
   Widget? _buildMaterialFab(BuildContext context, AppPrimaryAction? action) {
     if (action == null) return null;
+    final colorScheme = Theme.of(context).colorScheme;
     final Widget? fab = action.visible
         ? FloatingActionButton(
             key: action.key,
             tooltip: action.tooltip,
             onPressed: action.loading ? null : action.onPressed,
             child: action.loading
-                ? const SizedBox.square(
-                    dimension: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ? AppActivityIndicator(
+                    radius: 10,
+                    strokeWidth: 2,
+                    color: colorScheme.onPrimaryContainer,
                   )
                 : action.icon,
           )
         : null;
 
     return AnimatedSwitcher(
-      duration: Motion.resolveDuration(context, Motion.durationShort4),
-      switchInCurve: Motion.emphasizedDecelerate,
-      switchOutCurve: Motion.emphasizedAccelerate,
+      duration: Motion.resolveDuration(
+        context,
+        Motion.expressiveDefaultEffectsDuration,
+      ),
+      reverseDuration: Motion.resolveDuration(
+        context,
+        Motion.expressiveFastEffectsDuration,
+      ),
+      switchInCurve: Motion.expressiveDefaultEffectsCurve,
+      switchOutCurve: Motion.expressiveFastEffectsCurve,
       transitionBuilder: (child, animation) => ScaleTransition(
         scale: animation,
         child: FadeTransition(opacity: animation, child: child),
@@ -214,6 +250,31 @@ class AppScaffold extends StatelessWidget {
       color: colorScheme.primary,
       icon: action.appleIcon ?? action.icon,
       onPressed: action.onPressed,
+    );
+  }
+}
+
+/// 控制嵌套或切换中 Tab 子树的滚动通知是否向父级 `AppBar` 冒泡：
+/// 当 [isActive] 返回 `false` 时拦截 `ScrollNotification` 与 `ScrollMetricsNotification`，
+/// 防止 `AnimatedSwitcher` 退场页或 `KeepAliveTabView` 非活跃 Tab 泄漏滚动态污染顶栏底色。
+class AppBarScrollGate extends StatelessWidget {
+  const AppBarScrollGate({
+    super.key,
+    required this.isActive,
+    required this.child,
+  });
+
+  final bool Function() isActive;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) => !isActive(),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (_) => !isActive(),
+        child: child,
+      ),
     );
   }
 }

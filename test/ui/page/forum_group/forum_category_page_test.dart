@@ -10,7 +10,7 @@ void main() {
     WidgetTester tester,
     ForumCategory category, {
     TextScaler? textScaler,
-  }) {
+  }) async {
     Widget home = Scaffold(body: ForumCategoryPage(category: category));
     if (textScaler != null) {
       home = MediaQuery(
@@ -18,7 +18,8 @@ void main() {
         child: home,
       );
     }
-    return tester.pumpWidget(ProviderScope(child: MaterialApp(home: home)));
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: home)));
+    await tester.pumpAndSettle();
   }
 
   testWidgets('tapping a group header collapses and expands its forums', (

@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 /// 格式化音频时长（不足 1 小时为 `MM:SS`，满 1 小时为 `H:MM:SS`）。
 String formatAudioDuration(Duration duration) => formatMediaDuration(duration);
@@ -210,10 +211,10 @@ class _AudioCardView extends StatelessWidget {
           )
         : colorScheme.surfaceContainerHighest;
     final borderColor = isError
-        ? colorScheme.error.withValues(alpha: 0.55)
+        ? colorScheme.error.withValues(alpha: isDark ? 0.36 : 0.32)
         : isActive
-        ? colorScheme.primary.withValues(alpha: 0.55)
-        : colorScheme.outlineVariant;
+        ? colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.28)
+        : colorScheme.outlineVariant.withValues(alpha: 0.72);
     final titleColor = isError
         ? colorScheme.onErrorContainer
         : colorScheme.onSurface;
@@ -268,11 +269,8 @@ class _AudioCardView extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: surfaceColor,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: borderColor,
-                width: isActive || isError ? 1.4 : 1.0,
-              ),
+              borderRadius: BorderRadius.circular(Dimen.radiusL),
+              border: Border.all(color: borderColor, width: 1.0),
               boxShadow: isDark
                   ? null
                   : [
@@ -410,6 +408,7 @@ class _InteractiveAudioTimelineScopeState
     final notifier = ref.read(inlineAudioPlayerProvider.notifier);
 
     void seekToMs(double ms) {
+      if (!mounted) return;
       setState(() => _draggingMs = null);
       unawaited(notifier.seek(widget.url, Duration(milliseconds: ms.round())));
     }
@@ -518,6 +517,7 @@ class _MaterialAudioTimelineView extends StatelessWidget {
               alpha: timeline.canSeek ? 0.22 : 0.18,
             ),
             thumbColor: colorScheme.primary,
+            height: 28,
             showThumb: timeline.canSeek,
             enabled: timeline.canSeek,
             onTapSeek: timeline.onTapSeek,

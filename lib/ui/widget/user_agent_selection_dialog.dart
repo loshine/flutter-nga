@@ -1,4 +1,3 @@
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/user_agent_config.dart';
@@ -37,131 +36,110 @@ class UserAgentSelectionDialog extends ConsumerWidget {
         )
         .toList();
 
-    final Widget optionList;
-    if (isApple) {
-      optionList = ListView.builder(
-        shrinkWrap: true,
-        itemCount: options.length,
-        itemBuilder: (context, index) {
-          final config = options[index];
-          final selected = state.currentConfig == config;
-          final subtitleText = config.isDeviceSpecific
-              ? '根据当前设备自动选择'
-              : (config.userAgent.isEmpty
-                    ? '点击后输入自定义 User-Agent'
-                    : config.userAgent);
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-            child: Material(
-              color: selected
-                  ? colorScheme.primary.withValues(alpha: 0.12)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(Dimen.radiusM),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: state.isLoading
-                    ? null
-                    : () => _onSelectConfig(context, ref, state, config),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 11,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              config.name,
-                              style: textTheme.bodyLarge?.copyWith(
-                                fontSize: 15,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: selected
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitleText,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                                fontSize: config.isDeviceSpecific ? null : 11,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (selected)
-                        Icon(
-                          AppIcons.check(context),
-                          size: 18,
-                          color: colorScheme.primary,
-                        ),
-                    ],
+    if (!isApple) {
+      return M3SelectionDialogFrame(
+        embedded: embedded,
+        topPadding: 20,
+        child: M3SelectionSheet(
+          title: '选择 User-Agent',
+          selectOnArrowNavigation: false,
+          children: [
+            for (final config in options)
+              IgnorePointer(
+                ignoring: state.isLoading,
+                child: Opacity(
+                  opacity: state.isLoading ? 0.5 : 1,
+                  child: M3SelectionOptionTile(
+                    title: config.name,
+                    subtitle: config.isDeviceSpecific
+                        ? '根据当前设备自动选择'
+                        : (config.userAgent.isEmpty
+                              ? '点击后输入自定义 User-Agent'
+                              : config.userAgent),
+                    selected: state.currentConfig == config,
+                    enabled: !state.isLoading,
+                    onTap: () => _onSelectConfig(context, ref, state, config),
                   ),
                 ),
               ),
-            ),
-          );
-        },
-      );
-    } else {
-      optionList = RadioGroup<UserAgentConfig>(
-        groupValue: state.currentConfig,
-        onChanged: (value) {
-          if (value == null || state.isLoading) return;
-          _onSelectConfig(context, ref, state, value);
-        },
-        child: ListView.builder(
-          shrinkWrap: true,
-          itemCount: options.length,
-          itemBuilder: (context, index) {
-            final config = options[index];
-
-            return RadioListTile<UserAgentConfig>(
-              title: Text(
-                config.name,
-                style: textTheme.bodyLarge?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              subtitle: config.isDeviceSpecific
-                  ? Text(
-                      '根据当前设备自动选择',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    )
-                  : Text(
-                      config.userAgent.isEmpty
-                          ? '点击后输入自定义 User-Agent'
-                          : config.userAgent,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 11,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-              value: config,
-              enabled: !state.isLoading,
-              activeColor: colorScheme.primary,
-              contentPadding: embedded
-                  ? const EdgeInsets.symmetric(horizontal: 16)
-                  : EdgeInsets.zero,
-              dense: true,
-            );
-          },
+          ],
         ),
       );
     }
+
+    final optionList = ListView.builder(
+      shrinkWrap: true,
+      itemCount: options.length,
+      itemBuilder: (context, index) {
+        final config = options[index];
+        final selected = state.currentConfig == config;
+        final subtitleText = config.isDeviceSpecific
+            ? '根据当前设备自动选择'
+            : (config.userAgent.isEmpty
+                  ? '点击后输入自定义 User-Agent'
+                  : config.userAgent);
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Material(
+            color: selected
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: state.isLoading
+                  ? null
+                  : () => _onSelectConfig(context, ref, state, config),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            config.name,
+                            style: textTheme.bodyLarge?.copyWith(
+                              fontSize: 15,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: selected
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitleText,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontSize: config.isDeviceSpecific ? null : 11,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (selected)
+                      Icon(
+                        AppIcons.check(context),
+                        size: 18,
+                        color: colorScheme.primary,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
 
     if (embedded) {
       return Padding(
@@ -174,13 +152,11 @@ class UserAgentSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 '选择 User-Agent',
-                textAlign: isApple ? TextAlign.center : TextAlign.start,
-                style:
-                    (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                        ?.copyWith(
-                          color: colorScheme.onSurface,
-                          fontWeight: isApple ? FontWeight.w600 : null,
-                        ),
+                textAlign: TextAlign.center,
+                style: textTheme.titleMedium?.copyWith(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -231,13 +207,15 @@ class UserAgentSelectionDialog extends ConsumerWidget {
       if (customUserAgent == null) return;
       selected = UserAgentPresets.custom.copyWith(userAgent: customUserAgent);
     } else if (config == state.currentConfig) {
-      if (context.mounted) Navigator.of(context).pop();
+      if (context.mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
       return;
     }
     await ref
         .read(userAgentSettingsProvider.notifier)
         .setUserAgentConfig(selected);
-    if (context.mounted) {
+    if (context.mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
   }
@@ -245,51 +223,19 @@ class UserAgentSelectionDialog extends ConsumerWidget {
   Future<String?> _showCustomUserAgentInput(
     BuildContext context, {
     required String initialValue,
-  }) async {
-    return showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return HookBuilder(
-          builder: (context) {
-            final controller = useTextEditingController(text: initialValue);
-            final errorText = useState<String?>(null);
-
-            void submit() {
-              final trimmed = controller.text.trim();
-              if (trimmed.isEmpty) {
-                errorText.value = 'User-Agent 不能为空';
-                return;
-              }
-              Navigator.of(dialogContext).pop(trimmed);
-            }
-
-            return M3Dialog(
-              title: '自定义 User-Agent',
-              content: TextField(
-                controller: controller,
-                autofocus: true,
-                minLines: 1,
-                maxLines: 3,
-                textInputAction: TextInputAction.done,
-                onChanged: (_) {
-                  if (errorText.value != null) errorText.value = null;
-                },
-                onSubmitted: (_) => submit(),
-                decoration: InputDecoration(
-                  hintText: 'Mozilla/5.0 ...',
-                  errorText: errorText.value,
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
-                ),
-                FilledButton(onPressed: submit, child: const Text('确定')),
-              ],
-            );
-          },
-        );
+  }) {
+    return showM3TextInputDialog(
+      context,
+      title: '自定义 User-Agent',
+      initialValue: initialValue,
+      hintText: 'Mozilla/5.0 ...',
+      minLines: 1,
+      maxLines: 3,
+      validator: (input) {
+        final trimmed = input.trim();
+        return trimmed.isEmpty
+            ? (value: null, error: 'User-Agent 不能为空')
+            : (value: trimmed, error: null);
       },
     );
   }

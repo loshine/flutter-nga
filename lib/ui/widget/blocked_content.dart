@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
 /// 按屏蔽模式包装楼层 / 评论：折叠与涂抹可点击查看，隐藏不占位，淡化降低透明度。
@@ -43,6 +44,40 @@ class _BlockedContentState extends State<BlockedContent> {
   }
 
   Widget _buildMask(ColorScheme colorScheme, String hint) {
+    final isApple = context.isAppleStyle;
+    if (!isApple) {
+      return Material(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(Dimen.radiusM),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => setState(() => _revealed = true),
+          child: Container(
+            width: double.infinity,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(Dimen.spacingL),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.visibility_off_outlined,
+                  size: 18,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: Dimen.spacingS),
+                Flexible(
+                  child: Text(
+                    hint,
+                    style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
       color: colorScheme.surfaceContainerHighest,
       child: InkWell(

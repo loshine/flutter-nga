@@ -891,4 +891,124 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getBottomLeft(bar).dy, 844 - 300);
   });
+
+  testWidgets('Material 发帖工具栏选中按钮带 secondaryContainer 底色，底部面板支持 Edge-to-Edge', (
+    tester,
+  ) async {
+    const viewPadding = FakeViewPadding(top: 32, bottom: 24);
+    _setPhoneViewport(tester, viewPadding: viewPadding, padding: viewPadding);
+
+    await _openPublishPage(tester);
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+
+    final formatButtonFinder = find.ancestor(
+      of: find.byIcon(Icons.text_fields),
+      matching: find.byType(IconButton),
+    );
+    final formatButton = tester.widget<IconButton>(formatButtonFinder);
+    final colorScheme = Theme.of(tester.element(formatButtonFinder))
+        .colorScheme;
+    expect(formatButton.isSelected, isTrue);
+    expect(
+      formatButton.style?.backgroundColor?.resolve({WidgetState.selected}),
+      colorScheme.secondaryContainer,
+    );
+    expect(
+      formatButton.style?.foregroundColor?.resolve({WidgetState.selected}),
+      colorScheme.onSecondaryContainer,
+    );
+
+    // 格式面板 GridView 延伸到屏幕物理底边，通过自身 padding.bottom 留出底部安全区
+    final formatGridFinder = find.byType(GridView);
+    expect(tester.getBottomLeft(formatGridFinder).dy, 844);
+    final formatGrid = tester.widget<GridView>(formatGridFinder);
+    expect(formatGrid.padding, const EdgeInsets.only(bottom: 24));
+
+    // 切换到附件面板同样保持 Edge-to-Edge，并在基础 8dp 内边距上累加底部安全区
+    await tester.tap(find.byTooltip('附件'));
+    await tester.pumpAndSettle();
+    final attachGridFinder = find.byType(GridView);
+    expect(tester.getBottomLeft(attachGridFinder).dy, 844);
+    final attachGrid = tester.widget<GridView>(attachGridFinder);
+    expect(attachGrid.padding, const EdgeInsets.fromLTRB(8, 8, 8, 32));
+  });
+
+  testWidgets('Material 桌面低高度弹窗中预取失败错误态可滚动且无溢出，支持点击重试', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    tester.view.physicalSize = const Size(800, 320);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      tester.view.reset();
+    });
+
+    var prepareCalls = 0;
+    final repo = _FakePublishRepository(
+      onPrepare: (action, fid, tid, pid) async {
+        prepareCalls++;
+        if (prepareCalls == 1) {
+          throw Exception('帖子已锁定：当前讨论主题因历史归档限制暂不支持新增回复，请返回查看其他主题');
+        }
+        return const PostDraft(subject: '', content: '');
+      },
+    );
+
+    final publishRoute = buildRoutes().firstWhere(
+      (r) => r.path == Routes.TOPIC_PUBLISH,
+    );
+    final router = GoRouter(
+      initialLocation: '/host',
+      routes: [
+        GoRoute(
+          path: '/host',
+          builder: (context, _) => Scaffold(
+            body: TextButton(
+              onPressed: () => context.push(
+                '${Routes.TOPIC_PUBLISH}?tid=1&fid=2&pid=9&action=quote',
+              ),
+              child: const Text('发帖入口'),
+            ),
+          ),
+        ),
+        publishRoute,
+      ],
+    );
+    addTearDown(router.dispose);
+
+    final materialTheme = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.brown),
+      isAppleStyle: false,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+        child: AppDesignStyleScope(
+          style: AppDesignStyle.material,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp.router(theme: materialTheme, routerConfig: router),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('发帖入口'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.textContaining('帖子已锁定'), findsOneWidget);
+    expect(prepareCalls, 1);
+
+    final retryFinder = find.text('重试');
+    await tester.ensureVisible(retryFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(retryFinder);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(prepareCalls, 2);
+    expect(_contentField, findsOneWidget);
+  });
 }

@@ -26,6 +26,7 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
+    final isApple = context.isAppleStyle;
     final platform = theme.platform;
     final defaultStyleName =
         platform == TargetPlatform.iOS || platform == TargetPlatform.macOS
@@ -43,35 +44,47 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 '界面风格',
-                style: textTheme.headlineSmall?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
+                style:
+                    (isApple
+                            ? textTheme.headlineSmall
+                            : textTheme.headlineSmallEmphasizedOrDefault)
+                        ?.copyWith(color: colorScheme.onSurface),
               ),
             ),
             const SizedBox(height: 12),
-            _StyleOptionTile(
-              title: DesignStylePreference.auto.label,
-              subtitle: '当前平台默认使用 $defaultStyleName',
-              icon: AppIcons.devices(context),
-              selected: state.preference == DesignStylePreference.auto,
-              onTap: () => notifier.setPreference(DesignStylePreference.auto),
-            ),
-            _StyleOptionTile(
-              title: DesignStylePreference.material.label,
-              subtitle: DesignStylePreference.material.subtitle,
-              icon: Icons.android_outlined,
-              selected: state.preference == DesignStylePreference.material,
-              onTap: () =>
-                  notifier.setPreference(DesignStylePreference.material),
-            ),
-            _StyleOptionTile(
-              title: DesignStylePreference.apple.label,
-              subtitle: state.nativeLiquidGlassSupported
-                  ? 'Apple HIG 规范 · 已启用原生 Liquid Glass'
-                  : 'Apple HIG 规范 · 毛玻璃视觉模拟',
-              icon: AppIcons.style(context),
-              selected: state.preference == DesignStylePreference.apple,
-              onTap: () => notifier.setPreference(DesignStylePreference.apple),
+            M3SelectionRadioGroup(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _StyleOptionTile(
+                    title: DesignStylePreference.auto.label,
+                    subtitle: '当前平台默认使用 $defaultStyleName',
+                    icon: AppIcons.devices(context),
+                    selected: state.preference == DesignStylePreference.auto,
+                    onTap: () =>
+                        notifier.setPreference(DesignStylePreference.auto),
+                  ),
+                  _StyleOptionTile(
+                    title: DesignStylePreference.material.label,
+                    subtitle: DesignStylePreference.material.subtitle,
+                    icon: Icons.android_outlined,
+                    selected:
+                        state.preference == DesignStylePreference.material,
+                    onTap: () =>
+                        notifier.setPreference(DesignStylePreference.material),
+                  ),
+                  _StyleOptionTile(
+                    title: DesignStylePreference.apple.label,
+                    subtitle: state.nativeLiquidGlassSupported
+                        ? 'Apple HIG 规范 · 已启用原生 Liquid Glass'
+                        : 'Apple HIG 规范 · 毛玻璃视觉模拟',
+                    icon: AppIcons.style(context),
+                    selected: state.preference == DesignStylePreference.apple,
+                    onTap: () =>
+                        notifier.setPreference(DesignStylePreference.apple),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 8),
             Padding(
@@ -91,22 +104,11 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
       ),
     );
 
-    if (embedded) return body;
-
-    return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Dimen.radiusXL),
-      ),
-      backgroundColor: colorScheme.surfaceContainerHigh,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: body,
-      ),
-    );
+    return M3SelectionDialogFrame(embedded: embedded, child: body);
   }
 }
 
-class _StyleOptionTile extends StatelessWidget {
+class _StyleOptionTile extends StatefulWidget {
   const _StyleOptionTile({
     required this.title,
     required this.subtitle,
@@ -122,75 +124,130 @@ class _StyleOptionTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_StyleOptionTile> createState() => _StyleOptionTileState();
+}
+
+class _StyleOptionTileState extends State<_StyleOptionTile>
+    with M3RadioOptionClient<_StyleOptionTile> {
+  late final FocusNode _focusNode = FocusNode(debugLabel: '_StyleOptionTile');
+
+  @override
+  FocusNode get radioFocusNode => _focusNode;
+
+  @override
+  bool get radioSelected => widget.selected;
+
+  @override
+  bool get radioEnabled => true;
+
+  @override
+  VoidCallback get onRadioSelect => widget.onTap;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    attachToSelectionRadioGroup(enabled: true);
+  }
+
+  @override
+  void dispose() {
+    detachFromSelectionRadioGroup();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: selected
-            ? (isApple
-                  ? colorScheme.primary.withValues(alpha: 0.12)
-                  : colorScheme.secondaryContainer)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(
-          isApple ? Dimen.radiusM : Dimen.radiusM,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  color: selected
-                      ? (isApple
+    return MergeSemantics(
+      child: Semantics(
+        container: true,
+        inMutuallyExclusiveGroup: true,
+        checked: widget.selected,
+        selected: widget.selected,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Material(
+            color: widget.selected
+                ? (isApple
+                      ? colorScheme.primary.withValues(alpha: 0.12)
+                      : colorScheme.secondaryContainer)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              focusNode: _focusNode,
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      widget.icon,
+                      color: widget.selected
+                          ? (isApple
+                                ? colorScheme.primary
+                                : colorScheme.onSecondaryContainer)
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            style: isApple
+                                ? textTheme.bodyLarge?.copyWith(
+                                    color: widget.selected
+                                        ? colorScheme.primary
+                                        : colorScheme.onSurface,
+                                    fontWeight: widget.selected
+                                        ? FontWeight.w600
+                                        : null,
+                                  )
+                                : (widget.selected
+                                          ? textTheme
+                                                .bodyLargeEmphasizedOrSemiBold
+                                          : textTheme.bodyLarge)
+                                      ?.copyWith(
+                                        color: widget.selected
+                                            ? colorScheme.onSecondaryContainer
+                                            : colorScheme.onSurface,
+                                      ),
+                          ),
+                          Text(
+                            widget.subtitle,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: widget.selected
+                                  ? (isApple
+                                        ? colorScheme.primary.withValues(
+                                            alpha: 0.8,
+                                          )
+                                        : colorScheme.onSecondaryContainer
+                                              .withValues(alpha: 0.8))
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.selected)
+                      Icon(
+                        AppIcons.check(context),
+                        color: isApple
                             ? colorScheme.primary
-                            : colorScheme.onSecondaryContainer)
-                      : colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: textTheme.bodyLarge?.copyWith(
-                          color: selected
-                              ? (isApple
-                                    ? colorScheme.primary
-                                    : colorScheme.onSecondaryContainer)
-                              : colorScheme.onSurface,
-                          fontWeight: selected ? FontWeight.w600 : null,
-                        ),
+                            : colorScheme.onSecondaryContainer,
                       ),
-                      Text(
-                        subtitle,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: selected
-                              ? (isApple
-                                    ? colorScheme.primary.withValues(alpha: 0.8)
-                                    : colorScheme.onSecondaryContainer
-                                          .withValues(alpha: 0.8))
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
-                if (selected)
-                  Icon(
-                    AppIcons.check(context),
-                    color: isApple
-                        ? colorScheme.primary
-                        : colorScheme.onSecondaryContainer,
-                  ),
-              ],
+              ),
             ),
           ),
         ),

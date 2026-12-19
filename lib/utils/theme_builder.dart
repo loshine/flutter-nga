@@ -1,6 +1,8 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/utils/dimen.dart';
+
 /// 主题构建工具类
 class ThemeBuilder {
   ThemeBuilder._();
@@ -322,7 +324,141 @@ class ThemeBuilder {
       isHighContrast: isHighContrast,
     );
     if (!isAppleStyle) {
-      return base.copyWith(cupertinoOverrideTheme: cupertinoTheme);
+      final colorScheme = base.colorScheme;
+      final isDark = base.brightness == Brightness.dark;
+      final expressiveTypography = Typography.material2025(
+        platform: base.platform,
+        colorScheme: colorScheme,
+      );
+      final expressiveTextTheme = isDark
+          ? expressiveTypography.white
+          : expressiveTypography.black;
+      // expressiveTextTheme 仅提供字体族与颜色，不含 locale 几何属性；
+      // ThemeData.localize 只合并 textTheme/primaryTextTheme，不会合并导航主题的 TextStyle，
+      // 因此此处先合并 material2025 几何字阶（labelMedium / labelMediumEmphasized
+      // 均为 12sp、w500/w700），并显式保持 inherit: true 以便与 Apple 主题平滑 lerp。
+      final navTextTheme = expressiveTypography.englishLike.merge(
+        expressiveTextTheme,
+      );
+      final navSelectedLabelStyle =
+          (navTextTheme.labelMediumEmphasized ?? navTextTheme.labelMedium)
+              ?.copyWith(inherit: true, color: colorScheme.secondary);
+      final navUnselectedLabelStyle = navTextTheme.labelMedium?.copyWith(
+        inherit: true,
+        color: colorScheme.onSurfaceVariant,
+      );
+      final navDisabledLabelStyle = navTextTheme.labelMedium?.copyWith(
+        inherit: true,
+        color: colorScheme.onSurfaceVariant.withValues(alpha: 0.38),
+      );
+      OutlineInputBorder outlineBorder(Color color, [double width = 1]) =>
+          OutlineInputBorder(
+            borderRadius: BorderRadius.circular(Dimen.radiusXS),
+            borderSide: BorderSide(color: color, width: width),
+          );
+      final defaultInputBorder = outlineBorder(colorScheme.outline);
+      return base.copyWith(
+        typography: expressiveTypography,
+        textTheme: expressiveTextTheme,
+        primaryTextTheme: expressiveTextTheme,
+        // M3 纯 tonal 滚动变色（常规 surface → 滚动态 surfaceContainer），关闭旧版 elevation tint 叠色
+        appBarTheme: AppBarTheme(
+          centerTitle: true,
+          scrolledUnderElevation: 0,
+          surfaceTintColor: Colors.transparent,
+          backgroundColor: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.scrolledUnder)) {
+              return colorScheme.surfaceContainer;
+            }
+            return colorScheme.surface;
+          }),
+          foregroundColor: colorScheme.onSurface,
+        ),
+        // 收敛为标准 M3 Outlined TextField（4dp 圆角 + outline 描边 + 聚焦 2dp primary 描边）
+        inputDecorationTheme: InputDecorationTheme(
+          filled: false,
+          border: defaultInputBorder,
+          enabledBorder: defaultInputBorder,
+          focusedBorder: outlineBorder(colorScheme.primary, 2),
+          errorBorder: outlineBorder(colorScheme.error),
+          focusedErrorBorder: outlineBorder(colorScheme.error, 2),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
+        ),
+        // Material 分支不覆写 circularTrackColor，交由 M3 原生规则处理：
+        // 不定态加载圈无闭合底轨，定态加载环自动回落 secondaryContainer 轨道。
+        progressIndicatorTheme: ProgressIndicatorThemeData(
+          color: base.progressIndicatorTheme.color,
+          linearTrackColor: base.progressIndicatorTheme.linearTrackColor,
+          stopIndicatorColor: base.progressIndicatorTheme.stopIndicatorColor,
+          strokeCap: base.progressIndicatorTheme.strokeCap,
+          trackGap: base.progressIndicatorTheme.trackGap,
+          borderRadius: base.progressIndicatorTheme.borderRadius,
+        ),
+        filledButtonTheme: const FilledButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        outlinedButtonTheme: const OutlinedButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        textButtonTheme: const TextButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        elevatedButtonTheme: const ElevatedButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        iconButtonTheme: const IconButtonThemeData(
+          variant: StyleVariant.material3Expressive,
+        ),
+        floatingActionButtonTheme: FloatingActionButtonThemeData(
+          backgroundColor: colorScheme.primaryContainer,
+          foregroundColor: colorScheme.onPrimaryContainer,
+          elevation: 2,
+          variant: StyleVariant.material3Expressive,
+        ),
+        popupMenuTheme: PopupMenuThemeData(
+          color: colorScheme.surfaceContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Dimen.radiusL),
+          ),
+        ),
+        menuTheme: MenuThemeData(
+          style: MenuStyle(
+            backgroundColor: WidgetStatePropertyAll(
+              colorScheme.surfaceContainer,
+            ),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(Dimen.radiusL),
+              ),
+            ),
+          ),
+        ),
+        bottomAppBarTheme: base.bottomAppBarTheme.copyWith(height: 64),
+        navigationBarTheme: base.navigationBarTheme.copyWith(
+          height: 64,
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return navDisabledLabelStyle;
+            }
+            return states.contains(WidgetState.selected)
+                ? navSelectedLabelStyle
+                : navUnselectedLabelStyle;
+          }),
+        ),
+        navigationRailTheme: base.navigationRailTheme.copyWith(
+          backgroundColor: colorScheme.surfaceContainer,
+          selectedLabelTextStyle: navSelectedLabelStyle,
+          unselectedLabelTextStyle: navUnselectedLabelStyle,
+        ),
+        navigationDrawerTheme: base.navigationDrawerTheme.copyWith(
+          backgroundColor: colorScheme.surfaceContainer,
+          tileHeight: 56,
+        ),
+        cupertinoOverrideTheme: cupertinoTheme,
+      );
     }
 
     final isDark = base.brightness == Brightness.dark;

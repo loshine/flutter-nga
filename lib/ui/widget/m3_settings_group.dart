@@ -5,8 +5,38 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
+/// M3E 2025.12 Segmented Expressive List 片段卡片之间的标准间隙。
+const double kM3SegmentedCardGap = 2.0;
+
+/// M3E Segmented Expressive List 单条片段卡片容器：
+/// 统一封装 `surfaceContainer` 底色、首尾外圆角/组内小圆角与裁剪，供静态分组与动态列表复用。
+class M3SegmentedCardItem extends StatelessWidget {
+  const M3SegmentedCardItem({
+    super.key,
+    required this.index,
+    required this.count,
+    required this.child,
+  });
+
+  final int index;
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: M3SettingsGroup.segmentedItemBorderRadius(index, count),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+}
+
 /// 分组设置卡片：
-/// - Material You：组标题 + `surfaceContainerLow` 圆角容器 + 组内分割线；
+/// - Material You：M3E Segmented Expressive List（组标题 + 独立圆角片段卡片 + 2dp 间隙）；
 /// - Apple 风格：Inset Grouped 分组列表（次要灰标题 + 12pt 圆角卡片 + 0.5px hairline 分割线）。
 class M3SettingsGroup extends StatelessWidget {
   const M3SettingsGroup({
@@ -20,6 +50,17 @@ class M3SettingsGroup extends StatelessWidget {
   final List<Widget> children;
   final double dividerIndent;
 
+  /// M3E 2025.12 Segmented Expressive List 圆角计算：
+  /// 组外角 16dp（`Dimen.radiusL`），组内相邻角 4dp（`Dimen.radiusXS`）。
+  static BorderRadius segmentedItemBorderRadius(int index, int count) {
+    const outerRadius = Radius.circular(Dimen.radiusL);
+    const innerRadius = Radius.circular(Dimen.radiusXS);
+    return BorderRadius.vertical(
+      top: index == 0 ? outerRadius : innerRadius,
+      bottom: index == count - 1 ? outerRadius : innerRadius,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -29,6 +70,51 @@ class M3SettingsGroup extends StatelessWidget {
     final effectiveIndent = isApple
         ? (dividerIndent > 16 ? 58.0 : dividerIndent)
         : dividerIndent;
+
+    final Widget content;
+    if (isApple) {
+      content = Material(
+        color: colorScheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(Dimen.radiusM),
+          side: BorderSide(
+            color: colorScheme.outlineVariant,
+            width: isHighContrast ? 1 : 0.5,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 0.5,
+                  thickness: 0.5,
+                  indent: effectiveIndent,
+                  endIndent: 0,
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                ),
+              children[i],
+            ],
+          ],
+        ),
+      );
+    } else {
+      content = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: kM3SegmentedCardGap),
+            M3SegmentedCardItem(
+              index: i,
+              count: children.length,
+              child: children[i],
+            ),
+          ],
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -46,9 +132,8 @@ class M3SettingsGroup extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                       letterSpacing: 0.2,
                     )
-                  : textTheme.titleSmall?.copyWith(
+                  : textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
                       color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
                     ),
             ),
           )
@@ -56,39 +141,7 @@ class M3SettingsGroup extends StatelessWidget {
           SizedBox(height: isApple ? Dimen.spacingL : Dimen.spacingM),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: isApple ? 16 : 12),
-          child: Material(
-            color: colorScheme.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(
-                isApple ? Dimen.radiusM : Dimen.radiusL,
-              ),
-              side: isApple
-                  ? BorderSide(
-                      color: colorScheme.outlineVariant,
-                      width: isHighContrast ? 1 : 0.5,
-                    )
-                  : BorderSide.none,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < children.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: isApple ? 0.5 : 1,
-                      thickness: isApple ? 0.5 : 1,
-                      indent: effectiveIndent,
-                      endIndent: isApple ? 0 : 16,
-                      color: colorScheme.outlineVariant.withValues(
-                        alpha: isApple ? 0.7 : 0.6,
-                      ),
-                    ),
-                  children[i],
-                ],
-              ],
-            ),
-          ),
+          child: content,
         ),
       ],
     );
@@ -132,7 +185,7 @@ class M3SettingsTile extends StatelessWidget {
       color: selected
           ? (isApple
                 ? colorScheme.primary.withValues(alpha: 0.14)
-                : colorScheme.secondaryContainer.withValues(alpha: 0.6))
+                : colorScheme.secondaryContainer)
           : Colors.transparent,
       child: InkWell(
         onTap: onTap,
@@ -183,15 +236,22 @@ class M3SettingsTile extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: textTheme.bodyLarge?.copyWith(
-                        fontSize: isApple ? 15 : null,
-                        color: selected
-                            ? (isApple
+                      style: isApple
+                          ? textTheme.bodyLarge?.copyWith(
+                              fontSize: 15,
+                              color: selected
                                   ? colorScheme.primary
-                                  : colorScheme.onSecondaryContainer)
-                            : colorScheme.onSurface,
-                        fontWeight: selected ? FontWeight.w600 : null,
-                      ),
+                                  : colorScheme.onSurface,
+                              fontWeight: selected ? FontWeight.w600 : null,
+                            )
+                          : (selected
+                                    ? textTheme.bodyLargeEmphasizedOrSemiBold
+                                    : textTheme.bodyLarge)
+                                ?.copyWith(
+                                  color: selected
+                                      ? colorScheme.onSecondaryContainer
+                                      : colorScheme.onSurface,
+                                ),
                     ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 2),

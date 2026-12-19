@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/search/search_topic_list_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
@@ -127,9 +128,8 @@ class _SearchTopicListBody extends HookConsumerWidget {
                 isTwoPane ? 0 : mediaPadding.right,
                 Dimen.spacingS + mediaPadding.bottom,
               ),
-              builder: (context, padding) => ListView.separated(
-                padding: padding,
-                itemBuilder: (_, index) {
+              builder: (context, padding) {
+                Widget buildItem(BuildContext _, int index) {
                   final topic = topics[index];
                   return TopicListItemWidget(
                     topic: topic,
@@ -138,11 +138,23 @@ class _SearchTopicListBody extends HookConsumerWidget {
                         isTwoPane && selectedTopic.value?.tid == topic.tid,
                     onTap: isTwoPane ? () => selectTopic(topic) : null,
                   );
-                },
-                separatorBuilder: (_, _) =>
-                    const SizedBox(height: Dimen.spacingXS),
-                itemCount: topics.length,
-              ),
+                }
+
+                if (context.isAppleStyle) {
+                  return ListView.separated(
+                    padding: padding,
+                    itemBuilder: buildItem,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: Dimen.spacingXS),
+                    itemCount: topics.length,
+                  );
+                }
+                return ListView.builder(
+                  padding: padding,
+                  itemBuilder: buildItem,
+                  itemCount: topics.length,
+                );
+              },
             ),
           ),
         ),

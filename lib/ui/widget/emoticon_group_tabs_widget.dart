@@ -5,6 +5,7 @@ import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/emoticon.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 class EmoticonGroupTabsWidget extends StatefulWidget {
   const EmoticonGroupTabsWidget({this.callback, super.key});
@@ -88,8 +89,7 @@ class _EmoticonGroupTabsState extends State<EmoticonGroupTabsWidget> {
         children: [
           TabBar(
             isScrollable: true,
-            labelColor: Theme.of(context).textTheme.bodyLarge?.color,
-            unselectedLabelColor: Theme.of(context).textTheme.bodyMedium?.color,
+            tabAlignment: TabAlignment.start,
             tabs: _groups.map((g) => Tab(text: g.name)).toList(),
           ),
           Expanded(
@@ -124,16 +124,23 @@ class _EmoticonGroupWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final isApple = context.isAppleStyle;
+    final inkBorderRadius = isApple
+        ? null
+        : BorderRadius.circular(Dimen.radiusS);
     return GridView.count(
+      padding: EdgeInsets.only(bottom: bottomInset),
       crossAxisCount: 6,
       children: group!.expressionList
           .map(
             (expression) => Material(
               color: Colors.transparent,
               child: InkWell(
+                borderRadius: inkBorderRadius,
                 onTap: () => callback?.call(expression.content, "", false),
                 child: Padding(
-                  padding: EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(16),
                   child: CachedNetworkImage(
                     imageUrl: expression.url,
                     placeholder: (context, url) =>

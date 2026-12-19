@@ -3,12 +3,15 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
@@ -31,6 +34,7 @@ class NgaHtml extends StatelessWidget {
     super.key,
     this.textStyle,
     this.decorateBlocks = true,
+    this.horizontalPadding = 0,
   });
 
   final String html;
@@ -41,23 +45,38 @@ class NgaHtml extends StatelessWidget {
   /// 是否给引用块 / 表格加背景与边框（帖子正文开启，评论沿用默认外观）。
   final bool decorateBlocks;
 
+  /// 正文左右内边距。大于 0 时，顶层横向可滚动表格会铺满全宽并把该留白
+  /// 放进滚动内容内部，让横向滑动时内容可以顺畅滚到屏幕边缘；其余正文仍
+  /// 保持相同的左右边距。
+  final double horizontalPadding;
+
+  static final _tableTagPattern = RegExp(r'<table\b', caseSensitive: false);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
     final primary = cssColor(colorScheme.primary);
     final unknownColor = theme.textTheme.bodySmall?.color?.withValues(
       alpha: 0.75,
     );
+    final useBleedLayout =
+        horizontalPadding > 0 && _tableTagPattern.hasMatch(html);
 
-    return HtmlWidget(
+    final widget = HtmlWidget(
       html,
       textStyle: textStyle,
       // 全项目统一使用 material_ui，直接指定模式跳过 auto 下的双主题查找。
       materialThemeMode: MaterialThemeMode.materialUi,
       // 长楼层（>1 万字符）默认会异步构建，列表里会先占位再跳变高度；与旧版一致保持同步。
       buildAsync: false,
-      factoryBuilder: NgaHtmlWidgetFactory.new,
+      renderMode: useBleedLayout
+          ? _BleedColumnMode(horizontalPadding)
+          : RenderMode.column,
+      factoryBuilder: () => NgaHtmlWidgetFactory(
+        horizontalPadding: useBleedLayout ? horizontalPadding : 0,
+      ),
       customWidgetBuilder: _buildCustomWidget,
       customStylesBuilder: (element) {
         switch (element.localName) {
@@ -71,15 +90,19 @@ class NgaHtml extends StatelessWidget {
           case 'hr':
             return {
               'margin': '8px 0',
-              'border-top': '1px solid ${cssColor(theme.dividerColor)}',
+              'border-top':
+                  '1px solid ${cssColor(isApple ? theme.dividerColor : colorScheme.outlineVariant)}',
             };
           case 'pre':
             return {
               'margin': '8px 0',
               'padding': '8px',
               'background-color': cssColor(
-                theme.dividerColor.withValues(alpha: 0.15),
+                isApple
+                    ? theme.dividerColor.withValues(alpha: 0.15)
+                    : colorScheme.surfaceContainerHighest,
               ),
+              if (!isApple) 'border-radius': '${Dimen.radiusM}px',
               'font-family': 'monospace',
               'white-space': 'pre',
             };
@@ -106,7 +129,7 @@ class NgaHtml extends StatelessWidget {
             };
           case 'table':
             return {
-              'margin': '8px',
+              'margin': '8px 0',
               if (!_isNoBorderTable(element)) 'border': border,
               'border-collapse': 'collapse',
             };
@@ -125,6 +148,53 @@ class NgaHtml extends StatelessWidget {
         Routes.onLinkTap(context, url);
         return true;
       },
+    );
+
+    if (horizontalPadding > 0 && !useBleedLayout) {
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        child: widget,
+      );
+    }
+    return widget;
+  }
+}
+
+bool _isBleedWidget(Widget? widget) {
+  var current = widget;
+  while (current is CssBlock) {
+    current = current.child;
+  }
+  return current is _BleedPassthrough;
+}
+
+class _BleedPassthrough extends StatelessWidget {
+  const _BleedPassthrough({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+class _BleedColumnMode extends RenderMode {
+  const _BleedColumnMode(this.horizontalPadding);
+
+  final double horizontalPadding;
+
+  @override
+  Widget buildBodyWidget(
+    WidgetFactory wf,
+    BuildContext context,
+    List<Widget> children,
+  ) {
+    final built = wf.buildColumnWidget(context, children);
+    if (horizontalPadding <= 0 || _isBleedWidget(built)) {
+      return built;
+    }
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      child: built,
     );
   }
 }
@@ -254,6 +324,10 @@ class RenderEmoticonBaseline extends RenderProxyBox {
 
 /// 注册 NGA 自定义块级标签，并把图片加载 / 失败占位换成 material_ui 组件。
 class NgaHtmlWidgetFactory extends WidgetFactory {
+  NgaHtmlWidgetFactory({this.horizontalPadding = 0});
+
+  final double horizontalPadding;
+
   BuildOp? _quoteOp;
   BuildOp? _diceOp;
   BuildOp? _albumOp;
@@ -263,9 +337,66 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _audioOp;
   BuildOp? _videoOp;
   BuildOp? _dictOp;
+  BuildOp? _bleedMarkerOp;
+
+  final _bleedContainerCache = Expando<bool>();
+
+  static const _transparentContainers = {
+    'html',
+    'body',
+    'div',
+    'center',
+    'section',
+    'main',
+    'article',
+  };
+
+  static final _boxStylePattern = RegExp(
+    r'(?<![-\w])(?:border|background|padding|margin)\s*:',
+    caseSensitive: false,
+  );
+
+  bool _isTransparentContainer(dom.Element element) {
+    if (!_transparentContainers.contains(element.localName)) return false;
+    final style = element.attributes['style'];
+    return style == null || !_boxStylePattern.hasMatch(style);
+  }
+
+  bool _isBleedContainer(dom.Element element) {
+    final cached = _bleedContainerCache[element];
+    if (cached != null) return cached;
+    if (!_isTransparentContainer(element)) {
+      return _bleedContainerCache[element] = false;
+    }
+    for (final child in element.children) {
+      if (child.localName == 'table' || _isBleedContainer(child)) {
+        return _bleedContainerCache[element] = true;
+      }
+    }
+    return _bleedContainerCache[element] = false;
+  }
+
+  bool _isTopLevelTable(dom.Element element) {
+    if (element.localName != 'table') return false;
+    var parent = element.parent;
+    while (parent != null && parent.localName != 'root') {
+      if (!_isTransparentContainer(parent)) return false;
+      parent = parent.parent;
+    }
+    return true;
+  }
 
   @override
   void parse(BuildTree tree) {
+    if (horizontalPadding > 0 &&
+        (_isTopLevelTable(tree.element) || _isBleedContainer(tree.element))) {
+      tree.register(
+        _bleedMarkerOp ??= BuildOp(
+          priority: 1 << 30,
+          onRenderBlock: (_, child) => _BleedPassthrough(child: child),
+        ),
+      );
+    }
     switch (tree.element.localName) {
       case 'br':
         // 对齐 flutter_html：块元素后紧跟的第一个换行不再额外占一行。
@@ -414,6 +545,51 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         );
     }
     super.parse(tree);
+  }
+
+  @override
+  Widget buildColumnWidget(
+    BuildContext context,
+    List<Widget> children, {
+    CrossAxisAlignment? crossAxisAlignment,
+    TextDirection? dir,
+  }) {
+    if (horizontalPadding > 0 && children.any(_isBleedWidget)) {
+      final padded = [
+        for (final child in children)
+          _isBleedWidget(child)
+              ? child
+              : Padding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                  child: child,
+                ),
+      ];
+      final built = super.buildColumnWidget(
+        context,
+        padded,
+        crossAxisAlignment: crossAxisAlignment,
+        dir: dir,
+      );
+      return _isBleedWidget(built) ? built : _BleedPassthrough(child: built);
+    }
+    return super.buildColumnWidget(
+      context,
+      children,
+      crossAxisAlignment: crossAxisAlignment,
+      dir: dir,
+    );
+  }
+
+  @override
+  Widget? buildHorizontalScrollView(BuildTree tree, Widget child) {
+    if (horizontalPadding > 0 && _isTopLevelTable(tree.element)) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        child: child,
+      );
+    }
+    return super.buildHorizontalScrollView(tree, child);
   }
 
   static final _widthDecl = RegExp(r'(?<![-\w])width\s*:[^;]*;?');
@@ -600,10 +776,21 @@ class _NgaManualImageState extends State<_NgaManualImage> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isApple = context.isAppleStyle;
     if (!_expanded) {
       final label = widget.sizeLabel == null
           ? '显示图片'
           : '显示图片 (${widget.sizeLabel})';
+      if (!isApple) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: OutlinedButton.icon(
+            onPressed: () => setState(() => _expanded = true),
+            icon: const Icon(Icons.image_outlined, size: 18),
+            label: Text(label),
+          ),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Material(
@@ -641,12 +828,14 @@ class _NgaManualImageState extends State<_NgaManualImage> {
 
     Widget image = CachedNetworkImage(
       imageUrl: widget.url,
-      placeholder: (context, _) => const Padding(
-        padding: EdgeInsets.all(8),
-        child: SizedBox.square(
-          dimension: 24,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+      placeholder: (context, _) => Padding(
+        padding: const EdgeInsets.all(8),
+        child: isApple
+            ? const SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const AppActivityIndicator(radius: 10, strokeWidth: 2),
       ),
       errorWidget: (context, _, _) => Icon(
         Icons.broken_image_outlined,
@@ -696,13 +885,18 @@ class _NgaAlbum extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isApple = context.isAppleStyle;
     final text = (title ?? '').trim();
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: theme.dividerColor.withValues(alpha: 0.8)),
+        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
+        border: Border.all(
+          color: isApple
+              ? theme.dividerColor.withValues(alpha: 0.8)
+              : theme.colorScheme.outlineVariant,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -732,13 +926,14 @@ class _NgaHeadline extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -827,6 +1022,7 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
     final hintStyle = theme.textTheme.bodySmall?.copyWith(
       color: colorScheme.onSurfaceVariant,
     );
@@ -866,11 +1062,13 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
               Expanded(
                 child: TextField(
                   controller: _controller,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    hintText: '密码',
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: isApple
+                      ? const InputDecoration(
+                          isDense: true,
+                          hintText: '密码',
+                          border: OutlineInputBorder(),
+                        )
+                      : const InputDecoration(isDense: true, hintText: '密码'),
                   onSubmitted: (_) => _decrypt(),
                 ),
               ),
@@ -888,7 +1086,7 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
       ),
       child: child,
     );
@@ -999,23 +1197,30 @@ class _NgaQuoteBar extends StatelessWidget {
       ],
     );
 
+    final isApple = context.isAppleStyle;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
         color: colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
               onTap: () => _openQuote(context, pid: pid, tid: tid),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: isApple ? 0 : 48),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: header,
+                  ),
                 ),
-                child: header,
               ),
             ),
             if (hasBody) ...[
@@ -1070,6 +1275,7 @@ class _NgaDiceCard extends StatelessWidget {
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
     final inherited = textStyleOf?.call(context);
     final fontSize =
         inherited?.fontSize ?? theme.textTheme.bodyMedium?.fontSize ?? 14;
@@ -1080,6 +1286,9 @@ class _NgaDiceCard extends StatelessWidget {
       double.infinity,
     );
 
+    final errorAccentColor = isApple
+        ? colorScheme.error
+        : colorScheme.onErrorContainer;
     final baseStyle = (theme.textTheme.bodyMedium ?? const TextStyle())
         .copyWith(
           fontSize: fontSize,
@@ -1096,15 +1305,15 @@ class _NgaDiceCard extends StatelessWidget {
     );
     final rollValueStyle = baseStyle.copyWith(
       fontWeight: FontWeight.w600,
-      color: colorScheme.onSurface,
+      color: isError ? colorScheme.onErrorContainer : colorScheme.onSurface,
     );
     final errorTokenStyle = baseStyle.copyWith(
       fontWeight: FontWeight.w600,
-      color: colorScheme.error,
+      color: errorAccentColor,
     );
     final totalStyle = baseStyle.copyWith(
       fontWeight: FontWeight.w700,
-      color: isError ? colorScheme.error : colorScheme.primary,
+      color: isError ? errorAccentColor : colorScheme.primary,
     );
 
     return Align(
@@ -1113,13 +1322,17 @@ class _NgaDiceCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Material(
           color: isError
-              ? colorScheme.errorContainer.withValues(alpha: 0.45)
+              ? (isApple
+                    ? colorScheme.errorContainer.withValues(alpha: 0.45)
+                    : colorScheme.errorContainer)
               : colorScheme.surfaceContainerHigh,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
             side: BorderSide(
               color: isError
-                  ? colorScheme.error.withValues(alpha: 0.45)
+                  ? (isApple
+                        ? colorScheme.error.withValues(alpha: 0.45)
+                        : colorScheme.onErrorContainer.withValues(alpha: 0.25))
                   : colorScheme.outlineVariant.withValues(alpha: 0.55),
             ),
           ),
@@ -1135,7 +1348,7 @@ class _NgaDiceCard extends StatelessWidget {
                   child: Icon(
                     isError ? Icons.error_outline : Icons.casino_outlined,
                     size: iconSize,
-                    color: isError ? colorScheme.error : colorScheme.primary,
+                    color: isError ? errorAccentColor : colorScheme.primary,
                   ),
                 ),
                 const SizedBox(width: 8),

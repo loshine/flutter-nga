@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:easy_refresh/easy_refresh.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -10,11 +11,17 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
+import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
+import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
+import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
+import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
@@ -1015,8 +1022,11 @@ void main() {
       // 第 1 页（非末页）挂载 onLoad，关闭 infiniteOffset，文案提示加载下一页。
       final page1Refresh = tester.widget<EasyRefresh>(find.byType(EasyRefresh));
       expect(page1Refresh.onLoad, isNotNull);
-      final page1Footer = page1Refresh.footer as ClassicFooter;
+      expect(page1Refresh.footer, isA<M3ExpressiveLoadFooter>());
+      final page1Footer = page1Refresh.footer as M3ExpressiveLoadFooter;
       expect(page1Footer.infiniteOffset, isNull);
+      expect(page1Footer.avoidFloatingBottomBar, isTrue);
+      expect(page1Footer.safeArea, isFalse);
       expect(page1Footer.dragText, '上拉加载下一页');
 
       // 触发非末页上拉加载更多：不重拉第 1 页，直接翻到第 2 页。
@@ -1037,8 +1047,11 @@ void main() {
         find.byType(EasyRefresh).last,
       );
       expect(page2Refresh.onLoad, isNotNull);
-      final page2Footer = page2Refresh.footer as ClassicFooter;
+      expect(page2Refresh.footer, isA<M3ExpressiveLoadFooter>());
+      final page2Footer = page2Refresh.footer as M3ExpressiveLoadFooter;
       expect(page2Footer.infiniteOffset, isNull);
+      expect(page2Footer.avoidFloatingBottomBar, isTrue);
+      expect(page2Footer.safeArea, isFalse);
       expect(page2Footer.dragText, '上拉刷新当前页');
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
@@ -1556,6 +1569,21 @@ void main() {
       expect(find.text('[0 楼]'), findsNothing);
       expect(find.text('进入主题'), findsOneWidget);
 
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+        final enterSemantics = tester.getSemantics(
+          find.byKey(const ValueKey('topic_only_post_enter_topic')),
+        );
+        expect(enterSemantics.label, '进入主题');
+        expect(enterSemantics.flagsCollection.isButton, isTrue);
+        expect(
+          enterSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
+          isTrue,
+        );
+      } finally {
+        semanticsHandle.dispose();
+      }
+
       await tester.tap(
         find.byKey(const ValueKey('topic_only_post_enter_topic')),
       );
@@ -1728,6 +1756,391 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'Material style renders M3 Expressive Floating Toolbar while Apple keeps full-width LiquidGlass bar',
+      (tester) async {
+        final harness = _TopicRequestHarness();
+        final page1 = (tid: 2, page: 1, authorid: null);
+        final container = harness.createContainer();
+        addTearDown(container.dispose);
+
+        final baseTheme = ThemeBuilder.buildLightTheme(Colors.brown);
+        Widget buildApp(AppDesignStyle style) => UncontrolledProviderScope(
+          container: container,
+          child: AppDesignStyleScope(
+            style: style,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(
+                baseTheme,
+                isAppleStyle: style == AppDesignStyle.apple,
+              ),
+              home: const TopicDetailPage(2, 1, subject: '浮栏测试'),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(buildApp(AppDesignStyle.material));
+        await harness.waitForRefreshStart(tester, page1);
+        await harness.completeAndSettle(
+          tester,
+          page1,
+          _cachedPageState(maxPage: 3, subject: '浮栏测试'),
+        );
+
+        final floatingBarFinder = find.byKey(
+          const ValueKey('topic_material_floating_toolbar'),
+        );
+        expect(floatingBarFinder, findsOneWidget);
+        expect(find.byType(BottomAppBar), findsNothing);
+        final floatingMaterial = tester.widget<Material>(floatingBarFinder);
+        expect(floatingMaterial.shape, isA<StadiumBorder>());
+        expect(
+          floatingMaterial.color,
+          baseTheme.colorScheme.surfaceContainerHigh,
+        );
+        expect(
+          tester.getSize(floatingBarFinder).height,
+          greaterThanOrEqualTo(64),
+        );
+        expect(
+          tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
+          isTrue,
+        );
+        // Material 悬浮底栏下 EasyRefresh Footer 需使用 M3ExpressiveLoadFooter 并开启悬浮底栏避让
+        final materialRefresh = tester.widget<EasyRefresh>(
+          find.byType(EasyRefresh),
+        );
+        expect(materialRefresh.footer, isA<M3ExpressiveLoadFooter>());
+        final materialFooter = materialRefresh.footer as M3ExpressiveLoadFooter;
+        expect(materialFooter.avoidFloatingBottomBar, isTrue);
+        expect(materialFooter.safeArea, isFalse);
+        // AppBar 放行 TabBarView 内层（depth == 1）垂直列表滚动通知以触发 scrolledUnder 变色
+        final appBar = tester.widget<AppBar>(find.byType(AppBar));
+        final nestedVertical = ScrollUpdateNotification(
+          metrics: FixedScrollMetrics(
+            minScrollExtent: 0,
+            maxScrollExtent: 500,
+            pixels: 120,
+            viewportDimension: 400,
+            axisDirection: AxisDirection.down,
+            devicePixelRatio: 1,
+          ),
+          context: tester.element(find.byType(AppBar)),
+          depth: 1,
+        );
+        expect(appBar.notificationPredicate(nestedVertical), isTrue);
+
+        // 切换到 Apple 风格：恢复全宽 LiquidGlassSurface 底栏且不启用 extendBody
+        await tester.pumpWidget(buildApp(AppDesignStyle.apple));
+        await tester.pumpAndSettle();
+
+        expect(floatingBarFinder, findsNothing);
+        expect(find.byType(LiquidGlassSurface), findsWidgets);
+        expect(
+          tester.widget<Scaffold>(find.byType(Scaffold)).extendBody,
+          isFalse,
+        );
+        final appleRefresh = tester.widget<EasyRefresh>(
+          find.byType(EasyRefresh),
+        );
+        expect(appleRefresh.footer, isA<CupertinoFooter>());
+      },
+    );
+
+    testWidgets(
+      'TopicPageSelectDialog drops slider divisions when maxVal > 20 and disables isDense in Material',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeBuilder.buildLightTheme(Colors.brown),
+            home: const Scaffold(
+              body: TopicPageSelectDialog(currentPage: 5, maxPage: 50),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<Slider>(find.byType(Slider)).divisions, isNull);
+        final input = tester.widget<TextField>(
+          find.byKey(const ValueKey('page_jump_input')),
+        );
+        expect(input.decoration?.isDense, isFalse);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeBuilder.buildLightTheme(Colors.brown),
+            home: const Scaffold(
+              body: TopicPageSelectDialog(currentPage: 2, maxPage: 10),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.widget<Slider>(find.byType(Slider)).divisions, 9);
+      },
+    );
+
+    testWidgets(
+      'ReplyDetailDialog uses surfaceContainerHighest StadiumBorder capsule and 48dp hit targets in Material',
+      (tester) async {
+        final theme = ThemeBuilder.buildLightTheme(Colors.brown);
+        final repo = _LocateTopicRepository(
+          (_) async => null,
+          onGetTopicReplies: (_) async => TopicDetailData(
+            replyList: {
+              '0': Reply.fromJson({
+                'tid': 2,
+                'pid': 100,
+                'lou': 1,
+                'authorid': 7,
+                'content': '测试回复内容',
+                'postdate': '2026-07-20 12:00',
+                'score': 3,
+              }),
+            },
+            userList: {'7': User(uid: 7, username: '测试作者')},
+            groupList: const {},
+            medalList: const {},
+            reputationList: const {},
+            rows: 1,
+            currentRows: 1,
+            replyPageRows: 20,
+            topic: const Topic(tid: 2, subject: '测试主题'),
+            hotReplies: const [],
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+            child: MaterialApp(
+              theme: theme,
+              home: const Scaffold(body: ReplyDetailDialog(pid: 100, tid: 2)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final likeFinder = find.byTooltip('赞');
+        expect(likeFinder, findsOneWidget);
+        expect(tester.getSize(likeFinder), const Size(48, 48));
+
+        final capsule = tester.widget<Material>(
+          find
+              .ancestor(of: find.text('3'), matching: find.byType(Material))
+              .first,
+        );
+        expect(capsule.color, theme.colorScheme.surfaceContainerHighest);
+        expect(capsule.shape, const StadiumBorder());
+      },
+    );
+
+    testWidgets(
+      'Material onlyPost floating pill exposes Semantics button and title uses Tooltip',
+      (tester) async {
+        final repo = _LocateTopicRepository(
+          (_) async => null,
+          onGetTopicReplies: (_) async => TopicDetailData(
+            topic: const Topic(tid: 2, subject: '这是一个非常长的帖子标题用于测试提示'),
+            replyList: {
+              '0': Reply.fromJson({
+                'tid': 2,
+                'pid': 100,
+                'lou': 0,
+                'authorid': 7,
+                'content': '单楼正文',
+                'postdate': '2026-07-20 12:00',
+              }),
+            },
+            userList: {'7': User(uid: 7, username: '测试作者')},
+            groupList: const {},
+            medalList: const {},
+            reputationList: const {},
+            rows: 1,
+            currentRows: 1,
+            replyPageRows: 20,
+            hotReplies: const [],
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+            child: MaterialApp(
+              theme: ThemeBuilder.buildLightTheme(Colors.brown),
+              home: const TopicDetailPage(
+                2,
+                10,
+                initialPid: 100,
+                onlyPost: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Tooltip && w.message == '这是一个非常长的帖子标题用于测试提示',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                w.properties.button == true &&
+                w.properties.label == '进入主题',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Material topic error status clears floating bottom bar in landscape viewport and retry is tappable',
+      (tester) async {
+        tester.view.physicalSize = const Size(640, 360);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+        tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 24);
+        final previousHeaderBuilder = EasyRefresh.defaultHeaderBuilder;
+        EasyRefresh.defaultHeaderBuilder = () =>
+            const M3ExpressiveRefreshHeader();
+        addTearDown(() {
+          EasyRefresh.defaultHeaderBuilder = previousHeaderBuilder;
+          tester.view.reset();
+        });
+
+        var refreshCount = 0;
+        final container = ProviderContainer(
+          overrides: [
+            topicSinglePageProvider.overrideWith2(
+              (key) => _QueuedTopicSinglePageNotifier(key, () async {
+                refreshCount++;
+                throw Exception('网络请求失败');
+              }),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeBuilder.applyDesignStyle(
+                  ThemeBuilder.buildLightTheme(Colors.brown),
+                  isAppleStyle: false,
+                ),
+                home: const TopicDetailPage(2, 10),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(refreshCount, 1);
+
+        final retryFinder = find.text('重试');
+        expect(retryFinder, findsOneWidget);
+        final scrollable = tester.widget<CustomScrollView>(
+          find.byType(CustomScrollView),
+        );
+        expect(scrollable, isNotNull);
+
+        // 滚到底部后，重试按钮完整热区应露出在悬浮底栏胶囊上方且零重叠
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -240));
+        await tester.pumpAndSettle();
+
+        final retryButtonFinder = find.ancestor(
+          of: retryFinder,
+          matching: find.byType(FilledButton),
+        );
+        final retryRect = tester.getRect(retryButtonFinder);
+        final floatingToolbarRect = tester.getRect(
+          find.byKey(const ValueKey('topic_material_floating_toolbar')),
+        );
+        expect(retryRect.overlaps(floatingToolbarRect), isFalse);
+        expect(retryRect.bottom, lessThanOrEqualTo(floatingToolbarRect.top));
+
+        await tester.tap(retryFinder);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(refreshCount, 2);
+      },
+    );
+
+    testWidgets(
+      'Material onlyPost error state avoids floating enter-topic pill in short viewport and retry does not open topic',
+      (tester) async {
+        tester.view.physicalSize = const Size(640, 320);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        var attempts = 0;
+        final repo = _LocateTopicRepository(
+          (_) async => null,
+          onGetTopicReplies: (_) async {
+            attempts++;
+            throw Exception('加载单楼失败');
+          },
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeBuilder.applyDesignStyle(
+                  ThemeBuilder.buildLightTheme(Colors.brown),
+                  isAppleStyle: false,
+                ),
+                home: const TopicDetailPage(
+                  2,
+                  10,
+                  initialPid: 100,
+                  onlyPost: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(attempts, 1);
+
+        final retryFinder = find.text('重试');
+        final enterTopicFinder = find.byKey(
+          const ValueKey('topic_only_post_enter_topic'),
+        );
+        expect(retryFinder, findsOneWidget);
+        expect(enterTopicFinder, findsOneWidget);
+
+        final retryRect = tester.getRect(retryFinder);
+        final enterTopicRect = tester.getRect(enterTopicFinder);
+        expect(retryRect.overlaps(enterTopicRect), isFalse);
+        expect(retryRect.bottom, lessThanOrEqualTo(enterTopicRect.top));
+
+        await tester.tap(retryFinder);
+        await tester.pumpAndSettle();
+        expect(attempts, 2);
+      },
+    );
   });
 }
 

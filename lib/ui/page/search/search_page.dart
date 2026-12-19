@@ -65,7 +65,9 @@ class SearchPage extends HookConsumerWidget {
     final isApple = context.isAppleStyle;
 
     return AppScaffold(
-      toolbarHeight: isApple ? 54 : 68,
+      toolbarHeight: isApple ? 54 : 72,
+      scrolledUnderElevation: isApple ? null : 0,
+      notificationPredicate: isApple ? null : AppScaffold.neverScrollPredicate,
       titleSpacing: 0,
       centerTitle: false,
       title: Padding(
@@ -97,10 +99,7 @@ class SearchPage extends HookConsumerWidget {
                     backgroundColor: WidgetStatePropertyAll(
                       colorScheme.surfaceContainerHigh,
                     ),
-                    constraints: const BoxConstraints(
-                      minHeight: 48,
-                      maxHeight: 52,
-                    ),
+                    constraints: const BoxConstraints(minHeight: 56),
                     padding: const WidgetStatePropertyAll(
                       EdgeInsets.only(left: 16, right: 4),
                     ),
@@ -168,6 +167,9 @@ class SearchPage extends HookConsumerWidget {
             : '在全站范围内搜索${state.content ? '标题与正文' : '主题标题'}',
     };
 
+    final isApple = context.isAppleStyle;
+    final dividerThickness = isApple ? 0.5 : 1.0;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -179,7 +181,7 @@ class SearchPage extends HookConsumerWidget {
             children: [
               Icon(
                 AppIcons.search(context),
-                size: 19,
+                size: isApple ? 19 : 22,
                 color: colorScheme.primary,
               ),
               const SizedBox(width: 10),
@@ -196,7 +198,7 @@ class SearchPage extends HookConsumerWidget {
                   ),
                   decoration: InputDecoration(
                     filled: false,
-                    isDense: true,
+                    isDense: isApple,
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
@@ -216,25 +218,25 @@ class SearchPage extends HookConsumerWidget {
                 controller: searchQuery,
                 focusNode: focusNode,
                 icon: Icon(
-                  context.isAppleStyle
-                      ? CupertinoIcons.clear_circled_solid
-                      : Icons.cancel,
-                  size: 16,
+                  isApple ? CupertinoIcons.clear_circled_solid : Icons.cancel,
+                  size: isApple ? 16 : 20,
                   color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                 ),
               ),
               const SizedBox(width: 6),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  minimumSize: const Size(0, 32),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
+                style: isApple
+                    ? FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(0, 32),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      )
+                    : null,
                 onPressed: () =>
                     _onSearch(context, searchQuery.text, state, fid),
                 child: const Text('搜索'),
@@ -242,7 +244,11 @@ class SearchPage extends HookConsumerWidget {
             ],
           ),
         ),
-        Divider(height: 0.5, thickness: 0.5, color: colorScheme.outlineVariant),
+        Divider(
+          height: dividerThickness,
+          thickness: dividerThickness,
+          color: colorScheme.outlineVariant,
+        ),
         // 选项内容区
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -267,9 +273,14 @@ class SearchPage extends HookConsumerWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
+            color: isApple
+                ? colorScheme.surfaceContainerLow
+                : colorScheme.surfaceContainer,
             border: Border(
-              top: BorderSide(color: colorScheme.outlineVariant, width: 0.5),
+              top: BorderSide(
+                color: colorScheme.outlineVariant,
+                width: dividerThickness,
+              ),
             ),
           ),
           child: Row(
@@ -454,11 +465,18 @@ class SearchPage extends HookConsumerWidget {
       );
     }
 
+    final isApple = context.isAppleStyle;
+    final dividerThickness = isApple ? 0.5 : 1.0;
+
     return Container(
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colorScheme.outlineVariant, width: 0.5),
+        color: isApple
+            ? colorScheme.surfaceContainerLow
+            : colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(isApple ? 10 : Dimen.radiusM),
+        border: isApple
+            ? Border.all(color: colorScheme.outlineVariant, width: 0.5)
+            : null,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -466,8 +484,8 @@ class SearchPage extends HookConsumerWidget {
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0)
               Divider(
-                height: 0.5,
-                thickness: 0.5,
+                height: dividerThickness,
+                thickness: dividerThickness,
                 indent: 14,
                 color: colorScheme.outlineVariant,
               ),
@@ -536,93 +554,106 @@ class SearchPage extends HookConsumerWidget {
       builder: (context, padding) => ListView(
         padding: padding,
         children: [
-          // 搜索类型分组
-          _buildOptionSection(
-            title: '搜索类型',
-            colorScheme: colorScheme,
-            textTheme: textTheme,
-            child: _buildTypeSelector(context, state, notifier),
-          ),
-
-          // 主题搜索选项
-          if (state.firstRadio == FIRST_RADIO_TOPIC) ...[
-            if (fid != null)
-              _buildOptionSection(
-                title: '搜索范围',
-                colorScheme: colorScheme,
-                textTheme: textTheme,
-                child: AppSegmentedControl<int>(
-                  segments: const [
-                    AppSegment(value: TOPIC_RADIO_CURRENT_FORUM, label: '当前版块'),
-                    AppSegment(value: TOPIC_RADIO_ALL_FORUM, label: '全部版块'),
+          _buildTypeSelector(context, state, notifier),
+          const SizedBox(height: Dimen.spacingL),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (state.firstRadio == FIRST_RADIO_TOPIC) ...[
+                  if (fid != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.all(Dimen.spacingL),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '搜索范围',
+                            style: textTheme.titleSmall?.copyWith(
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: Dimen.spacingM),
+                          AppSegmentedControl<int>(
+                            segments: const [
+                              AppSegment(
+                                value: TOPIC_RADIO_CURRENT_FORUM,
+                                label: '当前版块',
+                              ),
+                              AppSegment(
+                                value: TOPIC_RADIO_ALL_FORUM,
+                                label: '全部版块',
+                              ),
+                            ],
+                            selected: state.topicRadio,
+                            onChanged: notifier.checkTopicRadio,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
                   ],
-                  selected: state.topicRadio,
-                  onChanged: notifier.checkTopicRadio,
-                ),
-              ),
-            _buildOptionSection(
-              title: '搜索选项',
-              colorScheme: colorScheme,
-              textTheme: textTheme,
-              child: Wrap(
-                spacing: Dimen.spacingS,
-                runSpacing: Dimen.spacingS,
-                children: [
-                  FilterChip(
-                    label: const Text('包括正文'),
-                    selected: state.content,
-                    onSelected: notifier.checkContent,
+                  SwitchListTile(
+                    value: state.content,
+                    onChanged: notifier.checkContent,
+                    title: const Text('包括正文'),
+                    subtitle: const Text('同时匹配帖子正文内容，默认仅搜索标题'),
                   ),
-                ],
-              ),
+                ] else if (state.firstRadio == FIRST_RADIO_USER)
+                  Padding(
+                    padding: const EdgeInsets.all(Dimen.spacingL),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '搜索方式',
+                          style: textTheme.titleSmall?.copyWith(
+                            color: colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: Dimen.spacingM),
+                        AppSegmentedControl<int>(
+                          segments: const [
+                            AppSegment(value: USER_RADIO_NAME, label: '用户名'),
+                            AppSegment(value: USER_RADIO_UID, label: '用户ID'),
+                          ],
+                          selected: state.userRadio,
+                          onChanged: notifier.checkUserRadio,
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.all(Dimen.spacingL),
+                    child: Row(
+                      children: [
+                        Icon(
+                          AppIcons.forum(context),
+                          size: Dimen.iconSmall,
+                          color: colorScheme.primary,
+                        ),
+                        const SizedBox(width: Dimen.spacingM),
+                        Expanded(
+                          child: Text(
+                            '按关键词匹配 NGA 版块名称，点击结果直达版块',
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-          ],
-
-          // 用户搜索选项
-          if (state.firstRadio == FIRST_RADIO_USER)
-            _buildOptionSection(
-              title: '搜索方式',
-              colorScheme: colorScheme,
-              textTheme: textTheme,
-              child: AppSegmentedControl<int>(
-                segments: const [
-                  AppSegment(value: USER_RADIO_NAME, label: '用户名'),
-                  AppSegment(value: USER_RADIO_UID, label: '用户ID'),
-                ],
-                selected: state.userRadio,
-                onChanged: notifier.checkUserRadio,
-              ),
-            ),
+          ),
         ],
-      ),
-    );
-  }
-
-  /// 构建搜索选项分组卡片
-  Widget _buildOptionSection({
-    required String title,
-    required ColorScheme colorScheme,
-    required TextTheme textTheme,
-    required Widget child,
-  }) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: Dimen.spacingM),
-      child: Padding(
-        padding: const EdgeInsets.all(Dimen.spacingL),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: textTheme.titleSmall?.copyWith(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: Dimen.spacingM),
-            child,
-          ],
-        ),
       ),
     );
   }

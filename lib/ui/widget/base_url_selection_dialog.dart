@@ -1,4 +1,3 @@
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/base_url_config.dart';
@@ -37,111 +36,98 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
         )
         .toList();
 
-    final Widget optionList;
-    if (isApple) {
-      optionList = ListView.builder(
-        shrinkWrap: true,
-        itemCount: options.length,
-        itemBuilder: (context, index) {
-          final config = options[index];
-          final selected = state.currentConfig == config;
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-            child: Material(
-              color: selected
-                  ? colorScheme.primary.withValues(alpha: 0.12)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(Dimen.radiusM),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: state.isLoading
-                    ? null
-                    : () => _onSelectConfig(context, ref, state, config),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 11,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              config.name,
-                              style: textTheme.bodyLarge?.copyWith(
-                                fontSize: 15,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: selected
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              config.url.isEmpty ? '点击后输入自定义地址' : config.url,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (selected)
-                        Icon(
-                          AppIcons.check(context),
-                          size: 18,
-                          color: colorScheme.primary,
-                        ),
-                    ],
+    if (!isApple) {
+      return M3SelectionDialogFrame(
+        embedded: embedded,
+        topPadding: 20,
+        child: M3SelectionSheet(
+          title: '选择服务器',
+          selectOnArrowNavigation: false,
+          children: [
+            for (final config in options)
+              IgnorePointer(
+                ignoring: state.isLoading,
+                child: Opacity(
+                  opacity: state.isLoading ? 0.5 : 1,
+                  child: M3SelectionOptionTile(
+                    title: config.name,
+                    subtitle: config.url.isEmpty ? '点击后输入自定义地址' : config.url,
+                    selected: state.currentConfig == config,
+                    enabled: !state.isLoading,
+                    onTap: () => _onSelectConfig(context, ref, state, config),
                   ),
                 ),
               ),
-            ),
-          );
-        },
-      );
-    } else {
-      optionList = RadioGroup<BaseUrlConfig>(
-        groupValue: state.currentConfig,
-        onChanged: (value) {
-          if (value == null || state.isLoading) return;
-          _onSelectConfig(context, ref, state, value);
-        },
-        child: ListView.builder(
-          shrinkWrap: true,
-          itemCount: options.length,
-          itemBuilder: (context, index) {
-            final config = options[index];
-
-            return RadioListTile<BaseUrlConfig>(
-              title: Text(
-                config.name,
-                style: textTheme.bodyLarge?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              subtitle: Text(
-                config.url.isEmpty ? '点击后输入自定义地址' : config.url,
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              value: config,
-              enabled: !state.isLoading,
-              activeColor: colorScheme.primary,
-              contentPadding: embedded
-                  ? const EdgeInsets.symmetric(horizontal: 16)
-                  : EdgeInsets.zero,
-              dense: true,
-            );
-          },
+          ],
         ),
       );
     }
+
+    final optionList = ListView.builder(
+      shrinkWrap: true,
+      itemCount: options.length,
+      itemBuilder: (context, index) {
+        final config = options[index];
+        final selected = state.currentConfig == config;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Material(
+            color: selected
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: state.isLoading
+                  ? null
+                  : () => _onSelectConfig(context, ref, state, config),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            config.name,
+                            style: textTheme.bodyLarge?.copyWith(
+                              fontSize: 15,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: selected
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            config.url.isEmpty ? '点击后输入自定义地址' : config.url,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (selected)
+                      Icon(
+                        AppIcons.check(context),
+                        size: 18,
+                        color: colorScheme.primary,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
 
     if (embedded) {
       return Padding(
@@ -154,13 +140,11 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 '选择服务器',
-                textAlign: isApple ? TextAlign.center : TextAlign.start,
-                style:
-                    (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                        ?.copyWith(
-                          color: colorScheme.onSurface,
-                          fontWeight: isApple ? FontWeight.w600 : null,
-                        ),
+                textAlign: TextAlign.center,
+                style: textTheme.titleMedium?.copyWith(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -211,11 +195,13 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
       if (customUrl == null) return;
       selected = BaseUrlPresets.custom.copyWith(url: customUrl);
     } else if (config == state.currentConfig) {
-      if (context.mounted) Navigator.of(context).pop();
+      if (context.mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
       return;
     }
     await ref.read(baseUrlSettingsProvider.notifier).setBaseUrlConfig(selected);
-    if (context.mounted) {
+    if (context.mounted && Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
   }
@@ -223,50 +209,18 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
   Future<String?> _showCustomBaseUrlInput(
     BuildContext context, {
     required String initialValue,
-  }) async {
-    return showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return HookBuilder(
-          builder: (context) {
-            final controller = useTextEditingController(text: initialValue);
-            final errorText = useState<String?>(null);
-
-            void submit() {
-              final normalized = _normalizeBaseUrl(controller.text);
-              if (normalized == null) {
-                errorText.value = '请输入有效的 http/https 地址';
-                return;
-              }
-              Navigator.of(dialogContext).pop(normalized);
-            }
-
-            return M3Dialog(
-              title: '自定义服务器地址',
-              content: TextField(
-                controller: controller,
-                autofocus: true,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.done,
-                onChanged: (_) {
-                  if (errorText.value != null) errorText.value = null;
-                },
-                decoration: InputDecoration(
-                  hintText: 'https://example.com/',
-                  errorText: errorText.value,
-                ),
-                onSubmitted: (_) => submit(),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
-                ),
-                FilledButton(onPressed: submit, child: const Text('确定')),
-              ],
-            );
-          },
-        );
+  }) {
+    return showM3TextInputDialog(
+      context,
+      title: '自定义服务器地址',
+      initialValue: initialValue,
+      hintText: 'https://example.com/',
+      keyboardType: TextInputType.url,
+      validator: (input) {
+        final normalized = _normalizeBaseUrl(input);
+        return normalized == null
+            ? (value: null, error: '请输入有效的 http/https 地址')
+            : (value: normalized, error: null);
       },
     );
   }

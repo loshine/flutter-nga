@@ -428,46 +428,45 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           height: code_utils.isStringEmpty(contentReply.content) ? 0 : null,
           // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
           width: double.infinity,
-          child: Padding(
-            padding: EdgeInsets.only(left: 16, right: 16),
-            // 长按选择、复制正文或划词引用回复；链接、图片、折叠块等点击手势照常生效。
-            child: SelectionArea(
-              onSelectionChanged: (selected) {
-                _selectedText = selected?.plainText ?? '';
-              },
-              contextMenuBuilder: (menuContext, selectableRegionState) {
-                final items = List<ContextMenuButtonItem>.from(
-                  selectableRegionState.contextMenuButtonItems,
+          // 长按选择、复制正文或划词引用回复；链接、图片、折叠块等点击手势照常生效。
+          // 左右 16dp 留白交给 NgaHtmlContentWidget 内部处理，使宽表格横向滚动可滑到边缘。
+          child: SelectionArea(
+            onSelectionChanged: (selected) {
+              _selectedText = selected?.plainText ?? '';
+            },
+            contextMenuBuilder: (menuContext, selectableRegionState) {
+              final items = List<ContextMenuButtonItem>.from(
+                selectableRegionState.contextMenuButtonItems,
+              );
+              final selected = _selectedText.trim();
+              if (selected.isNotEmpty &&
+                  _effectiveTid != null &&
+                  _hasExplicitPostTarget) {
+                items.insert(
+                  0,
+                  ContextMenuButtonItem(
+                    label: '引用回复',
+                    onPressed: () {
+                      selectableRegionState.hideToolbar();
+                      _openPartialQuote(selected);
+                    },
+                  ),
                 );
-                final selected = _selectedText.trim();
-                if (selected.isNotEmpty &&
-                    _effectiveTid != null &&
-                    _hasExplicitPostTarget) {
-                  items.insert(
-                    0,
-                    ContextMenuButtonItem(
-                      label: '引用回复',
-                      onPressed: () {
-                        selectableRegionState.hideToolbar();
-                        _openPartialQuote(selected);
-                      },
-                    ),
-                  );
-                }
-                return AdaptiveTextSelectionToolbar.buttonItems(
-                  anchors: selectableRegionState.contextMenuAnchors,
-                  buttonItems: items,
-                );
-              },
-              child: NgaHtmlContentWidget(
-                content: contentReply.content,
-                authorId: contentReply.authorId,
-                tid: contentReply.tid,
-                pid: contentReply.pid,
-                postDateTimestamp: contentReply.postDateTimestamp,
-                quoteBodyByPid: widget.quoteBodyByPid,
-                textDecoration: blockDecoration,
-              ),
+              }
+              return AdaptiveTextSelectionToolbar.buttonItems(
+                anchors: selectableRegionState.contextMenuAnchors,
+                buttonItems: items,
+              );
+            },
+            child: NgaHtmlContentWidget(
+              content: contentReply.content,
+              authorId: contentReply.authorId,
+              tid: contentReply.tid,
+              pid: contentReply.pid,
+              postDateTimestamp: contentReply.postDateTimestamp,
+              quoteBodyByPid: widget.quoteBodyByPid,
+              textDecoration: blockDecoration,
+              horizontalPadding: 16,
             ),
           ),
         ),
@@ -521,10 +520,15 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                     top: 13,
                     bottom: 13,
                     child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: thumbBg,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
+                      decoration: context.isAppleStyle
+                          ? BoxDecoration(
+                              color: thumbBg,
+                              borderRadius: BorderRadius.circular(4),
+                            )
+                          : ShapeDecoration(
+                              color: thumbBg,
+                              shape: Dimen.shapeFull,
+                            ),
                     ),
                   ),
                   Row(
@@ -642,15 +646,27 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         ),
       );
     }
-    return PopupMenuButton<ReplyMenuAction>(
+    IconData materialIconFor(ReplyMenuAction a) => switch (a) {
+      ReplyMenuAction.quote => Icons.format_quote_outlined,
+      ReplyMenuAction.reply => Icons.reply_outlined,
+      ReplyMenuAction.edit => Icons.edit_outlined,
+      ReplyMenuAction.onlyAuthor => Icons.person_search_outlined,
+      ReplyMenuAction.copyContent => Icons.content_copy_outlined,
+      ReplyMenuAction.copyLink => Icons.link_outlined,
+      ReplyMenuAction.viewUser => Icons.person_outline,
+      ReplyMenuAction.blockUser => Icons.block_outlined,
+    };
+    return AppMoreMenuButton<ReplyMenuAction>(
       tooltip: '楼层操作',
       icon: materialIcon,
       onSelected: _onMenuSelected,
-      itemBuilder: (BuildContext context) => [
+      actionsBuilder: () => [
         for (final action in _actions)
-          PopupMenuItem<ReplyMenuAction>(
+          AppMenuAction(
             value: action,
-            child: Text(action.label),
+            label: action.label,
+            icon: materialIconFor(action),
+            destructive: action == ReplyMenuAction.blockUser,
           ),
       ],
     );
@@ -949,15 +965,18 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   }
 
   Column _getAttachments() {
+    final isApple = context.isAppleStyle;
     List<Widget> columnWidgets = [];
     final button = FilledButton.tonal(
       onPressed: () =>
           setState(() => _attachmentsExpanded = !_attachmentsExpanded),
-      style: FilledButton.styleFrom(
-        minimumSize: Size(0, 32),
-        padding: EdgeInsets.all(16),
-        visualDensity: VisualDensity.compact,
-      ),
+      style: isApple
+          ? FilledButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.all(16),
+              visualDensity: VisualDensity.compact,
+            )
+          : null,
       child: Text(
         _attachmentsExpanded ? "收起附件" : "展开附件",
         style: TextStyle(fontSize: Dimen.labelLarge),
@@ -983,32 +1002,38 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
               spacing: 12,
               runSpacing: 12,
               children: imageAttachments.map((attachment) {
+                final tile = Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CachedNetworkImage(
+                      imageUrl: attachment.realUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (context, url) =>
+                          const AttachmentPlaceholder(),
+                      errorWidget: (context, url, err) =>
+                          const AttachmentPlaceholder(failed: true),
+                    ),
+                    // 水波纹盖在图片上方，点击查看大图。
+                    Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        onTap: () => Routes.openPhotoPreview(
+                          context,
+                          attachment.realUrl,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
                 return SizedBox(
                   width: 120,
                   height: 120,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      CachedNetworkImage(
-                        imageUrl: attachment.realUrl,
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) =>
-                            const AttachmentPlaceholder(),
-                        errorWidget: (context, url, err) =>
-                            const AttachmentPlaceholder(failed: true),
-                      ),
-                      // 水波纹盖在图片上方，点击查看大图。
-                      Material(
-                        type: MaterialType.transparency,
-                        child: InkWell(
-                          onTap: () => Routes.openPhotoPreview(
-                            context,
-                            attachment.realUrl,
-                          ),
+                  child: isApple
+                      ? tile
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(Dimen.radiusM),
+                          child: tile,
                         ),
-                      ),
-                    ],
-                  ),
                 );
               }).toList(),
             ),
@@ -1064,6 +1089,81 @@ class _ReplyFileAttachmentCard extends StatelessWidget {
       if (sizeText != null) '($sizeText)',
       if (dscp.isNotEmpty) dscp,
     ].join(' ');
+
+    if (!isApple) {
+      final materialRadius = BorderRadius.circular(Dimen.radiusM);
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320, minHeight: 48),
+        child: Material(
+          color: colorScheme.surfaceContainerHighest,
+          shape: RoundedRectangleBorder(
+            borderRadius: materialRadius,
+            side: BorderSide(color: colorScheme.outlineVariant),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: InkWell(
+                  onTap: onTap,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            attachment.isAudio
+                                ? AppIcons.audio(context)
+                                : AppIcons.attachmentFile(context),
+                            size: 18,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              attachment.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                          if (tail.isNotEmpty) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              tail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              AttachmentMoreMenuButton(
+                url: attachment.realUrl,
+                fileName: attachment.displayName,
+                iconSize: 18,
+                buttonSize: 48,
+                iconColor: colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 320),

@@ -2,10 +2,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
@@ -105,13 +107,14 @@ class BlocklistItemsPage extends HookConsumerWidget {
         ),
       ],
       body: items.isEmpty
-          ? ListStatusView(icon: emptyIcon, message: emptyMessage)
+          ? ListStatusView(
+              icon: emptyIcon,
+              message: emptyMessage,
+              scrollable: true,
+            )
           : ReadableListPadding(
-              builder: (context, padding) => ListView.builder(
-                padding: padding,
-                itemCount: items.length,
-                itemBuilder: (context, index) {
-                  final item = items[index];
+              builder: (context, padding) {
+                Widget buildTile(String item) {
                   final displayName = code_utils.unescapeHtml(item);
                   return ListTile(
                     key: ValueKey('$keyPrefix$item'),
@@ -122,8 +125,35 @@ class BlocklistItemsPage extends HookConsumerWidget {
                       onPressed: () => remove(item),
                     ),
                   );
-                },
-              ),
+                }
+
+                if (context.isAppleStyle) {
+                  return ListView.builder(
+                    padding: padding,
+                    itemCount: items.length,
+                    itemBuilder: (_, index) => buildTile(items[index]),
+                  );
+                }
+                final listPadding =
+                    padding +
+                    const EdgeInsets.fromLTRB(
+                      12,
+                      12,
+                      12,
+                      AppScaffold.materialFabClearance,
+                    );
+                return ListView.separated(
+                  padding: listPadding,
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: kM3SegmentedCardGap),
+                  itemBuilder: (_, index) => M3SegmentedCardItem(
+                    index: index,
+                    count: items.length,
+                    child: buildTile(items[index]),
+                  ),
+                );
+              },
             ),
       primaryAction: AppPrimaryAction(
         tooltip: addTooltip,

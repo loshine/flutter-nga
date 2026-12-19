@@ -12,6 +12,7 @@ import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -114,6 +115,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
           timeText: replyTimeText,
           isApple: isApple,
           isMac: isMac,
+          selected: !isApple && selected,
         ),
       ],
     );
@@ -178,34 +180,29 @@ class UserReplyListItemWidget extends ConsumerWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Material(
-          color: selected
-              ? colorScheme.secondaryContainer.withValues(alpha: 0.45)
-              : Colors.transparent,
-          child: InkWell(
-            onTap: () => _openTopic(context, ref, locateReply: true),
-            onLongPress: () =>
-                _showContextMenu(context, ref, topicSubject, null),
-            child: DecoratedBox(
-              decoration: selected
-                  ? BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: colorScheme.primary, width: 3),
-                      ),
-                    )
-                  : const BoxDecoration(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: Material(
+            color: selected
+                ? colorScheme.secondaryContainer
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _openTopic(context, ref, locateReply: true),
+              onLongPress: () =>
+                  _showContextMenu(context, ref, topicSubject, null),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(selected ? 13 : 16, 14, 16, 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 14,
+                ),
                 child: contentBody,
               ),
             ),
           ),
         ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: colorScheme.surfaceContainerHighest,
-        ),
+        if (!selected) const Divider(height: 1, thickness: 1),
       ],
     );
   }
@@ -218,15 +215,18 @@ class UserReplyListItemWidget extends ConsumerWidget {
     required bool isMac,
   }) {
     final resolvedTid = reply.tid > 0 ? reply.tid : topic.tid;
+    final isApple = context.isAppleStyle;
     return Container(
       key: const ValueKey('user_reply_preview'),
       width: double.infinity,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(isMac ? 8 : 10),
+        borderRadius: BorderRadius.circular(
+          isApple ? (isMac ? 8 : 10) : Dimen.radiusS,
+        ),
         border: Border.all(
           color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-          width: 0.5,
+          width: isApple ? 0.5 : 1.0,
         ),
       ),
       padding: EdgeInsets.symmetric(
@@ -256,13 +256,20 @@ class UserReplyListItemWidget extends ConsumerWidget {
     required String timeText,
     required bool isApple,
     required bool isMac,
+    bool selected = false,
   }) {
+    final materialMetaColor = selected
+        ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
+        : colorScheme.onSurfaceVariant;
     final metaStyle = isApple
         ? TextStyle(
             fontSize: isMac ? 11.5 : 12,
             color: colorScheme.onSurfaceVariant,
           )
-        : textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant);
+        : textTheme.bodySmall?.copyWith(color: materialMetaColor);
+    final iconColor = isApple
+        ? colorScheme.onSurfaceVariant
+        : materialMetaColor;
 
     return Row(
       children: [
@@ -281,7 +288,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
           Icon(
             isApple ? CupertinoIcons.bubble_left : Icons.chat_bubble_outline,
             size: isMac ? 12 : 14,
-            color: colorScheme.onSurfaceVariant,
+            color: iconColor,
           ),
           const SizedBox(width: 4),
           Text('${topic.replies}', style: metaStyle),

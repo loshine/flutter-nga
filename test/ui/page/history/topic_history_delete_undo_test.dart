@@ -7,6 +7,7 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/page/history/topic_history_list_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -37,6 +38,7 @@ class _FakeHistoryRepository implements TopicRepository {
 
   final List<TopicHistory> items;
   final deletedIds = <int>[];
+  bool failLoad = false;
   bool failDelete = false;
   int readIdsReloadCount = 0;
 
@@ -65,6 +67,7 @@ class _FakeHistoryRepository implements TopicRepository {
 
   @override
   Future<List<TopicHistory>> getTopicHistories(int limit, int offset) async {
+    if (failLoad) throw Exception('读取历史数据库失败');
     if (offset >= items.length) return const [];
     final end = (offset + limit).clamp(0, items.length);
     return items.sublist(offset, end);
@@ -366,6 +369,33 @@ void main() {
         await settleFrames(tester);
 
         expect(selectedDetail(tester), isNull);
+      },
+    );
+
+    testWidgets(
+      'Apple style still surfaces toast error when initial history load fails',
+      (tester) async {
+        final repository = _FakeHistoryRepository(const [])..failLoad = true;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+            child: const AppDesignStyleScope(
+              style: AppDesignStyle.apple,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                builder: AppToast.builder,
+                home: TopicHistoryListPage(),
+              ),
+            ),
+          ),
+        );
+        await settleFrames(tester);
+
+        expect(find.text('暂无浏览历史'), findsOneWidget);
+        expect(find.textContaining('读取历史数据库失败'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+        await cleanUpToasts(tester);
       },
     );
   });

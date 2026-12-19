@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/providers/search/search_forum_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -73,11 +76,20 @@ class _SearchForumBody extends HookConsumerWidget {
                   base: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomPadding),
                   maxWidth: 1120,
                 );
+                final gridMainAxisExtent = context.isAppleStyle
+                    ? 64.0
+                    : math.max(
+                        64.0,
+                        MediaQuery.textScalerOf(context)
+                                    .scale(Dimen.bodyLarge) *
+                                1.5 +
+                            40.0,
+                      );
                 return GridView.builder(
                   padding: padding,
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 260,
-                    mainAxisExtent: 64,
+                    mainAxisExtent: gridMainAxisExtent,
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
                   ),
@@ -141,6 +153,24 @@ class _SearchForumBody extends HookConsumerWidget {
   }
 
   Widget _buildForumWidget(BuildContext context, Forum forum) {
+    if (!context.isAppleStyle) {
+      final colorScheme = Theme.of(context).colorScheme;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ListTile(
+            leading: Icon(AppIcons.forum(context), color: colorScheme.primary),
+            title: Text(forum.name),
+            trailing: Icon(
+              AppIcons.chevronRight(context),
+              color: colorScheme.onSurfaceVariant,
+            ),
+            onTap: () => _openForum(context, forum),
+          ),
+          const Divider(height: 1),
+        ],
+      );
+    }
     return InkWell(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

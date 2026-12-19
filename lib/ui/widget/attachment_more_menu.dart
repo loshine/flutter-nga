@@ -72,7 +72,7 @@ class AttachmentMoreMenuButton extends StatefulWidget {
     this.onOpenExternal,
     this.iconColor,
     this.iconSize = 18,
-    this.buttonSize = 34,
+    this.buttonSize,
   });
 
   final String url;
@@ -86,7 +86,9 @@ class AttachmentMoreMenuButton extends StatefulWidget {
 
   final Color? iconColor;
   final double iconSize;
-  final double buttonSize;
+
+  /// 点击热区尺寸；未指定时 Apple 端默认 34dp，Material 端默认 48dp。
+  final double? buttonSize;
 
   @override
   State<AttachmentMoreMenuButton> createState() =>
@@ -162,9 +164,10 @@ class _AttachmentMoreMenuButtonState extends State<AttachmentMoreMenuButton> {
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;
+    final resolvedButtonSize = widget.buttonSize ?? (isApple ? 34.0 : 48.0);
     final color =
         widget.iconColor ?? Theme.of(context).colorScheme.onSurfaceVariant;
-    final radius = BorderRadius.circular(widget.buttonSize / 2);
+    final radius = BorderRadius.circular(resolvedButtonSize / 2);
 
     final child = _downloading
         ? AppActivityIndicator(radius: 7.5, strokeWidth: 2, color: color)
@@ -185,7 +188,7 @@ class _AttachmentMoreMenuButtonState extends State<AttachmentMoreMenuButton> {
             borderRadius: radius,
             onTap: _downloading ? null : _openMenu,
             child: SizedBox.square(
-              dimension: widget.buttonSize,
+              dimension: resolvedButtonSize,
               child: Center(child: child),
             ),
           ),

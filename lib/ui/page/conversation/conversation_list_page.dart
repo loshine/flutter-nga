@@ -93,22 +93,28 @@ class ConversationListPage extends HookConsumerWidget {
             emptyIcon: Icons.mail_outline,
             onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
-              builder: (context, padding) => ListView.builder(
-                padding: padding,
-                itemCount: state.list.length,
-                itemBuilder: (context, index) {
-                  final conversation = state.list[index];
-                  return ConversationItemWidget(
-                    conversation: conversation,
-                    selected:
-                        isTwoPane && selectedMid.value == conversation.mid,
-                    onTap: isTwoPane && conversation.mid != null
-                        ? () => selectedMid.value = conversation.mid
-                        : null,
-                    onLeft: refreshController.callRefreshImmediately,
-                  );
-                },
-              ),
+              builder: (context, padding) {
+                final listPadding = AppScaffold.applyMaterialFabClearance(
+                  context,
+                  padding,
+                );
+                return ListView.builder(
+                  padding: listPadding,
+                  itemCount: state.list.length,
+                  itemBuilder: (context, index) {
+                    final conversation = state.list[index];
+                    return ConversationItemWidget(
+                      conversation: conversation,
+                      selected:
+                          isTwoPane && selectedMid.value == conversation.mid,
+                      onTap: isTwoPane && conversation.mid != null
+                          ? () => selectedMid.value = conversation.mid
+                          : null,
+                      onLeft: refreshController.callRefreshImmediately,
+                    );
+                  },
+                );
+              },
             ),
           ),
         ),

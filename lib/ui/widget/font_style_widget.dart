@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/font_color_dialog.dart';
 import 'package:flutter_nga/ui/widget/font_size_dialog.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 typedef InputCallback = void Function(
   String startTag,
@@ -45,13 +46,18 @@ class FontStyleWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
     final operations = isApple ? _appleOperationMap : _operationMap;
 
-    return GridView.count(
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    final grid = GridView.count(
+      padding: EdgeInsets.only(bottom: bottomInset),
       crossAxisCount: 4,
-      crossAxisSpacing: isApple ? 8 : 0,
-      mainAxisSpacing: isApple ? 8 : 0,
+      crossAxisSpacing: 8,
+      mainAxisSpacing: 8,
       children: operations.entries.map((entry) {
         final content = Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -59,7 +65,7 @@ class FontStyleWidget extends StatelessWidget {
             Icon(
               entry.value,
               size: isApple ? 20 : 24,
-              color: isApple ? colorScheme.onSurface : null,
+              color: colorScheme.onSurface,
             ),
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -70,7 +76,9 @@ class FontStyleWidget extends StatelessWidget {
                         fontSize: 12,
                         color: colorScheme.onSurfaceVariant,
                       )
-                    : null,
+                    : textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
               ),
             ),
           ],
@@ -91,14 +99,24 @@ class FontStyleWidget extends StatelessWidget {
           );
         }
 
+        final tileRadius = BorderRadius.circular(Dimen.radiusM);
         return Material(
-          color: Colors.transparent,
+          color: colorScheme.surfaceContainerLow,
+          borderRadius: tileRadius,
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
+            borderRadius: tileRadius,
             onTap: () => handleByKey(context, entry.key),
             child: content,
           ),
         );
       }).toList(),
+    );
+
+    if (isApple) return grid;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: grid,
     );
   }
 

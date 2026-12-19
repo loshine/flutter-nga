@@ -1,8 +1,56 @@
+import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// M3 Expressive Motion 常量
+/// M3 Expressive Motion 常量与弹簧物理工具
 class Motion {
-  // ============ Duration 常量 ============
+  // ============ M3 Expressive Spring 物理常量 ============
+  // 空间弹簧（位置、尺寸、缩放、圆角形变）：允许弹性过冲。
+  static const SpringDescription expressiveFastSpatial =
+      Springs.expressiveFastSpatial;
+  static const SpringDescription expressiveDefaultSpatial =
+      Springs.expressiveDefaultSpatial;
+  static const SpringDescription expressiveSlowSpatial =
+      Springs.expressiveSlowSpatial;
+
+  // 效果弹簧（颜色、透明度）：damping ratio = 1.0，禁止过冲。
+  static const SpringDescription expressiveFastEffects =
+      Springs.expressiveFastEffects;
+  static const SpringDescription expressiveDefaultEffects =
+      Springs.expressiveDefaultEffects;
+  static const SpringDescription expressiveSlowEffects =
+      Springs.expressiveSlowEffects;
+
+  // Standard 方案弹簧（偏工具型克制场景）
+  static const SpringDescription standardFastSpatial =
+      Springs.standardFastSpatial;
+  static const SpringDescription standardDefaultSpatial =
+      Springs.standardDefaultSpatial;
+  static const SpringDescription standardSlowSpatial =
+      Springs.standardSlowSpatial;
+  static const SpringDescription standardFastEffects =
+      Springs.standardFastEffects;
+  static const SpringDescription standardDefaultEffects =
+      Springs.standardDefaultEffects;
+  static const SpringDescription standardSlowEffects =
+      Springs.standardSlowEffects;
+
+  // 官方 Spring → cubic-bezier 近似曲线（适用于无法直接挂 SpringSimulation 的隐式动画；
+  // Effects 曲线 y1 <= 1.0 确保无过冲）。
+  static const Curve expressiveFastEffectsCurve = Cubic(0.31, 0.94, 0.34, 1.00);
+  static const Duration expressiveFastEffectsDuration = Duration(
+    milliseconds: 150,
+  );
+  static const Curve expressiveDefaultEffectsCurve = Cubic(
+    0.34,
+    0.80,
+    0.34,
+    1.00,
+  );
+  static const Duration expressiveDefaultEffectsDuration = Duration(
+    milliseconds: 200,
+  );
+
+  // ============ Duration 常量（旧版过渡 / 回退体系）============
 
   /// 短动画: 50ms (微交互)
   static const Duration durationShort1 = Duration(milliseconds: 50);
@@ -48,8 +96,8 @@ class Motion {
 
   // ============ Easing 曲线 ============
 
-  /// 标准 Emphasized 曲线 (最常用)
-  static const Curve emphasized = Cubic(0.2, 0.0, 0.0, 1.0);
+  /// 标准 Emphasized 曲线 (最常用，对应 M3 规范 `Curves.easeInOutCubicEmphasized`)
+  static const Curve emphasized = Curves.easeInOutCubicEmphasized;
 
   /// Emphasized 加速 (退出动画)
   static const Curve emphasizedAccelerate = Cubic(0.3, 0.0, 0.8, 0.15);
@@ -101,8 +149,27 @@ class Motion {
     curve: emphasizedAccelerate,
   );
 
+  /// 构造一个用于 [AnimationController.animateWith] 的标准弹簧模拟。
+  static SpringSimulation createSpringSimulation(
+    SpringDescription spring, {
+    required double start,
+    required double end,
+    double velocity = 0.0,
+    Tolerance tolerance = Tolerance.defaultTolerance,
+  }) {
+    return SpringSimulation(spring, start, end, velocity, tolerance: tolerance);
+  }
+
+  /// 检测系统是否开启「减弱动态效果（Reduced Motion）」。
+  /// 同时兼容 Android (`disableAnimations`) 与 iOS (`accessibilityFeatures.reduceMotion`)。
+  static bool isReducedMotion(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return true;
+    final view = View.maybeOf(context);
+    return view?.platformDispatcher.accessibilityFeatures.reduceMotion ?? false;
+  }
+
   /// 尊重系统「减弱动态效果（Reduced Motion）」设置：开启时返回 [Duration.zero]。
   static Duration resolveDuration(BuildContext context, Duration duration) {
-    return MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
+    return isReducedMotion(context) ? Duration.zero : duration;
   }
 }

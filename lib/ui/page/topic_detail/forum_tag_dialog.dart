@@ -7,6 +7,7 @@ import 'package:flutter_nga/providers/forum/forum_tag_list_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 
 typedef TagSelectedCallback = void Function(String tag);
@@ -139,11 +140,14 @@ class ForumTagDialog extends HookConsumerWidget {
           children: [
             Text(
               '主题分类',
-              style: (isApple ? textTheme.titleMedium : textTheme.headlineSmall)
-                  ?.copyWith(
-                    fontWeight: isApple ? FontWeight.w600 : null,
-                    color: colorScheme.onSurface,
-                  ),
+              style:
+                  (isApple
+                          ? textTheme.titleMedium
+                          : textTheme.headlineSmallEmphasizedOrDefault)
+                      ?.copyWith(
+                        fontWeight: isApple ? FontWeight.w600 : null,
+                        color: colorScheme.onSurface,
+                      ),
             ),
             const SizedBox(height: 14),
             Flexible(child: SingleChildScrollView(child: content)),

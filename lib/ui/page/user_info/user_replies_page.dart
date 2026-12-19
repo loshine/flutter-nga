@@ -87,6 +87,7 @@ class UserRepliesPage extends HookConsumerWidget {
         title: Text("$username发布的回复"),
         body: EasyRefresh(
           controller: refreshController,
+          triggerAxis: Axis.vertical,
           onRefresh: onRefresh,
           onLoad: state.enablePullUp ? onLoading : null,
           child: ListStatusSwitcher(

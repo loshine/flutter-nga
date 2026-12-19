@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
@@ -136,64 +137,76 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
     final lou = reply.lou ?? 0;
     final canJump = pid > 0 || (lou > 0 && widget.onJumpToFloor != null);
 
-    final contentWidget = NgaHtmlContentWidget(
-      content: reply.content,
-      authorId: reply.authorId,
-      tid: reply.tid,
-      pid: reply.pid,
-      postDateTimestamp: reply.postDateTimestamp,
-      quoteBodyByPid: widget.quoteBodyByPid,
+    final contentWidget = SizedBox(
+      width: double.infinity,
+      child: NgaHtmlContentWidget(
+        content: reply.content,
+        authorId: reply.authorId,
+        tid: reply.tid,
+        pid: reply.pid,
+        postDateTimestamp: reply.postDateTimestamp,
+        quoteBodyByPid: widget.quoteBodyByPid,
+        horizontalPadding: 12,
+      ),
     );
 
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              AvatarWidget(widget.user?.avatar, size: 28),
-              const SizedBox(width: 8),
-              Expanded(
-                child: UsernameText(
-                  username: widget.user?.username ?? '',
-                  uid: widget.user?.uid ?? reply.authorId,
-                  style: textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (lou > 0)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(
-                    '$lou楼',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              // pid 优先打开原回复，缺失时回退到楼层跳转
-              if (canJump)
-                TextButton(
-                  onPressed: _jumpToOriginal,
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(48, 36),
-                  ),
-                  child: Text(
-                    '[原帖]',
-                    style: textTheme.labelMedium?.copyWith(
-                      color: colorScheme.primary,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                AvatarWidget(widget.user?.avatar, size: 28),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: UsernameText(
+                    username: widget.user?.username ?? '',
+                    uid: widget.user?.uid ?? reply.authorId,
+                    style: textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-            ],
+                if (lou > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      '$lou楼',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                // pid 优先打开原回复，缺失时回退到楼层跳转
+                if (canJump)
+                  TextButton(
+                    onPressed: _jumpToOriginal,
+                    style: context.isAppleStyle
+                        ? TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(48, 36),
+                          )
+                        : TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            minimumSize: const Size(48, 48),
+                          ),
+                    child: Text(
+                      '[原帖]',
+                      style: textTheme.labelMedium?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           reply.content.length > _collapseThreshold
@@ -229,22 +242,27 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
         ),
         InkWell(
           onTap: () => setState(() => _expanded = !_expanded),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  _expanded ? '收起' : '展开全部',
-                  style: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: colorScheme.primary),
-                ),
-                Icon(
-                  _expanded ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
-              ],
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: context.isAppleStyle ? 0 : 48,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    _expanded ? '收起' : '展开全部',
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(color: colorScheme.primary),
+                  ),
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: colorScheme.primary,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

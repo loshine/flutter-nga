@@ -20,10 +20,12 @@ import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
 import 'package:flutter_nga/ui/page/home/home_page.dart';
+import 'package:flutter_nga/ui/page/mine/mine_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -81,6 +83,18 @@ class _FakeFavouriteForumListNotifier extends FavouriteForumListNotifier {
   }
 }
 
+class _FakeFavouriteTopicListNotifier extends FavouriteTopicListNotifier {
+  _FakeFavouriteTopicListNotifier([this._topics = const []]);
+
+  final List<Topic> _topics;
+
+  @override
+  FavouriteTopicListState build() => FavouriteTopicListState(list: _topics);
+
+  @override
+  Future<FavouriteTopicListState> refresh() async => state;
+}
+
 class _RecordingForumDetailNotifier extends ForumDetailNotifier {
   _RecordingForumDetailNotifier(super.key, this.refreshedFids);
 
@@ -129,6 +143,8 @@ Future<void> _pumpHome(
   UserInfo? user,
   AppDesignStyle style = AppDesignStyle.material,
   double macTitlebarInset = 0,
+  List<Forum> favouriteForums = const [],
+  List<Topic> favouriteTopics = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -144,7 +160,10 @@ Future<void> _pumpHome(
           _FakeInterfaceSettingsNotifier.new,
         ),
         favouriteForumListProvider.overrideWith(
-          _FakeFavouriteForumListNotifier.new,
+          () => _FakeFavouriteForumListNotifier(favouriteForums),
+        ),
+        favouriteTopicListProvider.overrideWith(
+          () => _FakeFavouriteTopicListNotifier(favouriteTopics),
         ),
         forumCategoryListProvider.overrideWith(
           _FakeForumCategoryListNotifier.new,
@@ -203,6 +222,7 @@ void main() {
 
       final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
       expect(rail.extended, isFalse);
+      expect(rail.groupAlignment, 0.0);
       expect(rail.labelType, NavigationRailLabelType.all);
       expect(
         find.descendant(
@@ -278,7 +298,41 @@ void main() {
       expect(fabRect.right, greaterThan(800));
       expect(fabRect.bottom, greaterThan(600));
 
-      // 点击「我的」切换到第四个目标，选中胶囊随之切换
+      // 展开抽屉的未读角标位于「消息」标签旁（不再叠在图标上）
+      final drawerBadge = tester.widget<Badge>(
+        find.descendant(
+          of: find.byType(NavigationDrawer),
+          matching: find.byType(Badge),
+        ),
+      );
+      expect(drawerBadge.isLabelVisible, isTrue);
+      expect((drawerBadge.label as Text?)?.data, '7');
+      expect(
+        find.descendant(
+          of: find.byType(Badge),
+          matching: find.byIcon(Icons.mail_outline),
+        ),
+        findsNothing,
+      );
+
+      // 「版块」Tab 带二级栏，AppBar 禁止进入 scrolledUnder 态避免夹心色差
+      final forumAppBar = tester.widget<AppBar>(find.byType(AppBar));
+      final verticalScroll = ScrollUpdateNotification(
+        metrics: FixedScrollMetrics(
+          minScrollExtent: 0,
+          maxScrollExtent: 500,
+          pixels: 120,
+          viewportDimension: 400,
+          axisDirection: AxisDirection.down,
+          devicePixelRatio: 1,
+        ),
+        context: tester.element(find.byType(AppBar)),
+        depth: 0,
+      );
+      expect(forumAppBar.scrolledUnderElevation, 0);
+      expect(forumAppBar.notificationPredicate(verticalScroll), isFalse);
+
+      // 点击「我的」切换到第四个目标，选中胶囊随之切换，且「我的」Tab 恢复默认 scrolledUnder 行为
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationDrawer),
@@ -292,15 +346,30 @@ void main() {
             .selectedIndex,
         3,
       );
+      final mineAppBar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(mineAppBar.scrolledUnderElevation, isNull);
+      expect(mineAppBar.notificationPredicate(verticalScroll), isTrue);
     },
   );
 
-  test('NavigationBar and NavigationDrawer themes use expected M3 colors', () {
-    final theme = ThemeBuilder.buildLightTheme(Colors.brown);
+  test('NavigationBar, NavigationRail, and NavigationDrawer themes use consistent M3E colors', () {
+    final theme = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.brown),
+      isAppleStyle: false,
+    );
     expect(
       theme.navigationBarTheme.backgroundColor,
       theme.colorScheme.surfaceContainer,
     );
+    expect(
+      theme.navigationRailTheme.backgroundColor,
+      theme.colorScheme.surfaceContainer,
+    );
+    expect(
+      theme.navigationDrawerTheme.backgroundColor,
+      theme.colorScheme.surfaceContainer,
+    );
+    expect(theme.navigationDrawerTheme.tileHeight, 56);
     expect(
       theme.navigationDrawerTheme.indicatorColor,
       theme.colorScheme.secondaryContainer,
@@ -723,6 +792,115 @@ void main() {
 
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'switching from Mine tab back to Forum tab resets AppBar scrolledUnder background on mobile and desktop',
+    (tester) async {
+      for (final size in const [Size(400, 420), Size(1000, 420)]) {
+        await _pumpHome(
+          tester,
+          size: size,
+          user: const UserInfo(uid: 1, username: '测试用户'),
+        );
+
+        final isDesktop = size.width >= 840;
+        final navFinder = isDesktop
+            ? find.byType(NavigationDrawer)
+            : find.byType(NavigationBar);
+
+        // 切到「我的」Tab（允许 AppBar 触发 scrolledUnder 变色）
+        await tester.tap(
+          find.descendant(of: navFinder, matching: find.text('我的')),
+        );
+        await tester.pumpAndSettle();
+
+        final colorScheme = Theme.of(tester.element(find.byType(AppBar)))
+            .colorScheme;
+        Color? appBarRenderedColor() {
+          final appBarMaterial = tester.widget<Material>(
+            find
+                .descendant(
+                  of: find.byType(AppBar),
+                  matching: find.byType(Material),
+                )
+                .first,
+          );
+          return appBarMaterial.color;
+        }
+
+        // 在「我的」Tab 下滑触发 AppBar 进入 scrolledUnder（surfaceContainer）
+        final mineScrollable = find.descendant(
+          of: find.byType(MinePage),
+          matching: find.byType(Scrollable),
+        );
+        await tester.drag(mineScrollable.first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+        expect(appBarRenderedColor(), colorScheme.surfaceContainer);
+
+        // 切回「版块」Tab 后 AppBar 滚动态应立即重置回 surface，不残留 surfaceContainer
+        await tester.tap(
+          find.descendant(of: navFinder, matching: find.text('版块')),
+        );
+        await tester.pumpAndSettle();
+        expect(appBarRenderedColor(), colorScheme.surface);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      }
+    },
+  );
+
+  testWidgets(
+    'switching from scrolled Favourite tab to un-scrolled Mine tab does not stick AppBar in scrolledUnder state',
+    (tester) async {
+      final manyTopics = List.generate(
+        25,
+        (i) => Topic(
+          tid: 1000 + i,
+          fid: -7,
+          subject: '收藏主题 $i',
+          author: '作者',
+          replies: i,
+        ),
+      );
+      await _pumpHome(
+        tester,
+        size: const Size(400, 720),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        favouriteTopics: manyTopics,
+      );
+
+      final navFinder = find.byType(NavigationBar);
+      final colorScheme = Theme.of(tester.element(find.byType(AppBar)))
+          .colorScheme;
+      Color? appBarRenderedColor() => tester
+          .widget<Material>(
+            find
+                .descendant(
+                  of: find.byType(AppBar),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .color;
+
+      // 切到「收藏」Tab（IndexedStack 内 depth == 0 的 ListView）并向下滚动
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('收藏')),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(appBarRenderedColor(), colorScheme.surface);
+
+      // 切到未滚动的「我的」Tab，退场中的「收藏」列表不应把「我的」顶栏染成 scrolledUnder
+      await tester.tap(
+        find.descendant(of: navFinder, matching: find.text('我的')),
+      );
+      await tester.pumpAndSettle();
+      expect(appBarRenderedColor(), colorScheme.surface);
     },
   );
 }

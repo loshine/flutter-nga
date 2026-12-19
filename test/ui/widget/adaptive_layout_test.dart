@@ -12,6 +12,7 @@ import 'package:flutter_nga/providers/message/conversation_detail_provider.dart'
 import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
 import 'package:flutter_nga/providers/settings/base_url_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/providers/settings/user_agent_settings_provider.dart';
@@ -352,6 +353,81 @@ void main() {
             .widget<ConversationDetailPage>(find.byType(ConversationDetailPage))
             .embedded,
         isTrue,
+      );
+    },
+  );
+
+  test('WindowSizeClass covers all 5 M3 Expressive breakpoints and scales master pane width', () {
+    expect(WindowSizeClass.fromWidth(599), WindowSizeClass.compact);
+    expect(WindowSizeClass.fromWidth(600), WindowSizeClass.medium);
+    expect(WindowSizeClass.fromWidth(839), WindowSizeClass.medium);
+    expect(WindowSizeClass.fromWidth(840), WindowSizeClass.expanded);
+    expect(WindowSizeClass.fromWidth(1199), WindowSizeClass.expanded);
+    expect(WindowSizeClass.fromWidth(1200), WindowSizeClass.large);
+    expect(WindowSizeClass.fromWidth(1599), WindowSizeClass.large);
+    expect(WindowSizeClass.fromWidth(1600), WindowSizeClass.extraLarge);
+
+    expect(WindowSizeClass.large.isLargeOrLarger, isTrue);
+    expect(WindowSizeClass.large.isExtraLarge, isFalse);
+    expect(WindowSizeClass.extraLarge.isLargeOrLarger, isTrue);
+    expect(WindowSizeClass.extraLarge.isExtraLarge, isTrue);
+    expect(WindowSizeClass.extraLarge.isExpandedOrLarger, isTrue);
+
+    expect(masterPaneWidthFor(900), inInclusiveRange(340.0, 380.0));
+    expect(masterPaneWidthFor(1300), inInclusiveRange(380.0, 440.0));
+    expect(masterPaneWidthFor(1800), inInclusiveRange(420.0, 480.0));
+  });
+
+  testWidgets(
+    'MasterDetailEmptyPlaceholder uses softBurst secondaryContainer on Material and plain icon on Apple',
+    (tester) async {
+      Widget buildHost(AppDesignStyle style) => AppDesignStyleScope(
+        style: style,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp(
+          theme: ThemeBuilder.applyDesignStyle(
+            ThemeBuilder.buildLightTheme(Colors.brown),
+            isAppleStyle: style == AppDesignStyle.apple,
+          ),
+          home: const MasterDetailEmptyPlaceholder(
+            icon: Icons.article_outlined,
+            title: '选择一篇帖子开始阅读',
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildHost(AppDesignStyle.material));
+      final theme = Theme.of(
+        tester.element(find.byType(MasterDetailEmptyPlaceholder)),
+      );
+      final badge = tester.widget<Container>(
+        find.descendant(
+          of: find.byType(MasterDetailEmptyPlaceholder),
+          matching: find.byWidgetPredicate(
+            (w) => w is Container && w.decoration is ShapeDecoration,
+          ),
+        ),
+      );
+      final decoration = badge.decoration! as ShapeDecoration;
+      expect(decoration.color, theme.colorScheme.secondaryContainer);
+      expect(decoration.shape, isA<MaterialShapeBorder>());
+      expect(
+        (decoration.shape as MaterialShapeBorder).shape,
+        MaterialShapes.softBurst,
+      );
+      final icon = tester.widget<Icon>(find.byIcon(Icons.article_outlined));
+      expect(icon.color, theme.colorScheme.onSecondaryContainer);
+
+      await tester.pumpWidget(buildHost(AppDesignStyle.apple));
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is ShapeDecoration &&
+              (w.decoration! as ShapeDecoration).shape is MaterialShapeBorder,
+        ),
+        findsNothing,
       );
     },
   );

@@ -165,7 +165,10 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
   }
 }
 
-/// 平台自适应加载指示器。
+/// 平台自适应加载指示器：
+/// - Apple 风格：始终使用 [CupertinoActivityIndicator]；
+/// - Material You 常规尺寸（`radius >= 12` 且未指定 `strokeWidth`）：使用 M3 Expressive [LoadingIndicator]；
+/// - Material You 紧凑内联尺寸（如按钮/播放钮内部）：保持轻量 [CircularProgressIndicator]。
 class AppActivityIndicator extends StatelessWidget {
   const AppActivityIndicator({
     super.key,
@@ -182,6 +185,14 @@ class AppActivityIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     if (context.isAppleStyle) {
       return CupertinoActivityIndicator(radius: radius, color: color);
+    }
+    if (radius >= 12 && strokeWidth == null) {
+      return LoadingIndicator(
+        color: color,
+        constraints: radius == 12
+            ? null
+            : BoxConstraints.tightFor(width: radius * 4, height: radius * 4),
+      );
     }
     final indicator = CircularProgressIndicator(
       strokeWidth: strokeWidth ?? (radius <= 10 ? 2.0 : 4.0),

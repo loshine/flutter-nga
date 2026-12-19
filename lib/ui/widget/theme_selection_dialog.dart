@@ -31,6 +31,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
     final notifier = ref.read(themeProvider.notifier);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
 
     final body = SingleChildScrollView(
       child: Padding(
@@ -44,9 +45,11 @@ class ThemeSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 "主题与配色",
-                style: textTheme.headlineSmall?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
+                style:
+                    (isApple
+                            ? textTheme.headlineSmall
+                            : textTheme.headlineSmallEmphasizedOrDefault)
+                        ?.copyWith(color: colorScheme.onSurface),
               ),
             ),
             const SizedBox(height: 16),
@@ -56,10 +59,14 @@ class ThemeSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 "主题模式",
-                style: textTheme.titleSmall?.copyWith(
-                  color: colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: isApple
+                    ? textTheme.titleSmall?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      )
+                    : textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
+                        color: colorScheme.primary,
+                      ),
               ),
             ),
             const SizedBox(height: 8),
@@ -93,10 +100,14 @@ class ThemeSelectionDialog extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Text(
                 "颜色方案",
-                style: textTheme.titleSmall?.copyWith(
-                  color: colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
+                style: isApple
+                    ? textTheme.titleSmall?.copyWith(
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      )
+                    : textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
+                        color: colorScheme.primary,
+                      ),
               ),
             ),
             const SizedBox(height: 4),
@@ -174,18 +185,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
       ),
     );
 
-    if (embedded) return body;
-
-    return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Dimen.radiusXL),
-      ),
-      backgroundColor: colorScheme.surfaceContainerHigh,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: body,
-      ),
-    );
+    return M3SelectionDialogFrame(embedded: embedded, child: body);
   }
 }
 
@@ -249,6 +249,7 @@ class _PaletteSwatch extends StatelessWidget {
         ? ThemeBuilder.buildDarkTheme(seedColor).colorScheme
         : ThemeBuilder.buildLightTheme(seedColor).colorScheme;
     final hostScheme = Theme.of(context).colorScheme;
+    final isApple = context.isAppleStyle;
 
     return Semantics(
       label: label,
@@ -270,8 +271,13 @@ class _PaletteSwatch extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: Motion.resolveDuration(
                     context,
-                    Motion.durationShort4,
+                    isApple
+                        ? Motion.durationShort4
+                        : Motion.expressiveFastEffectsDuration,
                   ),
+                  curve: isApple
+                      ? Curves.linear
+                      : Motion.expressiveFastEffectsCurve,
                   width: 40,
                   height: 40,
                   padding: EdgeInsets.all(isSelected ? 2 : 0),
@@ -395,12 +401,21 @@ class _ThemeOption extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: textTheme.bodyLarge?.copyWith(
-                          color: selected ? selectedFg : colorScheme.onSurface,
-                          fontWeight: selected && isApple
-                              ? FontWeight.w600
-                              : null,
-                        ),
+                        style: isApple
+                            ? textTheme.bodyLarge?.copyWith(
+                                color: selected
+                                    ? selectedFg
+                                    : colorScheme.onSurface,
+                                fontWeight: selected ? FontWeight.w600 : null,
+                              )
+                            : (selected
+                                      ? textTheme.bodyLargeEmphasizedOrSemiBold
+                                      : textTheme.bodyLarge)
+                                  ?.copyWith(
+                                    color: selected
+                                        ? selectedFg
+                                        : colorScheme.onSurface,
+                                  ),
                       ),
                       Text(
                         subtitle,

@@ -96,77 +96,43 @@ class TopicListItemWidget extends ConsumerWidget {
       );
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          color: selected
-              ? colorScheme.secondaryContainer.withValues(alpha: 0.45)
-              : Colors.transparent,
-          child: InkWell(
-            onTap: () => _handleTap(context, topic, ref),
-            onLongPress: onLongPress,
-            child: DecoratedBox(
-              decoration: selected
-                  ? BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: colorScheme.primary, width: 3),
-                      ),
-                    )
-                  : const BoxDecoration(),
-              child: Opacity(
-                opacity: alpha,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    selected ? 13 : 16,
-                    16,
-                    trailing == null ? 16 : 4,
-                    16,
-                  ),
-                  child: _withTrailing(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 标题
-                        TopicTitleText(
-                          subject: topicSubject,
-                          miscStyle: topic.miscStyle,
-                          titleSizeMultiple: titleSizeMultiple,
-                          lineHeight: lineHeight,
-                          textTheme: textTheme,
-                          colorScheme: colorScheme,
-                          parentName: topic.parent?.name,
-                          locked: topic.locked(),
-                          isAssemble: topic.isAssemble(),
-                          isRead: isRead,
-                          blockMode: blockMode,
-                        ),
-
-                        const SizedBox(height: 8),
-
-                        // 元信息行（默认两行经典样式，可自定义为三行与左右槽位）
-                        TopicMetaRows(
-                          topic: topic,
-                          layout: metaLayout,
-                          timeConfig: timeConfig,
-                          colorScheme: colorScheme,
-                          textTheme: textTheme,
-                          blockMode: blockMode,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+    return M3SelectableTopicRow(
+      selected: selected,
+      onTap: () => _handleTap(context, topic, ref),
+      onLongPress: onLongPress,
+      trailing: trailing,
+      opacity: alpha,
+      builder: (effectiveColorScheme, effectiveTextTheme) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 标题
+          TopicTitleText(
+            subject: topicSubject,
+            miscStyle: topic.miscStyle,
+            titleSizeMultiple: titleSizeMultiple,
+            lineHeight: lineHeight,
+            textTheme: effectiveTextTheme,
+            colorScheme: effectiveColorScheme,
+            parentName: topic.parent?.name,
+            locked: topic.locked(),
+            isAssemble: topic.isAssemble(),
+            isRead: isRead,
+            blockMode: blockMode,
           ),
-        ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: colorScheme.surfaceContainerHighest,
-        ),
-      ],
+
+          const SizedBox(height: 8),
+
+          // 元信息行（默认两行经典样式，可自定义为三行与左右槽位）
+          TopicMetaRows(
+            topic: topic,
+            layout: metaLayout,
+            timeConfig: timeConfig,
+            colorScheme: effectiveColorScheme,
+            textTheme: effectiveTextTheme,
+            blockMode: blockMode,
+          ),
+        ],
+      ),
     );
   }
 
@@ -183,6 +149,7 @@ class TopicListItemWidget extends ConsumerWidget {
   }
 
   Widget _buildCollapsedCard(BuildContext context, ColorScheme colorScheme) {
+    final isApple = context.isAppleStyle;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -195,11 +162,14 @@ class TopicListItemWidget extends ConsumerWidget {
             style: TextStyle(color: colorScheme.onSurfaceVariant),
           ),
         ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: colorScheme.surfaceContainerHighest,
-        ),
+        if (isApple)
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: colorScheme.surfaceContainerHighest,
+          )
+        else
+          const Divider(height: 1),
       ],
     );
   }

@@ -3,10 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
+import 'package:flutter_nga/utils/theme_builder.dart';
 
 void main() {
   testWidgets('renders quoted reply content in a dialog', (tester) async {
@@ -77,13 +79,70 @@ void main() {
       find.ancestor(of: contentFinder, matching: find.byType(Column)).first,
     );
     final content = tester.getRect(contentFinder);
-    expect(content.left, column.left + 16);
-    expect(content.right, column.right - 16);
+    expect(content.left, column.left);
+    expect(content.right, column.right);
     final text = tester.getRect(
       find.textContaining('短正文', findRichText: true).first,
     );
-    expect(text.left, content.left);
+    expect(text.left, column.left + 16);
   });
+
+  testWidgets(
+    'wide table in reply dialog scrolls edge-to-edge with inner padding',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final reply = Reply(
+        content: '回复开头\n[table][tr][td]列一[/td][td]列二[/td][td]很长很长的一段表格说明内容用来触发横向滚动[/td][/tr][/table]',
+        tid: 456,
+        pid: 129,
+        postDate: '2026-12-19 22:00',
+        commentList: [],
+        attachmentList: [],
+      );
+      final state = TopicReplyState(
+        replyList: [reply],
+        userList: [User(uid: 1, username: '回复用户')],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            topicReplyProvider(129)
+                .overrideWith(() => _FakeTopicReplyNotifier(129, state)),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: ReplyDetailDialog(pid: 129)),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final contentFinder = find.byType(NgaHtmlContentWidget);
+      final column = tester.getRect(
+        find.ancestor(of: contentFinder, matching: find.byType(Column)).first,
+      );
+      final tableScrollFinder = find.byWidgetPredicate(
+        (w) =>
+            w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+      );
+      final tableScroll = tester.widget<SingleChildScrollView>(
+        tableScrollFinder,
+      );
+      final tableRect = tester.getRect(tableScrollFinder);
+      expect(tableRect.left, column.left);
+      expect(tableRect.right, column.right);
+      expect(tableScroll.padding, const EdgeInsets.symmetric(horizontal: 16));
+      expect(
+        tester
+            .getRect(find.textContaining('回复开头', findRichText: true).first)
+            .left,
+        column.left + 16,
+      );
+    },
+  );
 
   testWidgets('shows retry view when loading reply fails', (tester) async {
     const errorState = TopicReplyState(hasLoaded: true, error: 'network error');
@@ -142,6 +201,59 @@ void main() {
     expect(find.text('真实作者'), findsOneWidget);
     expect(find.text('路人甲'), findsNothing);
   });
+
+  testWidgets(
+    'Material narrow 320dp dialog keeps 48dp reaction targets without date row overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final reply = Reply(
+        content: '窄屏弹窗正文',
+        tid: 456,
+        pid: 128,
+        authorId: 1,
+        score: 13,
+        postDate: '2021-07-20 12:00',
+        commentList: [],
+        attachmentList: [],
+      );
+      final state = TopicReplyState(
+        replyList: [reply],
+        userList: [User(uid: 1, username: '回复用户')],
+        hasLoaded: true,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            topicReplyProvider(128)
+                .overrideWith(() => _FakeTopicReplyNotifier(128, state)),
+          ],
+          child: AppDesignStyleScope(
+            style: AppDesignStyle.material,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(
+                ThemeBuilder.buildLightTheme(Colors.brown),
+                isAppleStyle: false,
+              ),
+              home: const Scaffold(body: ReplyDetailDialog(pid: 128)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('13'), findsOneWidget);
+      expect(find.text('2021-07-20 12:00'), findsOneWidget);
+      expect(tester.getSize(find.byTooltip('赞')), const Size(48, 48));
+      expect(tester.getSize(find.byTooltip('踩')), const Size(48, 48));
+    },
+  );
 }
 
 class _FakeTopicReplyNotifier extends TopicReplyNotifier {

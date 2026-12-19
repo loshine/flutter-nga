@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/ui/page/account_management/account_management_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
@@ -445,8 +446,9 @@ class _AdaptiveModalPage<T> extends Page<T> {
       barrierDismissible: barrierDismissible,
       builder: (dialogContext) {
         final colorScheme = Theme.of(dialogContext).colorScheme;
+        final isApple = dialogContext.isAppleStyle;
         final isCompact = MediaQuery.sizeOf(dialogContext).width < 600;
-        final radius = isCompact ? 0.0 : 14.0;
+        final radius = isCompact ? 0.0 : (isApple ? 14.0 : Dimen.radiusXL);
         return Dialog(
           backgroundColor: Colors.transparent,
           insetPadding: isCompact ? EdgeInsets.zero : const EdgeInsets.all(32),
@@ -459,9 +461,11 @@ class _AdaptiveModalPage<T> extends Page<T> {
               borderRadius: BorderRadius.circular(radius),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: colorScheme.surface,
+                  color: !isCompact && !isApple
+                      ? colorScheme.surfaceContainerHigh
+                      : colorScheme.surface,
                   borderRadius: BorderRadius.circular(radius),
-                  border: isCompact
+                  border: isCompact || !isApple
                       ? null
                       : Border.all(
                           color: colorScheme.outlineVariant,

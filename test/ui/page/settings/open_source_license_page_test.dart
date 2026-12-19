@@ -74,4 +74,35 @@ void main() {
     await tester.pump();
     expect(canceled, isTrue);
   });
+
+  testWidgets(
+    'Material 搜索框具备胶囊 focusedBorder、surfaceContainerHigh 底色且高度不低于 48dp',
+    (tester) async {
+      final stream = Stream<LicenseEntry>.fromIterable([
+        const LicenseEntryWithLineBreaks(['alpha_pkg'], 'Apache License 2.0'),
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OpenSourceLicensePage(
+            applicationName: 'FNGA',
+            applicationVersion: '1.1.0',
+            licenseStream: stream,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final fieldFinder = find.byType(TextField);
+      final textField = tester.widget<TextField>(fieldFinder);
+      final decoration = textField.decoration!;
+      final colorScheme = Theme.of(tester.element(fieldFinder)).colorScheme;
+
+      expect(decoration.isDense, isFalse);
+      expect(decoration.fillColor, colorScheme.surfaceContainerHigh);
+      expect(decoration.focusedBorder, isA<OutlineInputBorder>());
+      final focused = decoration.focusedBorder! as OutlineInputBorder;
+      expect(focused.borderSide, BorderSide.none);
+      expect(tester.getSize(fieldFinder).height, greaterThanOrEqualTo(48));
+    },
+  );
 }

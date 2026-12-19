@@ -4,22 +4,31 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_keywords_page.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_users_page.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
+  _FakeBlocklistNotifier({
+    this.initialUsers = const ['用户A'],
+    this.initialWords = const ['关键词A'],
+  });
+
+  final List<String> initialUsers;
+  final List<String> initialWords;
   int deleteAllUsersCalls = 0;
   int deleteAllWordsCalls = 0;
   final List<String> committedUsers = [];
   final List<String> committedWords = [];
 
   @override
-  BlocklistSettingsState build() => const BlocklistSettingsState(
-    blockUserList: ['用户A'],
-    blockWordList: ['关键词A'],
+  BlocklistSettingsState build() => BlocklistSettingsState(
+    blockUserList: initialUsers,
+    blockWordList: initialWords,
   );
 
   @override
@@ -52,17 +61,31 @@ class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
   }
 }
 
-Future<_FakeBlocklistNotifier> _pump(WidgetTester tester, Widget page) async {
-  final notifier = _FakeBlocklistNotifier();
+Future<_FakeBlocklistNotifier> _pump(
+  WidgetTester tester,
+  Widget page, {
+  AppDesignStyle style = AppDesignStyle.material,
+  List<String> initialUsers = const ['用户A'],
+  List<String> initialWords = const ['关键词A'],
+}) async {
+  final notifier = _FakeBlocklistNotifier(
+    initialUsers: initialUsers,
+    initialWords: initialWords,
+  );
   final router = GoRouter(
     routes: [GoRoute(path: '/', builder: (context, state) => page)],
   );
   await tester.pumpWidget(
     ProviderScope(
       overrides: [blocklistSettingsProvider.overrideWith(() => notifier)],
-      child: MaterialApp.router(
-        builder: AppToast.builder,
-        routerConfig: router,
+      child: AppDesignStyleScope(
+        style: style,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp.router(
+          builder: AppToast.builder,
+          routerConfig: router,
+        ),
       ),
     ),
   );
@@ -157,5 +180,62 @@ void main() {
     expect(notifier.committedWords, ['关键词A']);
 
     await cleanUpToasts(tester);
+  });
+
+  testWidgets('Material 屏蔽列表采用 M3E 分段圆角卡片，Apple 保持原样', (tester) async {
+    await _pump(
+      tester,
+      const BlocklistUsersPage(),
+      style: AppDesignStyle.material,
+      initialUsers: const ['用户A', '用户B', '用户C'],
+    );
+
+    final firstTile = find.byKey(const ValueKey('block-user-用户A'));
+    final middleTile = find.byKey(const ValueKey('block-user-用户B'));
+    final lastTile = find.byKey(const ValueKey('block-user-用户C'));
+
+    Material segmentOf(Finder tile) => tester.widget<Material>(
+      find.ancestor(of: tile, matching: find.byType(Material)).first,
+    );
+
+    final colorScheme = Theme.of(tester.element(firstTile)).colorScheme;
+    final firstShape = segmentOf(firstTile).shape as RoundedRectangleBorder;
+    final middleShape = segmentOf(middleTile).shape as RoundedRectangleBorder;
+    final lastShape = segmentOf(lastTile).shape as RoundedRectangleBorder;
+
+    expect(segmentOf(firstTile).color, colorScheme.surfaceContainer);
+    expect(
+      firstShape.borderRadius,
+      const BorderRadius.vertical(
+        top: Radius.circular(Dimen.radiusL),
+        bottom: Radius.circular(Dimen.radiusXS),
+      ),
+    );
+    expect(
+      middleShape.borderRadius,
+      const BorderRadius.vertical(
+        top: Radius.circular(Dimen.radiusXS),
+        bottom: Radius.circular(Dimen.radiusXS),
+      ),
+    );
+    expect(
+      lastShape.borderRadius,
+      const BorderRadius.vertical(
+        top: Radius.circular(Dimen.radiusXS),
+        bottom: Radius.circular(Dimen.radiusL),
+      ),
+    );
+
+    await _pump(
+      tester,
+      const BlocklistUsersPage(),
+      style: AppDesignStyle.apple,
+      initialUsers: const ['用户A', '用户B'],
+    );
+    final appleTile = find.byKey(const ValueKey('block-user-用户A'));
+    final appleMaterial = tester.widget<Material>(
+      find.ancestor(of: appleTile, matching: find.byType(Material)).first,
+    );
+    expect(appleMaterial.shape, isNull);
   });
 }
