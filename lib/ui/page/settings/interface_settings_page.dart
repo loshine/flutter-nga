@@ -953,37 +953,27 @@ class _SegmentedSettingTile<T extends Object> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isApple = context.isAppleStyle;
-    if (isApple) {
-      return M3SettingsTile(
-        title: title,
-        subtitle: subtitle,
-        showChevron: false,
-        trailing: AppSegmentedControl<T>(
-          expand: false,
-          showSelectedIcon: false,
-          segments: segments,
-          selected: selected,
-          onChanged: onChanged,
-        ),
-      );
+    Widget buildInlineTile() => M3SettingsTile(
+      title: title,
+      subtitle: subtitle,
+      showChevron: false,
+      trailing: AppSegmentedControl<T>(
+        expand: false,
+        showSelectedIcon: false,
+        segments: segments,
+        selected: selected,
+        onChanged: onChanged,
+      ),
+    );
+
+    if (context.isAppleStyle) {
+      return buildInlineTile();
     }
 
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= kCompactBreakpoint) {
-          return M3SettingsTile(
-            title: title,
-            subtitle: subtitle,
-            showChevron: false,
-            trailing: AppSegmentedControl<T>(
-              expand: false,
-              showSelectedIcon: false,
-              segments: segments,
-              selected: selected,
-              onChanged: onChanged,
-            ),
-          );
+          return buildInlineTile();
         }
 
         final colorScheme = Theme.of(context).colorScheme;

@@ -358,9 +358,10 @@ class ForumDetailPage extends HookConsumerWidget {
                         onRetry: refreshController.callRefreshImmediately,
                         child: ReadableListPadding(
                           builder: (context, padding) => ListView.builder(
-                            padding: isApple
-                                ? padding
-                                : padding + const EdgeInsets.only(bottom: 88),
+                            padding: AppScaffold.applyMaterialFabClearance(
+                              context,
+                              padding,
+                            ),
                             controller: latestScrollController,
                             itemCount: topics.length,
                             itemBuilder: (context, index) {

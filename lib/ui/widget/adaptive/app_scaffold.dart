@@ -92,6 +92,22 @@ class AppScaffold extends StatelessWidget {
   static bool nestedVerticalScrollPredicate(ScrollNotification notification) =>
       notification.metrics.axis == Axis.vertical && notification.depth <= 2;
 
+  /// 禁止 Material `AppBar` 响应滚动通知进入 `scrolledUnder` 变色（如顶部已有二级栏或搜索框）。
+  static bool neverScrollPredicate(ScrollNotification _) => false;
+
+  /// Material 风格右下角标准 FAB 的列表底部避让高度（56dp FAB + 上下间距）。
+  static const double materialFabClearance = 88.0;
+
+  /// 为带 [primaryAction] 的列表追加底部避让：Material 追加 [materialFabClearance]，Apple 保持不变。
+  static EdgeInsets applyMaterialFabClearance(
+    BuildContext context,
+    EdgeInsets padding,
+  ) {
+    return context.isAppleStyle
+        ? padding
+        : padding + const EdgeInsets.only(bottom: materialFabClearance);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;

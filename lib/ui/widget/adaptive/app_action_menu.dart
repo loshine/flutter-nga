@@ -112,7 +112,8 @@ Future<T?> showAppActionMenu<T>({
 class AppMoreMenuButton<T> extends StatefulWidget {
   const AppMoreMenuButton({
     super.key,
-    required this.actions,
+    this.actions = const [],
+    this.actionsBuilder,
     required this.onSelected,
     this.tooltip = '更多操作',
     this.icon,
@@ -121,6 +122,9 @@ class AppMoreMenuButton<T> extends StatefulWidget {
   });
 
   final List<AppMenuAction<T>> actions;
+
+  /// 仅在弹出菜单时按需构建菜单项列表，避免列表行每次 build 重复分配。
+  final List<AppMenuAction<T>> Function()? actionsBuilder;
   final ValueChanged<T> onSelected;
   final String tooltip;
   final Widget? icon;
@@ -137,13 +141,19 @@ class AppMoreMenuButtonState<T> extends State<AppMoreMenuButton<T>> {
   final _popupKey = GlobalKey<PopupMenuButtonState<T>>();
   bool _menuOpen = false;
 
+  List<AppMenuAction<T>> _resolveActions() =>
+      widget.actionsBuilder?.call() ?? widget.actions;
+
   /// 以当前按钮为锚点弹出菜单（供列表项长按等场景复用）。
   Future<void> showMenu() async {
-    if (!mounted || widget.actions.isEmpty || _menuOpen) return;
+    if (!mounted || _menuOpen) return;
     if (!context.isAppleStyle) {
+      if (_resolveActions().isEmpty) return;
       _popupKey.currentState?.showButtonMenu();
       return;
     }
+    final actions = _resolveActions();
+    if (actions.isEmpty) return;
     _menuOpen = true;
     try {
       final box = context.findRenderObject() as RenderBox?;
@@ -155,7 +165,7 @@ class AppMoreMenuButtonState<T> extends State<AppMoreMenuButton<T>> {
         context: context,
         title: title,
         globalPosition: pos,
-        actions: widget.actions,
+        actions: actions,
       );
       if (selected != null && mounted) {
         widget.onSelected(selected);
@@ -181,7 +191,7 @@ class AppMoreMenuButtonState<T> extends State<AppMoreMenuButton<T>> {
       icon: widget.icon,
       onSelected: widget.onSelected,
       itemBuilder: (_) => [
-        for (final action in widget.actions)
+        for (final action in _resolveActions())
           PopupMenuItem<T>(
             value: action.value,
             child: action.icon != null

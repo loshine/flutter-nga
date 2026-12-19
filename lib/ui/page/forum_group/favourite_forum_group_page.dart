@@ -10,6 +10,7 @@ import 'package:flutter_nga/providers/forum/favourite_forum_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/forum_grid_item_widget.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
@@ -78,7 +79,9 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                           hasScrollBody: false,
                           child: Padding(
                             padding: EdgeInsets.only(
-                              bottom: mediaPadding.bottom + 88,
+                              bottom:
+                                  mediaPadding.bottom +
+                                  AppScaffold.materialFabClearance,
                             ),
                             child: state.error != null
                                 ? ListStatusView.error(
@@ -102,7 +105,10 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                         math.max(baseHorizontal, mediaPadding.left),
                         useAppleCards ? 16 : (isWide ? Dimen.spacingS : 0),
                         math.max(baseHorizontal, mediaPadding.right),
-                        mediaPadding.bottom + (context.isAppleStyle ? 16 : 88),
+                        mediaPadding.bottom +
+                            (context.isAppleStyle
+                                ? 16
+                                : AppScaffold.materialFabClearance),
                       ),
                       gridDelegate: buildForumGridDelegate(
                         availableWidth: constraints.maxWidth,

@@ -67,7 +67,7 @@ class SearchPage extends HookConsumerWidget {
     return AppScaffold(
       toolbarHeight: isApple ? 54 : 72,
       scrolledUnderElevation: isApple ? null : 0,
-      notificationPredicate: isApple ? null : _neverScrolledUnder,
+      notificationPredicate: isApple ? null : AppScaffold.neverScrollPredicate,
       titleSpacing: 0,
       centerTitle: false,
       title: Padding(
@@ -700,8 +700,6 @@ class SearchPage extends HookConsumerWidget {
     }
   }
 }
-
-bool _neverScrolledUnder(ScrollNotification _) => false;
 
 /// 仅在搜索文本空/非空状态切换时重建的清除按钮，避免每次按键重建整页。
 class _SearchClearButton extends HookWidget {

@@ -74,14 +74,12 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
             children: [
               _EntryTile(
                 icon: AppIcons.article(context),
-                colorIndex: 0,
                 title: '发布的主题',
                 subtitle: '查看该用户发布的主题',
                 onTap: () => _navigateToList(userInfo, Routes.USER_TOPICS),
               ),
               _EntryTile(
                 icon: AppIcons.reply(context),
-                colorIndex: 1,
                 title: '发布的回复',
                 subtitle: '查看该用户发布的回复',
                 onTap: () => _navigateToList(userInfo, Routes.USER_REPLIES),
@@ -559,7 +557,7 @@ class _StatItem extends StatelessWidget {
   }
 }
 
-/// 入口分组：组内条目包裹在一张圆角卡片中，呈分组列表样式
+/// Apple 风格入口分组：组内条目包裹在一张圆角卡片中，呈 Inset Grouped 列表样式
 class _EntryGroup extends StatelessWidget {
   final String title;
   final List<Widget> children;
@@ -570,80 +568,61 @@ class _EntryGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: isApple
-              ? const EdgeInsets.fromLTRB(28, 18, 16, 6)
-              : const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: const EdgeInsets.fromLTRB(28, 18, 16, 6),
           child: Text(
             title,
-            style: isApple
-                ? textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0.2,
-                  )
-                : textTheme.titleSmall?.copyWith(
-                    color: colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+            style: textTheme.labelMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w500,
+              letterSpacing: 0.2,
+            ),
           ),
         ),
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: isApple ? 16 : 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Material(
             color: colorScheme.surfaceContainerLow,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(
-                isApple ? Dimen.radiusM : Dimen.radiusL,
-              ),
-              side: isApple
-                  ? BorderSide(color: colorScheme.outlineVariant, width: 0.5)
-                  : BorderSide.none,
+              borderRadius: BorderRadius.circular(Dimen.radiusM),
+              side: BorderSide(color: colorScheme.outlineVariant, width: 0.5),
             ),
             clipBehavior: Clip.antiAlias,
-            child: Column(children: _buildItems(colorScheme, isApple)),
+            child: Column(
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 0.5,
+                      thickness: 0.5,
+                      indent: 58,
+                      endIndent: 0,
+                      color: colorScheme.outlineVariant,
+                    ),
+                  children[i],
+                ],
+              ],
+            ),
           ),
         ),
       ],
     );
   }
-
-  List<Widget> _buildItems(ColorScheme colorScheme, bool isApple) {
-    final items = <Widget>[];
-    for (var i = 0; i < children.length; i++) {
-      if (i > 0) {
-        items.add(
-          Divider(
-            height: isApple ? 0.5 : 1,
-            thickness: isApple ? 0.5 : 1,
-            indent: isApple ? 58 : 72,
-            endIndent: isApple ? 0 : 16,
-            color: colorScheme.outlineVariant,
-          ),
-        );
-      }
-      items.add(children[i]);
-    }
-    return items;
-  }
 }
 
-/// 入口项，图标容器颜色按 [colorIndex] 在三组容器色间循环
+/// Apple 风格入口项
 class _EntryTile extends StatelessWidget {
   final IconData icon;
-  final int colorIndex;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
 
   const _EntryTile({
     required this.icon,
-    required this.colorIndex,
     required this.title,
     required this.subtitle,
     this.onTap,
@@ -653,46 +632,23 @@ class _EntryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
-    final containerColors = [
-      colorScheme.primaryContainer,
-      colorScheme.secondaryContainer,
-      colorScheme.tertiaryContainer,
-    ];
-    final contentColors = [
-      colorScheme.onPrimaryContainer,
-      colorScheme.onSecondaryContainer,
-      colorScheme.onTertiaryContainer,
-    ];
-    final index = colorIndex % containerColors.length;
 
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: isApple ? 10 : 12,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           children: [
             Container(
-              width: isApple ? 30 : 40,
-              height: isApple ? 30 : 40,
+              width: 30,
+              height: 30,
               decoration: BoxDecoration(
-                color: isApple
-                    ? colorScheme.primary.withValues(alpha: 0.14)
-                    : containerColors[index],
-                borderRadius: BorderRadius.circular(
-                  isApple ? 7 : Dimen.radiusFull,
-                ),
+                color: colorScheme.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(7),
               ),
-              child: Icon(
-                icon,
-                color: isApple ? colorScheme.primary : contentColors[index],
-                size: isApple ? 17 : Dimen.iconSmall,
-              ),
+              child: Icon(icon, color: colorScheme.primary, size: 17),
             ),
-            SizedBox(width: isApple ? 12 : Dimen.spacingL),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -700,7 +656,7 @@ class _EntryTile extends StatelessWidget {
                   Text(
                     title,
                     style: textTheme.bodyLarge?.copyWith(
-                      fontSize: isApple ? 15 : null,
+                      fontSize: 15,
                       color: colorScheme.onSurface,
                     ),
                   ),
@@ -716,10 +672,8 @@ class _EntryTile extends StatelessWidget {
             ),
             Icon(
               AppIcons.chevronRight(context),
-              size: isApple ? 16 : 24,
-              color: colorScheme.onSurfaceVariant.withValues(
-                alpha: isApple ? 0.65 : 1.0,
-              ),
+              size: 16,
+              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
             ),
           ],
         ),

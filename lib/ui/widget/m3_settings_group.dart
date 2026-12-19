@@ -5,6 +5,36 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
+/// M3E 2025.12 Segmented Expressive List 片段卡片之间的标准间隙。
+const double kM3SegmentedCardGap = 2.0;
+
+/// M3E Segmented Expressive List 单条片段卡片容器：
+/// 统一封装 `surfaceContainer` 底色、首尾外圆角/组内小圆角与裁剪，供静态分组与动态列表复用。
+class M3SegmentedCardItem extends StatelessWidget {
+  const M3SegmentedCardItem({
+    super.key,
+    required this.index,
+    required this.count,
+    required this.child,
+  });
+
+  final int index;
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: M3SettingsGroup.segmentedItemBorderRadius(index, count),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+}
+
 /// 分组设置卡片：
 /// - Material You：M3E Segmented Expressive List（组标题 + 独立圆角片段卡片 + 2dp 间隙）；
 /// - Apple 风格：Inset Grouped 分组列表（次要灰标题 + 12pt 圆角卡片 + 0.5px hairline 分割线）。
@@ -75,13 +105,10 @@ class M3SettingsGroup extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) const SizedBox(height: 2),
-            Material(
-              color: colorScheme.surfaceContainer,
-              shape: RoundedRectangleBorder(
-                borderRadius: segmentedItemBorderRadius(i, children.length),
-              ),
-              clipBehavior: Clip.antiAlias,
+            if (i > 0) const SizedBox(height: kM3SegmentedCardGap),
+            M3SegmentedCardItem(
+              index: i,
+              count: children.length,
               child: children[i],
             ),
           ],

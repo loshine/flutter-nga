@@ -38,7 +38,6 @@ class _AccountManagementState extends ConsumerState<AccountManagementPage>
     final loadStatus = useListLoadStatus();
     final state = ref.watch(accountListProvider);
     final notifier = ref.read(accountListProvider.notifier);
-    final isApple = context.isAppleStyle;
 
     Future<void> onRefresh() async {
       try {
@@ -79,9 +78,7 @@ class _AccountManagementState extends ConsumerState<AccountManagementPage>
           onRetry: _refreshController.callRefreshImmediately,
           child: ReadableListPadding(
             builder: (context, padding) => ListView.builder(
-              padding: isApple
-                  ? padding
-                  : padding + const EdgeInsets.only(bottom: 88),
+              padding: AppScaffold.applyMaterialFabClearance(context, padding),
               itemCount: state.list.length,
               itemBuilder: (context, position) {
                 final user = state.list[position];
@@ -199,55 +196,67 @@ class _AccountItemState extends State<_AccountItem> {
     final isApple = context.isAppleStyle;
     final user = widget.user;
 
-    if (isApple) {
-      return Column(
-        children: [
-          ListTile(
-            onTap: widget.onSetDefault,
-            onLongPress: () => _menuKey.currentState?.showMenu(),
-            // 只有默认账号显示选中标记
-            leading: Icon(
-              user.enabled ? Icons.check_circle : Icons.circle_outlined,
-              color: user.enabled ? colorScheme.primary : colorScheme.outline,
-              semanticLabel: user.enabled ? '当前账号' : null,
-            ),
-            title: Text(
-              user.nickname,
-              style: TextStyle(
+    final tile = ListTile(
+      onTap: widget.onSetDefault,
+      onLongPress: () => _menuKey.currentState?.showMenu(),
+      // 只有默认账号显示选中标记（Material 叠加容器底色双指示）
+      leading: Icon(
+        user.enabled ? Icons.check_circle : Icons.circle_outlined,
+        color: user.enabled
+            ? (isApple ? colorScheme.primary : colorScheme.onSecondaryContainer)
+            : colorScheme.outline,
+        semanticLabel: user.enabled ? '当前账号' : null,
+      ),
+      title: Text(
+        user.nickname,
+        style: isApple
+            ? TextStyle(
                 color: user.enabled
                     ? colorScheme.primary
                     : textTheme.bodyLarge?.color,
+              )
+            : (user.enabled
+                  ? textTheme.bodyLargeEmphasizedOrSemiBold?.copyWith(
+                      color: colorScheme.onSecondaryContainer,
+                    )
+                  : textTheme.bodyLarge?.copyWith(
+                      color: colorScheme.onSurface,
+                    )),
+      ),
+      subtitle: Text(
+        "UID:${user.uid}",
+        style: isApple
+            ? TextStyle(color: colorScheme.onSurfaceVariant)
+            : textTheme.bodySmall?.copyWith(
+                color: user.enabled
+                    ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
+                    : colorScheme.onSurfaceVariant,
               ),
+      ),
+      trailing: AppMoreMenuButton<String>(
+        key: _menuKey,
+        tooltip: '更多操作',
+        onSelected: (action) =>
+            action == 'default' ? widget.onSetDefault() : widget.onDelete(),
+        actions: [
+          if (!user.enabled)
+            AppMenuAction(
+              value: 'default',
+              label: '设为默认',
+              icon: AppIcons.check(context),
             ),
-            subtitle: Text(
-              "UID:${user.uid}",
-              style: TextStyle(color: colorScheme.onSurfaceVariant),
-            ),
-            trailing: AppMoreMenuButton<String>(
-              key: _menuKey,
-              tooltip: '更多操作',
-              onSelected: (action) => action == 'default'
-                  ? widget.onSetDefault()
-                  : widget.onDelete(),
-              actions: [
-                if (!user.enabled)
-                  AppMenuAction(
-                    value: 'default',
-                    label: '设为默认',
-                    icon: AppIcons.check(context),
-                  ),
-                AppMenuAction(
-                  value: 'delete',
-                  label: '删除',
-                  icon: AppIcons.delete(context),
-                  destructive: true,
-                ),
-              ],
-            ),
+          AppMenuAction(
+            value: 'delete',
+            label: '删除',
+            icon: AppIcons.delete(context),
+            destructive: true,
           ),
-          const Divider(height: 1),
         ],
-      );
+      ),
+    );
+
+    if (isApple) {
+      return Column(children: [tile, const Divider(height: 1)]);
     }
 
     return Column(
@@ -261,57 +270,7 @@ class _AccountItemState extends State<_AccountItem> {
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(Dimen.radiusM),
             clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              onTap: widget.onSetDefault,
-              onLongPress: () => _menuKey.currentState?.showMenu(),
-              // 默认账号使用容器底色 + 勾选图标双指示
-              leading: Icon(
-                user.enabled ? Icons.check_circle : Icons.circle_outlined,
-                color: user.enabled
-                    ? colorScheme.onSecondaryContainer
-                    : colorScheme.outline,
-                semanticLabel: user.enabled ? '当前账号' : null,
-              ),
-              title: Text(
-                user.nickname,
-                style: user.enabled
-                    ? textTheme.bodyLargeEmphasizedOrSemiBold?.copyWith(
-                        color: colorScheme.onSecondaryContainer,
-                      )
-                    : textTheme.bodyLarge?.copyWith(
-                        color: colorScheme.onSurface,
-                      ),
-              ),
-              subtitle: Text(
-                "UID:${user.uid}",
-                style: textTheme.bodySmall?.copyWith(
-                  color: user.enabled
-                      ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
-                      : colorScheme.onSurfaceVariant,
-                ),
-              ),
-              trailing: AppMoreMenuButton<String>(
-                key: _menuKey,
-                tooltip: '更多操作',
-                onSelected: (action) => action == 'default'
-                    ? widget.onSetDefault()
-                    : widget.onDelete(),
-                actions: [
-                  if (!user.enabled)
-                    AppMenuAction(
-                      value: 'default',
-                      label: '设为默认',
-                      icon: AppIcons.check(context),
-                    ),
-                  AppMenuAction(
-                    value: 'delete',
-                    label: '删除',
-                    icon: AppIcons.delete(context),
-                    destructive: true,
-                  ),
-                ],
-              ),
-            ),
+            child: tile,
           ),
         ),
         if (!user.enabled) const Divider(height: 1),

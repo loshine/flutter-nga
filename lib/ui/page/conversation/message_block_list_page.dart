@@ -73,9 +73,7 @@ class MessageBlockListPage extends HookConsumerWidget {
           onRetry: refreshController.callRefreshImmediately,
           child: ReadableListPadding(
             builder: (context, padding) => ListView.separated(
-              padding: isApple
-                  ? padding
-                  : padding + const EdgeInsets.only(bottom: 88),
+              padding: AppScaffold.applyMaterialFabClearance(context, padding),
               itemCount: users.length,
               separatorBuilder: (_, _) => Divider(
                 height: isApple ? 0.5 : 1,

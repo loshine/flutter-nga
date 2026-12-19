@@ -657,25 +657,19 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       ReplyMenuAction.viewUser => Icons.person_outline,
       ReplyMenuAction.blockUser => Icons.block_outlined,
     };
-    return Consumer(
-      builder: (context, ref, _) {
-        // 仅局部订阅登录 UID，避免整楼层重建，同时在登录态就绪后及时更新「编辑」项。
-        ref.watch(currentLoginUidProvider);
-        return AppMoreMenuButton<ReplyMenuAction>(
-          tooltip: '楼层操作',
-          icon: materialIcon,
-          onSelected: _onMenuSelected,
-          actions: [
-            for (final action in _actions)
-              AppMenuAction(
-                value: action,
-                label: action.label,
-                icon: materialIconFor(action),
-                destructive: action == ReplyMenuAction.blockUser,
-              ),
-          ],
-        );
-      },
+    return AppMoreMenuButton<ReplyMenuAction>(
+      tooltip: '楼层操作',
+      icon: materialIcon,
+      onSelected: _onMenuSelected,
+      actionsBuilder: () => [
+        for (final action in _actions)
+          AppMenuAction(
+            value: action,
+            label: action.label,
+            icon: materialIconFor(action),
+            destructive: action == ReplyMenuAction.blockUser,
+          ),
+      ],
     );
   }
 

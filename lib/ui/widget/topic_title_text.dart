@@ -278,3 +278,106 @@ class _RenderPaintBlockTextMask extends RenderProxyBox {
     super.paint(context, offset);
   }
 }
+
+/// Material 风格主题/浏览历史共用行容器：
+/// 统一处理双栏选中态的 `secondaryContainer` 圆角胶囊、前景色覆盖、行尾图标着色与分割线显隐。
+class M3SelectableTopicRow extends StatelessWidget {
+  const M3SelectableTopicRow({
+    super.key,
+    required this.selected,
+    required this.onTap,
+    this.onLongPress,
+    this.trailing,
+    this.opacity = 1.0,
+    required this.builder,
+  });
+
+  final bool selected;
+  final VoidCallback onTap;
+  final GestureLongPressCallback? onLongPress;
+  final Widget? trailing;
+  final double opacity;
+  final Widget Function(
+    ColorScheme effectiveColorScheme,
+    TextTheme effectiveTextTheme,
+  )
+  builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
+    final effectiveColorScheme = selected
+        ? colorScheme.copyWith(
+            onSurface: colorScheme.onSecondaryContainer,
+            onSurfaceVariant: colorScheme.onSecondaryContainer.withValues(
+              alpha: 0.8,
+            ),
+          )
+        : colorScheme;
+    final effectiveTextTheme = selected
+        ? textTheme.apply(
+            bodyColor: colorScheme.onSecondaryContainer,
+            displayColor: colorScheme.onSecondaryContainer,
+          )
+        : textTheme;
+
+    Widget rowContent = builder(effectiveColorScheme, effectiveTextTheme);
+    final trailingWidget = trailing;
+    if (trailingWidget != null) {
+      final styledTrailing = selected
+          ? IconTheme.merge(
+              data: IconThemeData(color: colorScheme.onSecondaryContainer),
+              child: trailingWidget,
+            )
+          : trailingWidget;
+      rowContent = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: rowContent),
+          styledTrailing,
+        ],
+      );
+    }
+
+    Widget padded = Padding(
+      padding: EdgeInsets.fromLTRB(
+        selected ? 8 : 16,
+        selected ? 14 : 16,
+        trailingWidget == null ? (selected ? 8 : 16) : 4,
+        selected ? 14 : 16,
+      ),
+      child: rowContent,
+    );
+    if (opacity < 1.0) {
+      padded = Opacity(opacity: opacity, child: padded);
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: selected
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
+              : EdgeInsets.zero,
+          child: Material(
+            color: selected
+                ? colorScheme.secondaryContainer
+                : Colors.transparent,
+            borderRadius: selected
+                ? BorderRadius.circular(Dimen.radiusL)
+                : BorderRadius.zero,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: padded,
+            ),
+          ),
+        ),
+        if (!selected) const Divider(height: 1),
+      ],
+    );
+  }
+}

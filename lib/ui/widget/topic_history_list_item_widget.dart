@@ -11,7 +11,6 @@ import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
-import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -64,105 +63,49 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
       );
     }
 
-    final effectiveColorScheme = selected
-        ? colorScheme.copyWith(
-            onSurface: colorScheme.onSecondaryContainer,
-            onSurfaceVariant: colorScheme.onSecondaryContainer.withValues(
-              alpha: 0.8,
-            ),
-          )
-        : colorScheme;
-    final effectiveTextTheme = selected
-        ? textTheme.apply(
-            bodyColor: colorScheme.onSecondaryContainer,
-            displayColor: colorScheme.onSecondaryContainer,
-          )
-        : textTheme;
-    final metaColor = effectiveColorScheme.onSurfaceVariant;
-
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // 标题
-        TopicTitleText(
-          subject: subjectText,
-          miscStyle: history.miscStyle,
-          titleSizeMultiple: titleSizeMultiple,
-          lineHeight: lineHeight,
-          textTheme: effectiveTextTheme,
-          colorScheme: effectiveColorScheme,
-          parentName: history.topicParentName,
-          locked: history.locked(),
-          isAssemble: history.isAssemble(),
-        ),
-        const SizedBox(height: 8),
-        // 元信息行
-        Row(
+    return M3SelectableTopicRow(
+      selected: selected,
+      onTap: () => _handleTap(context, history, ref),
+      onLongPress: onLongPress,
+      trailing: trailing,
+      builder: (effectiveColorScheme, effectiveTextTheme) {
+        final metaColor = effectiveColorScheme.onSurfaceVariant;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.person_outline, size: 14, color: metaColor),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Text(
-                name_utils.getShowName(topicHistory!.author ?? ''),
-                style: effectiveTextTheme.bodySmall?.copyWith(color: metaColor),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+            // 标题
+            TopicTitleText(
+              subject: subjectText,
+              miscStyle: history.miscStyle,
+              titleSizeMultiple: titleSizeMultiple,
+              lineHeight: lineHeight,
+              textTheme: effectiveTextTheme,
+              colorScheme: effectiveColorScheme,
+              parentName: history.topicParentName,
+              locked: history.locked(),
+              isAssemble: history.isAssemble(),
+            ),
+            const SizedBox(height: 8),
+            // 元信息行
+            Row(
+              children: [
+                Icon(Icons.person_outline, size: 14, color: metaColor),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    name_utils.getShowName(history.author ?? ''),
+                    style: effectiveTextTheme.bodySmall?.copyWith(
+                      color: metaColor,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ],
-        ),
-      ],
-    );
-
-    final styledTrailing = trailing == null
-        ? null
-        : (selected
-              ? IconTheme.merge(
-                  data: IconThemeData(color: colorScheme.onSecondaryContainer),
-                  child: trailing!,
-                )
-              : trailing);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: selected
-              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
-              : EdgeInsets.zero,
-          child: Material(
-            color: selected
-                ? colorScheme.secondaryContainer
-                : Colors.transparent,
-            borderRadius: selected
-                ? BorderRadius.circular(Dimen.radiusL)
-                : BorderRadius.zero,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => _handleTap(context, topicHistory!, ref),
-              onLongPress: onLongPress,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  selected ? 8 : 16,
-                  selected ? 14 : 16,
-                  styledTrailing == null ? (selected ? 8 : 16) : 4,
-                  selected ? 14 : 16,
-                ),
-                child: styledTrailing == null
-                    ? content
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: content),
-                          styledTrailing,
-                        ],
-                      ),
-              ),
-            ),
-          ),
-        ),
-        if (!selected) const Divider(height: 1),
-      ],
+        );
+      },
     );
   }
 

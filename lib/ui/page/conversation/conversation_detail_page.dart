@@ -186,9 +186,10 @@ class ConversationDetailPage extends HookConsumerWidget {
         onLoad: state.enablePullUp ? onLoading : null,
         child: ReadableListPadding(
           builder: (context, padding) {
-            final listPadding = context.isAppleStyle
-                ? padding
-                : padding + const EdgeInsets.only(bottom: 88);
+            final listPadding = AppScaffold.applyMaterialFabClearance(
+              context,
+              padding,
+            );
             return ListView.builder(
               padding: listPadding,
               itemCount: state.list.length + (hasHeader ? 1 : 0),

@@ -114,56 +114,44 @@ class BlocklistItemsPage extends HookConsumerWidget {
             )
           : ReadableListPadding(
               builder: (context, padding) {
-                final isApple = context.isAppleStyle;
-                if (isApple) {
+                Widget buildTile(String item) {
+                  final displayName = code_utils.unescapeHtml(item);
+                  return ListTile(
+                    key: ValueKey('$keyPrefix$item'),
+                    title: Text(displayName),
+                    trailing: IconButton(
+                      icon: Icon(AppIcons.delete(context)),
+                      tooltip: '移除屏蔽',
+                      onPressed: () => remove(item),
+                    ),
+                  );
+                }
+
+                if (context.isAppleStyle) {
                   return ListView.builder(
                     padding: padding,
                     itemCount: items.length,
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      final displayName = code_utils.unescapeHtml(item);
-                      return ListTile(
-                        key: ValueKey('$keyPrefix$item'),
-                        title: Text(displayName),
-                        trailing: IconButton(
-                          icon: Icon(AppIcons.delete(context)),
-                          tooltip: '移除屏蔽',
-                          onPressed: () => remove(item),
-                        ),
-                      );
-                    },
+                    itemBuilder: (_, index) => buildTile(items[index]),
                   );
                 }
-                final colorScheme = Theme.of(context).colorScheme;
                 final listPadding =
-                    padding + const EdgeInsets.fromLTRB(12, 12, 12, 88);
+                    padding +
+                    const EdgeInsets.fromLTRB(
+                      12,
+                      12,
+                      12,
+                      AppScaffold.materialFabClearance,
+                    );
                 return ListView.separated(
                   padding: listPadding,
                   itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 2),
-                  itemBuilder: (context, index) {
-                    final item = items[index];
-                    final displayName = code_utils.unescapeHtml(item);
-                    return Material(
-                      color: colorScheme.surfaceContainer,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: M3SettingsGroup.segmentedItemBorderRadius(
-                          index,
-                          items.length,
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: ListTile(
-                        key: ValueKey('$keyPrefix$item'),
-                        title: Text(displayName),
-                        trailing: IconButton(
-                          icon: Icon(AppIcons.delete(context)),
-                          tooltip: '移除屏蔽',
-                          onPressed: () => remove(item),
-                        ),
-                      ),
-                    );
-                  },
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: kM3SegmentedCardGap),
+                  itemBuilder: (_, index) => M3SegmentedCardItem(
+                    index: index,
+                    count: items.length,
+                    child: buildTile(items[index]),
+                  ),
                 );
               },
             ),

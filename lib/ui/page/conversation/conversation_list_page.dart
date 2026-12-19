@@ -3,7 +3,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
-import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
@@ -95,9 +94,10 @@ class ConversationListPage extends HookConsumerWidget {
             onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
               builder: (context, padding) {
-                final listPadding = context.isAppleStyle
-                    ? padding
-                    : padding + const EdgeInsets.only(bottom: 88);
+                final listPadding = AppScaffold.applyMaterialFabClearance(
+                  context,
+                  padding,
+                );
                 return ListView.builder(
                   padding: listPadding,
                   itemCount: state.list.length,

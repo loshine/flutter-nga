@@ -9,6 +9,22 @@ import 'package:flutter_nga/utils/motion.dart';
 
 const double _kHeaderIndicatorSize = 48.0;
 
+double _effectiveOffset(IndicatorState state) {
+  if (state.indicator.infiniteOffset != null &&
+      state.indicator.position == IndicatorPosition.locator &&
+      (state.mode != IndicatorMode.inactive ||
+          state.result == IndicatorResult.noMore)) {
+    return state.actualTriggerOffset;
+  }
+  return state.offset;
+}
+
+double _triggerSpan(IndicatorState state) {
+  return state.actualTriggerOffset > 0
+      ? state.actualTriggerOffset
+      : state.triggerOffset;
+}
+
 /// Material 3 Expressive 下拉刷新 Header：
 /// 拉动阶段使用定态 `LoadingIndicator.contained(value: progress)` 随手势从圆形平滑形变为
 /// `softBurst`，进入刷新态后切换 `value: null` 无缝衔接不定态循环形变。
@@ -85,9 +101,7 @@ class _M3ExpressiveRefreshHeaderIndicator extends StatelessWidget {
     switch (state.mode) {
       case IndicatorMode.drag:
       case IndicatorMode.armed:
-        final span = state.actualTriggerOffset > 0
-            ? state.actualTriggerOffset
-            : state.triggerOffset;
+        final span = _triggerSpan(state);
         if (span <= 0) return 0.0;
         return (state.offset / span).clamp(0.0, 1.0);
       case IndicatorMode.ready:
@@ -106,20 +120,12 @@ class _M3ExpressiveRefreshHeaderIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var offset = state.offset;
-    if (state.indicator.infiniteOffset != null &&
-        state.indicator.position == IndicatorPosition.locator &&
-        (state.mode != IndicatorMode.inactive ||
-            state.result == IndicatorResult.noMore)) {
-      offset = state.actualTriggerOffset;
-    }
+    final offset = _effectiveOffset(state);
     if (offset <= 0 && state.mode == IndicatorMode.inactive) {
       return const SizedBox.shrink();
     }
 
-    final span = state.actualTriggerOffset > 0
-        ? state.actualTriggerOffset
-        : state.triggerOffset;
+    final span = _triggerSpan(state);
     final pullFraction = span > 0 ? (offset / span).clamp(0.0, 1.0) : 1.0;
     final isDisappearing =
         state.mode == IndicatorMode.processed ||
@@ -137,7 +143,7 @@ class _M3ExpressiveRefreshHeaderIndicator extends StatelessWidget {
       child: Opacity(
         opacity: dragOpacity,
         child: AnimatedScale(
-          duration: Motion.resolveDuration(context, disappearDuration),
+          duration: reducedMotion ? Duration.zero : disappearDuration,
           curve: Motion.expressiveFastEffectsCurve,
           scale: isDisappearing ? 0.0 : 1.0,
           child: LoadingIndicator.contained(
@@ -282,6 +288,9 @@ class _M3ExpressiveLoadFooterIndicator extends StatelessWidget {
   final bool showText;
   final double indicatorSize;
 
+  bool get _isFinished =>
+      state.mode == IndicatorMode.processed || state.mode == IndicatorMode.done;
+
   String _resolveLabel() {
     if (state.result == IndicatorResult.noMore) {
       return noMoreText;
@@ -305,8 +314,7 @@ class _M3ExpressiveLoadFooterIndicator extends StatelessWidget {
     }
   }
 
-  Widget _buildLeading(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+  Widget _buildLeading(ColorScheme colorScheme) {
     final constraints = BoxConstraints.tightFor(
       width: indicatorSize,
       height: indicatorSize,
@@ -325,60 +333,48 @@ class _M3ExpressiveLoadFooterIndicator extends StatelessWidget {
         semanticsLabel: processingText,
       );
     }
-    if (state.mode == IndicatorMode.processed ||
-        state.mode == IndicatorMode.done) {
+    if (_isFinished) {
       if (state.result == IndicatorResult.fail) {
         return Icon(Icons.error_outline, size: 18, color: colorScheme.error);
       }
       return Icon(Icons.check_rounded, size: 18, color: colorScheme.primary);
     }
-    final span = state.actualTriggerOffset > 0
-        ? state.actualTriggerOffset
-        : state.triggerOffset;
+    final span = _triggerSpan(state);
     final progress = span > 0 ? (state.offset / span).clamp(0.0, 1.0) : 0.0;
     return LoadingIndicator(value: progress, constraints: constraints);
   }
 
   @override
   Widget build(BuildContext context) {
-    var effectiveOffset = state.offset;
-    if (state.indicator.infiniteOffset != null &&
-        state.indicator.position == IndicatorPosition.locator &&
-        (state.mode != IndicatorMode.inactive ||
-            state.result == IndicatorResult.noMore)) {
-      effectiveOffset = state.actualTriggerOffset;
-    }
+    final effectiveOffset = _effectiveOffset(state);
     if (effectiveOffset <= 0) {
       return const SizedBox.shrink();
     }
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isError =
-        state.result == IndicatorResult.fail &&
-        (state.mode == IndicatorMode.processed ||
-            state.mode == IndicatorMode.done);
-
-    final row = Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        _buildLeading(context),
-        if (showText) ...[
-          const SizedBox(width: Dimen.spacingS),
-          Text(
-            _resolveLabel(),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: isError ? colorScheme.error : colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ],
-    );
-
     final isVertical = state.axis == Axis.vertical;
     Widget result;
     if (isVertical) {
+      final isError = state.result == IndicatorResult.fail && _isFinished;
+      final row = Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _buildLeading(colorScheme),
+          if (showText) ...[
+            const SizedBox(width: Dimen.spacingS),
+            Text(
+              _resolveLabel(),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: isError
+                    ? colorScheme.error
+                    : colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      );
       result = SizedBox(
         width: double.infinity,
         height: effectiveOffset,
@@ -400,7 +396,7 @@ class _M3ExpressiveLoadFooterIndicator extends StatelessWidget {
       result = SizedBox(
         width: effectiveOffset,
         height: double.infinity,
-        child: ClipRect(child: Center(child: _buildLeading(context))),
+        child: ClipRect(child: Center(child: _buildLeading(colorScheme))),
       );
     }
 
