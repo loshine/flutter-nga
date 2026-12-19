@@ -58,22 +58,65 @@ void main() {
   testWidgets(
     'Material branch uses M3SelectionSheet and marks current config selected',
     (tester) async {
-      await _pumpDialog(tester);
+      final semantics = tester.ensureSemantics();
+      try {
+        await _pumpDialog(tester);
 
-      expect(find.byType(M3SelectionSheet), findsOneWidget);
-      expect(find.byType(RadioListTile<BaseUrlConfig>), findsNothing);
-      final tiles = tester
-          .widgetList<M3SelectionOptionTile>(find.byType(M3SelectionOptionTile))
-          .toList();
-      expect(tiles, hasLength(3));
-      expect(tiles[0].title, BaseUrlPresets.ngaOfficial.name);
-      expect(tiles[0].selected, isTrue);
-      expect(tiles[1].selected, isFalse);
-      expect(tiles[2].selected, isFalse);
-      expect(
-        tester.getSize(find.byType(M3SelectionOptionTile).first).height,
-        greaterThanOrEqualTo(48),
-      );
+        expect(find.byType(M3SelectionSheet), findsOneWidget);
+        expect(find.byType(RadioListTile<BaseUrlConfig>), findsNothing);
+        final tiles = tester
+            .widgetList<M3SelectionOptionTile>(
+              find.byType(M3SelectionOptionTile),
+            )
+            .toList();
+        expect(tiles, hasLength(3));
+        expect(tiles[0].title, BaseUrlPresets.ngaOfficial.name);
+        expect(tiles[0].selected, isTrue);
+        expect(tiles[1].selected, isFalse);
+        expect(tiles[2].selected, isFalse);
+        expect(
+          tester.getSize(find.byType(M3SelectionOptionTile).first).height,
+          greaterThanOrEqualTo(48),
+        );
+
+        // 读屏语义树暴露单选组、选中与勾选状态
+        expect(
+          tester.getSemantics(find.byType(M3SelectionOptionTile).at(0)),
+          matchesSemantics(
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: true,
+            hasSelectedState: true,
+            isSelected: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            hasTapAction: true,
+            hasFocusAction: true,
+            isFocusable: true,
+            label:
+                '${BaseUrlPresets.ngaOfficial.name}\n${BaseUrlPresets.ngaOfficial.url}',
+          ),
+        );
+        expect(
+          tester.getSemantics(find.byType(M3SelectionOptionTile).at(1)),
+          matchesSemantics(
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: false,
+            hasSelectedState: true,
+            isSelected: false,
+            hasEnabledState: true,
+            isEnabled: true,
+            hasTapAction: true,
+            hasFocusAction: true,
+            isFocusable: true,
+            label:
+                '${BaseUrlPresets.ngaBbs.name}\n${BaseUrlPresets.ngaBbs.url}',
+          ),
+        );
+      } finally {
+        semantics.dispose();
+      }
     },
   );
 
@@ -96,22 +139,41 @@ void main() {
   });
 
   testWidgets('options are disabled while loading', (tester) async {
-    final notifier = await _pumpDialog(tester, isLoading: true);
+    final semantics = tester.ensureSemantics();
+    try {
+      final notifier = await _pumpDialog(tester, isLoading: true);
 
-    await tester.tap(
-      find.text(BaseUrlPresets.ngaBbs.name),
-      warnIfMissed: false,
-    );
-    await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(BaseUrlPresets.ngaBbs.name),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
 
-    expect(notifier.selected, isEmpty);
-    final ignorePointers = tester.widgetList<IgnorePointer>(
-      find.ancestor(
-        of: find.byType(M3SelectionOptionTile),
-        matching: find.byType(IgnorePointer),
-      ),
-    );
-    expect(ignorePointers.any((w) => w.ignoring), isTrue);
+      expect(notifier.selected, isEmpty);
+      final ignorePointers = tester.widgetList<IgnorePointer>(
+        find.ancestor(
+          of: find.byType(M3SelectionOptionTile),
+          matching: find.byType(IgnorePointer),
+        ),
+      );
+      expect(ignorePointers.any((w) => w.ignoring), isTrue);
+      expect(
+        tester.getSemantics(find.byType(M3SelectionOptionTile).first),
+        matchesSemantics(
+          isInMutuallyExclusiveGroup: true,
+          hasCheckedState: true,
+          isChecked: true,
+          hasSelectedState: true,
+          isSelected: true,
+          hasEnabledState: true,
+          isEnabled: false,
+          label:
+              '${BaseUrlPresets.ngaOfficial.name}\n${BaseUrlPresets.ngaOfficial.url}',
+        ),
+      );
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets(

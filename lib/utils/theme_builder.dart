@@ -333,6 +333,24 @@ class ThemeBuilder {
       final expressiveTextTheme = isDark
           ? expressiveTypography.white
           : expressiveTypography.black;
+      // expressiveTextTheme 仅提供字体族与颜色，不含 locale 几何属性；
+      // ThemeData.localize 只合并 textTheme/primaryTextTheme，不会合并导航主题的 TextStyle，
+      // 因此此处先合并 material2025 几何字阶（labelMedium / labelMediumEmphasized
+      // 均为 12sp、w500/w700），并显式保持 inherit: true 以便与 Apple 主题平滑 lerp。
+      final navTextTheme = expressiveTypography.englishLike.merge(
+        expressiveTextTheme,
+      );
+      final navSelectedLabelStyle =
+          (navTextTheme.labelMediumEmphasized ?? navTextTheme.labelMedium)
+              ?.copyWith(inherit: true, color: colorScheme.secondary);
+      final navUnselectedLabelStyle = navTextTheme.labelMedium?.copyWith(
+        inherit: true,
+        color: colorScheme.onSurfaceVariant,
+      );
+      final navDisabledLabelStyle = navTextTheme.labelMedium?.copyWith(
+        inherit: true,
+        color: colorScheme.onSurfaceVariant.withValues(alpha: 0.38),
+      );
       OutlineInputBorder outlineBorder(Color color, [double width = 1]) =>
           OutlineInputBorder(
             borderRadius: BorderRadius.circular(Dimen.radiusXS),
@@ -422,27 +440,18 @@ class ThemeBuilder {
         navigationBarTheme: base.navigationBarTheme.copyWith(
           height: 64,
           labelTextStyle: WidgetStateProperty.resolveWith((states) {
-            final isSelected = states.contains(WidgetState.selected);
-            final baseStyle = isSelected
-                ? (expressiveTextTheme.labelMediumEmphasized ??
-                      expressiveTextTheme.labelMedium)
-                : expressiveTextTheme.labelMedium;
-            return baseStyle?.copyWith(
-              color: isSelected
-                  ? colorScheme.secondary
-                  : colorScheme.onSurfaceVariant,
-            );
+            if (states.contains(WidgetState.disabled)) {
+              return navDisabledLabelStyle;
+            }
+            return states.contains(WidgetState.selected)
+                ? navSelectedLabelStyle
+                : navUnselectedLabelStyle;
           }),
         ),
         navigationRailTheme: base.navigationRailTheme.copyWith(
           backgroundColor: colorScheme.surfaceContainer,
-          selectedLabelTextStyle:
-              (expressiveTextTheme.labelMediumEmphasized ??
-                      expressiveTextTheme.labelMedium)
-                  ?.copyWith(color: colorScheme.secondary),
-          unselectedLabelTextStyle: expressiveTextTheme.labelMedium?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
+          selectedLabelTextStyle: navSelectedLabelStyle,
+          unselectedLabelTextStyle: navUnselectedLabelStyle,
         ),
         navigationDrawerTheme: base.navigationDrawerTheme.copyWith(
           backgroundColor: colorScheme.surfaceContainer,

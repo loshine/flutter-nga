@@ -187,12 +187,16 @@ class M3SelectionOptionTile extends StatelessWidget {
     this.subtitle,
     required this.selected,
     required this.onTap,
+    this.enabled = true,
+    this.isRadio = true,
   });
 
   final String title;
   final String? subtitle;
   final bool selected;
   final VoidCallback onTap;
+  final bool enabled;
+  final bool isRadio;
 
   @override
   Widget build(BuildContext context) {
@@ -200,70 +204,84 @@ class M3SelectionOptionTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: selected
-            ? (isApple
-                  ? colorScheme.primary.withValues(alpha: 0.12)
-                  : colorScheme.secondaryContainer)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(Dimen.radiusM),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Dimen.radiusM),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: isApple
-                            ? textTheme.bodyLarge?.copyWith(
-                                fontSize: 15,
-                                fontWeight: selected ? FontWeight.w600 : null,
-                                color: selected
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurface,
-                              )
-                            : (selected
-                                      ? textTheme.bodyLargeEmphasizedOrSemiBold
-                                      : textTheme.bodyLarge)
-                                  ?.copyWith(
-                                    color: selected
-                                        ? colorScheme.onSecondaryContainer
-                                        : colorScheme.onSurface,
-                                  ),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle!,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: selected && !isApple
-                                ? colorScheme.onSecondaryContainer.withValues(
-                                    alpha: 0.8,
-                                  )
-                                : colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+    return MergeSemantics(
+      child: Semantics(
+        container: true,
+        enabled: enabled,
+        inMutuallyExclusiveGroup: isRadio,
+        checked: isRadio ? selected : null,
+        selected: isRadio ? selected : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Material(
+            color: selected
+                ? (isApple
+                      ? colorScheme.primary.withValues(alpha: 0.12)
+                      : colorScheme.secondaryContainer)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(Dimen.radiusM),
+              onTap: enabled ? onTap : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
                 ),
-                if (selected)
-                  Icon(
-                    AppIcons.check(context),
-                    size: isApple ? 18 : 24,
-                    color: isApple
-                        ? colorScheme.primary
-                        : colorScheme.onSecondaryContainer,
-                  ),
-              ],
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: isApple
+                                ? textTheme.bodyLarge?.copyWith(
+                                    fontSize: 15,
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : null,
+                                    color: selected
+                                        ? colorScheme.primary
+                                        : colorScheme.onSurface,
+                                  )
+                                : (selected
+                                          ? textTheme
+                                                .bodyLargeEmphasizedOrSemiBold
+                                          : textTheme.bodyLarge)
+                                      ?.copyWith(
+                                        color: selected
+                                            ? colorScheme.onSecondaryContainer
+                                            : colorScheme.onSurface,
+                                      ),
+                          ),
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle!,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: selected && !isApple
+                                    ? colorScheme.onSecondaryContainer
+                                          .withValues(alpha: 0.8)
+                                    : colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (selected)
+                      Icon(
+                        AppIcons.check(context),
+                        size: isApple ? 18 : 24,
+                        color: isApple
+                            ? colorScheme.primary
+                            : colorScheme.onSecondaryContainer,
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

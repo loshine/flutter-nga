@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -194,12 +195,16 @@ void main() {
           ?.resolve(const {WidgetState.selected});
       final unselectedBarLabel = material.navigationBarTheme.labelTextStyle
           ?.resolve(const {});
+      final disabledBarLabel = material.navigationBarTheme.labelTextStyle
+          ?.resolve(const {WidgetState.disabled});
       expect(selectedBarLabel?.color, material.colorScheme.secondary);
-      expect(
-        selectedBarLabel?.fontWeight,
-        material.textTheme.labelMediumEmphasized?.fontWeight,
-      );
+      expect(selectedBarLabel?.fontSize, 12.0);
+      expect(selectedBarLabel?.fontWeight, FontWeight.w700);
       expect(unselectedBarLabel?.color, material.colorScheme.onSurfaceVariant);
+      expect(unselectedBarLabel?.fontSize, 12.0);
+      expect(unselectedBarLabel?.fontWeight, FontWeight.w500);
+      expect(disabledBarLabel?.fontSize, 12.0);
+      expect(disabledBarLabel?.fontWeight, FontWeight.w500);
 
       expect(
         material.navigationRailTheme.backgroundColor,
@@ -210,12 +215,24 @@ void main() {
         material.colorScheme.secondary,
       );
       expect(
+        material.navigationRailTheme.selectedLabelTextStyle?.fontSize,
+        12.0,
+      );
+      expect(
         material.navigationRailTheme.selectedLabelTextStyle?.fontWeight,
-        material.textTheme.labelMediumEmphasized?.fontWeight,
+        FontWeight.w700,
       );
       expect(
         material.navigationRailTheme.unselectedLabelTextStyle?.color,
         material.colorScheme.onSurfaceVariant,
+      );
+      expect(
+        material.navigationRailTheme.unselectedLabelTextStyle?.fontSize,
+        12.0,
+      );
+      expect(
+        material.navigationRailTheme.unselectedLabelTextStyle?.fontWeight,
+        FontWeight.w500,
       );
 
       expect(
@@ -283,6 +300,93 @@ void main() {
       );
     }
   });
+
+  testWidgets(
+    'Material NavigationBar and NavigationRail render 12sp w700 selected and 12sp w500 unselected labels',
+    (tester) async {
+      final material = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: false,
+      );
+
+      RenderParagraph findParagraphIn(Finder root, String text) {
+        final richTextFinder = find.descendant(
+          of: root,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is RichText && widget.text.toPlainText() == text,
+          ),
+        );
+        return tester.renderObject<RenderParagraph>(richTextFinder);
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: material,
+          home: Scaffold(
+            body: NavigationRail(
+              selectedIndex: 0,
+              labelType: NavigationRailLabelType.all,
+              destinations: const [
+                NavigationRailDestination(
+                  icon: Icon(Icons.forum_outlined),
+                  label: Text('版块'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.star_outline),
+                  label: Text('收藏'),
+                ),
+              ],
+            ),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: 0,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.forum_outlined),
+                  label: '版块',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.star_outline),
+                  label: '收藏',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final barSelected = findParagraphIn(find.byType(NavigationBar), '版块');
+      final barUnselected = findParagraphIn(find.byType(NavigationBar), '收藏');
+      expect(barSelected.text.style?.fontSize, 12.0);
+      expect(barSelected.text.style?.fontWeight, FontWeight.w700);
+      expect(barSelected.text.style?.color, material.colorScheme.secondary);
+      expect(barUnselected.text.style?.fontSize, 12.0);
+      expect(barUnselected.text.style?.fontWeight, FontWeight.w500);
+      expect(
+        barUnselected.text.style?.color,
+        material.colorScheme.onSurfaceVariant,
+      );
+
+      final railSelected = findParagraphIn(find.byType(NavigationRail), '版块');
+      final railUnselected = findParagraphIn(find.byType(NavigationRail), '收藏');
+      expect(railSelected.text.style?.fontSize, 12.0);
+      expect(railSelected.text.style?.fontWeight, FontWeight.w700);
+      expect(railSelected.text.style?.color, material.colorScheme.secondary);
+      expect(railUnselected.text.style?.fontSize, 12.0);
+      expect(railUnselected.text.style?.fontWeight, FontWeight.w500);
+      expect(
+        railUnselected.text.style?.color,
+        material.colorScheme.onSurfaceVariant,
+      );
+
+      // 运行时在 Material 与 Apple 主题间切换可平滑插值，不抛 inherit 不一致异常
+      final apple = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: true,
+      );
+      expect(() => ThemeData.lerp(material, apple, 0.5), returnsNormally);
+    },
+  );
 }
 
 double _contrastRatio(Color first, Color second) {

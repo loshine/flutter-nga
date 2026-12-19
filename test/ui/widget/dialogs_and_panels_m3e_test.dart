@@ -189,25 +189,48 @@ void main() {
     testWidgets(
       'UserAgentSelectionDialog Material 使用 M3SelectionSheet 且无 RadioListTile',
       (tester) async {
-        final notifier = _FakeUserAgentSettingsNotifier();
-        await tester.pumpWidget(
-          _wrapApp(
-            const UserAgentSelectionDialog(),
-            overrides: [userAgentSettingsProvider.overrideWith(() => notifier)],
-          ),
-        );
-        await tester.pumpAndSettle();
+        final semantics = tester.ensureSemantics();
+        try {
+          final notifier = _FakeUserAgentSettingsNotifier();
+          await tester.pumpWidget(
+            _wrapApp(
+              const UserAgentSelectionDialog(),
+              overrides: [
+                userAgentSettingsProvider.overrideWith(() => notifier),
+              ],
+            ),
+          );
+          await tester.pumpAndSettle();
 
-        expect(find.byType(M3SelectionSheet), findsOneWidget);
-        expect(find.byType(RadioListTile<UserAgentConfig>), findsNothing);
-        expect(
-          find.byType(M3SelectionOptionTile),
-          findsNWidgets(UserAgentPresets.all.length),
-        );
+          expect(find.byType(M3SelectionSheet), findsOneWidget);
+          expect(find.byType(RadioListTile<UserAgentConfig>), findsNothing);
+          expect(
+            find.byType(M3SelectionOptionTile),
+            findsNWidgets(UserAgentPresets.all.length),
+          );
+          expect(
+            tester.getSemantics(find.byType(M3SelectionOptionTile).first),
+            matchesSemantics(
+              isInMutuallyExclusiveGroup: true,
+              hasCheckedState: true,
+              isChecked: true,
+              hasSelectedState: true,
+              isSelected: true,
+              hasEnabledState: true,
+              isEnabled: true,
+              hasTapAction: true,
+              hasFocusAction: true,
+              isFocusable: true,
+              label: '${UserAgentPresets.auto.name}\n根据当前设备自动选择',
+            ),
+          );
 
-        await tester.tap(find.text(UserAgentPresets.desktop.name));
-        await tester.pumpAndSettle();
-        expect(notifier.selected, [UserAgentPresets.desktop]);
+          await tester.tap(find.text(UserAgentPresets.desktop.name));
+          await tester.pumpAndSettle();
+          expect(notifier.selected, [UserAgentPresets.desktop]);
+        } finally {
+          semantics.dispose();
+        }
       },
     );
 
@@ -265,6 +288,26 @@ void main() {
         selectedTileText.style?.fontWeight,
         theme.textTheme.bodyLargeEmphasizedOrSemiBold?.fontWeight,
       );
+
+      final semantics = tester.ensureSemantics();
+      try {
+        expect(
+          tester.getSemantics(find.text(DesignStylePreference.auto.label)),
+          matchesSemantics(
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: true,
+            hasSelectedState: true,
+            isSelected: true,
+            hasTapAction: true,
+            hasFocusAction: true,
+            isFocusable: true,
+            label: '${DesignStylePreference.auto.label}\n当前平台默认使用 Material You',
+          ),
+        );
+      } finally {
+        semantics.dispose();
+      }
     });
 
     testWidgets('FontColorDialog 与 FontSizeDialog Material 使用内缩圆角行且行高 ≥48dp', (

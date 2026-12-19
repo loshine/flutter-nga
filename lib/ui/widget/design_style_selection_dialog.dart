@@ -130,77 +130,93 @@ class _StyleOptionTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: selected
-            ? (isApple
-                  ? colorScheme.primary.withValues(alpha: 0.12)
-                  : colorScheme.secondaryContainer)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(
-          isApple ? Dimen.radiusM : Dimen.radiusM,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  color: selected
-                      ? (isApple
-                            ? colorScheme.primary
-                            : colorScheme.onSecondaryContainer)
-                      : colorScheme.onSurfaceVariant,
+    return MergeSemantics(
+      child: Semantics(
+        container: true,
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
+        selected: selected,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Material(
+            color: selected
+                ? (isApple
+                      ? colorScheme.primary.withValues(alpha: 0.12)
+                      : colorScheme.secondaryContainer)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(
+              isApple ? Dimen.radiusM : Dimen.radiusM,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: isApple
-                            ? textTheme.bodyLarge?.copyWith(
-                                color: selected
-                                    ? colorScheme.primary
-                                    : colorScheme.onSurface,
-                                fontWeight: selected ? FontWeight.w600 : null,
-                              )
-                            : (selected
-                                      ? textTheme.bodyLargeEmphasizedOrSemiBold
-                                      : textTheme.bodyLarge)
-                                  ?.copyWith(
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      color: selected
+                          ? (isApple
+                                ? colorScheme.primary
+                                : colorScheme.onSecondaryContainer)
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: isApple
+                                ? textTheme.bodyLarge?.copyWith(
                                     color: selected
-                                        ? colorScheme.onSecondaryContainer
+                                        ? colorScheme.primary
                                         : colorScheme.onSurface,
-                                  ),
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : null,
+                                  )
+                                : (selected
+                                          ? textTheme
+                                                .bodyLargeEmphasizedOrSemiBold
+                                          : textTheme.bodyLarge)
+                                      ?.copyWith(
+                                        color: selected
+                                            ? colorScheme.onSecondaryContainer
+                                            : colorScheme.onSurface,
+                                      ),
+                          ),
+                          Text(
+                            subtitle,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: selected
+                                  ? (isApple
+                                        ? colorScheme.primary.withValues(
+                                            alpha: 0.8,
+                                          )
+                                        : colorScheme.onSecondaryContainer
+                                              .withValues(alpha: 0.8))
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        subtitle,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: selected
-                              ? (isApple
-                                    ? colorScheme.primary.withValues(alpha: 0.8)
-                                    : colorScheme.onSecondaryContainer
-                                          .withValues(alpha: 0.8))
-                              : colorScheme.onSurfaceVariant,
-                        ),
+                    ),
+                    if (selected)
+                      Icon(
+                        AppIcons.check(context),
+                        color: isApple
+                            ? colorScheme.primary
+                            : colorScheme.onSecondaryContainer,
                       ),
-                    ],
-                  ),
+                  ],
                 ),
-                if (selected)
-                  Icon(
-                    AppIcons.check(context),
-                    color: isApple
-                        ? colorScheme.primary
-                        : colorScheme.onSecondaryContainer,
-                  ),
-              ],
+              ),
             ),
           ),
         ),

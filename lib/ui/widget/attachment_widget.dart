@@ -289,6 +289,7 @@ class _AttachmentState extends State<AttachmentWidget> {
                   title: option.label,
                   subtitle: option.description,
                   selected: false,
+                  isRadio: false,
                   onTap: () => Navigator.of(sheetContext).pop(option),
                 ),
             ],
@@ -308,6 +309,7 @@ class _AttachmentState extends State<AttachmentWidget> {
                 title: '音频播放器',
                 subtitle: '插入 [flash=audio]，支持内联播放',
                 selected: false,
+                isRadio: false,
                 onTap: () =>
                     Navigator.of(sheetContext).pop(_AudioInsertMode.player),
               ),
@@ -315,6 +317,7 @@ class _AttachmentState extends State<AttachmentWidget> {
                 title: '附件链接',
                 subtitle: '插入 [attach]，以普通附件链接展示',
                 selected: false,
+                isRadio: false,
                 onTap: () =>
                     Navigator.of(sheetContext).pop(_AudioInsertMode.attach),
               ),
