@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chewie/chewie.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,6 +43,16 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   int _nextId = 1;
   bool shouldFailCreate = false;
   Completer<void>? initGate;
+  Completer<void>? pauseGate;
+  Completer<void>? seekGate;
+  bool mixWithOthers = false;
+  final seeks = <Duration>[];
+
+  @override
+  Future<void> setMixWithOthers(bool mix) async {
+    mixWithOthers = mix;
+  }
+
   Size videoSize = const Size(640, 360);
   Duration videoDuration = const Duration(seconds: 10);
   final Map<int, _FakePlayerRecord> players = {};
@@ -115,10 +126,13 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
     if (record == null) return;
     record.isPlaying = false;
     record.pauseCalls++;
+    await pauseGate?.future;
   }
 
   @override
   Future<void> seekTo(int playerId, Duration position) async {
+    seeks.add(position);
+    await seekGate?.future;
     players[playerId]?.position = position;
   }
 
@@ -192,6 +206,259 @@ void main() {
       );
       expect(portrait.height, 420);
       expect(portrait.width, closeTo(236.25, 0.5));
+    });
+  });
+
+  group('playback lifecycle', () {
+    Future<void> pump(WidgetTester t) async {
+      for (int i = 0; i < 4; i++) {
+        await t.pump();
+      }
+    }
+
+    Future<_FakePlayerRecord> start(
+      WidgetTester t, {
+      bool standard = false,
+      bool apple = false,
+      double width = 360,
+    }) async {
+      await t.pumpWidget(
+        ProviderScope(
+          child: AppDesignStyleScope(
+            style: apple ? AppDesignStyle.apple : AppDesignStyle.material,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: width,
+                    child: NgaVideoPlayer(
+                      url: 'https://example.com/file.mp.mp4',
+                      mode: standard
+                          ? NgaVideoPlayMode.standardPlayer
+                          : NgaVideoPlayMode.autoplayOnce,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await pump(t);
+      if (standard) {
+        await t.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await pump(t);
+      }
+      return fakePlatform.players.values.single;
+    }
+
+    Future<void> stop(WidgetTester t) async {
+      await t.pumpWidget(const SizedBox.shrink());
+      await pump(t);
+    }
+
+    final replay = find.byKey(const Key('nga_video_replay_button'));
+    final play = find.byKey(const Key('m3_video_play_pause_button'));
+    final end = VideoEvent(eventType: VideoEventType.completed);
+
+    testWidgets('Android replay skips the native end seek and works twice', (
+      t,
+    ) async {
+      final p = await start(t);
+      expect(fakePlatform.mixWithOthers, isTrue);
+      for (final button in [replay, play]) {
+        p.controller.add(end);
+        await pump(t);
+        expect(p.isPlaying, isFalse);
+        expect(fakePlatform.seeks, isNot(contains(fakePlatform.videoDuration)));
+        expect(find.byTooltip('重播'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        await t.tap(button);
+        await pump(t);
+        expect(p.isPlaying, isTrue);
+        expect(p.position, Duration.zero);
+      }
+      expect(p.playCalls, 3);
+      await stop(t);
+    });
+
+    testWidgets(
+      'completed video shows replay even with a pending buffer event',
+      (t) async {
+        final p = await start(t, standard: true);
+        expect(fakePlatform.mixWithOthers, isFalse);
+        p.controller.add(end);
+        p.controller.add(VideoEvent(eventType: VideoEventType.bufferingStart));
+        await pump(t);
+        expect(find.byIcon(Icons.replay_rounded), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        await stop(t);
+      },
+    );
+
+    testWidgets('late pause after replay', (t) async {
+      final p = await start(t);
+      p.position = const Duration(milliseconds: 9950);
+      await t.pump(const Duration(milliseconds: 110));
+      await pump(t);
+      fakePlatform.pauseGate = Completer<void>();
+      p.controller.add(end);
+      await pump(t);
+      await t.tap(replay);
+      await pump(t);
+      expect(p.position, Duration.zero);
+      fakePlatform.pauseGate!.complete();
+      await pump(t);
+      expect(p.position, Duration.zero);
+      expect(p.isPlaying, isTrue);
+      await stop(t);
+    });
+    testWidgets('push route while playing', (t) async {
+      final p = await start(t, standard: true);
+      final nav = Navigator.of(t.element(find.byType(Chewie)));
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('other page')),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(p.isPlaying, isFalse);
+      nav.pop();
+      await t.pumpAndSettle();
+      await stop(t);
+    });
+    testWidgets('apple compact', (t) async {
+      fakePlatform.videoSize = const Size(300, 100);
+      final p = await start(t, apple: true, width: 320);
+      p.controller.add(end);
+      await pump(t);
+      await t.tap(replay);
+      await pump(t);
+      expect(t.takeException(), isNull);
+      expect(
+        find.byKey(const Key('apple_video_play_pause_button')),
+        findsOneWidget,
+      );
+      await stop(t);
+    });
+    testWidgets('pauseAll during replay seek', (t) async {
+      final p = await start(t);
+      p.controller.add(end);
+      await pump(t);
+      fakePlatform.seekGate = Completer<void>();
+      await t.tap(replay);
+      await pump(t);
+      final scope = ProviderScope.containerOf(
+        t.element(find.byType(Chewie)),
+        listen: false,
+      );
+      scope.read(inlineVideoPlaybackProvider.notifier).pauseAll();
+      await pump(t);
+      fakePlatform.seekGate!.complete();
+      await pump(t);
+      expect(p.isPlaying, isFalse);
+      await stop(t);
+    });
+    testWidgets('standard scroll', (t) async {
+      final c = ScrollController();
+      addTearDown(c.dispose);
+      await t.pumpWidget(
+        _wrapApp(
+          SingleChildScrollView(
+            controller: c,
+            child: const Column(
+              children: [
+                SizedBox(
+                  width: 320,
+                  child: NgaVideoPlayer(
+                    url: 'https://example.com/a.mp4',
+                    platformSupportedOverride: true,
+                  ),
+                ),
+                SizedBox(height: 1500),
+              ],
+            ),
+          ),
+        ),
+      );
+      await pump(t);
+      await t.tap(find.byKey(const Key('nga_video_poster_surface')));
+      await pump(t);
+      final p = fakePlatform.players.values.single;
+      c.jumpTo(800);
+      await pump(t);
+      expect(p.isPlaying, isFalse);
+      c.jumpTo(0);
+      await pump(t);
+      expect(p.isPlaying, isTrue);
+      await stop(t);
+    });
+    testWidgets('seek to end while playing', (t) async {
+      final p = await start(t, standard: true);
+      final slider = find.byKey(const Key('m3_video_controls_progress_slider'));
+      final r = t.getRect(slider);
+      final gesture = await t.startGesture(r.center);
+      await gesture.moveBy(Offset(50, 0));
+      await pump(t);
+      await gesture.moveBy(Offset(300, 0));
+      await pump(t);
+      await gesture.up();
+      await pump(t);
+      expect(p.isPlaying, isFalse);
+      expect(p.playCalls, 1);
+      expect(find.byTooltip('重播'), findsOneWidget);
+      await stop(t);
+    });
+    testWidgets('ordinary video dispose during scrolling ListView', (t) async {
+      final c = ScrollController();
+      addTearDown(c.dispose);
+      await t.pumpWidget(
+        _wrapApp(
+          ListView(
+            controller: c,
+            children: const [
+              NgaVideoPlayer(
+                url: 'https://example.com/a.mp4',
+                platformSupportedOverride: true,
+              ),
+              SizedBox(height: 2200),
+            ],
+          ),
+        ),
+      );
+      await pump(t);
+      await t.tap(find.byKey(const Key('nga_video_poster_surface')));
+      await pump(t);
+      final p = fakePlatform.players.values.single;
+      c.jumpTo(1600);
+      await pump(t);
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await pump(t);
+      expect(t.takeException(), isNull);
+      expect(p.disposed, isTrue);
+      await stop(t);
+    });
+    testWidgets('fullscreen error retry', (t) async {
+      final p = await start(t, standard: true);
+      await t.tap(find.byTooltip('全屏播放'));
+      await t.pumpAndSettle();
+      expect(p.isPlaying, isTrue);
+      p.controller.addError(
+        PlatformException(code: 'err', message: 'fake error'),
+      );
+      await pump(t);
+      await t.tap(find.text('重试').last);
+      await pump(t);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('重试'), findsNothing);
+      expect(find.byType(Chewie), findsOneWidget);
+      expect(fakePlatform.players.length, 2);
+      expect(fakePlatform.players.values.last.isPlaying, isTrue);
+      await stop(t);
     });
   });
 
@@ -881,6 +1148,8 @@ void main() {
     testWidgets(
       'MaterialExpressiveVideoControls keeps all interactive targets non-overlapping on compact and ultra-compact inline players',
       (tester) async {
+        // 快进 10 秒后仍在片中，才能继续验证点击暂停/播放的热区。
+        fakePlatform.videoDuration = const Duration(seconds: 30);
         for (final boxSize in const [Size(240, 135), Size(220, 115)]) {
           await pumpMaterialVideoPlayer(
             tester,

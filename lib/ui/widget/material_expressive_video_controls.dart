@@ -221,7 +221,7 @@ class _MaterialExpressiveVideoControlsState
     final accentOnDark = _accentOnDarkScrim(colorScheme);
     final isFullScreen = chewie.isFullScreen;
     final duration = latestValue.duration;
-    final isBuffering = latestValue.isBuffering && !dragging;
+    final isBuffering = showBuffering;
 
     return MouseRegion(
       onHover: (_) => onControlsHover(),

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
+
 /// 格式化音视频时长（不足 1 小时为 `MM:SS`，满 1 小时为 `H:MM:SS`）。
 String formatMediaDuration(Duration duration) {
   final totalSeconds = duration.inSeconds < 0 ? 0 : duration.inSeconds;
@@ -23,13 +25,6 @@ String formatPlaybackSpeed(double speed) {
   return '${speed}x';
 }
 
-/// 判断视频当前位置是否已到达末尾（预留 120ms 误差容忍）。
-bool isVideoPositionAtEnd(VideoPlayerValue value) {
-  final duration = value.duration;
-  if (duration <= Duration.zero) return false;
-  return value.position >= duration - const Duration(milliseconds: 120);
-}
-
 /// 安全获取最近的 [ProviderContainer]，未包裹 [ProviderScope] 时返回 null。
 ProviderContainer? maybeProviderContainerOf(BuildContext context) {
   try {
@@ -46,13 +41,13 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
   static const _hoverThrottleDuration = Duration(milliseconds: 250);
 
   ChewieController? _chewieController;
-  VideoPlayerController? _videoController;
+  NgaVideoController? _videoController;
   VideoPlayerValue _latestValue = const VideoPlayerValue.uninitialized();
 
   bool _hideControls = false;
   bool _dragging = false;
   double? _dragFraction;
-  bool _wasPlayingBeforeDrag = false;
+  int? _resumeAfterDragEpoch;
   double _lastNonZeroVolume = 1.0;
   bool _hasMoreOptions = false;
   Timer? _hideTimer;
@@ -65,6 +60,9 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
   bool get dragging => _dragging;
   bool get hasMoreOptions => _hasMoreOptions;
   bool get isCompleted => isVideoPositionAtEnd(_latestValue);
+
+  bool get showBuffering =>
+      _latestValue.isBuffering && !_dragging && !isCompleted;
 
   Duration get displayedPosition {
     final duration = _latestValue.duration;
@@ -114,7 +112,7 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
   }
 
   void _attachController(ChewieController controller) {
-    final video = controller.videoPlayerController;
+    final video = controller.videoPlayerController as NgaVideoController;
     _videoController = video;
     _latestValue = video.value;
     if (_latestValue.volume > 0) {
@@ -146,7 +144,8 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
     final statusChanged =
         prev.hasError != next.hasError ||
         prev.isBuffering != next.isBuffering ||
-        prev.isPlaying != next.isPlaying;
+        prev.isPlaying != next.isPlaying ||
+        prev.isCompleted != next.isCompleted;
 
     if (!next.isPlaying) {
       _hideTimer?.cancel();
@@ -225,9 +224,6 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
         setState(() => _hideControls = false);
       }
     } else {
-      if (isCompleted) {
-        await video.seekTo(Duration.zero);
-      }
       await video.play();
       if (mounted) {
         setState(() => _hideControls = false);
@@ -243,7 +239,7 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
       0,
       _latestValue.duration.inMilliseconds,
     );
-    await video.seekTo(Duration(milliseconds: targetMs));
+    await video.seekFromControls(Duration(milliseconds: targetMs));
     restartHideTimerIfPlaying();
   }
 
@@ -263,9 +259,10 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
     final video = _videoController;
     if (video == null || _latestValue.duration <= Duration.zero) return;
     _hideTimer?.cancel();
-    _wasPlayingBeforeDrag = _latestValue.isPlaying;
-    if (_wasPlayingBeforeDrag) {
+    _resumeAfterDragEpoch = null;
+    if (_latestValue.isPlaying) {
       unawaited(video.pause());
+      _resumeAfterDragEpoch = video.pauseEpoch;
     }
     setState(() {
       _dragging = true;
@@ -283,17 +280,17 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
   Future<void> onSeekDragEnd([double? _]) async {
     final video = _videoController;
     final fraction = _dragFraction;
-    final shouldResume = _wasPlayingBeforeDrag;
+    final resumeEpoch = _resumeAfterDragEpoch;
     if (mounted) {
       setState(() {
         _dragging = false;
         _dragFraction = null;
-        _wasPlayingBeforeDrag = false;
+        _resumeAfterDragEpoch = null;
       });
     } else {
       _dragging = false;
       _dragFraction = null;
-      _wasPlayingBeforeDrag = false;
+      _resumeAfterDragEpoch = null;
     }
     if (video == null ||
         fraction == null ||
@@ -301,8 +298,11 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
       return;
     }
     final targetMs = (_latestValue.duration.inMilliseconds * fraction).round();
-    await video.seekTo(Duration(milliseconds: targetMs));
-    if (shouldResume && mounted) {
+    await video.seekFromControls(Duration(milliseconds: targetMs));
+    if (mounted &&
+        video == _videoController &&
+        resumeEpoch == video.pauseEpoch &&
+        !isVideoPositionAtEnd(video.value)) {
       await video.play();
       if (mounted) restartHideTimer();
     }
@@ -313,7 +313,7 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
     if (video == null || _latestValue.duration <= Duration.zero) return;
     final clamped = fraction.clamp(0.0, 1.0);
     final targetMs = (_latestValue.duration.inMilliseconds * clamped).round();
-    await video.seekTo(Duration(milliseconds: targetMs));
+    await video.seekFromControls(Duration(milliseconds: targetMs));
     restartHideTimerIfPlaying();
   }
 
