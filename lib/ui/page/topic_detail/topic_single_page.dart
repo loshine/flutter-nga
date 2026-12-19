@@ -350,6 +350,7 @@ class TopicSinglePage extends HookConsumerWidget {
       },
       child: EasyRefresh(
         controller: refreshController,
+        triggerAxis: Axis.vertical,
         refreshOnStart: targetPid == null && needsInitialLoad,
         // 关闭 infiniteOffset，避免滑到底部时自动翻页或循环刷新；仅在主动上拉松手时触发。
         footer: isApple
