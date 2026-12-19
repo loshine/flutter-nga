@@ -121,7 +121,7 @@ class _MaterialExpressiveVideoControlsState
                     ),
                     title: Text(item.title),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(Dimen.radiusM),
                     ),
                     onTap: () => item.onTap(sheetContext),
                   ),

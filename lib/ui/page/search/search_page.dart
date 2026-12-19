@@ -167,6 +167,9 @@ class SearchPage extends HookConsumerWidget {
             : '在全站范围内搜索${state.content ? '标题与正文' : '主题标题'}',
     };
 
+    final isApple = context.isAppleStyle;
+    final dividerThickness = isApple ? 0.5 : 1.0;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,7 +181,7 @@ class SearchPage extends HookConsumerWidget {
             children: [
               Icon(
                 AppIcons.search(context),
-                size: 19,
+                size: isApple ? 19 : 22,
                 color: colorScheme.primary,
               ),
               const SizedBox(width: 10),
@@ -195,7 +198,7 @@ class SearchPage extends HookConsumerWidget {
                   ),
                   decoration: InputDecoration(
                     filled: false,
-                    isDense: true,
+                    isDense: isApple,
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
@@ -215,25 +218,25 @@ class SearchPage extends HookConsumerWidget {
                 controller: searchQuery,
                 focusNode: focusNode,
                 icon: Icon(
-                  context.isAppleStyle
-                      ? CupertinoIcons.clear_circled_solid
-                      : Icons.cancel,
-                  size: 16,
+                  isApple ? CupertinoIcons.clear_circled_solid : Icons.cancel,
+                  size: isApple ? 16 : 20,
                   color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                 ),
               ),
               const SizedBox(width: 6),
               FilledButton(
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  minimumSize: const Size(0, 32),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
+                style: isApple
+                    ? FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        minimumSize: const Size(0, 32),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      )
+                    : null,
                 onPressed: () =>
                     _onSearch(context, searchQuery.text, state, fid),
                 child: const Text('搜索'),
@@ -241,7 +244,11 @@ class SearchPage extends HookConsumerWidget {
             ],
           ),
         ),
-        Divider(height: 0.5, thickness: 0.5, color: colorScheme.outlineVariant),
+        Divider(
+          height: dividerThickness,
+          thickness: dividerThickness,
+          color: colorScheme.outlineVariant,
+        ),
         // 选项内容区
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -266,9 +273,14 @@ class SearchPage extends HookConsumerWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
+            color: isApple
+                ? colorScheme.surfaceContainerLow
+                : colorScheme.surfaceContainer,
             border: Border(
-              top: BorderSide(color: colorScheme.outlineVariant, width: 0.5),
+              top: BorderSide(
+                color: colorScheme.outlineVariant,
+                width: dividerThickness,
+              ),
             ),
           ),
           child: Row(
@@ -453,11 +465,18 @@ class SearchPage extends HookConsumerWidget {
       );
     }
 
+    final isApple = context.isAppleStyle;
+    final dividerThickness = isApple ? 0.5 : 1.0;
+
     return Container(
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: colorScheme.outlineVariant, width: 0.5),
+        color: isApple
+            ? colorScheme.surfaceContainerLow
+            : colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(isApple ? 10 : Dimen.radiusM),
+        border: isApple
+            ? Border.all(color: colorScheme.outlineVariant, width: 0.5)
+            : null,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -465,8 +484,8 @@ class SearchPage extends HookConsumerWidget {
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0)
               Divider(
-                height: 0.5,
-                thickness: 0.5,
+                height: dividerThickness,
+                thickness: dividerThickness,
                 indent: 14,
                 color: colorScheme.outlineVariant,
               ),

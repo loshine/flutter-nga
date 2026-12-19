@@ -17,6 +17,7 @@ import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/picture_utils.dart';
 
 const double _defaultVideoAspectRatio = 16 / 9;
@@ -1232,14 +1233,14 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
             border: Border.all(color: colorScheme.outlineVariant, width: 1),
           ),
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
               key: const Key('nga_video_linux_fallback_card'),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(Dimen.radiusM),
               onTap: () => unawaited(_handleOpenExternal()),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),

@@ -215,15 +215,18 @@ class UserReplyListItemWidget extends ConsumerWidget {
     required bool isMac,
   }) {
     final resolvedTid = reply.tid > 0 ? reply.tid : topic.tid;
+    final isApple = context.isAppleStyle;
     return Container(
       key: const ValueKey('user_reply_preview'),
       width: double.infinity,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(isMac ? 8 : 10),
+        borderRadius: BorderRadius.circular(
+          isApple ? (isMac ? 8 : 10) : Dimen.radiusS,
+        ),
         border: Border.all(
           color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-          width: 0.5,
+          width: isApple ? 0.5 : 1.0,
         ),
       ),
       padding: EdgeInsets.symmetric(

@@ -327,76 +327,77 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     required int selectedIndex,
   }) async {
     if (!mounted) return null;
+    final resolvedTitle = title.isEmpty ? '请选择' : title;
+    if (!context.isAppleStyle) {
+      return showM3SelectionSheet<int>(
+        context: context,
+        builder: (sheetContext) => M3SelectionSheet(
+          title: resolvedTitle,
+          closeLabel: '取消',
+          children: [
+            for (var index = 0; index < options.length; index++)
+              M3SelectionOptionTile(
+                title: options[index],
+                selected: index == selectedIndex,
+                onTap: () => Navigator.of(sheetContext).pop(index),
+              ),
+          ],
+        ),
+      );
+    }
     return showDialog<int>(
       context: context,
       builder: (dialogContext) {
         final colorScheme = Theme.of(dialogContext).colorScheme;
-        final isApple = dialogContext.isAppleStyle;
         return M3Dialog(
-          title: title.isEmpty ? '请选择' : title,
+          title: resolvedTitle,
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 360),
-            child: isApple
-                ? ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: options.length,
-                    separatorBuilder: (_, _) => Divider(
-                      height: 0.5,
-                      thickness: 0.5,
-                      color: colorScheme.outlineVariant,
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: options.length,
+              separatorBuilder: (_, _) => Divider(
+                height: 0.5,
+                thickness: 0.5,
+                color: colorScheme.outlineVariant,
+              ),
+              itemBuilder: (_, index) {
+                final selected = index == selectedIndex;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => Navigator.of(dialogContext).pop(index),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 11,
                     ),
-                    itemBuilder: (_, index) {
-                      final selected = index == selectedIndex;
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => Navigator.of(dialogContext).pop(index),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 11,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  options[index],
-                                  style: TextStyle(
-                                    color: selected
-                                        ? colorScheme.primary
-                                        : colorScheme.onSurface,
-                                    fontWeight: selected
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                  ),
-                                ),
-                              ),
-                              if (selected)
-                                Icon(
-                                  CupertinoIcons.check_mark,
-                                  size: 16,
-                                  color: colorScheme.primary,
-                                ),
-                            ],
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            options[index],
+                            style: TextStyle(
+                              color: selected
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurface,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
                           ),
                         ),
-                      );
-                    },
-                  )
-                : RadioGroup<int>(
-                    groupValue: selectedIndex,
-                    onChanged: (index) =>
-                        Navigator.of(dialogContext).pop(index),
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: options.length,
-                      itemBuilder: (_, index) => RadioListTile<int>(
-                        title: Text(options[index]),
-                        value: index,
-                        activeColor: colorScheme.primary,
-                        contentPadding: EdgeInsets.zero,
-                      ),
+                        if (selected)
+                          Icon(
+                            CupertinoIcons.check_mark,
+                            size: 16,
+                            color: colorScheme.primary,
+                          ),
+                      ],
                     ),
                   ),
+                );
+              },
+            ),
           ),
           actions: [
             TextButton(
