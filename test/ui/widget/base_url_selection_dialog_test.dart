@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,29 +11,36 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 class _FakeBaseUrlSettingsNotifier extends BaseUrlSettingsNotifier {
-  _FakeBaseUrlSettingsNotifier({required this.isLoading});
+  _FakeBaseUrlSettingsNotifier({
+    required this.isLoading,
+    this.initialConfig = BaseUrlPresets.ngaOfficial,
+  });
 
   final bool isLoading;
+  final BaseUrlConfig initialConfig;
   final List<BaseUrlConfig> selected = [];
 
   @override
-  BaseUrlSettingsState build() => BaseUrlSettingsState(
-    currentConfig: BaseUrlPresets.ngaOfficial,
-    isLoading: isLoading,
-  );
+  BaseUrlSettingsState build() =>
+      BaseUrlSettingsState(currentConfig: initialConfig, isLoading: isLoading);
 
   @override
   Future<void> setBaseUrlConfig(BaseUrlConfig config) async {
     selected.add(config);
+    state = state.copyWith(currentConfig: config);
   }
 }
 
 Future<_FakeBaseUrlSettingsNotifier> _pumpDialog(
   WidgetTester tester, {
   bool isLoading = false,
+  BaseUrlConfig initialConfig = BaseUrlPresets.ngaOfficial,
   AppDesignStyle style = AppDesignStyle.material,
 }) async {
-  final notifier = _FakeBaseUrlSettingsNotifier(isLoading: isLoading);
+  final notifier = _FakeBaseUrlSettingsNotifier(
+    isLoading: isLoading,
+    initialConfig: initialConfig,
+  );
   final theme = ThemeBuilder.applyDesignStyle(
     ThemeBuilder.buildLightTheme(Colors.brown),
     isAppleStyle: style == AppDesignStyle.apple,
@@ -188,6 +196,60 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(notifier.selected, [BaseUrlPresets.ngaBbs]);
+    },
+  );
+
+  testWidgets(
+    'Material radio group supports Tab to selected option and arrow keys to cycle selection',
+    (tester) async {
+      final notifier = await _pumpDialog(
+        tester,
+        initialConfig: BaseUrlPresets.ngaBbs,
+      );
+
+      FocusNode tileFocusNode(int index) => tester
+          .widget<InkWell>(
+            find.descendant(
+              of: find.byType(M3SelectionOptionTile).at(index),
+              matching: find.byType(InkWell),
+            ),
+          )
+          .focusNode!;
+
+      // 按 Tab 进入单选组直接聚焦当前选中项（索引 1：ngaBbs），跳过第 0 项
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(tileFocusNode(1).hasFocus, isTrue);
+      expect(tileFocusNode(0).hasFocus, isFalse);
+
+      // 再次按 Tab 直接跳出单选组到「关闭」按钮，不遍历未选项
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(tileFocusNode(0).hasFocus, isFalse);
+      expect(tileFocusNode(1).hasFocus, isFalse);
+      expect(tileFocusNode(2).hasFocus, isFalse);
+
+      // Shift+Tab 回到单选组仍聚焦当前选中项 ngaBbs
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(tileFocusNode(1).hasFocus, isTrue);
+
+      // 按上方向键切换到上一项 ngaOfficial 并移动焦点
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(notifier.selected, [BaseUrlPresets.ngaOfficial]);
+      expect(tileFocusNode(0).hasFocus, isTrue);
+
+      // 按下方向键切回 ngaBbs 并移动焦点
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(notifier.selected, [
+        BaseUrlPresets.ngaOfficial,
+        BaseUrlPresets.ngaBbs,
+      ]);
+      expect(tileFocusNode(1).hasFocus, isTrue);
     },
   );
 }

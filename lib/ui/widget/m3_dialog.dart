@@ -1,5 +1,8 @@
+import 'dart:ui' show SemanticsRole;
+
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoAlertDialog, CupertinoDialogAction;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -130,15 +133,21 @@ class M3SelectionSheet extends StatelessWidget {
     required this.title,
     required this.children,
     this.closeLabel = '关闭',
+    this.isRadioGroup = true,
   });
 
   final String title;
   final List<Widget> children;
   final String closeLabel;
+  final bool isRadioGroup;
 
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;
+    final optionColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: children,
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
@@ -157,7 +166,9 @@ class M3SelectionSheet extends StatelessWidget {
           const SizedBox(height: 12),
           Flexible(
             child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: children),
+              child: isRadioGroup
+                  ? M3SelectionRadioGroup(child: optionColumn)
+                  : optionColumn,
             ),
           ),
           const SizedBox(height: 8),
@@ -179,8 +190,215 @@ class M3SelectionSheet extends StatelessWidget {
   }
 }
 
+/// 为自定义单选项提供与 Flutter [RadioGroup] 等价的桌面键盘分组导航与无障碍角色：
+/// - Tab / Shift+Tab 进出分组时直达当前选中项（无选中项时聚焦首项），跳过其余未选项；
+/// - 方向键（上下左右）在已启用选项间循环切换焦点并触发选中；
+/// - Space 触发当前聚焦项选中。
+class M3SelectionRadioGroup extends StatefulWidget {
+  const M3SelectionRadioGroup({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<M3SelectionRadioGroup> createState() => _M3SelectionRadioGroupState();
+}
+
+mixin M3RadioOptionClient<T extends StatefulWidget> on State<T> {
+  FocusNode get radioFocusNode;
+  bool get radioSelected;
+  bool get radioEnabled;
+  VoidCallback get onRadioSelect;
+
+  _M3SelectionRadioGroupState? _radioGroup;
+
+  void attachToSelectionRadioGroup({required bool enabled}) {
+    final next = enabled ? _M3SelectionRadioGroupScope.maybeOf(context) : null;
+    if (_radioGroup == next) return;
+    _radioGroup?.unregister(this);
+    _radioGroup = next;
+    _radioGroup?.register(this);
+  }
+
+  void detachFromSelectionRadioGroup() {
+    _radioGroup?.unregister(this);
+    _radioGroup = null;
+  }
+}
+
+class _M3SelectionRadioGroupState extends State<M3SelectionRadioGroup> {
+  final Set<M3RadioOptionClient> _options = <M3RadioOptionClient>{};
+
+  late final Map<ShortcutActivator, Intent> _shortcuts =
+      <ShortcutActivator, Intent>{
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): VoidCallbackIntent(
+          () => _selectInDirection(forward: false),
+        ),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): VoidCallbackIntent(
+          () => _selectInDirection(forward: false),
+        ),
+        const SingleActivator(LogicalKeyboardKey.arrowRight):
+            VoidCallbackIntent(() => _selectInDirection(forward: true)),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): VoidCallbackIntent(
+          () => _selectInDirection(forward: true),
+        ),
+        const SingleActivator(LogicalKeyboardKey.space): VoidCallbackIntent(
+          _activateFocused,
+        ),
+      };
+
+  late final _M3RadioGroupShortcutManager _shortcutManager =
+      _M3RadioGroupShortcutManager(shortcuts: _shortcuts, state: this);
+
+  void register(M3RadioOptionClient option) => _options.add(option);
+
+  void unregister(M3RadioOptionClient option) => _options.remove(option);
+
+  @override
+  void dispose() {
+    _shortcutManager.dispose();
+    super.dispose();
+  }
+
+  void _activateFocused() {
+    for (final option in _options) {
+      if (option.radioEnabled && option.radioFocusNode.hasFocus) {
+        if (!option.radioSelected) {
+          option.onRadioSelect();
+        }
+        return;
+      }
+    }
+  }
+
+  void _selectInDirection({required bool forward}) {
+    final enabledOptions = _options.where((o) => o.radioEnabled).toList();
+    if (enabledOptions.length < 2) return;
+    FocusNode? currentFocus;
+    for (final option in enabledOptions) {
+      if (option.radioFocusNode.hasFocus) {
+        currentFocus = option.radioFocusNode;
+        break;
+      }
+    }
+    if (currentFocus == null) return;
+
+    final sorted = ReadingOrderTraversalPolicy.sort(
+      enabledOptions.map((o) => o.radioFocusNode),
+    ).toList();
+    if (sorted.length < 2) return;
+
+    final ordered = forward ? sorted : sorted.reversed.toList();
+    final currentIndex = ordered.indexOf(currentFocus);
+    if (currentIndex < 0) return;
+    final nextFocus = ordered[(currentIndex + 1) % ordered.length];
+    final nextOption = enabledOptions.firstWhere(
+      (o) => o.radioFocusNode == nextFocus,
+    );
+    nextFocus.requestFocus();
+    nextOption.onRadioSelect();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      role: SemanticsRole.radioGroup,
+      child: Shortcuts.manager(
+        manager: _shortcutManager,
+        child: FocusTraversalGroup(
+          policy: _SkipUnselectedM3OptionPolicy(_options),
+          child: _M3SelectionRadioGroupScope(state: this, child: widget.child),
+        ),
+      ),
+    );
+  }
+}
+
+class _M3RadioGroupShortcutManager extends ShortcutManager {
+  _M3RadioGroupShortcutManager({required super.shortcuts, required this.state});
+
+  final _M3SelectionRadioGroupState state;
+
+  @override
+  KeyEventResult handleKeypress(BuildContext context, KeyEvent event) {
+    final optionHasFocus = state._options.any(
+      (option) => option.radioFocusNode.hasFocus,
+    );
+    if (!optionHasFocus) {
+      return KeyEventResult.ignored;
+    }
+    return super.handleKeypress(context, event);
+  }
+}
+
+class _M3SelectionRadioGroupScope extends InheritedWidget {
+  const _M3SelectionRadioGroupScope({
+    required this.state,
+    required super.child,
+  });
+
+  final _M3SelectionRadioGroupState state;
+
+  static _M3SelectionRadioGroupState? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<_M3SelectionRadioGroupScope>()
+        ?.state;
+  }
+
+  @override
+  bool updateShouldNotify(covariant _M3SelectionRadioGroupScope oldWidget) =>
+      state != oldWidget.state;
+}
+
+class _SkipUnselectedM3OptionPolicy extends ReadingOrderTraversalPolicy {
+  _SkipUnselectedM3OptionPolicy(this.options);
+
+  final Set<M3RadioOptionClient> options;
+
+  @override
+  Iterable<FocusNode> sortDescendants(
+    Iterable<FocusNode> descendants,
+    FocusNode currentNode,
+  ) {
+    final nodesInReadOrder = super.sortDescendants(descendants, currentNode);
+    if (options.isEmpty) return nodesInReadOrder;
+
+    M3RadioOptionClient? representative;
+    for (final option in options) {
+      if (option.radioEnabled && option.radioSelected) {
+        representative = option;
+        break;
+      }
+    }
+    if (representative == null) {
+      final byNode = <FocusNode, M3RadioOptionClient>{
+        for (final option in options)
+          if (option.radioEnabled) option.radioFocusNode: option,
+      };
+      for (final node in nodesInReadOrder) {
+        final matched = byNode[node];
+        if (matched != null) {
+          representative = matched;
+          break;
+        }
+      }
+    }
+    if (representative == null) return nodesInReadOrder;
+
+    final nodesToSkip = options
+        .where(
+          (option) =>
+              option != representative && option.radioFocusNode != currentNode,
+        )
+        .map((option) => option.radioFocusNode)
+        .toSet();
+    final filtered = descendants.where((node) => !nodesToSkip.contains(node));
+    return super.sortDescendants(filtered, currentNode);
+  }
+}
+
 /// [M3SelectionSheet] 中的标准单选项：支持可选副标题与 Apple / Material You 选中高亮。
-class M3SelectionOptionTile extends StatelessWidget {
+class M3SelectionOptionTile extends StatefulWidget {
   const M3SelectionOptionTile({
     super.key,
     required this.title,
@@ -199,6 +417,49 @@ class M3SelectionOptionTile extends StatelessWidget {
   final bool isRadio;
 
   @override
+  State<M3SelectionOptionTile> createState() => _M3SelectionOptionTileState();
+}
+
+class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
+    with M3RadioOptionClient<M3SelectionOptionTile> {
+  late final FocusNode _focusNode = FocusNode(
+    debugLabel: 'M3SelectionOptionTile',
+  );
+
+  @override
+  FocusNode get radioFocusNode => _focusNode;
+
+  @override
+  bool get radioSelected => widget.selected;
+
+  @override
+  bool get radioEnabled => widget.enabled;
+
+  @override
+  VoidCallback get onRadioSelect => widget.onTap;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    attachToSelectionRadioGroup(enabled: widget.isRadio);
+  }
+
+  @override
+  void didUpdateWidget(covariant M3SelectionOptionTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isRadio != widget.isRadio) {
+      attachToSelectionRadioGroup(enabled: widget.isRadio);
+    }
+  }
+
+  @override
+  void dispose() {
+    detachFromSelectionRadioGroup();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -207,22 +468,24 @@ class M3SelectionOptionTile extends StatelessWidget {
     return MergeSemantics(
       child: Semantics(
         container: true,
-        enabled: enabled,
-        inMutuallyExclusiveGroup: isRadio,
-        checked: isRadio ? selected : null,
-        selected: isRadio ? selected : null,
+        enabled: widget.enabled,
+        inMutuallyExclusiveGroup: widget.isRadio,
+        checked: widget.isRadio ? widget.selected : null,
+        selected: widget.isRadio ? widget.selected : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
           child: Material(
-            color: selected
+            color: widget.selected
                 ? (isApple
                       ? colorScheme.primary.withValues(alpha: 0.12)
                       : colorScheme.secondaryContainer)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(Dimen.radiusM),
             child: InkWell(
+              focusNode: _focusNode,
+              canRequestFocus: widget.enabled,
               borderRadius: BorderRadius.circular(Dimen.radiusM),
-              onTap: enabled ? onTap : null,
+              onTap: widget.enabled ? widget.onTap : null,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -235,33 +498,33 @@ class M3SelectionOptionTile extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            title,
+                            widget.title,
                             style: isApple
                                 ? textTheme.bodyLarge?.copyWith(
                                     fontSize: 15,
-                                    fontWeight: selected
+                                    fontWeight: widget.selected
                                         ? FontWeight.w600
                                         : null,
-                                    color: selected
+                                    color: widget.selected
                                         ? colorScheme.primary
                                         : colorScheme.onSurface,
                                   )
-                                : (selected
+                                : (widget.selected
                                           ? textTheme
                                                 .bodyLargeEmphasizedOrSemiBold
                                           : textTheme.bodyLarge)
                                       ?.copyWith(
-                                        color: selected
+                                        color: widget.selected
                                             ? colorScheme.onSecondaryContainer
                                             : colorScheme.onSurface,
                                       ),
                           ),
-                          if (subtitle != null) ...[
+                          if (widget.subtitle != null) ...[
                             const SizedBox(height: 2),
                             Text(
-                              subtitle!,
+                              widget.subtitle!,
                               style: textTheme.bodySmall?.copyWith(
-                                color: selected && !isApple
+                                color: widget.selected && !isApple
                                     ? colorScheme.onSecondaryContainer
                                           .withValues(alpha: 0.8)
                                     : colorScheme.onSurfaceVariant,
@@ -271,7 +534,7 @@ class M3SelectionOptionTile extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (selected)
+                    if (widget.selected)
                       Icon(
                         AppIcons.check(context),
                         size: isApple ? 18 : 24,

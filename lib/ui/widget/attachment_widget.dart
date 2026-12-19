@@ -283,6 +283,7 @@ class _AttachmentState extends State<AttachmentWidget> {
           builder: (sheetContext) => M3SelectionSheet(
             title: '选择图片大小',
             closeLabel: '取消',
+            isRadioGroup: false,
             children: [
               for (final option in options)
                 M3SelectionOptionTile(
@@ -304,6 +305,7 @@ class _AttachmentState extends State<AttachmentWidget> {
           builder: (sheetContext) => M3SelectionSheet(
             title: '插入音频',
             closeLabel: '取消',
+            isRadioGroup: false,
             children: [
               M3SelectionOptionTile(
                 title: '音频播放器',

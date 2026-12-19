@@ -52,29 +52,39 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
-            _StyleOptionTile(
-              title: DesignStylePreference.auto.label,
-              subtitle: '当前平台默认使用 $defaultStyleName',
-              icon: AppIcons.devices(context),
-              selected: state.preference == DesignStylePreference.auto,
-              onTap: () => notifier.setPreference(DesignStylePreference.auto),
-            ),
-            _StyleOptionTile(
-              title: DesignStylePreference.material.label,
-              subtitle: DesignStylePreference.material.subtitle,
-              icon: Icons.android_outlined,
-              selected: state.preference == DesignStylePreference.material,
-              onTap: () =>
-                  notifier.setPreference(DesignStylePreference.material),
-            ),
-            _StyleOptionTile(
-              title: DesignStylePreference.apple.label,
-              subtitle: state.nativeLiquidGlassSupported
-                  ? 'Apple HIG 规范 · 已启用原生 Liquid Glass'
-                  : 'Apple HIG 规范 · 毛玻璃视觉模拟',
-              icon: AppIcons.style(context),
-              selected: state.preference == DesignStylePreference.apple,
-              onTap: () => notifier.setPreference(DesignStylePreference.apple),
+            M3SelectionRadioGroup(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _StyleOptionTile(
+                    title: DesignStylePreference.auto.label,
+                    subtitle: '当前平台默认使用 $defaultStyleName',
+                    icon: AppIcons.devices(context),
+                    selected: state.preference == DesignStylePreference.auto,
+                    onTap: () =>
+                        notifier.setPreference(DesignStylePreference.auto),
+                  ),
+                  _StyleOptionTile(
+                    title: DesignStylePreference.material.label,
+                    subtitle: DesignStylePreference.material.subtitle,
+                    icon: Icons.android_outlined,
+                    selected:
+                        state.preference == DesignStylePreference.material,
+                    onTap: () =>
+                        notifier.setPreference(DesignStylePreference.material),
+                  ),
+                  _StyleOptionTile(
+                    title: DesignStylePreference.apple.label,
+                    subtitle: state.nativeLiquidGlassSupported
+                        ? 'Apple HIG 规范 · 已启用原生 Liquid Glass'
+                        : 'Apple HIG 规范 · 毛玻璃视觉模拟',
+                    icon: AppIcons.style(context),
+                    selected: state.preference == DesignStylePreference.apple,
+                    onTap: () =>
+                        notifier.setPreference(DesignStylePreference.apple),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 8),
             Padding(
@@ -109,7 +119,7 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
   }
 }
 
-class _StyleOptionTile extends StatelessWidget {
+class _StyleOptionTile extends StatefulWidget {
   const _StyleOptionTile({
     required this.title,
     required this.subtitle,
@@ -125,6 +135,39 @@ class _StyleOptionTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_StyleOptionTile> createState() => _StyleOptionTileState();
+}
+
+class _StyleOptionTileState extends State<_StyleOptionTile>
+    with M3RadioOptionClient<_StyleOptionTile> {
+  late final FocusNode _focusNode = FocusNode(debugLabel: '_StyleOptionTile');
+
+  @override
+  FocusNode get radioFocusNode => _focusNode;
+
+  @override
+  bool get radioSelected => widget.selected;
+
+  @override
+  bool get radioEnabled => true;
+
+  @override
+  VoidCallback get onRadioSelect => widget.onTap;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    attachToSelectionRadioGroup(enabled: true);
+  }
+
+  @override
+  void dispose() {
+    detachFromSelectionRadioGroup();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -134,22 +177,21 @@ class _StyleOptionTile extends StatelessWidget {
       child: Semantics(
         container: true,
         inMutuallyExclusiveGroup: true,
-        checked: selected,
-        selected: selected,
+        checked: widget.selected,
+        selected: widget.selected,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
           child: Material(
-            color: selected
+            color: widget.selected
                 ? (isApple
                       ? colorScheme.primary.withValues(alpha: 0.12)
                       : colorScheme.secondaryContainer)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(
-              isApple ? Dimen.radiusM : Dimen.radiusM,
-            ),
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: onTap,
+              focusNode: _focusNode,
+              onTap: widget.onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -158,8 +200,8 @@ class _StyleOptionTile extends StatelessWidget {
                 child: Row(
                   children: [
                     Icon(
-                      icon,
-                      color: selected
+                      widget.icon,
+                      color: widget.selected
                           ? (isApple
                                 ? colorScheme.primary
                                 : colorScheme.onSecondaryContainer)
@@ -171,30 +213,30 @@ class _StyleOptionTile extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            title,
+                            widget.title,
                             style: isApple
                                 ? textTheme.bodyLarge?.copyWith(
-                                    color: selected
+                                    color: widget.selected
                                         ? colorScheme.primary
                                         : colorScheme.onSurface,
-                                    fontWeight: selected
+                                    fontWeight: widget.selected
                                         ? FontWeight.w600
                                         : null,
                                   )
-                                : (selected
+                                : (widget.selected
                                           ? textTheme
                                                 .bodyLargeEmphasizedOrSemiBold
                                           : textTheme.bodyLarge)
                                       ?.copyWith(
-                                        color: selected
+                                        color: widget.selected
                                             ? colorScheme.onSecondaryContainer
                                             : colorScheme.onSurface,
                                       ),
                           ),
                           Text(
-                            subtitle,
+                            widget.subtitle,
                             style: textTheme.bodySmall?.copyWith(
-                              color: selected
+                              color: widget.selected
                                   ? (isApple
                                         ? colorScheme.primary.withValues(
                                             alpha: 0.8,
@@ -207,7 +249,7 @@ class _StyleOptionTile extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (selected)
+                    if (widget.selected)
                       Icon(
                         AppIcons.check(context),
                         color: isApple
