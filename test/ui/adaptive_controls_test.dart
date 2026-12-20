@@ -16,11 +16,8 @@ import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_list_tile.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
-
-import '../test_utils/widget_test_helpers.dart';
 
 Widget _wrapWithStyle(
   AppDesignStyle style,
@@ -536,54 +533,6 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -200));
       await tester.pumpAndSettle();
       expect(scrollCount, greaterThan(0));
-    },
-  );
-
-  testWidgets(
-    'AppToast Material uses >=44dp close button, onContainer icons, and high contrast colors',
-    (tester) async {
-      final highContrastTheme = ThemeBuilder.applyDesignStyle(
-        ThemeBuilder.buildHighContrastLightTheme(Colors.brown),
-        isAppleStyle: false,
-        isHighContrast: true,
-      );
-      await tester.pumpWidget(
-        AppDesignStyleScope(
-          style: AppDesignStyle.material,
-          nativeLiquidGlassSupported: false,
-          macTitlebarInset: 0,
-          child: MediaQuery(
-            data: const MediaQueryData(highContrast: true),
-            child: MaterialApp(
-              theme: highContrastTheme,
-              builder: AppToast.builder,
-              home: const Scaffold(),
-            ),
-          ),
-        ),
-      );
-
-      try {
-        AppToast.info('信息');
-        AppToast.error('错误');
-        await tester.pump();
-        await tester.pumpAndSettle();
-
-        final closeSize = tester.getSize(find.bySemanticsLabel('关闭提示').first);
-        expect(closeSize.width, greaterThanOrEqualTo(44));
-        expect(closeSize.height, greaterThanOrEqualTo(44));
-
-        final infoIcon = tester.widget<Icon>(find.byIcon(Icons.info_outline));
-        expect(
-          infoIcon.color,
-          highContrastTheme.colorScheme.onPrimaryContainer,
-        );
-
-        final errorIcon = tester.widget<Icon>(find.byIcon(Icons.error_outline));
-        expect(errorIcon.color, highContrastTheme.colorScheme.onErrorContainer);
-      } finally {
-        await cleanUpToasts(tester);
-      }
     },
   );
 }

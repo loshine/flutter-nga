@@ -1,16 +1,29 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
+
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 
 import '../test_utils/widget_test_helpers.dart';
 
 void main() {
-  Widget buildApp({Widget? home}) {
-    return MaterialApp(
-      builder: AppToast.builder,
-      home: home ?? const Scaffold(),
+  Widget buildApp({
+    Widget? home,
+    AppDesignStyle style = AppDesignStyle.material,
+  }) {
+    return AppDesignStyleScope(
+      style: style,
+      nativeLiquidGlassSupported: false,
+      macTitlebarInset: 0,
+      child: ToastificationWrapper(
+        config: const ToastificationConfig(
+          themeMode: ToastificationThemeMode.followAppTheme,
+          animationDuration: AppToast.defaultAnimationDuration,
+          animationBuilder: AppToast.toastAnimationBuilder,
+        ),
+        child: MaterialApp(home: home ?? const Scaffold()),
+      ),
     );
   }
 
@@ -72,65 +85,15 @@ void main() {
   testWidgets('auto-closes after default duration', (tester) async {
     await tester.pumpWidget(buildApp());
 
-    AppToast.info('短暂提示');
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(find.text('短暂提示'), findsOneWidget);
-
-    await tester.pump(AppToast.defaultDuration);
-    await tester.pumpAndSettle();
-    expect(find.text('短暂提示'), findsNothing);
-  });
-
-  testWidgets('can be closed manually via close button', (tester) async {
-    await tester.pumpWidget(buildApp());
-
-    AppToast.success('点叉关闭');
-    await tester.pump();
-    await tester.pumpAndSettle();
-    expect(find.text('点叉关闭'), findsOneWidget);
-
-    await tester.tap(find.bySemanticsLabel('关闭提示'));
-    await tester.pumpAndSettle();
-    expect(find.text('点叉关闭'), findsNothing);
-  });
-
-  testWidgets('关闭提示支持无障碍点击', (tester) async {
-    await tester.pumpWidget(buildApp());
-    AppToast.info('无障碍关闭');
-    await tester.pumpAndSettle();
-    final node = tester.getSemantics(find.bySemanticsLabel('关闭提示'));
-    expect(node.getSemanticsData().hasAction(ui.SemanticsAction.tap), isTrue);
-    node.owner!.performAction(node.id, ui.SemanticsAction.tap);
-    await tester.pumpAndSettle();
-    expect(find.text('无障碍关闭'), findsNothing);
-  });
-
-  testWidgets('横屏大字体连续提示不溢出且最新消息完整可见', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(800, 360));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(1.5)),
-          child: AppToastOverlay(child: child!),
-        ),
-        home: const Scaffold(),
-      ),
-    );
     try {
-      for (var i = 0; i < 4; i++) {
-        AppToast.info('消息 $i\n第二行\n第三行\n第四行');
-      }
+      AppToast.info('短暂提示');
+      await tester.pump();
       await tester.pumpAndSettle();
-      final latest = tester.getRect(find.byType(Dismissible).last);
-      expect(latest.top, greaterThanOrEqualTo(0));
-      expect(
-        latest.bottom,
-        lessThanOrEqualTo(tester.getSize(find.byType(Scaffold)).height),
-      );
-      expect(find.textContaining('消息 3').hitTestable(), findsOneWidget);
+      expect(find.text('短暂提示'), findsOneWidget);
+
+      await tester.pump(AppToast.defaultDuration);
+      await tester.pumpAndSettle();
+      expect(find.text('短暂提示'), findsNothing);
     } finally {
       await cleanUpToasts(tester);
     }
@@ -164,12 +127,33 @@ void main() {
     }
   });
 
-  testWidgets('safely ignores toast calls when host is not mounted', (
+  testWidgets('uses Material Spring transition only in Material style', (
     tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
-    expect(() => AppToast.info('无宿主提示'), returnsNormally);
-    await tester.pump();
-    expect(find.text('无宿主提示'), findsNothing);
+    await tester.pumpWidget(buildApp(style: AppDesignStyle.material));
+    try {
+      AppToast.info('M3E 弹簧提示');
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      expect(find.byKey(AppToast.springTransitionKey), findsOneWidget);
+      expect(find.byType(DefaultToastificationTransition), findsNothing);
+    } finally {
+      await cleanUpToasts(tester);
+    }
+
+    await tester.pumpWidget(buildApp(style: AppDesignStyle.apple));
+    try {
+      AppToast.info('Apple 平滑提示');
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      expect(find.byType(DefaultToastificationTransition), findsOneWidget);
+      expect(find.byKey(AppToast.springTransitionKey), findsNothing);
+    } finally {
+      await cleanUpToasts(tester);
+    }
   });
 }

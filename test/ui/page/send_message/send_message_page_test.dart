@@ -2,13 +2,13 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoAlertDialog;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/repository/message_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/message/send_message_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/send_message/send_message_page.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
@@ -161,7 +161,6 @@ void main() {
     bool wrapToast = false,
   }) async {
     final Widget app = MaterialApp(
-      builder: wrapToast ? AppToast.builder : null,
       home: Builder(
         builder: (context) => Scaffold(
           body: Center(
@@ -177,14 +176,15 @@ void main() {
         ),
       ),
     );
+    final Widget root = ProviderScope(
+      overrides: [
+        if (repository != null)
+          messageRepositoryProvider.overrideWithValue(repository),
+      ],
+      child: app,
+    );
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          if (repository != null)
-            messageRepositoryProvider.overrideWithValue(repository),
-        ],
-        child: app,
-      ),
+      wrapToast ? ToastificationWrapper(child: root) : root,
     );
     await tester.tap(find.text('打开写私信'));
     await tester.pumpAndSettle();

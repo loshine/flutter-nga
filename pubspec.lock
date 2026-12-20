@@ -273,6 +273,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.7.1"
+  equatable:
+    dependency: transitive
+    description:
+      name: equatable
+      sha256: ea36e500cbf0ec18361deabca755434f73e42fe53c5130021c7e2d6b5ebe1702
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.0.0"
   fake_async:
     dependency: transitive
     description:
@@ -829,6 +837,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.3.0"
+  pausable_timer:
+    dependency: transitive
+    description:
+      name: pausable_timer
+      sha256: "6ef1a95441ec3439de6fb63f39a011b67e693198e7dae14e20675c3c00e86074"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.1.0+3"
   petitparser:
     dependency: transitive
     description:
@@ -1090,6 +1106,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.7.1"
+  toastification:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: f5a72a1
+      resolved-ref: f5a72a1e02b89d0663ac8732a6db0d1c3d1eaeeb
+      url: "https://github.com/loshine/toastification.git"
+    source: git
+    version: "3.2.2"
   typed_data:
     dependency: transitive
     description:
