@@ -15,10 +15,12 @@ import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
+import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/picture_utils.dart';
+import 'package:flutter_nga/utils/route_observer.dart';
 
 const double _defaultVideoAspectRatio = 16 / 9;
 const double _minVideoAspectRatio = 0.35;
@@ -110,7 +112,7 @@ enum _VideoLoadState { idle, initializing, ready, error }
 enum _ChromelessOverlayMode { none, loopPause, loopPlay, replay }
 
 class _NgaVideoPlayerState extends State<NgaVideoPlayer>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RouteAwareSubscription<NgaVideoPlayer> {
   static int _instanceCounter = 0;
 
   late final String _token;
@@ -118,7 +120,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   String? _resolvedPosterUrl;
   double? _aspectRatio;
 
-  VideoPlayerController? _videoController;
+  NgaVideoController? _videoController;
+  NgaVideoController? _initializingController;
+  bool _tickerEnabled = true;
+  bool _coveredByRoute = false;
+  ModalRoute<dynamic>? _fullScreenRoute;
   ChewieController? _chewieController;
   _VideoLoadState _loadState = _VideoLoadState.idle;
   String? _errorMessage;
@@ -150,6 +156,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   bool get _isAutoplayMode => widget.mode.isAutoplay;
 
+  bool get _isPageVisible =>
+      _chewieController?.isFullScreen == true ||
+      (_tickerEnabled && !_coveredByRoute);
+
+  bool get _needsViewportTracking =>
+      _isPlatformSupported &&
+      (_isAutoplayMode ||
+          _loadState == _VideoLoadState.initializing ||
+          _loadState == _VideoLoadState.ready);
+
   @override
   void initState() {
     super.initState();
@@ -162,6 +178,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _attachScrollPosition();
     _attachCoordinator();
     _syncChewieStyleIfNeeded();
@@ -190,6 +207,20 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   @override
+  void didPushNext() {
+    if (_chewieController?.isFullScreen == true) return;
+    _coveredByRoute = true;
+    _pauseForPageHidden();
+  }
+
+  @override
+  void didPopNext() {
+    if (_chewieController?.isFullScreen == true) return;
+    _coveredByRoute = false;
+    _scheduleVisibilityCheck();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
@@ -205,13 +236,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _detachScrollPosition();
     _coordinatorSub?.close();
     _coordinatorSub = null;
-    if (_wasAudiblePlaying) {
-      _wasAudiblePlaying = false;
-      _coordinator?.releaseAudibleVideo(_token);
-    }
-    _coordinator = null;
     WidgetsBinding.instance.removeObserver(this);
     _disposeControllers();
+    _coordinator = null;
     _overlayMode.dispose();
     super.dispose();
   }
@@ -252,7 +279,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _attachScrollPosition() {
-    if (!_isPlatformSupported || !_isAutoplayMode) {
+    if (!_needsViewportTracking) {
       _detachScrollPosition();
       return;
     }
@@ -289,14 +316,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         final activeToken = next.activeAudibleToken;
         if (activeToken != null && activeToken != _token) {
           final controller = _videoController;
-          final isPlayingAudible =
+          final isAudible =
               controller != null &&
               controller.value.isInitialized &&
-              controller.value.isPlaying &&
               (controller.value.volume > 0 || !widget.mode.isAutoplay);
           final isInitializingAudible =
               _loadState == _VideoLoadState.initializing && _wasAudiblePlaying;
-          if (isPlayingAudible || isInitializingAudible) {
+          if (isAudible || isInitializingAudible) {
             _pauseSilently();
           }
         }
@@ -344,11 +370,18 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final chewie = _chewieController;
     final video = _videoController;
     _chewieController = null;
+    _fullScreenRoute = null;
     _videoController = null;
     if (_wasAudiblePlaying) {
       _wasAudiblePlaying = false;
-      _coordinator?.releaseAudibleVideo(_token);
+      // dispose / didUpdateWidget 不能同步写 Provider，且不能清掉新播放的标记。
+      final coordinator = _coordinator;
+      scheduleMicrotask(() {
+        if (!_wasAudiblePlaying) coordinator?.releaseAudibleVideo(_token);
+      });
     }
+    unawaited(_initializingController?.dispose());
+    _initializingController = null;
     video?.removeListener(_onVideoValueChanged);
     chewie?.dispose();
     if (video != null) {
@@ -361,7 +394,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _scheduleVisibilityCheck() {
-    if (!mounted || !_isPlatformSupported || !_isAutoplayMode) return;
+    if (!mounted || !_needsViewportTracking) return;
     if (_visibilityScheduled) return;
     _visibilityScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -372,7 +405,14 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _evaluateViewportVisibility() {
-    if (!_isPlatformSupported || !_isAutoplayMode) return;
+    if (!_needsViewportTracking || _chewieController?.isFullScreen == true) {
+      return;
+    }
+    // 被新页面覆盖时原路由可能仍保留布局；弹窗和播放器自己的全屏不暂停。
+    if (!_isPageVisible) {
+      _pauseForPageHidden();
+      return;
+    }
     final renderObject = context.findRenderObject();
     if (renderObject is! RenderBox ||
         !renderObject.attached ||
@@ -403,23 +443,29 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         ? 0.0
         : (intersection.height / itemRect.height).clamp(0.0, 1.0);
 
-    if (!_inViewport && visibleFraction >= _enterViewportThreshold) {
+    if (!_inViewport &&
+        visibleFraction >=
+            (_isAutoplayMode
+                ? _enterViewportThreshold
+                : _exitViewportThreshold)) {
       _inViewport = true;
       _onEnterViewport();
-    } else if (_inViewport && visibleFraction < _exitViewportThreshold) {
+    } else if (visibleFraction < _exitViewportThreshold &&
+        (_inViewport || _videoController?.value.isPlaying == true)) {
       _inViewport = false;
       _onExitViewport();
     }
   }
 
   void _onEnterViewport() {
-    if (!_isAutoplayMode || !mounted) return;
+    if (!mounted) return;
     if (_loadState == _VideoLoadState.idle) {
+      if (!_isAutoplayMode) return;
       if (widget.mode == NgaVideoPlayMode.autoplayLoop) {
-        unawaited(_initializeAndPlay(muted: true, showControls: false));
+        unawaited(_initializeAndPlay(volume: 0.0, showControls: false));
       } else if (!_hasAutoPlayedOnce) {
         _hasAutoPlayedOnce = true;
-        unawaited(_initializeAndPlay(muted: true, showControls: false));
+        unawaited(_initializeAndPlay(volume: 0.0, showControls: false));
       }
       return;
     }
@@ -439,40 +485,40 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   void _onExitViewport() {
     final controller = _videoController;
-    if (controller == null || !controller.value.isInitialized) return;
-    if (_chewieController?.isFullScreen == true) return;
-    if (controller.value.isPlaying) {
+    if (controller?.value.isPlaying == true) {
       _pausedByViewport = true;
-      unawaited(controller.pause());
+      unawaited(controller!.pause());
+    }
+  }
+
+  void _pauseForPageHidden() {
+    final resumeLoopOnReturn =
+        widget.mode == NgaVideoPlayMode.autoplayLoop &&
+        !_pausedByUser &&
+        (_pausedByViewport || _videoController?.value.isPlaying == true);
+    _inViewport = false;
+    _pauseSilently();
+    if (resumeLoopOnReturn) {
+      _pausedByViewport = true;
     }
   }
 
   void _pauseSilently() {
+    _pausedByViewport = false;
     if (_loadState == _VideoLoadState.initializing) {
       _pauseRequestedDuringInit = true;
     }
+    // 即使当前处于拖拽暂停或等待重播 seek，也要撤销后续的播放意图。
     final controller = _videoController;
-    if (controller != null &&
-        controller.value.isInitialized &&
-        controller.value.isPlaying) {
-      unawaited(controller.pause());
+    if (controller != null && controller.value.isInitialized) {
+      if (controller.value.isPlaying) {
+        unawaited(controller.pause());
+      } else {
+        controller.cancelPendingPlay();
+      }
     }
     _wasAudiblePlaying = false;
     _coordinator?.releaseAudibleVideo(_token);
-  }
-
-  void _playOrReplay(VideoPlayerController controller) {
-    if (isVideoPositionAtEnd(controller.value)) {
-      unawaited(
-        controller.seekTo(Duration.zero).then((_) {
-          if (mounted) {
-            unawaited(controller.play());
-          }
-        }),
-      );
-    } else {
-      unawaited(controller.play());
-    }
   }
 
   void _syncChromelessOverlayMode() {
@@ -505,9 +551,49 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _syncChromelessOverlayMode();
   }
 
+  Future<bool> _exitFullScreenIfNeeded() async {
+    if (_chewieController?.isFullScreen != true) return true;
+    final route = _fullScreenRoute;
+    if (route == null || !route.isCurrent) return false;
+    route.navigator?.pop();
+    // 等待 Chewie 完成 exitFullScreen 和路由退场，再释放旧控制器。
+    await route.completed;
+    if (identical(_fullScreenRoute, route)) {
+      _fullScreenRoute = null;
+    }
+    return mounted;
+  }
+
+  Future<void> _reloadCompletedOnAndroid(
+    NgaVideoController source, {
+    Duration? initialPosition,
+    required bool autoPlay,
+  }) async {
+    if (!mounted || !identical(_videoController, source)) return;
+    final volume = source.value.volume;
+    final speed = source.value.playbackSpeed;
+    final epoch = _initEpoch;
+    if (!await _exitFullScreenIfNeeded()) return;
+    if (!mounted ||
+        epoch != _initEpoch ||
+        !identical(_videoController, source)) {
+      return;
+    }
+    await _initializeAndPlay(
+      volume: volume,
+      playbackSpeed: speed,
+      showControls: _showChewieControls || !_isAutoplayMode,
+      initialPosition: initialPosition,
+      autoPlay: autoPlay,
+    );
+  }
+
   Future<void> _initializeAndPlay({
-    required bool muted,
+    required double volume,
     required bool showControls,
+    double playbackSpeed = 1.0,
+    Duration? initialPosition,
+    bool autoPlay = true,
   }) async {
     final trimmedUrl = widget.url.trim();
     final uri = Uri.tryParse(trimmedUrl);
@@ -518,8 +604,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         _loadState = _VideoLoadState.error;
         _errorMessage = '视频地址无效';
       });
+      _attachScrollPosition();
       return;
     }
+
+    final muted = volume <= 0;
 
     final epoch = ++_initEpoch;
     _disposeControllers();
@@ -529,28 +618,44 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       _errorMessage = null;
       _showChewieControls = showControls;
     });
+    _attachScrollPosition();
+    _scheduleVisibilityCheck();
 
-    if (!muted || !widget.mode.isAutoplay) {
+    if (autoPlay && (!muted || !widget.mode.isAutoplay)) {
       _wasAudiblePlaying = true;
       _coordinator?.activateAudibleVideo(_token);
     }
 
-    VideoPlayerController? controller;
+    late final NgaVideoController controller;
+    controller = NgaVideoController(
+      videoUri: uri,
+      muted: muted,
+      onAndroidReload: ({initialPosition, required autoPlay}) =>
+          _reloadCompletedOnAndroid(
+            controller,
+            initialPosition: initialPosition,
+            autoPlay: autoPlay,
+          ),
+    );
+    _initializingController = controller;
     try {
-      controller = VideoPlayerController.networkUrl(uri);
-      await controller.initialize();
-      if (!mounted || epoch != _initEpoch) {
-        await controller.dispose();
-        return;
+      await controller.initialize().timeout(const Duration(seconds: 20));
+      if (!mounted || epoch != _initEpoch) return;
+
+      final setupCalls = <Future<void>>[
+        if (widget.mode.isLooping) controller.setLooping(true),
+        if ((volume - 1.0).abs() > 0.001) controller.setVolume(volume),
+        if ((playbackSpeed - 1.0).abs() > 0.01)
+          controller.setPlaybackSpeed(playbackSpeed),
+        if (initialPosition != null && initialPosition > Duration.zero)
+          controller.seekTo(initialPosition),
+      ];
+      if (setupCalls.isNotEmpty) {
+        await Future.wait(setupCalls);
       }
 
-      await controller.setLooping(widget.mode.isLooping);
-      await controller.setVolume(muted ? 0.0 : 1.0);
-
-      if (!mounted || epoch != _initEpoch) {
-        await controller.dispose();
-        return;
-      }
+      if (!mounted || epoch != _initEpoch) return;
+      _initializingController = null;
 
       final videoSize = controller.value.size;
       if (videoSize.width > 0 && videoSize.height > 0) {
@@ -572,12 +677,14 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       final pausedDuringInit = _pauseRequestedDuringInit;
       _pauseRequestedDuringInit = false;
       final shouldPlayNow =
+          autoPlay &&
           !pausedDuringInit &&
-          (!widget.mode.isAutoplay || _inViewport || showControls);
+          _isPageVisible &&
+          (_inViewport || showControls);
       if (shouldPlayNow) {
         await controller.play();
       } else {
-        if (!pausedDuringInit) {
+        if (autoPlay && !pausedDuringInit) {
           _pausedByViewport = true;
         }
         if (_wasAudiblePlaying) {
@@ -586,18 +693,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         }
       }
     } catch (err) {
-      if (controller != null && !identical(controller, _videoController)) {
-        unawaited(controller.dispose());
-      }
       if (!mounted || epoch != _initEpoch) return;
-      if (_wasAudiblePlaying) {
-        _wasAudiblePlaying = false;
-        _coordinator?.releaseAudibleVideo(_token);
-      }
+      _disposeControllers();
       setState(() {
         _loadState = _VideoLoadState.error;
         _errorMessage = '视频加载失败，可重试或使用外部浏览器打开';
       });
+      _attachScrollPosition();
     }
   }
 
@@ -617,7 +719,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         ? controller.value.aspectRatio
         : (_aspectRatio ?? _defaultVideoAspectRatio);
 
-    final chewie = ChewieController(
+    late final ChewieController chewie;
+    chewie = ChewieController(
       videoPlayerController: controller,
       aspectRatio: ratio,
       autoPlay: false,
@@ -629,6 +732,37 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       allowMuting: true,
       allowPlaybackSpeedChanging: true,
       allowedScreenSleep: false,
+      routePageBuilder:
+          (routeContext, animation, secondaryAnimation, controllerProvider) {
+            final route = ModalRoute.of(routeContext);
+            if (!identical(_fullScreenRoute, route)) {
+              _fullScreenRoute = route;
+              if (route != null) {
+                unawaited(
+                  route.completed.whenComplete(() {
+                    if (identical(_fullScreenRoute, route)) {
+                      _fullScreenRoute = null;
+                    }
+                  }),
+                );
+              }
+            }
+            return Scaffold(
+              resizeToAvoidBottomInset: false,
+              body: GestureDetector(
+                onVerticalDragEnd: (details) {
+                  if ((details.primaryVelocity ?? 0) > chewie.swipeThreshold) {
+                    chewie.exitFullScreen();
+                  }
+                },
+                child: Container(
+                  alignment: Alignment.center,
+                  color: Colors.black,
+                  child: controllerProvider,
+                ),
+              ),
+            );
+          },
       optionsTranslation: OptionsTranslation(
         playbackSpeedButtonText: '倍速播放',
         subtitlesButtonText: '字幕',
@@ -665,15 +799,20 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (controller == null) return;
     final value = controller.value;
 
-    if (value.hasError && _loadState != _VideoLoadState.error) {
+    if (value.hasError) {
       if (_wasAudiblePlaying) {
         _wasAudiblePlaying = false;
         _coordinator?.releaseAudibleVideo(_token);
+      }
+      // 全屏路由仍依赖内联 Chewie，保留它并由自定义控制栏展示错误。
+      if (_chewieController != null || _loadState == _VideoLoadState.error) {
+        return;
       }
       setState(() {
         _loadState = _VideoLoadState.error;
         _errorMessage = '视频播放出错，请重试或外部打开';
       });
+      _attachScrollPosition();
       return;
     }
 
@@ -703,7 +842,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void _handleLoopPauseButtonTap() {
     final controller = _videoController;
     if (controller == null || !controller.value.isInitialized) {
-      unawaited(_initializeAndPlay(muted: true, showControls: false));
+      unawaited(_initializeAndPlay(volume: 0.0, showControls: false));
       return;
     }
     _loopPauseHideTimer?.cancel();
@@ -716,7 +855,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       _pausedByUser = false;
       _pausedByViewport = false;
       _setShowLoopPauseButton(false);
-      _playOrReplay(controller);
+      unawaited(controller.play());
     }
   }
 
@@ -724,7 +863,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final controller = _videoController;
     if (widget.mode == NgaVideoPlayMode.autoplayLoop) {
       if (controller == null || !controller.value.isInitialized) {
-        unawaited(_initializeAndPlay(muted: true, showControls: false));
+        unawaited(_initializeAndPlay(volume: 0.0, showControls: false));
         return;
       }
       if (!controller.value.isPlaying) {
@@ -743,22 +882,21 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
 
     if (controller == null || !controller.value.isInitialized) {
-      unawaited(_initializeAndPlay(muted: true, showControls: true));
+      unawaited(_initializeAndPlay(volume: 0.0, showControls: true));
       return;
     }
-    _ensureChewieController(controller);
     setState(() {
       _showChewieControls = true;
     });
     _syncChromelessOverlayMode();
 
     if (!controller.value.isPlaying) {
-      _playOrReplay(controller);
+      unawaited(controller.play());
     }
   }
 
   void _handleStandardPlayTap() {
-    unawaited(_initializeAndPlay(muted: false, showControls: true));
+    unawaited(_initializeAndPlay(volume: 1.0, showControls: true));
   }
 
   Future<void> _handleDownload() => downloadAttachmentWithToast(
@@ -843,7 +981,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         return _buildErrorSurface(context, message: _errorMessage ?? '视频加载失败');
       case _VideoLoadState.ready:
         final controller = _videoController;
-        if (controller == null || !controller.value.isInitialized) {
+        if (controller == null ||
+            (!controller.value.isInitialized && _chewieController == null)) {
           return _buildPosterPlaceholder(
             context,
             showPlayButton: true,
@@ -1132,6 +1271,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     );
   }
 
+  Future<void> _retry() async {
+    final epoch = _initEpoch;
+    if (!await _exitFullScreenIfNeeded()) return;
+    if (!mounted || epoch != _initEpoch) return;
+    await _initializeAndPlay(
+      volume: _isAutoplayMode ? 0.0 : 1.0,
+      showControls: _showChewieControls || !_isAutoplayMode,
+    );
+  }
+
   Widget _buildErrorSurface(BuildContext context, {required String message}) {
     return Stack(
       fit: StackFit.expand,
@@ -1165,12 +1314,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
                   alignment: WrapAlignment.center,
                   children: [
                     FilledButton.tonal(
-                      onPressed: () => unawaited(
-                        _initializeAndPlay(
-                          muted: _isAutoplayMode,
-                          showControls: !_isAutoplayMode,
-                        ),
-                      ),
+                      onPressed: () => unawaited(_retry()),
                       child: const Text('重试'),
                     ),
                     OutlinedButton(

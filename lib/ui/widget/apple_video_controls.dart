@@ -113,7 +113,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (latestValue.isBuffering && !dragging)
+            if (showBuffering)
               const Center(
                 child: CupertinoActivityIndicator(
                   radius: 14,
@@ -125,28 +125,35 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
               duration: const Duration(milliseconds: 220),
               child: IgnorePointer(
                 ignoring: hideControls,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    10,
-                    isFullScreen ? 12 : 8,
-                    10,
-                    isFullScreen ? 18 : 8,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _buildTopBar(
-                        isFullScreen: isFullScreen,
-                        showMore: hasMoreOptions,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // 超宽短片和窄栏放不下双行控制条时，在一行内保留播放、静音和全屏。
+                    if (constraints.maxHeight < (isFullScreen ? 144 : 130) ||
+                        constraints.maxWidth < 220 ||
+                        MediaQuery.textScalerOf(context).scale(12) > 17) {
+                      return _buildCompactBar();
+                    }
+                    return Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        10,
+                        isFullScreen ? 12 : 8,
+                        10,
+                        isFullScreen ? 18 : 8,
                       ),
-                      _buildBottomDualRowBar(
-                        displayedPosition: displayedPosition,
-                        totalDuration: duration,
-                        progressFraction: progressFraction,
-                        bufferedFraction: bufferedFraction,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _buildTopBar(),
+                          _buildBottomDualRowBar(
+                            displayedPosition: displayedPosition,
+                            totalDuration: duration,
+                            progressFraction: progressFraction,
+                            bufferedFraction: bufferedFraction,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -156,47 +163,84 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
     );
   }
 
-  Widget _buildTopBar({required bool isFullScreen, required bool showMore}) {
+  Widget _buildPlayButton() {
+    final playIcon = latestValue.isPlaying
+        ? CupertinoIcons.pause_fill
+        : (isCompleted
+              ? CupertinoIcons.arrow_counterclockwise
+              : CupertinoIcons.play_fill);
+
+    return _AppleIconButton(
+      key: const Key('apple_video_play_pause_button'),
+      tooltip: latestValue.isPlaying ? '暂停' : (isCompleted ? '重播' : '播放'),
+      icon: playIcon,
+      size: 20,
+      onTap: () => unawaited(togglePlayPause()),
+    );
+  }
+
+  Widget _buildMuteButton() {
     final isMuted = latestValue.volume <= 0;
+    return _AppleIconButton(
+      tooltip: isMuted ? '取消静音' : '静音',
+      icon: isMuted ? CupertinoIcons.volume_off : CupertinoIcons.volume_up,
+      size: 17,
+      onTap: () => unawaited(toggleMute()),
+    );
+  }
+
+  Widget _buildFullScreenButton() {
+    final isFullScreen = chewie.isFullScreen;
+    return _AppleIconButton(
+      tooltip: isFullScreen ? '退出全屏' : '全屏播放',
+      icon: isFullScreen
+          ? CupertinoIcons.arrow_down_right_arrow_up_left
+          : CupertinoIcons.arrow_up_left_arrow_down_right,
+      size: 16,
+      onTap: () {
+        chewie.toggleFullScreen();
+        restartHideTimerIfPlaying();
+      },
+    );
+  }
+
+  Widget _buildMoreButton() => _AppleIconButton(
+    tooltip: '更多操作',
+    icon: CupertinoIcons.ellipsis,
+    size: 17,
+    onTap: () => unawaited(_openOptionsSheet()),
+  );
+
+  Widget _buildCompactBar() {
+    return Center(
+      child: _AppleCapsule(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildPlayButton(),
+            if (chewie.allowMuting) _buildMuteButton(),
+            if (chewie.allowFullScreen) _buildFullScreenButton(),
+            if (hasMoreOptions) _buildMoreButton(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         if (chewie.allowFullScreen)
-          _AppleCapsule(
-            child: _AppleIconButton(
-              tooltip: isFullScreen ? '退出全屏' : '全屏播放',
-              icon: isFullScreen
-                  ? CupertinoIcons.arrow_down_right_arrow_up_left
-                  : CupertinoIcons.arrow_up_left_arrow_down_right,
-              size: 16,
-              onTap: () {
-                chewie.toggleFullScreen();
-                restartHideTimerIfPlaying();
-              },
-            ),
-          )
+          _AppleCapsule(child: _buildFullScreenButton())
         else
           const SizedBox.shrink(),
         _AppleCapsule(
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (chewie.allowMuting)
-                _AppleIconButton(
-                  tooltip: isMuted ? '取消静音' : '静音',
-                  icon: isMuted
-                      ? CupertinoIcons.volume_off
-                      : CupertinoIcons.volume_up,
-                  size: 17,
-                  onTap: () => unawaited(toggleMute()),
-                ),
-              if (showMore)
-                _AppleIconButton(
-                  tooltip: '更多操作',
-                  icon: CupertinoIcons.ellipsis,
-                  size: 17,
-                  onTap: () => unawaited(_openOptionsSheet()),
-                ),
+              if (chewie.allowMuting) _buildMuteButton(),
+              if (hasMoreOptions) _buildMoreButton(),
             ],
           ),
         ),
@@ -210,12 +254,6 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
     required double progressFraction,
     required double bufferedFraction,
   }) {
-    final playIcon = latestValue.isPlaying
-        ? CupertinoIcons.pause_fill
-        : (isCompleted
-              ? CupertinoIcons.arrow_counterclockwise
-              : CupertinoIcons.play_fill);
-
     return DecoratedBox(
       decoration: BoxDecoration(
         color: _appleBarBg,
@@ -238,13 +276,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
                   onTap: () => unawaited(seekBy(const Duration(seconds: -10))),
                 ),
                 const SizedBox(width: 2),
-                _AppleIconButton(
-                  key: const Key('apple_video_play_pause_button'),
-                  tooltip: latestValue.isPlaying ? '暂停' : '播放',
-                  icon: playIcon,
-                  size: 20,
-                  onTap: () => unawaited(togglePlayPause()),
-                ),
+                _buildPlayButton(),
                 const SizedBox(width: 2),
                 _AppleIconButton(
                   tooltip: '快进 10 秒',
