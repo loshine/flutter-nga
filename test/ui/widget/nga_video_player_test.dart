@@ -18,6 +18,7 @@ import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/route_observer.dart';
 
 class _FakePlayerRecord {
   _FakePlayerRecord({
@@ -225,8 +226,14 @@ void main() {
       WidgetTester t, {
       bool standard = false,
       bool apple = false,
+      NgaVideoPlayMode? mode,
       double width = 360,
     }) async {
+      final resolvedMode =
+          mode ??
+          (standard
+              ? NgaVideoPlayMode.standardPlayer
+              : NgaVideoPlayMode.autoplayOnce);
       await t.pumpWidget(
         ProviderScope(
           child: AppDesignStyleScope(
@@ -234,15 +241,14 @@ void main() {
             nativeLiquidGlassSupported: false,
             macTitlebarInset: 0,
             child: MaterialApp(
+              navigatorObservers: [appRouteObserver],
               home: Scaffold(
                 body: SingleChildScrollView(
                   child: SizedBox(
                     width: width,
                     child: NgaVideoPlayer(
                       url: 'https://example.com/file.mp.mp4',
-                      mode: standard
-                          ? NgaVideoPlayMode.standardPlayer
-                          : NgaVideoPlayMode.autoplayOnce,
+                      mode: resolvedMode,
                       platformSupportedOverride: true,
                     ),
                   ),
@@ -253,7 +259,7 @@ void main() {
         ),
       );
       await pump(t);
-      if (standard) {
+      if (resolvedMode == NgaVideoPlayMode.standardPlayer) {
         await t.tap(find.byKey(const Key('nga_video_poster_surface')));
         await pump(t);
       }
@@ -398,6 +404,42 @@ void main() {
       expect(p.isPlaying, isFalse);
       nav.pop();
       await t.pumpAndSettle();
+      await stop(t);
+    });
+    testWidgets('opening speed bottom sheet does not pause inline playback', (
+      t,
+    ) async {
+      final p = await start(t, standard: true);
+      expect(p.isPlaying, isTrue);
+
+      await t.tap(find.text('1x'));
+      await t.pumpAndSettle();
+      expect(p.isPlaying, isTrue);
+
+      await t.tap(find.text('1.5x'));
+      await t.pumpAndSettle();
+      expect(p.playbackSpeed, 1.5);
+      expect(p.isPlaying, isTrue);
+      await stop(t);
+    });
+    testWidgets('autoplayLoop resumes after returning from pushed page', (
+      t,
+    ) async {
+      final p = await start(t, mode: NgaVideoPlayMode.autoplayLoop);
+      expect(p.isPlaying, isTrue);
+
+      final nav = Navigator.of(t.element(find.byType(NgaVideoPlayer)));
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('other page')),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(p.isPlaying, isFalse);
+
+      nav.pop();
+      await t.pumpAndSettle();
+      expect(p.isPlaying, isTrue);
       await stop(t);
     });
     testWidgets('apple compact', (t) async {

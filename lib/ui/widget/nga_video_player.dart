@@ -210,7 +210,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void didPushNext() {
     if (_chewieController?.isFullScreen == true) return;
     _coveredByRoute = true;
-    _pauseSilently();
+    _pauseForPageHidden();
   }
 
   @override
@@ -410,8 +410,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
     // 被新页面覆盖时原路由可能仍保留布局；弹窗和播放器自己的全屏不暂停。
     if (!_isPageVisible) {
-      _inViewport = false;
-      _pauseSilently();
+      _pauseForPageHidden();
       return;
     }
     final renderObject = context.findRenderObject();
@@ -489,6 +488,18 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (controller?.value.isPlaying == true) {
       _pausedByViewport = true;
       unawaited(controller!.pause());
+    }
+  }
+
+  void _pauseForPageHidden() {
+    final resumeLoopOnReturn =
+        widget.mode == NgaVideoPlayMode.autoplayLoop &&
+        !_pausedByUser &&
+        (_pausedByViewport || _videoController?.value.isPlaying == true);
+    _inViewport = false;
+    _pauseSilently();
+    if (resumeLoopOnReturn) {
+      _pausedByViewport = true;
     }
   }
 
@@ -723,7 +734,19 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       allowedScreenSleep: false,
       routePageBuilder:
           (routeContext, animation, secondaryAnimation, controllerProvider) {
-            _fullScreenRoute = ModalRoute.of(routeContext);
+            final route = ModalRoute.of(routeContext);
+            if (!identical(_fullScreenRoute, route)) {
+              _fullScreenRoute = route;
+              if (route != null) {
+                unawaited(
+                  route.completed.whenComplete(() {
+                    if (identical(_fullScreenRoute, route)) {
+                      _fullScreenRoute = null;
+                    }
+                  }),
+                );
+              }
+            }
             return Scaffold(
               resizeToAvoidBottomInset: false,
               body: GestureDetector(

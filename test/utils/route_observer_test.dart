@@ -92,4 +92,30 @@ void main() {
     // 只有新建的页面收到事件，已销毁的旧 State 不会再收到回调。
     expect(events, ['didPush', 'didPushNext']);
   });
+
+  testWidgets('ignores PopupRoute dialogs and modal sheets', (tester) async {
+    final events = <String>[];
+    final router = GoRouter(
+      initialLocation: '/aware',
+      observers: [appRouteObserver],
+      routes: [GoRoute(path: '/aware', builder: (_, _) => _AwarePage(events))],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    expect(events, ['didPush']);
+
+    final context = tester.element(find.byType(_AwarePage));
+    showDialog<void>(
+      context: context,
+      builder: (_) => const AlertDialog(content: Text('popup')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('popup'), findsOneWidget);
+    expect(events, ['didPush']);
+
+    Navigator.of(context, rootNavigator: true).pop();
+    await tester.pumpAndSettle();
+    expect(events, ['didPush']);
+  });
 }
