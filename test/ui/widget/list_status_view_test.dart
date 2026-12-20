@@ -3,11 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -147,11 +147,10 @@ void main() {
   ) async {
     final notifier = _FlakyFavouriteNotifier();
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [favouriteTopicListProvider.overrideWith(() => notifier)],
-        child: const MaterialApp(
-          builder: AppToast.builder,
-          home: FavouriteTopicListPage(),
+      ToastificationWrapper(
+        child: ProviderScope(
+          overrides: [favouriteTopicListProvider.overrideWith(() => notifier)],
+          child: const MaterialApp(home: FavouriteTopicListPage()),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
@@ -12,7 +13,6 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/utils/app_snack_bar.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
@@ -173,11 +173,10 @@ void main() {
     Future<_FakeRepository> pump(WidgetTester tester) async {
       final repository = _FakeRepository();
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-          child: const MaterialApp(
-            builder: AppToast.builder,
-            home: FavouriteTopicListPage(),
+        ToastificationWrapper(
+          child: ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+            child: const MaterialApp(home: FavouriteTopicListPage()),
           ),
         ),
       );
@@ -276,20 +275,23 @@ void main() {
 
         final repository = _FakeRepository();
         await tester.pumpWidget(
-          ProviderScope(
-            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.apple,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 52,
-              child: MaterialApp(
-                builder: AppToast.builder,
-                theme: ThemeBuilder.applyDesignStyle(
-                  ThemeBuilder.buildLightTheme(Colors.brown),
-                  isAppleStyle: true,
-                  isMacDesktop: true,
+          ToastificationWrapper(
+            child: ProviderScope(
+              overrides: [
+                topicRepositoryProvider.overrideWithValue(repository),
+              ],
+              child: AppDesignStyleScope(
+                style: AppDesignStyle.apple,
+                nativeLiquidGlassSupported: false,
+                macTitlebarInset: 52,
+                child: MaterialApp(
+                  theme: ThemeBuilder.applyDesignStyle(
+                    ThemeBuilder.buildLightTheme(Colors.brown),
+                    isAppleStyle: true,
+                    isMacDesktop: true,
+                  ),
+                  home: const FavouriteTopicListPage(),
                 ),
-                home: const FavouriteTopicListPage(),
               ),
             ),
           ),
@@ -333,11 +335,12 @@ void main() {
           ..pages[3] = [for (var i = 71; i <= 80; i++) _topic(i, page: 3)];
 
         await tester.pumpWidget(
-          ProviderScope(
-            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-            child: const MaterialApp(
-              builder: AppToast.builder,
-              home: FavouriteTopicListPage(),
+          ToastificationWrapper(
+            child: ProviderScope(
+              overrides: [
+                topicRepositoryProvider.overrideWithValue(repository),
+              ],
+              child: const MaterialApp(home: FavouriteTopicListPage()),
             ),
           ),
         );

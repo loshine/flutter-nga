@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
@@ -14,7 +15,6 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/publish/publish_page.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/text_undo_service.dart';
@@ -128,26 +128,27 @@ Future<ProviderContainer> _openPublishPage(
   );
   addTearDown(container.dispose);
   await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        builder: AppToast.builder,
-        theme: ThemeBuilder.buildLightTheme(Colors.brown),
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<Object?>(
-                  builder: (_) => PublishPage(
-                    tid: tid,
-                    fid: fid,
-                    pid: pid,
-                    action: action,
-                    content: content,
+    ToastificationWrapper(
+      child: UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: ThemeBuilder.buildLightTheme(Colors.brown),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<Object?>(
+                    builder: (_) => PublishPage(
+                      tid: tid,
+                      fid: fid,
+                      pid: pid,
+                      action: action,
+                      content: content,
+                    ),
                   ),
                 ),
+                child: const Text('打开'),
               ),
-              child: const Text('打开'),
             ),
           ),
         ),

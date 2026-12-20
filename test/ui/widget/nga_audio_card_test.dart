@@ -5,6 +5,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -13,6 +14,8 @@ import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+
+import '../../test_utils/widget_test_helpers.dart';
 
 class _FakeBackend implements InlineAudioBackend {
   final positionController = StreamController<Duration>.broadcast();
@@ -257,26 +260,28 @@ void main() {
         final downloaded = <({String url, String? fileName})>[];
 
         await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              inlineAudioBackendFactoryProvider.overrideWithValue(
-                () => backend,
-              ),
-            ],
-            child: MaterialApp(
-              theme: _theme,
-              home: Scaffold(
-                body: NgaAudioCard(
-                  url: url,
-                  isExternal: true,
-                  onDownload: (targetUrl, {fileName}) async {
-                    downloaded.add((url: targetUrl, fileName: fileName));
-                    return '已保存到下载目录：protected.mp3';
-                  },
-                  onOpenExternal: (uri) async {
-                    openedUris.add(uri);
-                    return true;
-                  },
+          ToastificationWrapper(
+            child: ProviderScope(
+              overrides: [
+                inlineAudioBackendFactoryProvider.overrideWithValue(
+                  () => backend,
+                ),
+              ],
+              child: MaterialApp(
+                theme: _theme,
+                home: Scaffold(
+                  body: NgaAudioCard(
+                    url: url,
+                    isExternal: true,
+                    onDownload: (targetUrl, {fileName}) async {
+                      downloaded.add((url: targetUrl, fileName: fileName));
+                      return '已保存到下载目录：protected.mp3';
+                    },
+                    onOpenExternal: (uri) async {
+                      openedUris.add(uri);
+                      return true;
+                    },
+                  ),
                 ),
               ),
             ),
@@ -302,6 +307,7 @@ void main() {
         await tester.tap(find.text('下载'));
         await tester.pumpAndSettle();
         expect(downloaded, [(url: url, fileName: 'protected.mp3')]);
+        await cleanUpToasts(tester);
       },
     );
 

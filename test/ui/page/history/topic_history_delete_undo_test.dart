@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
@@ -12,7 +13,6 @@ import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/page/history/topic_history_list_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
@@ -171,11 +171,10 @@ void main() {
     Future<_FakeHistoryRepository> pump(WidgetTester tester) async {
       final repository = _FakeHistoryRepository();
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-          child: const MaterialApp(
-            builder: AppToast.builder,
-            home: TopicHistoryListPage(),
+        ToastificationWrapper(
+          child: ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+            child: const MaterialApp(home: TopicHistoryListPage()),
           ),
         ),
       );
@@ -261,11 +260,10 @@ void main() {
       addTearDown(container.dispose);
 
       await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            builder: AppToast.builder,
-            home: TopicHistoryListPage(),
+        ToastificationWrapper(
+          child: UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: TopicHistoryListPage()),
           ),
         ),
       );
@@ -377,15 +375,16 @@ void main() {
       (tester) async {
         final repository = _FakeHistoryRepository(const [])..failLoad = true;
         await tester.pumpWidget(
-          ProviderScope(
-            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-            child: const AppDesignStyleScope(
-              style: AppDesignStyle.apple,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                builder: AppToast.builder,
-                home: TopicHistoryListPage(),
+          ToastificationWrapper(
+            child: ProviderScope(
+              overrides: [
+                topicRepositoryProvider.overrideWithValue(repository),
+              ],
+              child: const AppDesignStyleScope(
+                style: AppDesignStyle.apple,
+                nativeLiquidGlassSupported: false,
+                macTitlebarInset: 0,
+                child: MaterialApp(home: TopicHistoryListPage()),
               ),
             ),
           ),

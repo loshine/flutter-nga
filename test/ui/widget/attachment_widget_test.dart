@@ -5,10 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/attachment_widget.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+
+import '../../test_utils/widget_test_helpers.dart';
 
 void main() {
   Future<void> pumpAttachmentWidget(
@@ -27,25 +30,27 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      ProviderScope(
-        child: AppDesignStyleScope(
-          style: designStyle,
-          nativeLiquidGlassSupported: false,
-          macTitlebarInset: 0,
-          child: MaterialApp(
-            theme: ThemeBuilder.buildLightTheme(Colors.brown),
-            home: Scaffold(
-              body: SizedBox(
-                height: 260,
-                child: AttachmentWidget(
-                  fid: -7,
-                  callback: (startTag, endTag, hasEnd) {
-                    insertedTags.add(startTag);
-                  },
-                  imagePickerOverride: imagePicker,
-                  audioPickerOverride: audioPicker,
-                  filePickerOverride: filePicker,
-                  uploaderOverride: uploader,
+      ToastificationWrapper(
+        child: ProviderScope(
+          child: AppDesignStyleScope(
+            style: designStyle,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeBuilder.buildLightTheme(Colors.brown),
+              home: Scaffold(
+                body: SizedBox(
+                  height: 260,
+                  child: AttachmentWidget(
+                    fid: -7,
+                    callback: (startTag, endTag, hasEnd) {
+                      insertedTags.add(startTag);
+                    },
+                    imagePickerOverride: imagePicker,
+                    audioPickerOverride: audioPicker,
+                    filePickerOverride: filePicker,
+                    uploaderOverride: uploader,
+                  ),
                 ),
               ),
             ),
@@ -200,6 +205,7 @@ void main() {
       'thumb': 64,
     });
     await tester.pumpAndSettle();
+    await cleanUpToasts(tester);
   });
 
   testWidgets('uploads audio and lets user insert flash=audio or attach tag', (

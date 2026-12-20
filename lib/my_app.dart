@@ -349,11 +349,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                     ? () => const CupertinoFooter()
                     : () => const M3ExpressiveLoadFooter();
               }
-              final appContent = AppToastOverlay(
-                child: ScrollConfiguration(
-                  behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
-                  child: child!,
-                ),
+              final appContent = ScrollConfiguration(
+                behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
+                child: child!,
               );
               // 仅 Apple 风格在根部包裹 CupertinoTheme：CupertinoTheme 会注入
               // IconTheme(color: primary)，若包在 Material 分支外层会覆盖 Material 默认

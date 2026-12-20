@@ -5,13 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/send_message/send_message_page.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
@@ -43,12 +43,14 @@ Widget _buildTestApp({
     initialLocation: '${Routes.USER}?uid=2002',
     routes: buildRoutes(),
   );
-  return ProviderScope(
-    overrides: [
-      userRepositoryProvider.overrideWithValue(userRepository),
-      currentLoginUidProvider.overrideWith((_) async => currentUserUid),
-    ],
-    child: MaterialApp.router(builder: AppToast.builder, routerConfig: router),
+  return ToastificationWrapper(
+    child: ProviderScope(
+      overrides: [
+        userRepositoryProvider.overrideWithValue(userRepository),
+        currentLoginUidProvider.overrideWith((_) async => currentUserUid),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ),
   );
 }
 

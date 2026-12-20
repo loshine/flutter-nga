@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
@@ -1597,10 +1598,12 @@ void main() {
 
       const page1Key = (tid: 2, page: 1, authorid: null);
       await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            home: TopicDetailPage(2, 10, subject: '兜底主题', initialPid: 999),
+        ToastificationWrapper(
+          child: UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: TopicDetailPage(2, 10, subject: '兜底主题', initialPid: 999),
+            ),
           ),
         ),
       );
@@ -1617,16 +1620,19 @@ void main() {
 
       // 无 tid 且定位失败时展示重试入口
       await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            home: TopicDetailPage(null, null, initialPid: 999),
+        ToastificationWrapper(
+          child: UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: TopicDetailPage(null, null, initialPid: 999),
+            ),
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('未找到该回复所在的主题'), findsOneWidget);
       expect(find.text('重试'), findsOneWidget);
+      await cleanUpToasts(tester);
     });
 
     testWidgets('onlyPost 模式单栏仅拉单条回复，隐藏 0 楼并点击进入主题跳转完整原帖定位', (tester) async {

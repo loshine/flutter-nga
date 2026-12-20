@@ -2,12 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_keywords_page.dart';
 import 'package:flutter_nga/ui/page/settings/blocklist_users_page.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
@@ -76,15 +76,14 @@ Future<_FakeBlocklistNotifier> _pump(
     routes: [GoRoute(path: '/', builder: (context, state) => page)],
   );
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: [blocklistSettingsProvider.overrideWith(() => notifier)],
-      child: AppDesignStyleScope(
-        style: style,
-        nativeLiquidGlassSupported: false,
-        macTitlebarInset: 0,
-        child: MaterialApp.router(
-          builder: AppToast.builder,
-          routerConfig: router,
+    ToastificationWrapper(
+      child: ProviderScope(
+        overrides: [blocklistSettingsProvider.overrideWith(() => notifier)],
+        child: AppDesignStyleScope(
+          style: style,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp.router(routerConfig: router),
         ),
       ),
     ),

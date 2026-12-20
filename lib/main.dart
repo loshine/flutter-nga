@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/core/app_preferences.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
+import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/native_theme_service.dart';
 
 import 'my_app.dart';
@@ -34,14 +36,21 @@ void main() async {
   unawaited(NativeThemeService.setNightMode(savedTheme.mode));
 
   runApp(
-    ProviderScope(
-      overrides: [
-        themeProvider.overrideWith(() => ThemeNotifier(savedTheme)),
-        designStyleProvider.overrideWith(
-          () => DesignStyleNotifier(savedDesignStyle),
-        ),
-      ],
-      child: MyApp(savedThemeMode: savedTheme.mode),
+    ToastificationWrapper(
+      config: const ToastificationConfig(
+        themeMode: ToastificationThemeMode.followAppTheme,
+        animationDuration: AppToast.defaultAnimationDuration,
+        animationBuilder: AppToast.toastAnimationBuilder,
+      ),
+      child: ProviderScope(
+        overrides: [
+          themeProvider.overrideWith(() => ThemeNotifier(savedTheme)),
+          designStyleProvider.overrideWith(
+            () => DesignStyleNotifier(savedDesignStyle),
+          ),
+        ],
+        child: MyApp(savedThemeMode: savedTheme.mode),
+      ),
     ),
   );
 }
