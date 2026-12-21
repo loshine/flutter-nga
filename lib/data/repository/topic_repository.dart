@@ -144,15 +144,21 @@ class TopicDataRepository implements TopicRepository {
   static final _htmlCommentOrTagPattern =
       TopicWebHtmlParser.htmlCommentOrTagPattern;
 
+  /// 浏览历史本地保留上限，避免重度使用后记录无限增长拖慢冷启动查重与列表加载。
+  static const int defaultMaxHistoryCount = 5000;
+
   TopicDataRepository(
     this.database,
     this._dio, {
     TopicDetailFetcher? detailFetcher,
-  }) : _detailFetcher = detailFetcher ?? TopicDetailFetcher(_dio);
+    this.maxHistoryCount = defaultMaxHistoryCount,
+  }) : assert(maxHistoryCount > 0),
+       _detailFetcher = detailFetcher ?? TopicDetailFetcher(_dio);
 
   final Database database;
   final Dio _dio;
   final TopicDetailFetcher _detailFetcher;
+  final int maxHistoryCount;
 
   StoreRef<int, dynamic> get _store {
     _lateInitStore ??= intMapStoreFactory.store('topic_histories');
@@ -899,7 +905,22 @@ class TopicDataRepository implements TopicRepository {
           return 1;
         }
       }
-      return _store.add(txn, history.toJson());
+      final insertedKey = await _store.add(txn, history.toJson());
+      final totalCount = await _store.count(txn);
+      if (totalCount > maxHistoryCount) {
+        final overflow = totalCount - maxHistoryCount;
+        final oldestKeys = await _store.findKeys(
+          txn,
+          finder: Finder(
+            sortOrders: [SortOrder('time', true), SortOrder(Field.key, true)],
+            limit: overflow,
+          ),
+        );
+        if (oldestKeys.isNotEmpty) {
+          await _store.records(oldestKeys).delete(txn);
+        }
+      }
+      return insertedKey;
     });
   }
 
