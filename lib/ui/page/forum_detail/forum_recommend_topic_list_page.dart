@@ -1,4 +1,5 @@
 import 'package:easy_refresh/easy_refresh.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
@@ -42,7 +43,10 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
     final state = ref.watch(forumDetailProvider(forumKey));
     final notifier = ref.read(forumDetailProvider(forumKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
-    final topics = blockFilter.visibleTopics(state.list);
+    final topics = useMemoized(() => blockFilter.visibleTopics(state.list), [
+      blockFilter,
+      state.list,
+    ]);
 
     Future<void> onRefresh() async {
       try {

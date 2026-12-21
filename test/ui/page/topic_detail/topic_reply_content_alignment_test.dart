@@ -122,4 +122,37 @@ void main() {
       16,
     );
   });
+
+  testWidgets('empty floor content skips mounting NgaHtmlContentWidget', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                TopicReplyItemWidget(
+                  reply: Reply(
+                    content: '',
+                    tid: 1,
+                    pid: 2,
+                    authorId: 123,
+                    postDate: '2026-11-17 12:00',
+                    commentList: const [],
+                    attachmentList: const [],
+                  ),
+                  user: User(uid: 123, username: '测试用户'),
+                  medalList: const [],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(NgaHtmlContentWidget), findsNothing);
+    expect(find.byType(SelectionArea), findsNothing);
+  });
 }

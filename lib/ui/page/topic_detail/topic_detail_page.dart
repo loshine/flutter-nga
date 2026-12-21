@@ -1384,7 +1384,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
                 user: user,
                 group: resolver.findGroup(user),
                 medalList: resolver.findMedals(user),
-                userList: resolver.findCommentUsers(reply),
+                usersByUid: resolver.usersByUid,
                 isTopicAuthor: resolver.isTopicAuthor(reply),
                 hideFloorNumber: true,
               ),

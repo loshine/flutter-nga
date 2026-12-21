@@ -33,7 +33,7 @@ void main() {
           home: Scaffold(
             body: HotRepliesSection(
               replies: [reply],
-              userList: [User(uid: 1, username: '热点用户')],
+              usersByUid: {1: User(uid: 1, username: '热点用户')},
             ),
           ),
         ),
@@ -64,7 +64,10 @@ void main() {
             body: SingleChildScrollView(
               child: SizedBox(
                 width: 360,
-                child: HotRepliesSection(replies: [reply], userList: const []),
+                child: HotRepliesSection(
+                  replies: [reply],
+                  usersByUid: const {},
+                ),
               ),
             ),
           ),
@@ -197,7 +200,7 @@ void main() {
       leadingItems: [
         (_) => HotRepliesSection(
           replies: [longHotReply],
-          userList: [User(uid: 1, username: '热评作者')],
+          usersByUid: {1: User(uid: 1, username: '热评作者')},
         ),
       ],
     );

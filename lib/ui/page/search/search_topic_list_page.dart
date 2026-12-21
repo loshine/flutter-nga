@@ -51,7 +51,10 @@ class _SearchTopicListBody extends HookConsumerWidget {
     final state = ref.watch(searchTopicListProvider(providerKey));
     final notifier = ref.read(searchTopicListProvider(providerKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
-    final topics = blockFilter.visibleTopics(state.list);
+    final topics = useMemoized(() => blockFilter.visibleTopics(state.list), [
+      blockFilter,
+      state.list,
+    ]);
 
     Future<void> onRefresh() async {
       try {
