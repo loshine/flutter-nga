@@ -306,9 +306,37 @@ enum ReplyOpenMode {
   final String storageValue;
   final String label;
 
-  static ReplyOpenMode fromStorage(String? value) {
+  static ReplyOpenMode fromStorage(
+    String? value, {
+    ReplyOpenMode fallback = ReplyOpenMode.locateInTopic,
+  }) {
     if (value == singleReply.storageValue) return singleReply;
-    return locateInTopic;
+    if (value == locateInTopic.storageValue) return locateInTopic;
+    return fallback;
+  }
+}
+
+/// 重新进入已读主题时的断点续读策略。
+enum ReadingResumeMode {
+  /// 默认：先打开第 1 页，在底部工具栏上方展示轻量「继续阅读」提示条。
+  prompt(storageValue: 'prompt', label: '提示跳转'),
+
+  /// 直接定位并加载上次阅读页码与楼层。
+  auto(storageValue: 'auto', label: '自动跳转'),
+
+  /// 不自动跳转也不弹提示（仍保留阅读进度记录）。
+  off(storageValue: 'off', label: '关闭');
+
+  const ReadingResumeMode({required this.storageValue, required this.label});
+
+  final String storageValue;
+  final String label;
+
+  static ReadingResumeMode fromStorage(String? value) {
+    for (final mode in ReadingResumeMode.values) {
+      if (mode.storageValue == value) return mode;
+    }
+    return prompt;
   }
 }
 
@@ -334,6 +362,12 @@ class InterfaceSettingsState {
   /// 点击「发布的回复」或 `read.php?tid=...&pid=...` 链接时的打开方式。
   final ReplyOpenMode replyOpenMode;
 
+  /// 点击「书签」列表项时的打开方式（默认单条回复页）。
+  final ReplyOpenMode bookmarkOpenMode;
+
+  /// 重新进入已读主题时的断点续读策略（默认提示跳转）。
+  final ReadingResumeMode readingResumeMode;
+
   /// 帖子列表与帖子详情共用的时间显示配置。
   final TimeDisplayConfig timeDisplayConfig;
 
@@ -347,6 +381,8 @@ class InterfaceSettingsState {
     this.replyBottomActionsEnabled = true,
     this.usernameInitialBackgroundEnabled = true,
     this.replyOpenMode = ReplyOpenMode.locateInTopic,
+    this.bookmarkOpenMode = ReplyOpenMode.singleReply,
+    this.readingResumeMode = ReadingResumeMode.prompt,
     this.timeDisplayConfig = TimeDisplayConfig.defaults,
   });
 
@@ -360,6 +396,8 @@ class InterfaceSettingsState {
     bool? replyBottomActionsEnabled,
     bool? usernameInitialBackgroundEnabled,
     ReplyOpenMode? replyOpenMode,
+    ReplyOpenMode? bookmarkOpenMode,
+    ReadingResumeMode? readingResumeMode,
     TimeDisplayConfig? timeDisplayConfig,
   }) {
     return InterfaceSettingsState(
@@ -375,6 +413,8 @@ class InterfaceSettingsState {
           usernameInitialBackgroundEnabled ??
           this.usernameInitialBackgroundEnabled,
       replyOpenMode: replyOpenMode ?? this.replyOpenMode,
+      bookmarkOpenMode: bookmarkOpenMode ?? this.bookmarkOpenMode,
+      readingResumeMode: readingResumeMode ?? this.readingResumeMode,
       timeDisplayConfig: timeDisplayConfig ?? this.timeDisplayConfig,
     );
   }
@@ -393,6 +433,8 @@ class InterfaceSettingsState {
           other.usernameInitialBackgroundEnabled ==
               usernameInitialBackgroundEnabled &&
           other.replyOpenMode == replyOpenMode &&
+          other.bookmarkOpenMode == bookmarkOpenMode &&
+          other.readingResumeMode == readingResumeMode &&
           other.timeDisplayConfig == timeDisplayConfig;
 
   @override
@@ -406,6 +448,8 @@ class InterfaceSettingsState {
     replyBottomActionsEnabled,
     usernameInitialBackgroundEnabled,
     replyOpenMode,
+    bookmarkOpenMode,
+    readingResumeMode,
     timeDisplayConfig,
   );
 }
@@ -451,6 +495,13 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     final replyOpenMode = ReplyOpenMode.fromStorage(
       settings.getString(PrefsKeys.uiReplyOpenMode),
     );
+    final bookmarkOpenMode = ReplyOpenMode.fromStorage(
+      settings.getString(PrefsKeys.uiBookmarkOpenMode),
+      fallback: ReplyOpenMode.singleReply,
+    );
+    final readingResumeMode = ReadingResumeMode.fromStorage(
+      settings.getString(PrefsKeys.uiReadingResumeMode),
+    );
     final timeDisplayConfig = TimeDisplayConfig(
       mode: TimeDisplayMode.fromStorage(
         settings.getString(PrefsKeys.uiTimeDisplayMode),
@@ -473,6 +524,8 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
       replyBottomActionsEnabled: replyBottomActionsEnabled,
       usernameInitialBackgroundEnabled: usernameInitialBackgroundEnabled,
       replyOpenMode: replyOpenMode,
+      bookmarkOpenMode: bookmarkOpenMode,
+      readingResumeMode: readingResumeMode,
       timeDisplayConfig: timeDisplayConfig,
     );
   }
@@ -555,6 +608,20 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     state = state.copyWith(replyOpenMode: mode);
     final settings = await _settings;
     await settings.setString(PrefsKeys.uiReplyOpenMode, mode.storageValue);
+  }
+
+  Future<void> setBookmarkOpenMode(ReplyOpenMode mode) async {
+    if (mode == state.bookmarkOpenMode) return;
+    state = state.copyWith(bookmarkOpenMode: mode);
+    final settings = await _settings;
+    await settings.setString(PrefsKeys.uiBookmarkOpenMode, mode.storageValue);
+  }
+
+  Future<void> setReadingResumeMode(ReadingResumeMode mode) async {
+    if (mode == state.readingResumeMode) return;
+    state = state.copyWith(readingResumeMode: mode);
+    final settings = await _settings;
+    await settings.setString(PrefsKeys.uiReadingResumeMode, mode.storageValue);
   }
 
   Future<void> setTimeDisplayMode(TimeDisplayMode mode) async {
