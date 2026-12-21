@@ -97,7 +97,7 @@ void main() {
                 ),
                 user: User(uid: 123, username: '测试用户'),
                 medalList: const [],
-                userList: const [],
+                usersByUid: {211: User(uid: 211, username: '评论作者B')},
                 commentBlockModes: commentModes,
               ),
             ),
@@ -113,6 +113,12 @@ void main() {
     expect(find.text('评论 1'), findsOneWidget);
     expect(find.textContaining('第一条评论', findRichText: true), findsNothing);
     expect(find.textContaining('第二条评论', findRichText: true), findsOneWidget);
+    expect(
+      tester
+          .widgetList<UsernameText>(find.byType(UsernameText))
+          .map((w) => w.username),
+      contains('评论作者B'),
+    );
   });
 
   testWidgets('all comments gone hides the comment section', (tester) async {

@@ -1,8 +1,12 @@
+import 'dart:ui';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 
 void main() {
@@ -24,6 +28,90 @@ void main() {
       expect(find.text('玻璃卡片'), findsOneWidget);
     },
   );
+
+  testWidgets('LiquidGlassSurface skips BackdropFilter for sidebar variant', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      AppDesignStyleScope(
+        style: AppDesignStyle.apple,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: LiquidGlassSurface(
+              variant: LiquidGlassVariant.sidebar,
+              borderRadius: BorderRadius.zero,
+              child: Text('侧边栏'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.text('侧边栏'), findsOneWidget);
+  });
+
+  testWidgets('LiquidGlassSurface uses reduced blur sigma on bar fallback', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      AppDesignStyleScope(
+        style: AppDesignStyle.apple,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp(
+          home: Scaffold(
+            body: BackdropGroup(
+              child: const LiquidGlassSurface(
+                variant: LiquidGlassVariant.bar,
+                borderRadius: BorderRadius.zero,
+                showShadow: false,
+                child: Text('通栏'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final finder = find.byType(BackdropFilter);
+    final filter = tester.widget<BackdropFilter>(finder);
+    final renderFilter = tester.renderObject<RenderBackdropFilter>(finder);
+    expect(filter.filter, ImageFilter.blur(sigmaX: 12, sigmaY: 12));
+    expect(renderFilter.backdropKey, isNotNull);
+    expect(find.byType(ClipRect), findsOneWidget);
+    expect(find.byType(ClipRRect), findsNothing);
+    expect(find.text('通栏'), findsOneWidget);
+  });
+
+  testWidgets('AppScaffold keeps BackdropGroup key stable across rebuilds', (
+    tester,
+  ) async {
+    Widget buildPage(String title) {
+      return AppDesignStyleScope(
+        style: AppDesignStyle.apple,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp(
+          home: AppScaffold(title: Text(title), body: const SizedBox.expand()),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildPage('初始标题'));
+    final firstKey = tester
+        .renderObject<RenderBackdropFilter>(find.byType(BackdropFilter))
+        .backdropKey;
+    expect(firstKey, isNotNull);
+
+    await tester.pumpWidget(buildPage('更新后标题'));
+    final secondKey = tester
+        .renderObject<RenderBackdropFilter>(find.byType(BackdropFilter))
+        .backdropKey;
+    expect(identical(firstKey, secondKey), isTrue);
+  });
 
   testWidgets(
     'LiquidGlassSurface uses opaque surface in high contrast accessibility mode',

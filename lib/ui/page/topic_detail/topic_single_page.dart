@@ -547,7 +547,7 @@ class TopicSinglePage extends HookConsumerWidget {
         replyWidget,
         _AnimatedHotRepliesSlot(
           replies: hotReplies,
-          userList: state.userList,
+          usersByUid: resolver.usersByUid,
           onJumpToFloor: onJumpToFloor,
           quoteBodyByPid: quoteBodyByPid,
         ),
@@ -612,7 +612,7 @@ class TopicSinglePage extends HookConsumerWidget {
       user: user,
       group: resolver.findGroup(user),
       medalList: resolver.findMedals(user),
-      userList: resolver.findCommentUsers(reply),
+      usersByUid: resolver.usersByUid,
       quoteBodyByPid: quoteBodyByPid,
       commentSource: commentSource,
       blockMode: blockMode,
@@ -718,13 +718,13 @@ class _TopicFloorSlotState extends State<_TopicFloorSlot> {
 class _AnimatedHotRepliesSlot extends StatelessWidget {
   const _AnimatedHotRepliesSlot({
     required this.replies,
-    required this.userList,
+    required this.usersByUid,
     this.onJumpToFloor,
     this.quoteBodyByPid,
   });
 
   final List<Reply> replies;
-  final List<User> userList;
+  final Map<int, User> usersByUid;
   final ValueChanged<int>? onJumpToFloor;
   final Map<int, String>? quoteBodyByPid;
 
@@ -762,7 +762,7 @@ class _AnimatedHotRepliesSlot extends StatelessWidget {
                 : HotRepliesSection(
                     key: const ValueKey('hot_replies_content'),
                     replies: replies,
-                    userList: userList,
+                    usersByUid: usersByUid,
                     onJumpToFloor: onJumpToFloor,
                     quoteBodyByPid: quoteBodyByPid,
                   ),

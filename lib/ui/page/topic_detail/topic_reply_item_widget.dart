@@ -1,5 +1,4 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:collection/collection.dart' show IterableExtension;
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,7 +58,7 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
   final User? user;
   final Group? group;
   final List<Medal>? medalList;
-  final List<User>? userList;
+  final Map<int, User>? usersByUid;
 
   /// 同页楼层引用正文缓存，Reply to 补原文
   final Map<int, String>? quoteBodyByPid;
@@ -94,7 +93,7 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
     this.user,
     this.group,
     this.medalList,
-    this.userList,
+    this.usersByUid,
     this.quoteBodyByPid,
     this.commentSource,
     this.blockMode,
@@ -435,52 +434,52 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
               ),
             ),
           ),
-        SizedBox(
-          height: code_utils.isStringEmpty(contentReply.content) ? 0 : null,
-          // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
-          width: double.infinity,
-          // 长按选择、复制正文或划词引用回复；链接、图片、折叠块等点击手势照常生效。
-          // 左右 16dp 留白交给 NgaHtmlContentWidget 内部处理，使宽表格横向滚动可滑到边缘。
-          child: SelectionArea(
-            onSelectionChanged: (selected) {
-              _selectedText = selected?.plainText ?? '';
-            },
-            contextMenuBuilder: (menuContext, selectableRegionState) {
-              final items = List<ContextMenuButtonItem>.from(
-                selectableRegionState.contextMenuButtonItems,
-              );
-              final selected = _selectedText.trim();
-              if (selected.isNotEmpty &&
-                  _effectiveTid != null &&
-                  _hasExplicitPostTarget) {
-                items.insert(
-                  0,
-                  ContextMenuButtonItem(
-                    label: '引用回复',
-                    onPressed: () {
-                      selectableRegionState.hideToolbar();
-                      _openPartialQuote(selected);
-                    },
-                  ),
+        if (!code_utils.isStringEmpty(contentReply.content))
+          SizedBox(
+            // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
+            width: double.infinity,
+            // 长按选择、复制正文或划词引用回复；链接、图片、折叠块等点击手势照常生效。
+            // 左右 16dp 留白交给 NgaHtmlContentWidget 内部处理，使宽表格横向滚动可滑到边缘。
+            child: SelectionArea(
+              onSelectionChanged: (selected) {
+                _selectedText = selected?.plainText ?? '';
+              },
+              contextMenuBuilder: (menuContext, selectableRegionState) {
+                final items = List<ContextMenuButtonItem>.from(
+                  selectableRegionState.contextMenuButtonItems,
                 );
-              }
-              return AdaptiveTextSelectionToolbar.buttonItems(
-                anchors: selectableRegionState.contextMenuAnchors,
-                buttonItems: items,
-              );
-            },
-            child: NgaHtmlContentWidget(
-              content: contentReply.content,
-              authorId: contentReply.authorId,
-              tid: contentReply.tid,
-              pid: contentReply.pid,
-              postDateTimestamp: contentReply.postDateTimestamp,
-              quoteBodyByPid: widget.quoteBodyByPid,
-              textDecoration: blockDecoration,
-              horizontalPadding: 16,
+                final selected = _selectedText.trim();
+                if (selected.isNotEmpty &&
+                    _effectiveTid != null &&
+                    _hasExplicitPostTarget) {
+                  items.insert(
+                    0,
+                    ContextMenuButtonItem(
+                      label: '引用回复',
+                      onPressed: () {
+                        selectableRegionState.hideToolbar();
+                        _openPartialQuote(selected);
+                      },
+                    ),
+                  );
+                }
+                return AdaptiveTextSelectionToolbar.buttonItems(
+                  anchors: selectableRegionState.contextMenuAnchors,
+                  buttonItems: items,
+                );
+              },
+              child: NgaHtmlContentWidget(
+                content: contentReply.content,
+                authorId: contentReply.authorId,
+                tid: contentReply.tid,
+                pid: contentReply.pid,
+                postDateTimestamp: contentReply.postDateTimestamp,
+                quoteBodyByPid: widget.quoteBodyByPid,
+                textDecoration: blockDecoration,
+                horizontalPadding: 16,
+              ),
             ),
           ),
-        ),
         if (visibleComments.isNotEmpty)
           SizedBox(
             width: double.infinity,
@@ -841,9 +840,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                 ),
                 child: TopicReplyCommentItemWidget(
                   comment,
-                  widget.userList!.firstWhereOrNull(
-                    (user) => user.uid == comment.authorId,
-                  ),
+                  widget.usersByUid?[comment.authorId],
                   textDecoration: mode == BlockMode.DELETE_LINE
                       ? TextDecoration.lineThrough
                       : null,

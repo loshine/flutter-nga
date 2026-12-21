@@ -246,34 +246,34 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
             ),
           ],
         ),
-        SizedBox(
-          height: code_utils.isStringEmpty(widget.reply.subject) ? 0 : null,
-          width: double.infinity,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
-            child: Text(
-              code_utils.unescapeHtml(widget.reply.subject),
-              style: TextStyle(
-                fontSize: Dimen.titleLarge,
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).textTheme.bodyLarge?.color,
+        if (!code_utils.isStringEmpty(widget.reply.subject))
+          SizedBox(
+            width: double.infinity,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
+              child: Text(
+                code_utils.unescapeHtml(widget.reply.subject),
+                style: TextStyle(
+                  fontSize: Dimen.titleLarge,
+                  fontWeight: FontWeight.bold,
+                  color: Theme.of(context).textTheme.bodyLarge?.color,
+                ),
               ),
             ),
           ),
-        ),
-        SizedBox(
-          height: code_utils.isStringEmpty(widget.reply.content) ? 0 : null,
-          // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
-          width: double.infinity,
-          child: NgaHtmlContentWidget(
-            content: widget.reply.content,
-            authorId: widget.reply.authorId,
-            tid: widget.reply.tid,
-            pid: widget.reply.pid,
-            postDateTimestamp: widget.reply.postDateTimestamp,
-            horizontalPadding: 16,
+        if (!code_utils.isStringEmpty(widget.reply.content))
+          SizedBox(
+            // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
+            width: double.infinity,
+            child: NgaHtmlContentWidget(
+              content: widget.reply.content,
+              authorId: widget.reply.authorId,
+              tid: widget.reply.tid,
+              pid: widget.reply.pid,
+              postDateTimestamp: widget.reply.postDateTimestamp,
+              horizontalPadding: 16,
+            ),
           ),
-        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Row(

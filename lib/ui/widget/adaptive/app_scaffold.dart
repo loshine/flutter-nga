@@ -153,24 +153,27 @@ class AppScaffold extends StatelessWidget {
         : 0.0;
     final resolvedHeight = toolbarHeight ?? (isMacDesktop ? 52.0 : 48.0);
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      extendBody: extendBody,
-      resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-      appBar: showAppBar
-          ? AppTopBar(
-              title: title,
-              leading: leading,
-              automaticallyImplyLeading: automaticallyImplyLeading && !embedded,
-              centerTitle: centerTitle ?? !(embedded || isMacDesktop),
-              actions: mergedActions,
-              bottom: bottom,
-              toolbarHeight: resolvedHeight,
-              trafficLightInset: trafficLightInset,
-            )
-          : null,
-      body: body,
-      bottomNavigationBar: bottomNavigationBar,
+    return _StableBackdropGroup(
+      child: Scaffold(
+        backgroundColor: backgroundColor,
+        extendBody: extendBody,
+        resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+        appBar: showAppBar
+            ? AppTopBar(
+                title: title,
+                leading: leading,
+                automaticallyImplyLeading:
+                    automaticallyImplyLeading && !embedded,
+                centerTitle: centerTitle ?? !(embedded || isMacDesktop),
+                actions: mergedActions,
+                bottom: bottom,
+                toolbarHeight: resolvedHeight,
+                trafficLightInset: trafficLightInset,
+              )
+            : null,
+        body: body,
+        bottomNavigationBar: bottomNavigationBar,
+      ),
     );
   }
 
@@ -251,6 +254,25 @@ class AppScaffold extends StatelessWidget {
       icon: action.appleIcon ?? action.icon,
       onPressed: action.onPressed,
     );
+  }
+}
+
+/// 跨重建保持稳定的 [BackdropKey]，避免 `AppScaffold` 重建时每次生成新 key 触发分组模糊重绘。
+class _StableBackdropGroup extends StatefulWidget {
+  const _StableBackdropGroup({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_StableBackdropGroup> createState() => _StableBackdropGroupState();
+}
+
+class _StableBackdropGroupState extends State<_StableBackdropGroup> {
+  final BackdropKey _backdropKey = BackdropKey();
+
+  @override
+  Widget build(BuildContext context) {
+    return BackdropGroup(backdropKey: _backdropKey, child: widget.child);
   }
 }
 

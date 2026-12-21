@@ -8,8 +8,8 @@ import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 
 void main() {
-  testWidgets('short floor content is left aligned', (tester) async {
-    await tester.pumpWidget(
+  Future<void> pumpReply(WidgetTester tester, String content) {
+    return tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
           home: Scaffold(
@@ -17,13 +17,13 @@ void main() {
               children: [
                 TopicReplyItemWidget(
                   reply: Reply(
-                    content: '短正文',
+                    content: content,
                     tid: 1,
                     pid: 2,
                     authorId: 123,
                     postDate: '2026-11-17 12:00',
-                    commentList: [],
-                    attachmentList: [],
+                    commentList: const [],
+                    attachmentList: const [],
                   ),
                   user: User(uid: 123, username: '测试用户'),
                   medalList: const [],
@@ -34,6 +34,10 @@ void main() {
         ),
       ),
     );
+  }
+
+  testWidgets('short floor content is left aligned', (tester) async {
+    await pumpReply(tester, '短正文');
 
     final screenWidth =
         tester.view.physicalSize.width / tester.view.devicePixelRatio;
@@ -53,36 +57,14 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: ListView(
-              children: [
-                TopicReplyItemWidget(
-                  reply: Reply(
-                    content:
-                        '正文开头\n'
-                        '[align=center][b]表格标题[/b]\n'
-                        '[table][tr th][td]大类[/td][td]子类代码与名称[/td][td]特征说明[/td][/tr]'
-                        '[tr][td]BIO[/td][td]ST 建筑[/td][td]房屋、设施内部等可封锁出入口的结构[/td][/tr][/table][/align]\n'
-                        '[quote]引用正文[table][tr][td]嵌套表格[/td][/tr][/table][/quote]\n'
-                        '正文结尾',
-                    tid: 1,
-                    pid: 2,
-                    authorId: 123,
-                    postDate: '2026-11-17 12:00',
-                    commentList: [],
-                    attachmentList: [],
-                  ),
-                  user: User(uid: 123, username: '测试用户'),
-                  medalList: const [],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    await pumpReply(
+      tester,
+      '正文开头\n'
+      '[align=center][b]表格标题[/b]\n'
+      '[table][tr th][td]大类[/td][td]子类代码与名称[/td][td]特征说明[/td][/tr]'
+      '[tr][td]BIO[/td][td]ST 建筑[/td][td]房屋、设施内部等可封锁出入口的结构[/td][/tr][/table][/align]\n'
+      '[quote]引用正文[table][tr][td]嵌套表格[/td][/tr][/table][/quote]\n'
+      '正文结尾',
     );
 
     final scrollViews = find
@@ -121,5 +103,14 @@ void main() {
           .left,
       16,
     );
+  });
+
+  testWidgets('empty floor content skips mounting NgaHtmlContentWidget', (
+    tester,
+  ) async {
+    await pumpReply(tester, '');
+
+    expect(find.byType(NgaHtmlContentWidget), findsNothing);
+    expect(find.byType(SelectionArea), findsNothing);
   });
 }

@@ -81,7 +81,10 @@ class ForumDetailPage extends HookConsumerWidget {
     final state = ref.watch(forumDetailProvider(forumKey));
     final notifier = ref.read(forumDetailProvider(forumKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
-    final topics = blockFilter.visibleTopics(state.list);
+    final topics = useMemoized(() => blockFilter.visibleTopics(state.list), [
+      blockFilter,
+      state.list,
+    ]);
 
     final hasSubForums = state.info?.subForums?.isNotEmpty == true;
     final tabs = hasSubForums ? _tabsWithSub : _tabsWithoutSub;
@@ -377,7 +380,9 @@ class ForumDetailPage extends HookConsumerWidget {
                                 final topic = topics[index];
                                 return TopicListItemWidget(
                                   topic: topic,
-                                  blockMode: blockFilter.topicMode(topic),
+                                  blockMode: blockFilter.mode == BlockMode.GONE
+                                      ? null
+                                      : blockFilter.topicMode(topic),
                                   selected:
                                       isTwoPane &&
                                       selectedTopic.value?.tid == topic.tid,

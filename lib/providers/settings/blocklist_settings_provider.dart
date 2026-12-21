@@ -498,7 +498,9 @@ class BlockFilter {
 
   /// 隐藏模式下直接移除被屏蔽的主题，避免列表中残留零高度条目
   List<Topic> visibleTopics(List<Topic> topics) {
-    if (mode != BlockMode.GONE) return topics;
+    if (mode != BlockMode.GONE || !listEnabled || matcher.isEmpty) {
+      return topics;
+    }
     return topics.where((topic) => topicMode(topic) == null).toList();
   }
 }

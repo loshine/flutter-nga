@@ -14,7 +14,7 @@ import 'package:flutter_nga/utils/route.dart';
 /// 点击「原帖」打开回复详情，缺失 pid 时回退到楼层跳转
 class HotRepliesSection extends StatelessWidget {
   final List<Reply> replies;
-  final List<User> userList;
+  final Map<int, User> usersByUid;
 
   /// 跳转原楼层回调，参数为楼层号（lou）
   final ValueChanged<int>? onJumpToFloor;
@@ -25,7 +25,7 @@ class HotRepliesSection extends StatelessWidget {
   const HotRepliesSection({
     super.key,
     required this.replies,
-    required this.userList,
+    required this.usersByUid,
     this.onJumpToFloor,
     this.quoteBodyByPid,
   });
@@ -70,7 +70,7 @@ class HotRepliesSection extends StatelessWidget {
                     const Divider(height: 1, indent: 12, endIndent: 12),
                   _HotReplyItemCard(
                     reply: reply,
-                    user: _findUser(reply.authorId),
+                    user: usersByUid[reply.authorId],
                     onJumpToFloor: onJumpToFloor,
                     quoteBodyByPid: quoteBodyByPid,
                   ),
@@ -81,13 +81,6 @@ class HotRepliesSection extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  User? _findUser(int? authorId) {
-    for (final user in userList) {
-      if (user.uid == authorId) return user;
-    }
-    return null;
   }
 }
 

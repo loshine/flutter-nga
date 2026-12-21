@@ -12,7 +12,6 @@ import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -71,7 +70,7 @@ class TopicListItemWidget extends ConsumerWidget {
       ),
     );
     final textTheme = theme.textTheme;
-    final topicSubject = code_utils.unescapeHtml(topic.subject);
+    final topicSubject = topic.unescapedSubject;
     // select 只在本帖已读状态变化时重建，集合查找为 O(1)
     final isRead = ref.watch(
       readTopicIdsProvider.select((ids) => ids.contains(topic.tid)),

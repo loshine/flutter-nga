@@ -139,7 +139,7 @@ class FavouriteTopicListPage extends HookConsumerWidget {
                   final topic = state.list[index];
                   return AppMoreMenuAnchor<String>(
                     key: ValueKey(topic.tid),
-                    titleBuilder: () => code_utils.unescapeHtml(topic.subject),
+                    titleBuilder: () => topic.unescapedSubject,
                     onSelected: (_) => remove(paneContext, topic),
                     actions: [
                       AppMenuAction(

@@ -51,7 +51,10 @@ class _SearchTopicListBody extends HookConsumerWidget {
     final state = ref.watch(searchTopicListProvider(providerKey));
     final notifier = ref.read(searchTopicListProvider(providerKey).notifier);
     final blockFilter = ref.watch(blockFilterProvider);
-    final topics = blockFilter.visibleTopics(state.list);
+    final topics = useMemoized(() => blockFilter.visibleTopics(state.list), [
+      blockFilter,
+      state.list,
+    ]);
 
     Future<void> onRefresh() async {
       try {
@@ -133,7 +136,9 @@ class _SearchTopicListBody extends HookConsumerWidget {
                   final topic = topics[index];
                   return TopicListItemWidget(
                     topic: topic,
-                    blockMode: blockFilter.topicMode(topic),
+                    blockMode: blockFilter.mode == BlockMode.GONE
+                        ? null
+                        : blockFilter.topicMode(topic),
                     selected:
                         isTwoPane && selectedTopic.value?.tid == topic.tid,
                     onTap: isTwoPane ? () => selectTopic(topic) : null,

@@ -144,15 +144,21 @@ class TopicDataRepository implements TopicRepository {
   static final _htmlCommentOrTagPattern =
       TopicWebHtmlParser.htmlCommentOrTagPattern;
 
+  /// 浏览历史本地保留上限，避免重度使用后记录无限增长拖慢冷启动查重与列表加载。
+  static const int defaultMaxHistoryCount = 5000;
+
   TopicDataRepository(
     this.database,
     this._dio, {
     TopicDetailFetcher? detailFetcher,
-  }) : _detailFetcher = detailFetcher ?? TopicDetailFetcher(_dio);
+    this.maxHistoryCount = defaultMaxHistoryCount,
+  }) : assert(maxHistoryCount > 0),
+       _detailFetcher = detailFetcher ?? TopicDetailFetcher(_dio);
 
   final Database database;
   final Dio _dio;
   final TopicDetailFetcher _detailFetcher;
+  final int maxHistoryCount;
 
   StoreRef<int, dynamic> get _store {
     _lateInitStore ??= intMapStoreFactory.store('topic_histories');
@@ -899,8 +905,60 @@ class TopicDataRepository implements TopicRepository {
           return 1;
         }
       }
-      return _store.add(txn, history.toJson());
+      final insertedKey = await _store.add(txn, history.toJson());
+      final totalCount = await _store.count(txn);
+      if (totalCount > maxHistoryCount) {
+        final overflow = totalCount - maxHistoryCount;
+        if (overflow == 1) {
+          // 达到上限后的常态单条淘汰走 O(N) 线性扫描，避免每次点击都对全表做 O(N log N) 排序。
+          final oldestKey = await _findOldestHistoryKey(txn);
+          if (oldestKey != null) {
+            await _store.record(oldestKey).delete(txn);
+          }
+        } else {
+          final oldestKeys = await _store.findKeys(
+            txn,
+            finder: Finder(
+              sortOrders: [SortOrder('time', true), SortOrder(Field.key, true)],
+              limit: overflow,
+            ),
+          );
+          if (oldestKeys.isNotEmpty) {
+            await _store.records(oldestKeys).delete(txn);
+          }
+        }
+      }
+      return insertedKey;
     });
+  }
+
+  Future<int?> _findOldestHistoryKey(Transaction txn) async {
+    final records = await _store.find(txn);
+    int? oldestKey;
+    num? oldestTime;
+    for (final record in records) {
+      final rawTime = record.value is Map ? record.value['time'] : null;
+      final time = rawTime is num ? rawTime : null;
+      if (oldestKey == null ||
+          _isOlderHistoryRecord(time, record.key, oldestTime, oldestKey)) {
+        oldestKey = record.key;
+        oldestTime = time;
+      }
+    }
+    return oldestKey;
+  }
+
+  static bool _isOlderHistoryRecord(
+    num? timeA,
+    int keyA,
+    num? timeB,
+    int keyB,
+  ) {
+    if (timeA == null && timeB == null) return keyA < keyB;
+    if (timeA == null) return true;
+    if (timeB == null) return false;
+    if (timeA != timeB) return timeA < timeB;
+    return keyA < keyB;
   }
 
   @override

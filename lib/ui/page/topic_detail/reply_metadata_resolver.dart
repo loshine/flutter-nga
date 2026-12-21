@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
@@ -27,6 +29,8 @@ class ReplyMetadataResolver {
   final Map<int, Group> _groupsById;
   final Map<String, Medal> _medalsById;
 
+  late final Map<int, User> usersByUid = UnmodifiableMapView(_usersByUid);
+
   User? findUser(int? uid) => uid == null ? null : _usersByUid[uid];
 
   Group? findGroup(User user) =>
@@ -39,16 +43,6 @@ class ReplyMetadataResolver {
     for (final id in medalIds.split(',')) {
       final medal = _medalsById[id];
       if (medal != null) result.add(medal);
-    }
-    return result;
-  }
-
-  List<User> findCommentUsers(Reply reply) {
-    if (reply.commentList.isEmpty) return const [];
-    final result = <User>[];
-    for (final comment in reply.commentList) {
-      final found = findUser(comment.authorId);
-      if (found != null) result.add(found);
     }
     return result;
   }

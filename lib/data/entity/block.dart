@@ -93,7 +93,7 @@ class BlockMatcher {
 
   bool matchesTopic(Topic topic) {
     return matchesUser(uid: topic.authorId, username: topic.author) ||
-        matchesText(code_utils.unescapeHtml(topic.subject));
+        matchesText(topic.unescapedSubject);
   }
 
   /// [username] 来自楼层对应的 User，Reply 本身只有 authorId

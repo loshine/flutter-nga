@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
+import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 
 void main() {
@@ -44,5 +45,34 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('getDefaultUser 命中内存缓存并在账号变更后自动失效', () async {
+    expect(await repo.getDefaultUser(), isNull);
+
+    // 未登录状态下也会缓存 null 结果；通过 saveLogin 写入后应失效并返回新用户。
+    final first = await repo.saveLogin('1001', 'cid_1', '用户一');
+    expect((await repo.getDefaultUser())?.uid, '1001');
+
+    // 直接修改底层 store 不经过仓库写方法时，仍命中内存缓存（证明未重复查库）。
+    final store = intMapStoreFactory.store('users');
+    await store.delete(db);
+    expect((await repo.getDefaultUser())?.uid, '1001');
+
+    // 恢复两条账号记录并测试 setDefault / deleteCacheUser / quitAllLoginUser 失效。
+    final restoredFirst = await repo.saveLogin('1001', 'cid_1', '用户一');
+    final second = await repo.saveCacheUser(
+      CacheUser('1002', 'cid_2', '用户二', false),
+    );
+    expect((await repo.getDefaultUser())?.uid, first.uid);
+
+    await repo.setDefault(second);
+    expect((await repo.getDefaultUser())?.uid, '1002');
+
+    await repo.deleteCacheUser(second);
+    expect((await repo.getDefaultUser())?.uid, restoredFirst.uid);
+
+    await repo.quitAllLoginUser();
+    expect(await repo.getDefaultUser(), isNull);
   });
 }
