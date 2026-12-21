@@ -55,6 +55,7 @@ class NgaHtmlContentWidget extends ConsumerWidget {
         noImg: noImg,
       ),
       horizontalPadding: horizontalPadding,
+      storageScope: ('nga_content', tid, pid, content.hashCode),
       textStyle: TextStyle(
         fontSize: Dimen.bodyMedium * contentSizeMultiple,
         height: lineHeight.size,

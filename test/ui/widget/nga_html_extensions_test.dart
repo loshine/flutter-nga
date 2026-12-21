@@ -367,6 +367,89 @@ void main() {
       await tester.pumpAndSettle();
       expect(mountCount, 1);
     });
+
+    testWidgets(
+      'restores expanded state after ListView item is recycled while keeping untouched collapses lazy',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final bucket = PageStorageBucket();
+        var untouchedMountCount = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _theme,
+            home: Scaffold(
+              body: PageStorage(
+                bucket: bucket,
+                child: SizedBox(
+                  height: 300,
+                  child: ListView.builder(
+                    controller: controller,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+                    itemCount: 30,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const NgaHtml(
+                              "<collapse title='折叠A'>内容A</collapse>"
+                              "<collapse title='折叠B'>内容B</collapse>",
+                              storageScope: ('test_floor', 1, 100),
+                            ),
+                            CollapseWidget.fromNodes(
+                              title: '未展开探针',
+                              storageKey: ('test_probe', 1, 100),
+                              child: _MountProbe(
+                                onInit: () => untouchedMountCount++,
+                              ),
+                            ),
+                          ],
+                        );
+                      }
+                      return SizedBox(height: 200, child: Text('占位楼层 $index'));
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 仅展开折叠 A，折叠 B 与探针保持收起。
+        await tester.tap(find.text('点击展开:折叠A'));
+        await tester.pumpAndSettle();
+        expect(find.text('点击收起:折叠A'), findsOneWidget);
+        expect(find.text('点击展开:折叠B'), findsOneWidget);
+        expect(untouchedMountCount, 0);
+
+        // 滚到列表底部将第 0 项完全回收出树。
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(find.byType(CollapseWidget), findsNothing);
+
+        // 滚回顶部重新构建第 0 项：折叠 A 保持展开，折叠 B 仍收起，探针依然未被预挂载。
+        controller.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(find.text('点击收起:折叠A'), findsOneWidget);
+        expect(_richText('内容A'), findsOneWidget);
+        expect(find.text('点击展开:折叠B'), findsOneWidget);
+        expect(_richText('内容B'), findsNothing);
+        expect(untouchedMountCount, 0);
+
+        // 手动收起折叠 A 后再次回收滚回：保持收起状态。
+        await tester.tap(find.text('点击收起:折叠A'));
+        await tester.pumpAndSettle();
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        controller.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(find.text('点击展开:折叠A'), findsOneWidget);
+        expect(_richText('内容A'), findsNothing);
+      },
+    );
   });
 
   group('table bleed renderMode caching', () {

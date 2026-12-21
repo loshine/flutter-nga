@@ -36,6 +36,7 @@ class NgaHtml extends StatelessWidget {
     this.textStyle,
     this.decorateBlocks = true,
     this.horizontalPadding = 0,
+    this.storageScope,
   });
 
   final String html;
@@ -50,6 +51,9 @@ class NgaHtml extends StatelessWidget {
   /// 放进滚动内容内部，让横向滑动时内容可以顺畅滚到屏幕边缘；其余正文仍
   /// 保持相同的左右边距。
   final double horizontalPadding;
+
+  /// 用于在 [PageStorage] 中区分不同楼层/区块内折叠块状态的稳定作用域。
+  final Object? storageScope;
 
   static final _tableTagPattern = RegExp(r'<table\b', caseSensitive: false);
 
@@ -70,6 +74,8 @@ class NgaHtml extends StatelessWidget {
       devicePixelRatio: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
       maxReadableWidth: kReadableMaxWidth,
     );
+    final effectiveStorageScope =
+        storageScope ?? Object.hash(html, decorateBlocks);
 
     final widget = HtmlWidget(
       html,
@@ -84,6 +90,7 @@ class NgaHtml extends StatelessWidget {
       factoryBuilder: () => NgaHtmlWidgetFactory(
         horizontalPadding: useBleedLayout ? horizontalPadding : 0,
         maxImageDecodeWidth: maxImageDecodeWidth,
+        storageScope: effectiveStorageScope,
       ),
       customWidgetBuilder: _buildCustomWidget,
       customStylesBuilder: (element) {
@@ -344,12 +351,28 @@ class RenderEmoticonBaseline extends RenderProxyBox {
 
 /// 注册 NGA 自定义块级标签，并把图片加载 / 失败占位换成 material_ui 组件。
 class NgaHtmlWidgetFactory extends WidgetFactory {
-  NgaHtmlWidgetFactory({this.horizontalPadding = 0, this.maxImageDecodeWidth});
+  NgaHtmlWidgetFactory({
+    this.horizontalPadding = 0,
+    this.maxImageDecodeWidth,
+    this.storageScope,
+  });
 
   final double horizontalPadding;
 
   /// 正文网络图片的解码宽度上限（物理像素）；为 null 时按原图解码。
   final int? maxImageDecodeWidth;
+
+  /// 折叠块展开状态持久化作用域，与文档内出现序号组合为唯一 [PageStorage] 标识。
+  final Object? storageScope;
+
+  int _collapseCounter = 0;
+  final _collapseIndexByElement = Expando<int>();
+
+  @override
+  void reset(State state) {
+    super.reset(state);
+    _collapseCounter = 0;
+  }
 
   BuildOp? _quoteOp;
   BuildOp? _diceOp;
@@ -467,16 +490,24 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           ),
         );
       case 'collapse':
+        _collapseIndexByElement[tree.element] ??= _collapseCounter++;
         tree.register(
           _collapseOp ??= BuildOp(
             debugLabel: 'collapse',
-            onRenderBlock: (tree, placeholder) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: CollapseWidget.fromNodes(
-                title: tree.element.attributes['title'],
-                child: placeholder,
-              ),
-            ),
+            onRenderBlock: (tree, placeholder) {
+              final index = _collapseIndexByElement[tree.element];
+              final storageKey = storageScope != null && index != null
+                  ? ('nga_collapse', storageScope, index)
+                  : null;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: CollapseWidget.fromNodes(
+                  title: tree.element.attributes['title'],
+                  storageKey: storageKey,
+                  child: placeholder,
+                ),
+              );
+            },
           ),
         );
       case 'nga_headline':
@@ -1124,7 +1155,11 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
       child = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          NgaHtml(html, textStyle: widget.textStyleOf?.call(context)),
+          NgaHtml(
+            html,
+            textStyle: widget.textStyleOf?.call(context),
+            storageScope: ('nga_crypt', widget.tid, widget.pid, widget.cipher),
+          ),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
