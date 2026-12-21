@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -200,19 +201,15 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
       )),
       (_, _) {},
     );
-    _evictOverflowPages(protectedPage: page);
+    _evictOverflowPages(page);
   }
 
-  void _evictOverflowPages({int? protectedPage}) {
+  void _evictOverflowPages(int protectedPage) {
     while (_retainedPages.length > maxRetainedPages) {
-      int? victim;
-      for (final candidate in _retainedPages.keys) {
-        if (candidate == protectedPage || candidate == state.currentPage) {
-          continue;
-        }
-        victim = candidate;
-        break;
-      }
+      final victim = _retainedPages.keys.firstWhereOrNull(
+        (candidate) =>
+            candidate != protectedPage && candidate != state.currentPage,
+      );
       if (victim == null) break;
       _retainedPages.remove(victim)?.close();
     }

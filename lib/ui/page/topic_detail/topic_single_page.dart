@@ -101,7 +101,6 @@ class TopicSinglePage extends HookConsumerWidget {
     final handledTargetPid = useRef<int?>(null);
     final highlightTimer = useRef<Timer?>(null);
     final recheckTimers = useRef<List<Timer>>([]);
-    final userScrolledSinceLocate = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
@@ -142,6 +141,12 @@ class TopicSinglePage extends HookConsumerWidget {
       recheckTimers.value.clear();
     }
 
+    void cancelActiveLocate() {
+      locateSeq.value++;
+      activeLocatePid.value = null;
+      cancelRecheckTimers();
+    }
+
     void startHighlight(int pid) {
       highlightedPid.value = pid;
       highlightTimer.value?.cancel();
@@ -152,11 +157,9 @@ class TopicSinglePage extends HookConsumerWidget {
 
     useEffect(() {
       return () {
-        locateSeq.value++;
-        activeLocatePid.value = null;
+        cancelActiveLocate();
         highlightTimer.value?.cancel();
         highlightTimer.value = null;
-        cancelRecheckTimers();
         floorContexts.value.clear();
       };
     }, const []);
@@ -187,7 +190,6 @@ class TopicSinglePage extends HookConsumerWidget {
       }
 
       activeLocatePid.value = pid;
-      userScrolledSinceLocate.value = false;
       final currentSeq = ++locateSeq.value;
 
       void finishLocate() {
@@ -199,7 +201,6 @@ class TopicSinglePage extends HookConsumerWidget {
 
       bool isLocateStillActive() {
         return context.mounted &&
-            !userScrolledSinceLocate.value &&
             locateSeq.value == currentSeq &&
             activeLocatePid.value == pid &&
             ref.read(topicDetailProvider(detailProviderKey)).currentPage ==
@@ -395,9 +396,7 @@ class TopicSinglePage extends HookConsumerWidget {
       topicDetailProvider(detailProviderKey).select((s) => s.currentPage),
       (_, nextPage) {
         if (nextPage != page) {
-          locateSeq.value++;
-          cancelRecheckTimers();
-          activeLocatePid.value = null;
+          cancelActiveLocate();
         }
       },
     );
@@ -432,10 +431,7 @@ class TopicSinglePage extends HookConsumerWidget {
     return NotificationListener<UserScrollNotification>(
       onNotification: (notification) {
         if (notification.direction != ScrollDirection.idle) {
-          userScrolledSinceLocate.value = true;
-          locateSeq.value++;
-          cancelRecheckTimers();
-          activeLocatePid.value = null;
+          cancelActiveLocate();
         }
         return false;
       },

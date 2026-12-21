@@ -69,15 +69,8 @@ class NgaHtml extends StatelessWidget {
     );
     final useBleedLayout =
         horizontalPadding > 0 && _tableTagPattern.hasMatch(html);
-    // 与 resolveContentImageDecodeWidthOf 一致，不注册 MediaQuery 依赖，避免窗口缩放触发重建。
-    final mediaQueryData = context
-        .getInheritedWidgetOfExactType<MediaQuery>()
-        ?.data;
-    final devicePixelRatio = mediaQueryData?.devicePixelRatio;
-    final maxImageDecodeWidth = picture_utils.resolveContentImageDecodeWidth(
-      viewportWidth: mediaQueryData?.size.width ?? kReadableMaxWidth,
-      devicePixelRatio: devicePixelRatio ?? 1.0,
-      maxReadableWidth: kReadableMaxWidth,
+    final (:maxWidth, :devicePixelRatio) = resolveContentImageMetricsOf(
+      context,
     );
     final effectiveStorageScope =
         storageScope ?? Object.hash(html, decorateBlocks);
@@ -95,7 +88,7 @@ class NgaHtml extends StatelessWidget {
           : RenderMode.column,
       factoryBuilder: () => NgaHtmlWidgetFactory(
         horizontalPadding: useBleedLayout ? horizontalPadding : 0,
-        maxImageDecodeWidth: maxImageDecodeWidth,
+        maxImageDecodeWidth: maxWidth,
         devicePixelRatio: devicePixelRatio,
         storageScope: effectiveStorageScope,
       ),

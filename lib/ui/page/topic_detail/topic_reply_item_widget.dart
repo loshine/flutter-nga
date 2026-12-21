@@ -109,26 +109,26 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
 }
 
 class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
-  final ValueNotifier<bool> _hovered = ValueNotifier<bool>(false);
+  ValueNotifier<bool>? _hovered;
 
   /// 正文 SelectionArea 当前选中的纯文本，用于划词「引用回复」。
   String _selectedText = '';
 
+  ValueNotifier<bool> get _hoverNotifier =>
+      _hovered ??= ValueNotifier<bool>(false);
+
   @override
   void dispose() {
-    _hovered.dispose();
+    _hovered?.dispose();
     super.dispose();
   }
 
-  Object? get _attachmentsStorageKey {
-    if (widget.reply.attachmentList.isEmpty) return null;
-    return (
-      'nga_reply_attachments',
-      _effectiveTid,
-      widget.reply.pid,
-      widget.reply.lou,
-    );
-  }
+  Object get _attachmentsStorageKey => (
+    'nga_reply_attachments',
+    _effectiveTid,
+    widget.reply.pid,
+    widget.reply.lou,
+  );
 
   /// 匿名用户没有可访问的主页，也无法按用户名屏蔽。
   bool get _isAnonymous =>
@@ -294,7 +294,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                             children: [
                               if (context.isMacDesktopAppleStyle)
                                 ValueListenableBuilder<bool>(
-                                  valueListenable: _hovered,
+                                  valueListenable: _hoverNotifier,
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -557,8 +557,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       );
       if (!showBottomActions) {
         wrapped = MouseRegion(
-          onEnter: (_) => _hovered.value = true,
-          onExit: (_) => _hovered.value = false,
+          onEnter: (_) => _hoverNotifier.value = true,
+          onExit: (_) => _hoverNotifier.value = false,
           child: wrapped,
         );
       }
@@ -889,48 +889,22 @@ class _ReplyReactionBarState extends State<_ReplyReactionBar> {
     );
   }
 
-  Future<void> _toggleLike() async {
+  Future<void> _toggleReaction({required bool isLike}) async {
     if (_reacting) return;
     _reacting = true;
     try {
-      final reaction = await Data().topicRepository.likeReply(
-        widget.reply.tid,
-        widget.reply.pid,
-      );
+      final repo = Data().topicRepository;
+      final reaction = isLike
+          ? await repo.likeReply(widget.reply.tid, widget.reply.pid)
+          : await repo.dislikeReply(widget.reply.tid, widget.reply.pid);
       if (!mounted) return;
+      final direction = isLike ? 1 : -1;
       setState(() {
         widget.reply.score += reaction.countChange;
-        if (reaction.countChange > 0) {
-          widget.reply.recommend = 1;
-        } else if (reaction.countChange < 0) {
-          widget.reply.recommend = 0;
-        }
-      });
-      AppHaptics.reactionSucceeded();
-      AppToast.success(reaction.message);
-    } catch (err) {
-      debugPrint(err.toString());
-      AppToast.error(err);
-    } finally {
-      _reacting = false;
-    }
-  }
-
-  Future<void> _toggleDislike() async {
-    if (_reacting) return;
-    _reacting = true;
-    try {
-      final reaction = await Data().topicRepository.dislikeReply(
-        widget.reply.tid,
-        widget.reply.pid,
-      );
-      if (!mounted) return;
-      setState(() {
-        widget.reply.score += reaction.countChange;
-        if (reaction.countChange < 0) {
-          widget.reply.recommend = -1;
-        } else if (reaction.countChange > 0) {
-          widget.reply.recommend = 0;
+        if (reaction.countChange != 0) {
+          widget.reply.recommend = reaction.countChange * direction > 0
+              ? direction
+              : 0;
         }
       });
       AppHaptics.reactionSucceeded();
@@ -978,7 +952,7 @@ class _ReplyReactionBarState extends State<_ReplyReactionBar> {
               tooltip: "点赞",
               icon: AppIcons.thumbUp(context, filled: isLiked),
               color: isLiked ? thumbFgActive : thumbFgInactive,
-              onPressed: _toggleLike,
+              onPressed: () => _toggleReaction(isLike: true),
             ),
             Text(
               "${widget.contentReply.score}",
@@ -990,7 +964,7 @@ class _ReplyReactionBarState extends State<_ReplyReactionBar> {
               tooltip: "点踩",
               icon: AppIcons.thumbDown(context, filled: isDisliked),
               color: isDisliked ? thumbFgActive : thumbFgInactive,
-              onPressed: _toggleDislike,
+              onPressed: () => _toggleReaction(isLike: false),
             ),
           ],
         ),
@@ -1007,7 +981,7 @@ class _ReplyAttachmentsSection extends StatefulWidget {
   });
 
   final List<Attachment> attachments;
-  final Object? storageKey;
+  final Object storageKey;
 
   @override
   State<_ReplyAttachmentsSection> createState() =>

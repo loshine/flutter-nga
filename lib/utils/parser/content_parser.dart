@@ -80,45 +80,45 @@ class NgaContentParser {
       var section = sections[i];
       if (section.isEmpty) continue;
 
-      if (section.contains('[')) {
-        if (section.contains('[/')) {
+      var hasBracket = section.contains('[');
+      if (!hasBracket && !section.contains('===') && !section.contains('---')) {
+        continue;
+      }
+
+      void apply(Parser parser) {
+        final next = parser.parse(section);
+        if (!identical(next, section)) {
+          section = next;
+          hasBracket = section.contains('[');
+        }
+      }
+
+      if (hasBracket) {
+        apply(
           cryptParser ??= _CryptParser(
             authorId: authorId,
             tid: tid,
             pid: pid,
             postDateTimestamp: postDateTimestamp,
-          );
-          section = cryptParser.parse(section);
-          section = _randomBlockParser.parse(section);
-          section = _albumParser.parse(section);
-        }
-        section = _tableParser.parse(section);
-        if (section.contains('[/')) {
-          section = _headlineParser.parse(section);
-        }
+          ),
+        );
+        if (hasBracket) apply(_randomBlockParser);
+        if (hasBracket) apply(_albumParser);
+        if (hasBracket) apply(_tableParser);
+        if (hasBracket) apply(_headlineParser);
       }
 
-      if (section.contains('[') ||
-          section.contains('===') ||
-          section.contains('---')) {
+      apply(
         contentParser ??= _ContentParser(
           postDateTimestamp: postDateTimestamp,
           noImg: noImg,
-        );
-        section = contentParser.parse(section);
-      }
+        ),
+      );
 
-      if (section.contains('[')) {
-        if (section.contains('[s:')) {
-          section = _emoticonParser.parse(section);
-        }
-        if (section.contains('[/')) {
-          section = _dictionaryParser.parse(section);
-        }
-        if (section.contains('[')) {
-          section = _fallbackParser.parse(section);
-        }
-      }
+      if (hasBracket) apply(_emoticonParser);
+      if (hasBracket) apply(_dictionaryParser);
+      if (hasBracket) apply(_fallbackParser);
+
       sections[i] = section;
     }
   }
@@ -173,43 +173,6 @@ class NgaContentParser {
     }
   }
 
-  static int? _parseLeadingDigits(String text, int start) {
-    var end = start;
-    while (end < text.length) {
-      final code = text.codeUnitAt(end);
-      if (code < 0x30 || code > 0x39) break;
-      end++;
-    }
-    if (end == start) return null;
-    return int.tryParse(text.substring(start, end));
-  }
-
-  /// 仅提取本楼层开头 `Reply to [pid=...]` 实际引用到的单条原文片段，
-  /// 避免每次 build 遍历整页 [quoteBodyByPid] 计算哈希。
-  static ({String? snippet, String? preprocessedText}) _resolveQuotedSnippet(
-    String content,
-    Map<int, String>? quoteBodyByPid,
-  ) {
-    if (quoteBodyByPid == null || quoteBodyByPid.isEmpty) {
-      return (snippet: null, preprocessedText: null);
-    }
-    const prefix = '[b]Reply to [pid=';
-    if (content.startsWith(prefix)) {
-      final quotedPid = _parseLeadingDigits(content, prefix.length);
-      final snippet = quotedPid == null ? null : quoteBodyByPid[quotedPid];
-      return (
-        snippet: (snippet != null && snippet.isNotEmpty) ? snippet : null,
-        preprocessedText: null,
-      );
-    }
-    if (!content.contains('Reply to') && !content.contains('&')) {
-      return (snippet: null, preprocessedText: null);
-    }
-    final text = _lesserNukeParser.parse(code_utils.unescapeHtml(content));
-    final cached = _ReplyParser.cachedReply(text, quoteBodyByPid);
-    return (snippet: cached?.body, preprocessedText: text);
-  }
-
   static String parse(
     String? content, {
     int? authorId,
@@ -221,9 +184,15 @@ class NgaContentParser {
   }) {
     if (content == null || content.isEmpty) return '';
 
-    final (:snippet, :preprocessedText) = _resolveQuotedSnippet(
+    final (
+      :snippet,
+      :preprocessedText,
+      :quote,
+    ) = _ReplyParser.resolveCachedReplyForKey(
       content,
       quoteBodyByPid,
+      preprocess: (raw) =>
+          _lesserNukeParser.parse(code_utils.unescapeHtml(raw)),
     );
     final cacheKey = (
       isComment: false,
@@ -243,11 +212,15 @@ class NgaContentParser {
     final text =
         preprocessedText ??
         _lesserNukeParser.parse(code_utils.unescapeHtml(content));
-    final quote = _ReplyParser.cachedReply(text, quoteBodyByPid);
+    final resolvedQuote = preprocessedText != null
+        ? quote
+        : _ReplyParser.cachedReply(text, quoteBodyByPid);
     // 摘要可能截断在任意 UBB 内。两段分别配对、闭合标签，最后才拼接 HTML。
-    final reply = quote == null ? text : text.substring(quote.header.match.end);
+    final reply = resolvedQuote == null
+        ? text
+        : text.substring(resolvedQuote.header.match.end);
     final sections = [
-      if (quote != null) _replyParser.parse(quote.body),
+      if (resolvedQuote != null) _replyParser.parse(resolvedQuote.body),
       _replyParser.parse(reply),
     ];
     _parseSections(
@@ -258,9 +231,9 @@ class NgaContentParser {
       postDateTimestamp: postDateTimestamp,
       noImg: noImg,
     );
-    final parseContent = quote == null
+    final parseContent = resolvedQuote == null
         ? sections.single
-        : _ReplyParser.renderQuote(quote.header, sections.first) +
+        : _ReplyParser.renderQuote(resolvedQuote.header, sections.first) +
               sections.last;
 
     _writeCache(cacheKey, parseContent);
@@ -326,6 +299,7 @@ class _RandomBlockParser implements Parser {
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
+    if (!content.contains('[/')) return content;
 
     final matches = _randomBlockRegex.allMatches(content).toList();
     if (matches.isEmpty) return content;
@@ -406,6 +380,7 @@ class _CryptParser implements Parser {
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
+    if (!content.contains('[/')) return content;
     return content.replaceAllMapped(_cryptRegex, (m) {
       final cipher = (m.group(1) ?? '').trim();
       if (!NgaCrypt.isValidCipher(cipher)) return '<nga_crypt></nga_crypt>';
@@ -443,6 +418,7 @@ class _HeadlineParser implements Parser {
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
+    if (!content.contains('[/')) return content;
     final matches = _headlineRegex.allMatches(content).toList();
     if (matches.isEmpty) return content;
 
@@ -482,6 +458,7 @@ class _AlbumParser implements Parser {
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
+    if (!content.contains('[/')) return content;
     return content.replaceAllMapped(_albumRegex, (match) {
       final title = (match.group(1) ?? '').trim();
       final safeTitle = title.isEmpty ? '相册' : title;
@@ -527,6 +504,7 @@ class _TableParser implements Parser {
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
+    if (!content.contains('[')) return content;
     if (!_tokenRegex.hasMatch(content)) return content;
 
     final output = StringBuffer();
@@ -678,6 +656,71 @@ class _ReplyParser implements Parser {
     r'\[b\]Reply to \[pid=(\d+)?,(\d+)?,(\d+)?\]Reply\[/pid\] Post by \[uid\]#anony_([0-9a-zA-Z]*)\[/uid\]\[color=gray\]\((\d+)?楼\)\[/color\] \(([\s\S]*?)\)\[/b\]',
   );
 
+  static const _cachedReplyPrefix = '[b]Reply to [pid=';
+
+  static int? _parseLeadingDigits(String text, int start) {
+    var end = start;
+    while (end < text.length) {
+      final code = text.codeUnitAt(end);
+      if (code < 0x30 || code > 0x39) break;
+      end++;
+    }
+    if (end == start) return null;
+    return int.tryParse(text.substring(start, end));
+  }
+
+  /// 判断原文是否可能在 `unescapeHtml + _LesserNukeParser` 后以 `[_cachedReplyPrefix]` 开头：
+  /// 仅允许首字符为 `&`（实体转义的 `[`）或以 `[b]` / `[/lessernuke` / `[&` 开头，
+  /// 避免含普通 HTML 实体（如 `&amp;`、`&quot;`）的正文在命中缓存前触发整串解码。
+  static bool _mightStartWithCachedReply(String content) {
+    final first = content.codeUnitAt(0);
+    if (first == 0x26 /* & */ ) return true;
+    if (first != 0x5B /* [ */ || content.length < 3) return false;
+    final second = content.codeUnitAt(1);
+    if (second == 0x26 /* & */ ) return true;
+    if (second == 0x62 /* b */ && content.codeUnitAt(2) == 0x5D /* ] */ ) {
+      return content.length > 3 &&
+          (content.codeUnitAt(3) == 0x52 /* R */ ||
+              content.codeUnitAt(3) == 0x26 /* & */ ||
+              content.codeUnitAt(3) == 0x5B /* [ */ );
+    }
+    return second == 0x2F /* / */ &&
+        content.length >= 12 &&
+        content.substring(2, 12).toLowerCase() == 'lessernuke';
+  }
+
+  /// 供 [NgaContentParser.parse] 在查缓存前按 O(1) 提取本楼层实际引用的单条原文片段，
+  /// 慢路径同时返回已解析的 [quote] 与 [preprocessedText] 供缓存未命中时直接复用。
+  static ({
+    String? snippet,
+    String? preprocessedText,
+    ({_QuoteHeader header, String body})? quote,
+  })
+  resolveCachedReplyForKey(
+    String content,
+    Map<int, String>? cache, {
+    required String Function(String raw) preprocess,
+  }) {
+    if (cache == null || cache.isEmpty) {
+      return (snippet: null, preprocessedText: null, quote: null);
+    }
+    if (content.startsWith(_cachedReplyPrefix)) {
+      final quotedPid = _parseLeadingDigits(content, _cachedReplyPrefix.length);
+      final snippet = quotedPid == null ? null : cache[quotedPid];
+      return (
+        snippet: (snippet != null && snippet.isNotEmpty) ? snippet : null,
+        preprocessedText: null,
+        quote: null,
+      );
+    }
+    if (!_mightStartWithCachedReply(content)) {
+      return (snippet: null, preprocessedText: null, quote: null);
+    }
+    final text = preprocess(content);
+    final quote = cachedReply(text, cache);
+    return (snippet: quote?.body, preprocessedText: text, quote: quote);
+  }
+
   /// 仅在楼层开头补原文。正文、显式引用及摘要中的回复头不再查缓存。
   static ({_QuoteHeader header, String body})? cachedReply(
     String text,
@@ -685,7 +728,7 @@ class _ReplyParser implements Parser {
   ) {
     if (cache == null ||
         cache.isEmpty ||
-        !text.startsWith('[b]Reply to [pid=')) {
+        !text.startsWith(_cachedReplyPrefix)) {
       return null;
     }
     final header = _matchHeaderAtStart(text);
@@ -1167,40 +1210,61 @@ class _ContentParser implements Parser {
       result = result.replaceAll('======', '<br/><hr/>');
     }
 
-    if (result.contains('[')) {
-      result = result.replaceAll(_stripBrRegex, '<br/>');
-      result = _rewriteListSyntax(result);
+    var hasBracket = result.contains('[');
+    if (hasBracket) {
+      var hasCloseTag = result.contains('[/');
+      void step(String next) {
+        if (!identical(next, result)) {
+          result = next;
+          hasBracket = result.contains('[');
+          hasCloseTag = hasBracket && result.contains('[/');
+        }
+      }
 
-      if (result.contains('[/')) {
-        result = result.replaceAllMapped(_noImgRegex, _noImgReplacer);
-        result = result.replaceAllMapped(_imgRegex, _imgReplacer);
-        result = result.replaceAllMapped(_uidWithIdRegex, _uidWithIdReplacer);
-        result = result.replaceAllMapped(_uidTextRegex, _uidTextReplacer);
-        result = result.replaceAllMapped(_pidRegex, _pidReplacer);
-        result = result.replaceAllMapped(_tidRegex, _tidReplacer);
-        result = result.replaceAllMapped(_forumLinkRegex, _forumLinkReplacer);
+      step(result.replaceAll(_stripBrRegex, '<br/>'));
+      if (hasBracket) step(_rewriteListSyntax(result));
+
+      if (hasCloseTag) {
+        step(result.replaceAllMapped(_noImgRegex, _noImgReplacer));
+        if (hasCloseTag) step(result.replaceAllMapped(_imgRegex, _imgReplacer));
+        if (hasCloseTag) {
+          step(result.replaceAllMapped(_uidWithIdRegex, _uidWithIdReplacer));
+        }
+        if (hasCloseTag) {
+          step(result.replaceAllMapped(_uidTextRegex, _uidTextReplacer));
+        }
+        if (hasCloseTag) step(result.replaceAllMapped(_pidRegex, _pidReplacer));
+        if (hasCloseTag) step(result.replaceAllMapped(_tidRegex, _tidReplacer));
+        if (hasCloseTag) {
+          step(result.replaceAllMapped(_forumLinkRegex, _forumLinkReplacer));
+        }
       }
-      if (result.contains('[@')) {
-        result = result.replaceAllMapped(_atRegex, _atReplacer);
+      if (hasBracket && result.contains('[@')) {
+        step(result.replaceAllMapped(_atRegex, _atReplacer));
       }
-      if (result.contains('[/')) {
-        result = result.replaceAllMapped(
-          _urlWithTitleRegex,
-          _urlWithTitleReplacer,
+      if (hasCloseTag) {
+        step(
+          result.replaceAllMapped(_urlWithTitleRegex, _urlWithTitleReplacer),
         );
-        result = result.replaceAllMapped(_urlRegex, _urlReplacer);
-        result = result.replaceAllMapped(_attachRegex, _attachReplacer);
-        result = result.replaceAllMapped(_flashRegex, _flashReplacer);
-        result = result.replaceAllMapped(_iframeRegex, _iframeReplacer);
-        result = result.replaceAllMapped(_codeRegex, _codeReplacer);
-        result = _rewriteCollapseSyntax(result);
+        if (hasCloseTag) step(result.replaceAllMapped(_urlRegex, _urlReplacer));
+        if (hasCloseTag) {
+          step(result.replaceAllMapped(_attachRegex, _attachReplacer));
+        }
+        if (hasCloseTag) {
+          step(result.replaceAllMapped(_flashRegex, _flashReplacer));
+        }
+        if (hasCloseTag) {
+          step(result.replaceAllMapped(_iframeRegex, _iframeReplacer));
+        }
+        if (hasCloseTag) {
+          step(result.replaceAllMapped(_codeRegex, _codeReplacer));
+        }
+        if (hasCloseTag) step(_rewriteCollapseSyntax(result));
       }
-      if (result.contains('[')) {
-        result = _rewriteFormatSyntax(result);
-      }
-      if (result.contains('[/')) {
-        result = _rewriteLrSyntax(result);
-        result = result.replaceAllMapped(_hRegex, _hReplacer);
+      if (hasBracket) step(_rewriteFormatSyntax(result));
+      if (hasCloseTag) {
+        step(_rewriteLrSyntax(result));
+        if (hasCloseTag) step(result.replaceAllMapped(_hRegex, _hReplacer));
       }
     }
 
@@ -1691,23 +1755,17 @@ class _ContentParser implements Parser {
   static const _supportedAligns = {'left', 'center', 'right', 'justify'};
 
   static String _rewriteLrSyntax(String input) {
-    if (!input.contains('[/')) return input;
     final iter = _lrTokenRegex.allMatches(input).iterator;
     if (!iter.moveNext()) return input;
     final first = iter.current;
     if (!iter.moveNext()) return input;
 
-    final matches = <RegExpMatch>[first, iter.current];
-    while (iter.moveNext()) {
-      matches.add(iter.current);
-    }
-
     final frames = <_LrFrame>[_LrFrame()];
     var cursor = 0;
     var matchedAny = false;
 
-    for (final match in matches) {
-      if (match.start < cursor) continue;
+    void handleMatch(RegExpMatch match) {
+      if (match.start < cursor) return;
       if (match.start > cursor) {
         frames.last.appendText(input.substring(cursor, match.start));
       }
@@ -1718,7 +1776,7 @@ class _ContentParser implements Parser {
 
       if (!isClose) {
         frames.add(_LrFrame(tag: tag, rawOpenToken: match.group(0)!));
-        continue;
+        return;
       }
 
       if (frames.length > 1 &&
@@ -1748,6 +1806,11 @@ class _ContentParser implements Parser {
         frames.last.appendText(match.group(0)!);
       }
     }
+
+    handleMatch(first);
+    do {
+      handleMatch(iter.current);
+    } while (iter.moveNext());
 
     if (!matchedAny) return input;
 
@@ -2123,6 +2186,7 @@ class _DictionaryParser implements Parser {
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
+    if (!content.contains('[/')) return content;
 
     final matches = _dictionaryRegex.allMatches(content).toList();
     if (matches.isEmpty) return content;
@@ -2205,6 +2269,7 @@ class _UnsupportedTagFallbackParser implements Parser {
   @override
   String parse(String? content) {
     if (content == null || content.isEmpty) return '';
+    if (!content.contains('[')) return content;
     return content.replaceAllMapped(_ubbTagRegex, (match) {
       final rawTag = match.group(0) ?? '';
       final tag = (match.group(1) ?? '').toLowerCase();

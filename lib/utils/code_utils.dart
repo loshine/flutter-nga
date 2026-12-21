@@ -100,14 +100,6 @@ String stripLow(String str, [bool keepNewLines = false]) {
   );
 }
 
-/// remove characters that appear in the blacklist.
-///
-/// The characters are used in a RegExp and so you will need to escape
-/// some chars.
-String blacklist(String str, String chars) {
-  return str.replaceAll(RegExp('[$chars]+'), '');
-}
-
 /// NGA 响应和表单共用 GBK 编码，遇到无效或截断字节时保留其余文本。
 const ngaGbk = GbkCodec(allowInvalid: true);
 

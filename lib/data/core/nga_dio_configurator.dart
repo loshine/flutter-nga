@@ -166,9 +166,6 @@ class NgaDioConfigurator {
 
     final map = decoded.map;
     if (map == null) {
-      if (decoded.decodeError != null) {
-        debugPrint(decoded.decodeError);
-      }
       final hasLoginCookie = response.requestOptions.headers['Cookie'] != null;
       final message = decoded.isTruncatedJson && !hasLoginCookie
           ? "未登录时服务端返回数据不完整，请登录后重试"
@@ -220,9 +217,6 @@ class NgaDioConfigurator {
     final decoded = await _decodeResponse(e.response!);
     final map = decoded.expectsJson ? decoded.map : null;
     if (map == null) {
-      if (decoded.decodeError != null) {
-        debugPrint(decoded.decodeError);
-      }
       handler.next(e);
       return;
     }
@@ -247,17 +241,22 @@ class NgaDioConfigurator {
   Future<_DecodedNgaResponse> _decodeResponse(Response response) async {
     final requestExpectsJson = _requestExpectsJson(response.requestOptions);
     final data = response.data;
+    final _DecodedNgaResponse decoded;
     if (data is List<int>) {
       final input = (bytes: data, requestExpectsJson: requestExpectsJson);
-      if (data.length >= isolateDecodeThresholdBytes) {
-        return compute(_decodeNgaResponsePayload, input);
-      }
-      return _decodeNgaResponsePayload(input);
+      decoded = data.length >= isolateDecodeThresholdBytes
+          ? await compute(_decodeNgaResponsePayload, input)
+          : _decodeNgaResponsePayload(input);
+    } else {
+      decoded = _decodeNgaResponseText(
+        data?.toString() ?? '',
+        requestExpectsJson: requestExpectsJson,
+      );
     }
-    return _decodeNgaResponseText(
-      data?.toString() ?? '',
-      requestExpectsJson: requestExpectsJson,
-    );
+    if (decoded.decodeError != null) {
+      debugPrint(decoded.decodeError);
+    }
+    return decoded;
   }
 
   /// 判断请求路径/参数是否明确期望 JSON 响应。
