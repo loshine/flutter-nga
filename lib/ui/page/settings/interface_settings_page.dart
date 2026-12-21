@@ -16,6 +16,7 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
+import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/constant.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/motion.dart';
@@ -200,6 +201,15 @@ class InterfaceSettingsPage extends HookConsumerWidget {
               notifier.setReplyBottomActionsEnabled(enabled);
             },
           ),
+          M3SettingsSwitchTile(
+            title: "用户名首字彩色背景",
+            subtitle: "为楼层、贴条与引用中的用户名首字显示彩色背景，关闭后以纯文本显示",
+            value: state.usernameInitialBackgroundEnabled,
+            onChanged: (enabled) {
+              focusDetailPreview();
+              notifier.setUsernameInitialBackgroundEnabled(enabled);
+            },
+          ),
           if (!context.isMacDesktopAppleStyle)
             M3SettingsSwitchTile(
               title: "左右滑动翻页",
@@ -342,7 +352,7 @@ class InterfaceSettingsPage extends HookConsumerWidget {
 }
 
 /// 实时预览卡片：支持切换「列表 / 详情」两种形态，随字号、行距、卡片槽位、
-/// 楼层底栏样式与时间显示设置实时刷新。
+/// 楼层底栏样式、用户名首字背景与时间显示设置实时刷新。
 class _TypographyPreviewCard extends StatelessWidget {
   const _TypographyPreviewCard({
     required this.state,
@@ -535,10 +545,9 @@ class _TypographyPreviewCard extends StatelessWidget {
                     Row(
                       children: [
                         Flexible(
-                          child: Text(
-                            '艾泽拉斯旅人',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          child: UsernameText(
+                            username: '艾泽拉斯旅人',
+                            uid: 1,
                             style: textTheme.bodyMedium?.copyWith(
                               color: colorScheme.onSurface,
                               fontWeight: FontWeight.w600,

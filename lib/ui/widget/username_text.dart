@@ -1,8 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/route.dart';
 
-class UsernameText extends StatelessWidget {
+final _usernameInitialBackgroundEnabledProvider = interfaceSettingsProvider
+    .select((s) => s.usernameInitialBackgroundEnabled);
+
+class UsernameText extends ConsumerWidget {
   const UsernameText({
     required this.username,
     this.uid,
@@ -29,21 +35,51 @@ class UsernameText extends StatelessWidget {
   String get _colorSeed => _hasValidUid ? '$uid' : username;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final showBackground = ref.watch(_usernameInitialBackgroundEnabledProvider);
     final displayName = name_utils.getShowName(username);
     final visibleText = '$displayName$suffix';
+    final textStyle = DefaultTextStyle.of(context).style.merge(style);
+    final onTap = _canNavigate ? () => _navigateToUser(context) : null;
+
+    final text = showBackground
+        ? _buildHighlightedText(context, displayName, textStyle)
+        : Text(
+            visibleText,
+            style: textStyle,
+            maxLines: maxLines,
+            overflow: overflow,
+          );
+
+    return Semantics(
+      label: visibleText,
+      link: _canNavigate,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: onTap == null
+            ? text
+            : Material(
+                color: Colors.transparent,
+                child: InkWell(onTap: onTap, child: text),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildHighlightedText(
+    BuildContext context,
+    String displayName,
+    TextStyle textStyle,
+  ) {
     final nameParts = _splitUsernameParts(
       displayName,
       highlightLastFour: username.startsWith('UID:'),
     );
-    final textStyle = DefaultTextStyle.of(context).style.merge(style);
     final colors = _usernameColorsFromSeed(
       _colorSeed,
       Theme.of(context).brightness,
     );
-    final onTap = _canNavigate ? () => _navigateToUser(context) : null;
-
-    final text = Text.rich(
+    return Text.rich(
       TextSpan(
         style: textStyle,
         children: [
@@ -74,20 +110,6 @@ class UsernameText extends StatelessWidget {
       ),
       maxLines: maxLines,
       overflow: overflow,
-    );
-
-    return Semantics(
-      label: visibleText,
-      link: _canNavigate,
-      onTap: onTap,
-      child: ExcludeSemantics(
-        child: onTap == null
-            ? text
-            : Material(
-                color: Colors.transparent,
-                child: InkWell(onTap: onTap, child: text),
-              ),
-      ),
     );
   }
 

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/page/settings/interface_settings_page.dart';
+import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 import 'package:flutter_nga/utils/time_display.dart';
@@ -62,6 +63,12 @@ void main() {
       isTrue,
     );
     expect(
+      container
+          .read(interfaceSettingsProvider)
+          .usernameInitialBackgroundEnabled,
+      isTrue,
+    );
+    expect(
       container.read(interfaceSettingsProvider).swipePageTurnEnabled,
       isFalse,
     );
@@ -70,7 +77,7 @@ void main() {
       isTrue,
     );
 
-    for (final label in const ['楼层底栏快捷操作', '左右滑动翻页', '上拉自动翻页']) {
+    for (final label in const ['楼层底栏快捷操作', '用户名首字彩色背景', '左右滑动翻页', '上拉自动翻页']) {
       await tester.scrollUntilVisible(find.text(label), 200);
       await tester.pumpAndSettle();
       await tester.tap(find.text(label));
@@ -79,6 +86,12 @@ void main() {
 
     expect(
       container.read(interfaceSettingsProvider).replyBottomActionsEnabled,
+      isFalse,
+    );
+    expect(
+      container
+          .read(interfaceSettingsProvider)
+          .usernameInitialBackgroundEnabled,
       isFalse,
     );
     expect(
@@ -96,6 +109,10 @@ void main() {
     await fresh.read(interfaceSettingsProvider.notifier).init();
     expect(
       fresh.read(interfaceSettingsProvider).replyBottomActionsEnabled,
+      isFalse,
+    );
+    expect(
+      fresh.read(interfaceSettingsProvider).usernameInitialBackgroundEnabled,
       isFalse,
     );
     expect(fresh.read(interfaceSettingsProvider).swipePageTurnEnabled, isTrue);
@@ -219,6 +236,22 @@ void main() {
     expect(find.byKey(const ValueKey('preview_detail')), findsOneWidget);
     expect(find.byIcon(Icons.more_vert), findsOneWidget);
     expect(find.byIcon(Icons.more_horiz), findsNothing);
+
+    final previewBadge = find.descendant(
+      of: find.byType(UsernameText),
+      matching: find.byType(Container),
+    );
+    expect(previewBadge, findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('用户名首字彩色背景'), 200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('用户名首字彩色背景'));
+    await tester.pumpAndSettle();
+    expect(previewBadge, findsNothing);
+
+    await tester.tap(find.text('用户名首字彩色背景'));
+    await tester.pumpAndSettle();
+    expect(previewBadge, findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('Material 窄屏下分段控制器独立换行展示且槽位编辑按钮保持 48dp 热区', (tester) async {

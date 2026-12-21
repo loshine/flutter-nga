@@ -26,6 +26,8 @@ abstract final class PrefsKeys {
   static const uiSwipePageTurnEnabled = 'ui_swipePageTurnEnabled';
   static const uiPullUpAutoNextPage = 'ui_pullUpAutoNextPage';
   static const uiReplyBottomActionsEnabled = 'ui_replyBottomActionsEnabled';
+  static const uiUsernameInitialBackgroundEnabled =
+      'ui_usernameInitialBackgroundEnabled';
   static const uiReplyOpenMode = 'ui_replyOpenMode';
   static const uiTimeDisplayMode = 'ui_timeDisplayMode';
   static const uiTimeDisplayPattern = 'ui_timeDisplayPattern';
@@ -52,6 +54,7 @@ abstract final class PrefsKeys {
     uiSwipePageTurnEnabled,
     uiPullUpAutoNextPage,
     uiReplyBottomActionsEnabled,
+    uiUsernameInitialBackgroundEnabled,
     uiReplyOpenMode,
     uiTimeDisplayMode,
     uiTimeDisplayPattern,
