@@ -568,4 +568,48 @@ void main() {
       expect(container.read(topicSinglePageProvider(pageKey).exists), isFalse);
     },
   );
+
+  test('TopicDetailNotifier retains at most maxRetainedPages using LRU and disposes evicted pages', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    const detailKey = (tid: 88, authorid: null);
+    final detailProvider = topicDetailProvider(detailKey);
+    final sub = container.listen(detailProvider, (_, _) {});
+    addTearDown(sub.close);
+
+    final notifier = container.read(detailProvider.notifier);
+    notifier.updateMetadata(maxPage: 20, maxFloor: 400, topic: null);
+
+    // 依次翻到第 1..6 页：全部保留
+    for (var p = 1; p <= TopicDetailNotifier.maxRetainedPages; p++) {
+      notifier.setCurrentPage(p);
+    }
+    expect(notifier.retainedPages, [1, 2, 3, 4, 5, 6]);
+
+    // 重新访问第 1 页使其成为最近使用，随后翻到第 7 页：应淘汰第 2 页而非第 1 页
+    notifier.retainPage(1);
+    notifier.setCurrentPage(7);
+    await container.pump();
+
+    expect(notifier.retainedPages, [3, 4, 5, 6, 1, 7]);
+    expect(
+      container.read(
+        topicSinglePageProvider((tid: 88, page: 2, authorid: null)).exists,
+      ),
+      isFalse,
+    );
+    expect(
+      container.read(
+        topicSinglePageProvider((tid: 88, page: 1, authorid: null)).exists,
+      ),
+      isTrue,
+    );
+    expect(
+      container.read(
+        topicSinglePageProvider((tid: 88, page: 7, authorid: null)).exists,
+      ),
+      isTrue,
+    );
+  });
 }

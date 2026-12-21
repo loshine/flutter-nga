@@ -19,6 +19,7 @@ import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
+import 'package:flutter_nga/ui/page/topic_detail/topic_single_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -2271,6 +2272,202 @@ void main() {
         await tester.tap(retryFinder);
         await tester.pumpAndSettle();
         expect(attempts, 2);
+      },
+    );
+  });
+
+  group('sliding window pagination and progressive target floor locating', () {
+    test('updateMountedTopicPages keeps LRU window and protects active/transition pages', () {
+      var pages = <int>{0};
+      pages = updateMountedTopicPages(pages, pageIndex: 1, length: 10);
+      pages = updateMountedTopicPages(pages, pageIndex: 2, length: 10);
+      expect(pages.toList(), [0, 1, 2]);
+
+      // 第 4 页加入后，淘汰最旧的 0
+      pages = updateMountedTopicPages(pages, pageIndex: 3, length: 10);
+      expect(pages.toList(), [1, 2, 3]);
+
+      // 过渡中 prune=false 保留起始页与目标页，停稳后再裁剪
+      pages = updateMountedTopicPages(
+        pages,
+        pageIndex: 8,
+        length: 10,
+        keepIndex: 3,
+        prune: false,
+      );
+      expect(pages, containsAll([3, 8]));
+      pages = updateMountedTopicPages(pages, pageIndex: 8, length: 10);
+      expect(pages.length, maxMountedTopicPages);
+      expect(pages.last, 8);
+    });
+
+    test('computeLocateApproachOffset advances toward unmounted target and stops at bounds', () {
+      // 目标在下方且估算偏移偏小时，至少向前推进 0.85 * viewport
+      final forward = computeLocateApproachOffset(
+        targetIndex: 18,
+        itemCount: 20,
+        currentPixels: 2000,
+        maxScrollExtent: 4000,
+        viewportDimension: 800,
+        minMountedIndex: 0,
+        maxMountedIndex: 5,
+      );
+      expect(forward, greaterThanOrEqualTo(2000 + 800 * 0.85));
+
+      // 目标在上方时向后推进
+      final backward = computeLocateApproachOffset(
+        targetIndex: 1,
+        itemCount: 20,
+        currentPixels: 3000,
+        maxScrollExtent: 4000,
+        viewportDimension: 800,
+        minMountedIndex: 14,
+        maxMountedIndex: 19,
+      );
+      expect(backward, lessThan(3000));
+
+      // 已贴底且目标仍在下方时返回 null，避免死循环
+      expect(
+        computeLocateApproachOffset(
+          targetIndex: 19,
+          itemCount: 20,
+          currentPixels: 4000,
+          maxScrollExtent: 4000,
+          viewportDimension: 800,
+          minMountedIndex: 15,
+          maxMountedIndex: 18,
+        ),
+        isNull,
+      );
+
+      // 无已挂载下标参考且比例估算恰好等于当前偏移时，仍主动迈出一步避免提前放弃
+      final nudged = computeLocateApproachOffset(
+        targetIndex: 10,
+        itemCount: 21,
+        currentPixels: 2000,
+        maxScrollExtent: 4000,
+        viewportDimension: 800,
+      );
+      expect(nudged, isNotNull);
+      expect((nudged! - 2000).abs(), greaterThan(1.0));
+    });
+
+    testWidgets(
+      'paging across 8 pages evicts earliest page provider cache and caps mounted TopicSinglePage',
+      (tester) async {
+        final harness = _TopicRequestHarness();
+        final container = harness.createContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: TopicDetailPage(2, 10)),
+          ),
+        );
+
+        for (var page = 1; page <= 8; page++) {
+          final key = (tid: 2, page: page, authorid: null);
+          await harness.waitForRefreshStart(tester, key);
+          await harness.completeAndSettle(
+            tester,
+            key,
+            _cachedPageState(
+              maxPage: 10,
+              maxFloor: 200,
+              subject: '超长楼测试',
+              pid: page * 100,
+              lou: (page - 1) * 20,
+              content: '第 $page 页正文',
+            ),
+          );
+          if (page < 8) {
+            await tester.tap(find.byTooltip('下一页'));
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }
+
+        // 连续翻到第 8 页后，最早的第 1 页和第 2 页数据缓存已被 LRU 滑动窗口淘汰释放
+        expect(
+          container.read(
+            topicSinglePageProvider((tid: 2, page: 1, authorid: null)).exists,
+          ),
+          isFalse,
+        );
+        expect(
+          container.read(
+            topicSinglePageProvider((tid: 2, page: 2, authorid: null)).exists,
+          ),
+          isFalse,
+        );
+        // 最近 6 页（第 3~8 页）仍保活在数据缓存中
+        for (var page = 3; page <= 8; page++) {
+          expect(
+            container.read(
+              topicSinglePageProvider((tid: 2, page: page, authorid: null))
+                  .exists,
+            ),
+            isTrue,
+            reason: 'page $page should remain retained',
+          );
+        }
+        // TabBarView 活跃渲染树中的 TopicSinglePage 挂载数不超过窗口上限
+        expect(
+          find.byType(TopicSinglePage).evaluate().length,
+          lessThanOrEqualTo(maxMountedTopicPages),
+        );
+      },
+    );
+
+    testWidgets(
+      'locating far-down targetPid scrolls progressively without 100000px scrollCacheExtent',
+      (tester) async {
+        final harness = _TopicRequestHarness();
+        final container = harness.createContainer();
+        addTearDown(container.dispose);
+
+        const key = (tid: 2, page: 1, authorid: null);
+        // 构造 20 条较高内容楼层，目标位于第 19 楼（远超默认 cacheExtent）
+        final replies = [
+          for (var i = 0; i < 20; i++)
+            Reply.fromJson({
+              'tid': 2,
+              'pid': 1000 + i,
+              'lou': i,
+              'content': '第 $i 楼目标测试正文${'<br/>填充行' * 12}',
+              'postdate': '12:00',
+            }),
+        ];
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: TopicDetailPage(2, 10, initialPage: 1, initialPid: 1018),
+            ),
+          ),
+        );
+        await harness.waitForRefreshStart(tester, key);
+        await harness.completeAndSettle(
+          tester,
+          key,
+          TopicSinglePageState(
+            maxPage: 1,
+            maxFloor: 20,
+            topic: const Topic(tid: 2, subject: '长页定位测试'),
+            replyList: replies,
+          ),
+        );
+
+        // 确认不再设置 100,000px 超大 scrollCacheExtent
+        final listView = tester.widget<ListView>(find.byType(ListView).first);
+        expect(listView.scrollCacheExtent, isNull);
+
+        // 目标第 18 楼（pid=1018）已被渐进定位到可见区域
+        expect(
+          find.textContaining('第 18 楼目标测试正文', findRichText: true),
+          findsOneWidget,
+        );
       },
     );
   });

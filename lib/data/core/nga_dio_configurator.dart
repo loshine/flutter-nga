@@ -45,6 +45,10 @@ class NgaDioConfigurator {
   /// 跳过 JSON 清洗与解析，直接返回原始文本（用于网页 HTML 兜底解析）。
   static const String textResponseKey = 'nga_text_response';
 
+  /// 超过该字节数（32KB）的响应把 GBK 解码与 JSON 清洗/反序列化卸载到
+  /// 后台 Isolate（通过 [compute]，Web 端自动同步执行），避免长帖翻页阻塞 UI 线程。
+  static const int isolateDecodeThresholdBytes = 32 * 1024;
+
   /// 判断一个错误是否由 JSON 响应解析失败/截断引起。
   static bool isParseFailure(Object error) {
     return error is NgaDioException &&
@@ -145,7 +149,7 @@ class NgaDioConfigurator {
     if (_isTextResponse(response.requestOptions)) {
       final data = response.data;
       if (data is List<int>) {
-        response.data = code_utils.ngaGbk.decode(data);
+        response.data = await _decodeGbkText(data);
       } else if (data != null && data is! String) {
         response.data = data.toString();
       }
@@ -153,18 +157,17 @@ class NgaDioConfigurator {
       return;
     }
     response.headers.set('Content-Type', "application/json; charset=GBK");
-    final (:body, :expectsJson) = _formatResponseBody(response);
-    if (!expectsJson) {
-      response.data = body;
+    final decoded = await _decodeResponse(response);
+    if (!decoded.expectsJson) {
+      response.data = decoded.rawBody ?? '';
       handler.next(response);
       return;
     }
 
-    final map = _tryDecodeMap(body);
+    final map = decoded.map;
     if (map == null) {
       final hasLoginCookie = response.requestOptions.headers['Cookie'] != null;
-      final isTruncated = _looksLikeTruncatedJson(body);
-      final message = isTruncated && !hasLoginCookie
+      final message = decoded.isTruncatedJson && !hasLoginCookie
           ? "未登录时服务端返回数据不完整，请登录后重试"
           : "服务端返回数据解析失败，请稍后重试";
       handler.reject(
@@ -211,8 +214,8 @@ class NgaDioConfigurator {
       return;
     }
 
-    final (:body, :expectsJson) = _formatResponseBody(e.response!);
-    final map = expectsJson ? _tryDecodeMap(body) : null;
+    final decoded = await _decodeResponse(e.response!);
+    final map = decoded.expectsJson ? decoded.map : null;
     if (map == null) {
       handler.next(e);
       return;
@@ -228,87 +231,41 @@ class NgaDioConfigurator {
   bool _isTextResponse(RequestOptions options) =>
       options.extra[textResponseKey] == true;
 
-  /// 判断请求/响应是否期望为 JSON 结构（避免把损坏的 JSON 字符串交给
-  /// 期望 `Map<String, dynamic>` 的业务层而触发类型转换异常）。
-  bool _expectsJsonResponse(RequestOptions options, String responseBody) {
+  Future<String> _decodeGbkText(List<int> bytes) async {
+    if (bytes.length >= isolateDecodeThresholdBytes) {
+      return compute(_decodeGbkBytes, bytes);
+    }
+    return _decodeGbkBytes(bytes);
+  }
+
+  Future<_DecodedNgaResponse> _decodeResponse(Response response) async {
+    final requestExpectsJson = _requestExpectsJson(response.requestOptions);
+    final data = response.data;
+    final _DecodedNgaResponse decoded;
+    if (data is List<int>) {
+      final input = (bytes: data, requestExpectsJson: requestExpectsJson);
+      decoded = data.length >= isolateDecodeThresholdBytes
+          ? await compute(_decodeNgaResponsePayload, input)
+          : _decodeNgaResponsePayload(input);
+    } else {
+      decoded = _decodeNgaResponseText(
+        data?.toString() ?? '',
+        requestExpectsJson: requestExpectsJson,
+      );
+    }
+    if (decoded.decodeError != null) {
+      debugPrint(decoded.decodeError);
+    }
+    return decoded;
+  }
+
+  /// 判断请求路径/参数是否明确期望 JSON 响应。
+  static bool _requestExpectsJson(RequestOptions options) {
     final path = options.path;
-    if (path.contains('__output=') ||
+    return path.contains('__output=') ||
         path.contains('lite=js') ||
         options.queryParameters.containsKey('__output') ||
-        options.queryParameters['lite'] == 'js') {
-      return true;
-    }
-    for (var i = 0; i < responseBody.length; i++) {
-      final code = responseBody.codeUnitAt(i);
-      if (code <= 0x20) continue;
-      return code == 0x7B; // '{'
-    }
-    return false;
-  }
-
-  bool _looksLikeTruncatedJson(String responseBody) {
-    final trimmed = responseBody.trim();
-    return trimmed.startsWith('{') && !trimmed.endsWith('}');
-  }
-
-  bool _looksLikeJsonObject(String responseBody) {
-    var start = 0;
-    while (start < responseBody.length &&
-        responseBody.codeUnitAt(start) <= 0x20) {
-      start++;
-    }
-    if (start >= responseBody.length ||
-        responseBody.codeUnitAt(start) != 0x7B) {
-      return false;
-    }
-    var end = responseBody.length - 1;
-    while (end > start && responseBody.codeUnitAt(end) <= 0x20) {
-      end--;
-    }
-    return responseBody.codeUnitAt(end) == 0x7D;
-  }
-
-  Map<String, dynamic>? _decodeJsonMap(String source) {
-    final decoded = json.decode(source);
-    if (decoded is Map<String, dynamic>) return decoded;
-    if (decoded is Map) return Map<String, dynamic>.from(decoded);
-    return null;
-  }
-
-  Map<String, dynamic>? _tryDecodeMap(String responseBody) {
-    try {
-      try {
-        return _decodeJsonMap(responseBody);
-      } on FormatException {
-        if (!_looksLikeJsonObject(responseBody)) rethrow;
-        final fixed = code_utils.fixUnquotedJsonKeys(responseBody);
-        if (fixed == responseBody) rethrow;
-        return _decodeJsonMap(fixed);
-      }
-    } catch (err) {
-      debugPrint(err.toString());
-      return null;
-    }
-  }
-
-  ({String body, bool expectsJson}) _formatResponseBody(Response response) {
-    final bytes = response.data as List<int>;
-    var responseBody = code_utils.ngaGbk.decode(bytes);
-    responseBody = responseBody
-        .replaceAll(
-          "<html><head><meta http-equiv='Content-Type' content='text/html; charset=GBK'></head><body><script>",
-          "",
-        )
-        .replaceAll("</script></body></html>", "")
-        .replaceAll("window.script_muti_get_var_store=", "");
-    final expectsJson = _expectsJsonResponse(
-      response.requestOptions,
-      responseBody,
-    );
-    responseBody = expectsJson
-        ? code_utils.sanitizeJsonControlChars(responseBody)
-        : code_utils.stripLow(responseBody);
-    return (body: responseBody, expectsJson: expectsJson);
+        options.queryParameters['lite'] == 'js';
   }
 
   DioException? _preHandleServerError(
@@ -442,5 +399,114 @@ class NgaDioConfigurator {
       }
     }
     return null;
+  }
+}
+
+typedef _NgaResponseDecodeInput = ({List<int> bytes, bool requestExpectsJson});
+
+typedef _DecodedNgaResponse = ({
+  bool expectsJson,
+  String? rawBody,
+  Map<String, dynamic>? map,
+  bool isTruncatedJson,
+  String? decodeError,
+});
+
+String _decodeGbkBytes(List<int> bytes) => code_utils.ngaGbk.decode(bytes);
+
+_DecodedNgaResponse _decodeNgaResponsePayload(_NgaResponseDecodeInput input) {
+  final rawText = code_utils.ngaGbk.decode(input.bytes);
+  return _decodeNgaResponseText(
+    rawText,
+    requestExpectsJson: input.requestExpectsJson,
+  );
+}
+
+_DecodedNgaResponse _decodeNgaResponseText(
+  String rawText, {
+  required bool requestExpectsJson,
+}) {
+  final responseBody = rawText
+      .replaceAll(
+        "<html><head><meta http-equiv='Content-Type' content='text/html; charset=GBK'></head><body><script>",
+        "",
+      )
+      .replaceAll("</script></body></html>", "")
+      .replaceAll("window.script_muti_get_var_store=", "");
+
+  final expectsJson = requestExpectsJson || _startsWithJsonObject(responseBody);
+  if (!expectsJson) {
+    return (
+      expectsJson: false,
+      rawBody: code_utils.stripLow(responseBody),
+      map: null,
+      isTruncatedJson: false,
+      decodeError: null,
+    );
+  }
+
+  final sanitized = code_utils.sanitizeJsonControlChars(responseBody);
+  final (:map, :error) = _tryDecodeMapWithError(sanitized);
+  // JSON 场景无需把超大原始字符串传回主 Isolate，仅保留解析结果与截断标记。
+  return (
+    expectsJson: true,
+    rawBody: null,
+    map: map,
+    isTruncatedJson: map == null && _looksLikeTruncatedJson(sanitized),
+    decodeError: error,
+  );
+}
+
+bool _startsWithJsonObject(String responseBody) {
+  for (var i = 0; i < responseBody.length; i++) {
+    final code = responseBody.codeUnitAt(i);
+    if (code <= 0x20) continue;
+    return code == 0x7B; // '{'
+  }
+  return false;
+}
+
+bool _looksLikeTruncatedJson(String responseBody) {
+  final trimmed = responseBody.trim();
+  return trimmed.startsWith('{') && !trimmed.endsWith('}');
+}
+
+bool _looksLikeJsonObject(String responseBody) {
+  var start = 0;
+  while (start < responseBody.length &&
+      responseBody.codeUnitAt(start) <= 0x20) {
+    start++;
+  }
+  if (start >= responseBody.length || responseBody.codeUnitAt(start) != 0x7B) {
+    return false;
+  }
+  var end = responseBody.length - 1;
+  while (end > start && responseBody.codeUnitAt(end) <= 0x20) {
+    end--;
+  }
+  return responseBody.codeUnitAt(end) == 0x7D;
+}
+
+Map<String, dynamic>? _decodeJsonMap(String source) {
+  final decoded = json.decode(source);
+  if (decoded is Map<String, dynamic>) return decoded;
+  if (decoded is Map) return Map<String, dynamic>.from(decoded);
+  return null;
+}
+
+({Map<String, dynamic>? map, String? error}) _tryDecodeMapWithError(
+  String responseBody,
+) {
+  try {
+    try {
+      return (map: _decodeJsonMap(responseBody), error: null);
+    } on FormatException {
+      if (!_looksLikeJsonObject(responseBody)) rethrow;
+      final fixed = code_utils.fixUnquotedJsonKeys(responseBody);
+      if (fixed == responseBody) rethrow;
+      return (map: _decodeJsonMap(fixed), error: null);
+    }
+  } catch (err) {
+    return (map: null, error: err.toString());
   }
 }

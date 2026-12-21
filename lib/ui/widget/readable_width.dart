@@ -6,18 +6,29 @@ import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 /// 阅读型内容的默认最大宽度，对应 Material 3 的 expanded 断点。
 const double kReadableMaxWidth = 840;
 
-/// 基于当前视口与 [kReadableMaxWidth] 计算正文大图的内存解码宽度上限（物理像素）。
+/// 基于当前视口与 [kReadableMaxWidth] 计算正文大图的解码宽度上限及当前设备 DPR。
 ///
 /// 采用不注册依赖的 [BuildContext.getInheritedWidgetOfExactType] 读取当前
 /// `MediaQueryData`，避免纯文本、一次性 HTML 工厂或视频封面订阅窗口缩放重建。
-int? resolveContentImageDecodeWidthOf(BuildContext context, {String? url}) {
-  if (url != null && picture_utils.isGifImageUrl(url)) return null;
+({int? maxWidth, double? devicePixelRatio}) resolveContentImageMetricsOf(
+  BuildContext context, {
+  String? url,
+}) {
   final mq = context.getInheritedWidgetOfExactType<MediaQuery>()?.data;
-  return picture_utils.resolveContentImageDecodeWidth(
-    viewportWidth: mq?.size.width ?? kReadableMaxWidth,
-    devicePixelRatio: mq?.devicePixelRatio ?? 1.0,
-    maxReadableWidth: kReadableMaxWidth,
-  );
+  final dpr = mq?.devicePixelRatio;
+  final maxWidth = (url != null && picture_utils.isGifImageUrl(url))
+      ? null
+      : picture_utils.resolveContentImageDecodeWidth(
+          viewportWidth: mq?.size.width ?? kReadableMaxWidth,
+          devicePixelRatio: dpr ?? 1.0,
+          maxReadableWidth: kReadableMaxWidth,
+        );
+  return (maxWidth: maxWidth, devicePixelRatio: dpr);
+}
+
+/// 基于当前视口与 [kReadableMaxWidth] 计算正文大图的内存解码宽度上限（物理像素）。
+int? resolveContentImageDecodeWidthOf(BuildContext context, {String? url}) {
+  return resolveContentImageMetricsOf(context, url: url).maxWidth;
 }
 
 /// 把内容水平居中并限制最大宽度，用于非滚动或整体包裹的页面内容。

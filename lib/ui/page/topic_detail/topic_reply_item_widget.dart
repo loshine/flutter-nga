@@ -109,48 +109,26 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
 }
 
 class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
-  bool _attachmentsExpanded = false;
-  bool _hovered = false;
-
-  /// 点赞 / 点踩请求进行中，期间忽略重复点击。
-  bool _reacting = false;
+  ValueNotifier<bool>? _hovered;
 
   /// 正文 SelectionArea 当前选中的纯文本，用于划词「引用回复」。
   String _selectedText = '';
 
-  final _attachmentsSlot = PageStorageSlot<bool>();
-
-  Object? get _attachmentsStorageKey {
-    if (widget.reply.attachmentList.isEmpty) return null;
-    return (
-      'nga_reply_attachments',
-      _effectiveTid,
-      widget.reply.pid,
-      widget.reply.lou,
-    );
-  }
+  ValueNotifier<bool> get _hoverNotifier =>
+      _hovered ??= ValueNotifier<bool>(false);
 
   @override
-  void initState() {
-    super.initState();
-    _attachmentsExpanded =
-        _attachmentsSlot.init(context, _attachmentsStorageKey) == true;
+  void dispose() {
+    _hovered?.dispose();
+    super.dispose();
   }
 
-  @override
-  void didUpdateWidget(covariant TopicReplyItemWidget oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _attachmentsSlot.sync(
-      context,
-      _attachmentsStorageKey,
-      onChanged: (saved) => _attachmentsExpanded = saved == true,
-    );
-  }
-
-  void _toggleAttachmentsExpanded() {
-    setState(() => _attachmentsExpanded = !_attachmentsExpanded);
-    _attachmentsSlot.write(context, _attachmentsExpanded);
-  }
+  Object get _attachmentsStorageKey => (
+    'nga_reply_attachments',
+    _effectiveTid,
+    widget.reply.pid,
+    widget.reply.lou,
+  );
 
   /// 匿名用户没有可访问的主页，也无法按用户名屏蔽。
   bool get _isAnonymous =>
@@ -236,11 +214,6 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     final contentReply = widget.commentSource ?? widget.reply;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final thumbBg = colorScheme.surfaceContainerHigh;
-    final thumbFgActive = colorScheme.primary;
-    final thumbFgInactive = colorScheme.onSurfaceVariant;
-    final isLiked = widget.reply.recommend == 1;
-    final isDisliked = widget.reply.recommend == -1;
     final blockDecoration = widget.blockMode == BlockMode.DELETE_LINE
         ? TextDecoration.lineThrough
         : null;
@@ -320,46 +293,51 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (context.isMacDesktopAppleStyle)
-                                ExcludeFocus(
-                                  excluding: !_hovered,
-                                  child: IgnorePointer(
-                                    ignoring: !_hovered,
-                                    child: AnimatedOpacity(
-                                      opacity: _hovered ? 1.0 : 0.0,
-                                      duration: Motion.resolveDuration(
-                                        context,
-                                        Motion.durationShort2,
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (_effectiveTid != null &&
-                                              _hasExplicitPostTarget) ...[
-                                            IconButton(
-                                              tooltip: '引用',
-                                              icon: const Icon(
-                                                CupertinoIcons.quote_bubble,
-                                                size: 15,
-                                              ),
-                                              onPressed: () => _onMenuSelected(
-                                                ReplyMenuAction.quote,
-                                              ),
-                                            ),
-                                            IconButton(
-                                              tooltip: '回复',
-                                              icon: const Icon(
-                                                CupertinoIcons.reply,
-                                                size: 15,
-                                              ),
-                                              onPressed: () => _onMenuSelected(
-                                                ReplyMenuAction.reply,
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
+                                ValueListenableBuilder<bool>(
+                                  valueListenable: _hoverNotifier,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (_effectiveTid != null &&
+                                          _hasExplicitPostTarget) ...[
+                                        IconButton(
+                                          tooltip: '引用',
+                                          icon: const Icon(
+                                            CupertinoIcons.quote_bubble,
+                                            size: 15,
+                                          ),
+                                          onPressed: () => _onMenuSelected(
+                                            ReplyMenuAction.quote,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          tooltip: '回复',
+                                          icon: const Icon(
+                                            CupertinoIcons.reply,
+                                            size: 15,
+                                          ),
+                                          onPressed: () => _onMenuSelected(
+                                            ReplyMenuAction.reply,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
+                                  builder: (context, hovered, child) =>
+                                      ExcludeFocus(
+                                        excluding: !hovered,
+                                        child: IgnorePointer(
+                                          ignoring: !hovered,
+                                          child: AnimatedOpacity(
+                                            opacity: hovered ? 1.0 : 0.0,
+                                            duration: Motion.resolveDuration(
+                                              context,
+                                              Motion.durationShort2,
+                                            ),
+                                            child: child,
+                                          ),
+                                        ),
+                                      ),
                                 ),
                               _buildFloorMenuButton(
                                 context,
@@ -440,26 +418,23 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
             ],
           ),
         ),
-        SizedBox(
-          // 评论楼层隐藏"对主题发表了一条评论"占位标题
-          height:
-              widget.commentSource != null ||
-                  code_utils.isStringEmpty(widget.reply.subject)
-              ? 0
-              : null,
-          width: double.infinity,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
-            child: Text(
-              code_utils.unescapeHtml(widget.reply.subject),
-              style: textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: colorScheme.onSurface,
-                decoration: blockDecoration,
+        // 评论楼层隐藏"对主题发表了一条评论"占位标题
+        if (widget.commentSource == null &&
+            !code_utils.isStringEmpty(widget.reply.subject))
+          SizedBox(
+            width: double.infinity,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
+              child: Text(
+                code_utils.unescapeHtml(widget.reply.subject),
+                style: textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.onSurface,
+                  decoration: blockDecoration,
+                ),
               ),
             ),
           ),
-        ),
         SizedBox(
           height: code_utils.isStringEmpty(contentReply.content) ? 0 : null,
           // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
@@ -516,83 +491,18 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
               ),
             ),
           ),
-        Offstage(
-          offstage: widget.reply.attachmentList.isEmpty,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Padding(
-                padding: EdgeInsets.only(top: 16),
-                child: Opacity(opacity: 0.5, child: const Dash()),
-              ),
-              Padding(
-                padding: EdgeInsets.all(16),
-                child: Text(
-                  '附件',
-                  style: TextStyle(
-                    color: Theme.of(context).textTheme.bodyMedium?.color,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.only(left: 16, right: 16),
-                child: _getAttachments(),
-              ),
-            ],
+        if (widget.reply.attachmentList.isNotEmpty)
+          _ReplyAttachmentsSection(
+            attachments: widget.reply.attachmentList,
+            storageKey: _attachmentsStorageKey,
           ),
-        ),
         Padding(
           padding: EdgeInsets.fromLTRB(8, 4, showBottomActions ? 4 : 16, 4),
           child: Row(
             children: [
-              // 按钮保留 48dp 触控区，底色胶囊只画在图标与分数周围，外观保持紧凑。
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned.fill(
-                    left: 8,
-                    right: 8,
-                    top: 13,
-                    bottom: 13,
-                    child: DecoratedBox(
-                      decoration: context.isAppleStyle
-                          ? BoxDecoration(
-                              color: thumbBg,
-                              borderRadius: BorderRadius.circular(4),
-                            )
-                          : ShapeDecoration(
-                              color: thumbBg,
-                              shape: Dimen.shapeFull,
-                            ),
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      _reactionButton(
-                        tooltip: "点赞",
-                        icon: AppIcons.thumbUp(context, filled: isLiked),
-                        color: isLiked ? thumbFgActive : thumbFgInactive,
-                        onPressed: _toggleLike,
-                      ),
-                      Text(
-                        "${contentReply.score}",
-                        style: textTheme.bodySmall?.copyWith(
-                          color: isLiked || isDisliked
-                              ? thumbFgActive
-                              : thumbFgInactive,
-                        ),
-                      ),
-                      _reactionButton(
-                        tooltip: "点踩",
-                        icon: AppIcons.thumbDown(context, filled: isDisliked),
-                        color: isDisliked ? thumbFgActive : thumbFgInactive,
-                        onPressed: _toggleDislike,
-                      ),
-                    ],
-                  ),
-                ],
+              _ReplyReactionBar(
+                reply: widget.reply,
+                contentReply: contentReply,
               ),
               const Spacer(),
               if (showBottomActions)
@@ -647,8 +557,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       );
       if (!showBottomActions) {
         wrapped = MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
+          onEnter: (_) => _hoverNotifier.value = true,
+          onExit: (_) => _hoverNotifier.value = false,
           child: wrapped,
         );
       }
@@ -743,75 +653,6 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         ),
       );
     }).toList();
-  }
-
-  Widget _reactionButton({
-    required String tooltip,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onPressed,
-  }) {
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      icon: Icon(icon, size: 14),
-      color: color,
-      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.padded),
-    );
-  }
-
-  Future<void> _toggleLike() async {
-    if (_reacting) return;
-    _reacting = true;
-    try {
-      final reaction = await Data().topicRepository.likeReply(
-        widget.reply.tid,
-        widget.reply.pid,
-      );
-      if (!mounted) return;
-      setState(() {
-        widget.reply.score += reaction.countChange;
-        if (reaction.countChange > 0) {
-          widget.reply.recommend = 1;
-        } else if (reaction.countChange < 0) {
-          widget.reply.recommend = 0;
-        }
-      });
-      AppHaptics.reactionSucceeded();
-      AppToast.success(reaction.message);
-    } catch (err) {
-      debugPrint(err.toString());
-      AppToast.error(err);
-    } finally {
-      _reacting = false;
-    }
-  }
-
-  Future<void> _toggleDislike() async {
-    if (_reacting) return;
-    _reacting = true;
-    try {
-      final reaction = await Data().topicRepository.dislikeReply(
-        widget.reply.tid,
-        widget.reply.pid,
-      );
-      if (!mounted) return;
-      setState(() {
-        widget.reply.score += reaction.countChange;
-        if (reaction.countChange < 0) {
-          widget.reply.recommend = -1;
-        } else if (reaction.countChange > 0) {
-          widget.reply.recommend = 0;
-        }
-      });
-      AppHaptics.reactionSucceeded();
-      AppToast.success(reaction.message);
-    } catch (err) {
-      debugPrint(err.toString());
-      AppToast.error(err);
-    } finally {
-      _reacting = false;
-    }
   }
 
   Future<void> _openPostEditor(PostAction action, {Object? extra}) async {
@@ -1016,29 +857,187 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       ),
     ];
   }
+}
 
-  Column _getAttachments() {
-    final isApple = context.isAppleStyle;
-    List<Widget> columnWidgets = [];
-    final button = FilledButton.tonal(
-      onPressed: _toggleAttachmentsExpanded,
-      style: isApple
-          ? FilledButton.styleFrom(
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.all(16),
-              visualDensity: VisualDensity.compact,
-            )
-          : null,
-      child: Text(
-        _attachmentsExpanded ? "收起附件" : "展开附件",
-        style: TextStyle(fontSize: Dimen.labelLarge),
-      ),
+/// 独立的楼层点赞 / 点踩胶囊组件，点击时仅局部重建自身而不波及正文 HTML 树。
+class _ReplyReactionBar extends StatefulWidget {
+  const _ReplyReactionBar({required this.reply, required this.contentReply});
+
+  final Reply reply;
+  final Reply contentReply;
+
+  @override
+  State<_ReplyReactionBar> createState() => _ReplyReactionBarState();
+}
+
+class _ReplyReactionBarState extends State<_ReplyReactionBar> {
+  /// 点赞 / 点踩请求进行中，期间忽略重复点击。
+  bool _reacting = false;
+
+  Widget _reactionButton({
+    required String tooltip,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 14),
+      color: color,
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.padded),
     );
-    columnWidgets.add(button);
-    if (_attachmentsExpanded) {
+  }
+
+  Future<void> _toggleReaction({required bool isLike}) async {
+    if (_reacting) return;
+    _reacting = true;
+    try {
+      final repo = Data().topicRepository;
+      final reaction = isLike
+          ? await repo.likeReply(widget.reply.tid, widget.reply.pid)
+          : await repo.dislikeReply(widget.reply.tid, widget.reply.pid);
+      if (!mounted) return;
+      final direction = isLike ? 1 : -1;
+      setState(() {
+        widget.reply.score += reaction.countChange;
+        if (reaction.countChange != 0) {
+          widget.reply.recommend = reaction.countChange * direction > 0
+              ? direction
+              : 0;
+        }
+      });
+      AppHaptics.reactionSucceeded();
+      AppToast.success(reaction.message);
+    } catch (err) {
+      debugPrint(err.toString());
+      AppToast.error(err);
+    } finally {
+      _reacting = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final thumbBg = colorScheme.surfaceContainerHigh;
+    final thumbFgActive = colorScheme.primary;
+    final thumbFgInactive = colorScheme.onSurfaceVariant;
+    final isLiked = widget.reply.recommend == 1;
+    final isDisliked = widget.reply.recommend == -1;
+
+    // 按钮保留 48dp 触控区，底色胶囊只画在图标与分数周围，外观保持紧凑。
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned.fill(
+          left: 8,
+          right: 8,
+          top: 13,
+          bottom: 13,
+          child: DecoratedBox(
+            decoration: context.isAppleStyle
+                ? BoxDecoration(
+                    color: thumbBg,
+                    borderRadius: BorderRadius.circular(4),
+                  )
+                : ShapeDecoration(color: thumbBg, shape: Dimen.shapeFull),
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _reactionButton(
+              tooltip: "点赞",
+              icon: AppIcons.thumbUp(context, filled: isLiked),
+              color: isLiked ? thumbFgActive : thumbFgInactive,
+              onPressed: () => _toggleReaction(isLike: true),
+            ),
+            Text(
+              "${widget.contentReply.score}",
+              style: textTheme.bodySmall?.copyWith(
+                color: isLiked || isDisliked ? thumbFgActive : thumbFgInactive,
+              ),
+            ),
+            _reactionButton(
+              tooltip: "点踩",
+              icon: AppIcons.thumbDown(context, filled: isDisliked),
+              color: isDisliked ? thumbFgActive : thumbFgInactive,
+              onPressed: () => _toggleReaction(isLike: false),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 独立的楼层附件区组件，展开 / 收起仅局部重建自身而不波及正文 HTML 树。
+class _ReplyAttachmentsSection extends StatefulWidget {
+  const _ReplyAttachmentsSection({
+    required this.attachments,
+    required this.storageKey,
+  });
+
+  final List<Attachment> attachments;
+  final Object storageKey;
+
+  @override
+  State<_ReplyAttachmentsSection> createState() =>
+      _ReplyAttachmentsSectionState();
+}
+
+class _ReplyAttachmentsSectionState extends State<_ReplyAttachmentsSection> {
+  bool _expanded = false;
+  final _slot = PageStorageSlot<bool>();
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = _slot.init(context, widget.storageKey) == true;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReplyAttachmentsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _slot.sync(
+      context,
+      widget.storageKey,
+      onChanged: (saved) => _expanded = saved == true,
+    );
+  }
+
+  void _toggleExpanded() {
+    setState(() => _expanded = !_expanded);
+    _slot.write(context, _expanded);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isApple = context.isAppleStyle;
+    final colorScheme = Theme.of(context).colorScheme;
+    final columnWidgets = <Widget>[
+      FilledButton.tonal(
+        onPressed: _toggleExpanded,
+        style: isApple
+            ? FilledButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.all(16),
+                visualDensity: VisualDensity.compact,
+              )
+            : null,
+        child: Text(
+          _expanded ? "收起附件" : "展开附件",
+          style: TextStyle(fontSize: Dimen.labelLarge),
+        ),
+      ),
+    ];
+
+    if (_expanded) {
       final imageAttachments = <Attachment>[];
       final nonImageAttachments = <Attachment>[];
-      for (final attachment in widget.reply.attachmentList) {
+      for (final attachment in widget.attachments) {
         if (attachment.isImage) {
           imageAttachments.add(attachment);
         } else {
@@ -1118,9 +1117,34 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         );
       }
     }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: columnWidgets,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Dash(
+            dashColor: colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            '附件',
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyMedium?.color,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 16, right: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: columnWidgets,
+          ),
+        ),
+      ],
     );
   }
 }

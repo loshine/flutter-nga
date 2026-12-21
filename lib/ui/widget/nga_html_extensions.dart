@@ -69,7 +69,9 @@ class NgaHtml extends StatelessWidget {
     );
     final useBleedLayout =
         horizontalPadding > 0 && _tableTagPattern.hasMatch(html);
-    final maxImageDecodeWidth = resolveContentImageDecodeWidthOf(context);
+    final (:maxWidth, :devicePixelRatio) = resolveContentImageMetricsOf(
+      context,
+    );
     final effectiveStorageScope =
         storageScope ?? Object.hash(html, decorateBlocks);
 
@@ -86,7 +88,8 @@ class NgaHtml extends StatelessWidget {
           : RenderMode.column,
       factoryBuilder: () => NgaHtmlWidgetFactory(
         horizontalPadding: useBleedLayout ? horizontalPadding : 0,
-        maxImageDecodeWidth: maxImageDecodeWidth,
+        maxImageDecodeWidth: maxWidth,
+        devicePixelRatio: devicePixelRatio,
         storageScope: effectiveStorageScope,
       ),
       customStylesBuilder: (element) {
@@ -251,15 +254,19 @@ String cssColor(Color color) {
 /// 占位和图片都没有文字基线，[EmoticonBaseline] 按同一个 `descent` 对齐，
 /// 加载前后位置一致；失败时的 `[表情]` 沿用文字自身基线。关掉淡入淡出，
 /// 避免占位在淡出期间把宽度撑在正方形上，也让缓存命中的表情直接出现。
-Widget? _buildEmoticonWidget(dom.Element element) {
+Widget? _buildEmoticonWidget(dom.Element element, {double? devicePixelRatio}) {
   if (element.localName != 'nga_emoticon') return null;
   final src = element.attributes['src'];
   if (src == null || src.isEmpty) {
     return const InlineCustomWidget(child: Text('[表情]'));
   }
   final height = double.tryParse(element.attributes['height'] ?? '');
-  final memCacheHeight = height != null
-      ? picture_utils.resolveImageMemCacheExtent(height, 3.0, url: src)
+  final memCacheHeight = (height != null && devicePixelRatio != null)
+      ? picture_utils.resolveImageMemCacheExtent(
+          height,
+          devicePixelRatio,
+          url: src,
+        )
       : null;
   return InlineCustomWidget(
     child: EmoticonBaseline(
@@ -336,6 +343,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   NgaHtmlWidgetFactory({
     this.horizontalPadding = 0,
     this.maxImageDecodeWidth,
+    this.devicePixelRatio,
     this.storageScope,
   });
 
@@ -343,6 +351,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
 
   /// 正文网络图片的解码宽度上限（物理像素）；为 null 时按原图解码。
   final int? maxImageDecodeWidth;
+
+  /// 当前设备的像素密度，用于按实际物理像素计算行内表情解码上限；为 null 时不加限制。
+  final double? devicePixelRatio;
 
   /// 折叠块 / 手动展图 / 加密块 / 横滑容器的状态持久化作用域，与文档内出现序号组合为唯一 [PageStorage] 标识。
   final Object? storageScope;
@@ -409,7 +420,8 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         ),
       );
     }
-    return _buildEmoticonWidget(element) ?? super.customWidgetBuilder(element);
+    return _buildEmoticonWidget(element, devicePixelRatio: devicePixelRatio) ??
+        super.customWidgetBuilder(element);
   }
 
   BuildOp? _quoteOp;

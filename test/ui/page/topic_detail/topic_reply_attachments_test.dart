@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,9 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
+import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
@@ -174,5 +178,95 @@ void main() {
         findsOneWidget,
       );
     },
+  );
+
+  testWidgets(
+    'toggling attachments and macOS mouse hover do not rebuild NgaHtmlContentWidget',
+    (tester) async {
+      final reply = Reply(
+        pid: 3001,
+        tid: 47983700,
+        fid: 275,
+        lou: 1,
+        content: '[table][tr][td]大表格单元格[/td][/tr][/table]',
+        commentList: const [],
+        attachmentList: const [
+          Attachment(
+            attachUrl: 'mon_202612/18/doc.zip',
+            type: 'file',
+            ext: 'zip',
+            size: 128,
+          ),
+        ],
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          interfaceSettingsProvider.overrideWith(
+            () => FixedInterfaceSettingsNotifier(
+              const InterfaceSettingsState(replyBottomActionsEnabled: false),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: AppDesignStyleScope(
+            style: AppDesignStyle.apple,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeBuilder.buildLightTheme(Colors.brown),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: TopicReplyItemWidget(
+                    reply: reply,
+                    user: User(uid: 42, username: '测试用户'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      var htmlContentRebuilds = 0;
+      final previousHook = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        if (element.widget is NgaHtmlContentWidget) {
+          htmlContentRebuilds++;
+        }
+        previousHook?.call(element, builtOnce);
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previousHook);
+
+      // 1) 展开和收起附件只局部重建附件区，正文 NgaHtmlContentWidget 不应重建
+      await tester.tap(find.text('展开附件'));
+      await tester.pumpAndSettle();
+      expect(find.text('收起附件'), findsOneWidget);
+      expect(htmlContentRebuilds, 0);
+
+      await tester.tap(find.text('收起附件'));
+      await tester.pumpAndSettle();
+      expect(find.text('展开附件'), findsOneWidget);
+      expect(htmlContentRebuilds, 0);
+
+      // 2) macOS 鼠标移入 / 移出楼层只更新悬停按钮，正文 NgaHtmlContentWidget 不应重建
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await tester.pump();
+      await mouse.moveTo(tester.getCenter(find.byType(TopicReplyItemWidget)));
+      await tester.pumpAndSettle();
+      await mouse.moveTo(const Offset(1000, 1000));
+      await tester.pumpAndSettle();
+
+      expect(htmlContentRebuilds, 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 }

@@ -704,6 +704,56 @@ void main() {
       expect(find.text('[表情]'), findsOneWidget);
     });
 
+    testWidgets(
+      'uses actual devicePixelRatio for emoticon memCacheHeight and skips GIFs',
+      (tester) async {
+        await tester.pumpWidget(
+          const MediaQuery(
+            data: MediaQueryData(size: Size(400, 800), devicePixelRatio: 1.5),
+            child: MaterialApp(
+              home: Scaffold(
+                body: NgaHtml(
+                  "<nga_emoticon src='https://img4.nga.cn/ngabbs/post/smile/ac0.png'"
+                  " height='60' descent='12'></nga_emoticon>"
+                  "<nga_emoticon src='https://img4.nga.cn/ngabbs/post/smile/smile.gif'"
+                  " height='19' descent='4'></nga_emoticon>",
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final images = tester
+            .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+            .toList();
+        expect(images, hasLength(2));
+        expect(images[0].memCacheHeight, 90);
+        expect(images[1].memCacheHeight, isNull);
+      },
+    );
+
+    testWidgets('omits emoticon memCacheHeight when factory has no DPR', (
+      tester,
+    ) async {
+      final factory = NgaHtmlWidgetFactory();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HtmlWidget(
+              "<nga_emoticon src='https://img4.nga.cn/ngabbs/post/smile/ac0.png'"
+              " height='60' descent='12'></nga_emoticon>",
+              factoryBuilder: () => factory,
+            ),
+          ),
+        ),
+      );
+
+      final image = tester.widget<CachedNetworkImage>(
+        find.byType(CachedNetworkImage),
+      );
+      expect(image.memCacheHeight, isNull);
+    });
+
     Future<void> pumpBaselineRow(WidgetTester tester, List<Widget> children) {
       return tester.pumpWidget(
         Directionality(

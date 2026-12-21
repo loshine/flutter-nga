@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:easy_refresh/easy_refresh.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -24,6 +25,44 @@ import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+
+/// 目标楼层尚未挂载时，根据当前视口位置、已挂载楼层下标范围与总楼层数，
+/// 计算下一步 `jumpTo` 的估算滚动偏移量；返回 `null` 表示已到边界无需继续跳动。
+@visibleForTesting
+double? computeLocateApproachOffset({
+  required int targetIndex,
+  required int itemCount,
+  required double currentPixels,
+  required double maxScrollExtent,
+  required double viewportDimension,
+  int? minMountedIndex,
+  int? maxMountedIndex,
+}) {
+  if (itemCount <= 1 || maxScrollExtent <= 0) return null;
+  final ratio = (targetIndex / (itemCount - 1)).clamp(0.0, 1.0);
+  final estimated = (maxScrollExtent * ratio).clamp(0.0, maxScrollExtent);
+  final step = viewportDimension > 0 ? viewportDimension * 0.85 : 400.0;
+
+  var next = estimated;
+  if (maxMountedIndex != null && targetIndex > maxMountedIndex) {
+    if (currentPixels >= maxScrollExtent - 1.0) return null;
+    final minForward = (currentPixels + step).clamp(0.0, maxScrollExtent);
+    if (next < minForward) next = minForward;
+  } else if (minMountedIndex != null && targetIndex < minMountedIndex) {
+    if (currentPixels <= 1.0) return null;
+    final maxBackward = (currentPixels - step).clamp(0.0, maxScrollExtent);
+    if (next > maxBackward) next = maxBackward;
+  } else if ((next - currentPixels).abs() < 1.0) {
+    // 尚无已挂载下标范围作方向参考且比例估算恰好落在当前位置附近时，主动迈出一步触发目标区布局。
+    final fallback = currentPixels < maxScrollExtent - 1.0
+        ? (currentPixels + step).clamp(0.0, maxScrollExtent)
+        : (currentPixels - step).clamp(0.0, maxScrollExtent);
+    next = fallback;
+  }
+
+  if ((next - currentPixels).abs() < 1.0) return null;
+  return next;
+}
 
 class TopicSinglePage extends HookConsumerWidget {
   const TopicSinglePage({
@@ -61,14 +100,13 @@ class TopicSinglePage extends HookConsumerWidget {
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
     final cachedReplyList = useRef<List<Reply>?>(null);
-    final activeLocatePid = useState<int?>(null);
-    final isLocatingTarget = activeLocatePid.value != null;
+    final activeLocatePid = useRef<int?>(null);
+    final locateSeq = useRef(0);
     final highlightedPid = useValueNotifier<int?>(null);
     final floorContexts = useRef(<int, BuildContext>{});
     final handledTargetPid = useRef<int?>(null);
     final highlightTimer = useRef<Timer?>(null);
     final recheckTimers = useRef<List<Timer>>([]);
-    final userScrolledSinceLocate = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
@@ -109,6 +147,12 @@ class TopicSinglePage extends HookConsumerWidget {
       recheckTimers.value.clear();
     }
 
+    void cancelActiveLocate() {
+      locateSeq.value++;
+      activeLocatePid.value = null;
+      cancelRecheckTimers();
+    }
+
     void startHighlight(int pid) {
       highlightedPid.value = pid;
       highlightTimer.value?.cancel();
@@ -119,9 +163,9 @@ class TopicSinglePage extends HookConsumerWidget {
 
     useEffect(() {
       return () {
+        cancelActiveLocate();
         highlightTimer.value?.cancel();
         highlightTimer.value = null;
-        cancelRecheckTimers();
         floorContexts.value.clear();
       };
     }, const []);
@@ -147,96 +191,142 @@ class TopicSinglePage extends HookConsumerWidget {
         onTargetPidHandled?.call();
         return;
       }
-
-      if (activeLocatePid.value != pid) {
-        activeLocatePid.value = pid;
+      if (activeLocatePid.value == pid) {
         return;
       }
 
-      final targetContext = floorContexts.value[pid];
-      if (targetContext == null || !targetContext.mounted) {
-        // 极端超长页（超出 100000px cacheExtent）按比例跳近后高亮目标楼层。
-        if (scrollController.hasClients) {
-          final maxExtent = scrollController.position.maxScrollExtent;
-          final ratio = state.replyList.length <= 1
-              ? 0.0
-              : targetIndex / (state.replyList.length - 1);
-          scrollController.jumpTo((maxExtent * ratio).clamp(0.0, maxExtent));
-        }
-        handledTargetPid.value = pid;
-        activeLocatePid.value = null;
-        startHighlight(pid);
-        onTargetPidHandled?.call();
-        return;
-      }
-
-      handledTargetPid.value = pid;
-      userScrolledSinceLocate.value = false;
-      startHighlight(pid);
-      cancelRecheckTimers();
-      onTargetPidHandled?.call();
+      activeLocatePid.value = pid;
+      final currentSeq = ++locateSeq.value;
 
       void finishLocate() {
         if (!context.mounted) return;
-        if (activeLocatePid.value == pid) {
+        if (activeLocatePid.value == pid && locateSeq.value == currentSeq) {
           activeLocatePid.value = null;
         }
       }
 
-      unawaited(
-        Scrollable.ensureVisible(
-          targetContext,
-          duration: Motion.resolveDuration(context, Motion.durationMedium2),
-          curve: Motion.emphasized,
-          alignment: 0.1,
-        ).whenComplete(() {
-          if (!context.mounted ||
-              userScrolledSinceLocate.value ||
-              activeLocatePid.value != pid) {
-            finishLocate();
+      bool isLocateStillActive() {
+        return context.mounted &&
+            locateSeq.value == currentSeq &&
+            activeLocatePid.value == pid &&
+            ref.read(topicDetailProvider(detailProviderKey)).currentPage ==
+                page;
+      }
+
+      void runLocateAttempt(int attempt) {
+        if (!isLocateStillActive()) {
+          finishLocate();
+          return;
+        }
+        final targetContext = floorContexts.value[pid];
+        if (targetContext != null && targetContext.mounted) {
+          handledTargetPid.value = pid;
+          startHighlight(pid);
+          cancelRecheckTimers();
+          onTargetPidHandled?.call();
+
+          unawaited(
+            Scrollable.ensureVisible(
+              targetContext,
+              duration: Motion.resolveDuration(context, Motion.durationMedium2),
+              curve: Motion.emphasized,
+              alignment: 0.1,
+            ).whenComplete(() {
+              if (!isLocateStillActive()) {
+                finishLocate();
+                return;
+              }
+              // 上方楼层的网络图片异步解码完成后可能撑高列表并把目标楼层顶出视口，
+              // 在短窗口内做两次轻量二次校准；一旦用户手动滚动或切离本页则立刻取消。
+              const delays = [
+                Duration(milliseconds: 450),
+                Duration(milliseconds: 1100),
+              ];
+              for (var i = 0; i < delays.length; i++) {
+                final isLast = i == delays.length - 1;
+                recheckTimers.value.add(
+                  Timer(delays[i], () {
+                    if (!isLocateStillActive()) {
+                      cancelRecheckTimers();
+                      finishLocate();
+                      return;
+                    }
+                    final ctx = floorContexts.value[pid];
+                    if (ctx == null || !ctx.mounted) {
+                      if (isLast) finishLocate();
+                      return;
+                    }
+                    final future = Scrollable.ensureVisible(
+                      ctx,
+                      duration: Motion.resolveDuration(
+                        context,
+                        Motion.durationShort4,
+                      ),
+                      curve: Motion.emphasizedDecelerate,
+                      alignment: 0.1,
+                    );
+                    if (isLast) {
+                      unawaited(future.whenComplete(finishLocate));
+                    } else {
+                      unawaited(future);
+                    }
+                  }),
+                );
+              }
+            }),
+          );
+          return;
+        }
+
+        // 目标尚未挂载时保持常规 cacheExtent，按估算位置多步 jumpTo 逼近，挂载后再 ensureVisible 精调。
+        const maxApproaches = 8;
+        if (attempt < maxApproaches) {
+          if (!scrollController.hasClients ||
+              floorContexts.value.isEmpty ||
+              scrollController.position.maxScrollExtent <= 0) {
+            // 列表尚未完成首次布局/计算出有效滚动范围时，在有界次数内顺延一帧重试。
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              runLocateAttempt(attempt + 1);
+            });
             return;
           }
-          // 上方楼层的网络图片异步解码完成后可能撑高列表并把目标楼层顶出视口，
-          // 在短窗口内做两次轻量二次校准；一旦用户手动滚动则立刻取消。
-          const delays = [
-            Duration(milliseconds: 450),
-            Duration(milliseconds: 1100),
-          ];
-          for (var i = 0; i < delays.length; i++) {
-            final isLast = i == delays.length - 1;
-            recheckTimers.value.add(
-              Timer(delays[i], () {
-                if (!context.mounted ||
-                    userScrolledSinceLocate.value ||
-                    activeLocatePid.value != pid) {
-                  if (isLast) finishLocate();
-                  return;
-                }
-                final ctx = floorContexts.value[pid];
-                if (ctx == null || !ctx.mounted) {
-                  if (isLast) finishLocate();
-                  return;
-                }
-                final future = Scrollable.ensureVisible(
-                  ctx,
-                  duration: Motion.resolveDuration(
-                    context,
-                    Motion.durationShort4,
-                  ),
-                  curve: Motion.emphasizedDecelerate,
-                  alignment: 0.1,
-                );
-                if (isLast) {
-                  unawaited(future.whenComplete(finishLocate));
-                } else {
-                  unawaited(future);
-                }
-              }),
-            );
+          final position = scrollController.position;
+          int? minMountedIndex;
+          int? maxMountedIndex;
+          for (var i = 0; i < state.replyList.length; i++) {
+            final itemPid = state.replyList[i].pid;
+            if (itemPid == null) continue;
+            final ctx = floorContexts.value[itemPid];
+            if (ctx == null || !ctx.mounted) continue;
+            minMountedIndex ??= i;
+            maxMountedIndex = i;
           }
-        }),
-      );
-    }, [targetPid, state.replyList, activeLocatePid.value]);
+          final nextOffset = computeLocateApproachOffset(
+            targetIndex: targetIndex,
+            itemCount: state.replyList.length,
+            currentPixels: position.pixels,
+            maxScrollExtent: position.maxScrollExtent,
+            viewportDimension: position.viewportDimension,
+            minMountedIndex: minMountedIndex,
+            maxMountedIndex: maxMountedIndex,
+          );
+          if (nextOffset != null) {
+            scrollController.jumpTo(nextOffset);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              runLocateAttempt(attempt + 1);
+            });
+            return;
+          }
+        }
+
+        handledTargetPid.value = pid;
+        finishLocate();
+        startHighlight(pid);
+        onTargetPidHandled?.call();
+      }
+
+      runLocateAttempt(0);
+    }, [targetPid, state.replyList]);
 
     // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
     if (!identical(cachedReplyList.value, state.replyList)) {
@@ -315,6 +405,15 @@ class TopicSinglePage extends HookConsumerWidget {
       unawaited(refreshPage());
     }, [providerKey, needsSilentInitialLoad]);
 
+    ref.listen<int>(
+      topicDetailProvider(detailProviderKey).select((s) => s.currentPage),
+      (_, nextPage) {
+        if (nextPage != page) {
+          cancelActiveLocate();
+        }
+      },
+    );
+
     ref.listen<int>(topicReplyPublishedTickProvider(tid), (previous, next) {
       if (previous != null && next != previous) {
         final detail = ref.read(topicDetailProvider(detailProviderKey));
@@ -345,11 +444,7 @@ class TopicSinglePage extends HookConsumerWidget {
     return NotificationListener<UserScrollNotification>(
       onNotification: (notification) {
         if (notification.direction != ScrollDirection.idle) {
-          userScrolledSinceLocate.value = true;
-          cancelRecheckTimers();
-          if (activeLocatePid.value != null) {
-            activeLocatePid.value = null;
-          }
+          cancelActiveLocate();
         }
         return false;
       },
@@ -382,9 +477,6 @@ class TopicSinglePage extends HookConsumerWidget {
           child: ReadableListPadding(
             builder: (context, padding) => ListView.builder(
               controller: scrollController,
-              scrollCacheExtent: isLocatingTarget
-                  ? const ScrollCacheExtent.pixels(100000)
-                  : null,
               padding: padding,
               itemCount: state.replyList.length,
               itemBuilder: (context, position) => _buildListItem(

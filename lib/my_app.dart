@@ -27,6 +27,7 @@ import 'package:flutter_nga/utils/apple_native_service.dart';
 import 'package:flutter_nga/utils/deep_link_service.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/linkroute/link_route.dart';
+import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
 import 'package:flutter_nga/utils/text_undo_service.dart';
@@ -180,6 +181,11 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       ref.read(favouriteForumListProvider.notifier).retryOnAppResume();
     }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    NgaContentParser.clearCache();
   }
 
   @override
