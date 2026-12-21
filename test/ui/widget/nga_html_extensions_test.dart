@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -11,7 +12,10 @@ import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+
+import '../../test_utils/widget_test_helpers.dart';
 
 final _theme = ThemeBuilder.buildLightTheme(Colors.brown);
 
@@ -334,6 +338,274 @@ void main() {
 
       expect(find.text('点击展开'), findsOneWidget);
     });
+
+    testWidgets('lazy-mounts child only on first expansion and keeps state', (
+      tester,
+    ) async {
+      var mountCount = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          home: Scaffold(
+            body: CollapseWidget.fromNodes(
+              title: '懒加载',
+              child: _MountProbe(onInit: () => mountCount++),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(mountCount, 0);
+      expect(find.byType(_MountProbe), findsNothing);
+
+      await tester.tap(find.text('点击展开:懒加载'));
+      await tester.pumpAndSettle();
+      expect(mountCount, 1);
+      expect(find.byType(_MountProbe), findsOneWidget);
+
+      await tester.tap(find.text('点击收起:懒加载'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('点击展开:懒加载'));
+      await tester.pumpAndSettle();
+      expect(mountCount, 1);
+    });
+
+    testWidgets(
+      'restores expanded state after ListView item is recycled while keeping untouched collapses lazy',
+      (tester) async {
+        var untouchedMountCount = 0;
+
+        final controller = await pumpRecyclableTestList(
+          tester,
+          height: 300,
+          theme: _theme,
+          leadingItems: [
+            (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const NgaHtml(
+                  "<collapse title='折叠A'>内容A</collapse>"
+                  "<collapse title='折叠B'>内容B</collapse>",
+                  storageScope: ('test_floor', 1, 100),
+                ),
+                CollapseWidget.fromNodes(
+                  title: '未展开探针',
+                  storageKey: ('test_probe', 1, 100),
+                  child: _MountProbe(onInit: () => untouchedMountCount++),
+                ),
+              ],
+            ),
+          ],
+        );
+
+        // 仅展开折叠 A，折叠 B 与探针保持收起。
+        await tester.tap(find.text('点击展开:折叠A'));
+        await tester.pumpAndSettle();
+        expect(find.text('点击收起:折叠A'), findsOneWidget);
+        expect(find.text('点击展开:折叠B'), findsOneWidget);
+        expect(untouchedMountCount, 0);
+
+        // 滚到列表底部将第 0 项完全回收出树，再滚回顶部：折叠 A 保持展开，折叠 B 仍收起，探针依然未被预挂载。
+        await recycleTestListToBottomAndBack(
+          tester,
+          controller,
+          whileRecycled: () =>
+              expect(find.byType(CollapseWidget), findsNothing),
+        );
+        expect(find.text('点击收起:折叠A'), findsOneWidget);
+        expect(_richText('内容A'), findsOneWidget);
+        expect(find.text('点击展开:折叠B'), findsOneWidget);
+        expect(_richText('内容B'), findsNothing);
+        expect(untouchedMountCount, 0);
+
+        // 手动收起折叠 A 后再次回收滚回：保持收起状态。
+        await tester.tap(find.text('点击收起:折叠A'));
+        await tester.pumpAndSettle();
+        await recycleTestListToBottomAndBack(tester, controller);
+        expect(find.text('点击展开:折叠A'), findsOneWidget);
+        expect(_richText('内容A'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'restores manual [img0], decrypted [crypt], and horizontal table scroll offset across ListView recycling',
+      (tester) async {
+        final cipher = NgaCrypt.encrypt('secret', '这是解密后的密文内容');
+        final cells = List.generate(12, (i) => '<td>宽表格单元格_$i</td>').join();
+        final html =
+            "${NgaContentParser.parse('[img0]./mon_202109/21/-10yuu8Qj7t-6vtlK1sT3cSj6-8w.jpg[/img]')}"
+            "${NgaContentParser.parse('[crypt]$cipher[/crypt]', tid: 9, pid: 88)}"
+            '<table><tbody><tr>$cells</tr></tbody></table>';
+
+        final controller = await pumpRecyclableTestList(
+          tester,
+          width: 360,
+          height: 600,
+          theme: _theme,
+          leadingItems: [
+            (_) => NgaHtml(
+              html,
+              horizontalPadding: 16,
+              storageScope: ('recycle_combo', 9, 88),
+            ),
+          ],
+        );
+
+        // 1) 点开 [img0] 手动展图
+        expect(find.text('显示图片 (64K)'), findsOneWidget);
+        await tester.tap(find.text('显示图片 (64K)'));
+        await tester.pump();
+        expect(find.byType(CachedNetworkImage), findsOneWidget);
+
+        // 2) 解密 [crypt] 加密块
+        await tester.enterText(find.byType(TextField), 'secret');
+        await tester.tap(find.text('确认'));
+        await tester.pump();
+        expect(_richText('这是解密后的密文内容'), findsOneWidget);
+
+        // 3) 横向滚动宽表格
+        final hScrollFinder = find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal,
+        );
+        await tester.drag(hScrollFinder, const Offset(-200, 0));
+        await tester.pump();
+        final scrollableState = tester.state<ScrollableState>(
+          find.descendant(of: hScrollFinder, matching: find.byType(Scrollable)),
+        );
+        final savedOffset = scrollableState.position.pixels;
+        expect(savedOffset, greaterThan(0));
+
+        // 滚到底部彻底回收第 0 项，再滚回顶部
+        await recycleTestListToBottomAndBack(
+          tester,
+          controller,
+          settle: false,
+          whileRecycled: () => expect(find.byType(NgaHtml), findsNothing),
+        );
+
+        // 验证三项状态均完整恢复
+        expect(find.text('显示图片 (64K)'), findsNothing);
+        expect(find.byType(CachedNetworkImage), findsOneWidget);
+        expect(_richText('这是解密后的密文内容'), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+        final restoredScrollable = tester.state<ScrollableState>(
+          find.descendant(of: hScrollFinder, matching: find.byType(Scrollable)),
+        );
+        expect(restoredScrollable.position.pixels, closeTo(savedOffset, 0.5));
+
+        // 点击「重新输入密码」后回收再滚回：不再自动恢复已解密正文
+        await tester.tap(find.text('重新输入密码'));
+        await tester.pump();
+        await recycleTestListToBottomAndBack(tester, controller, settle: false);
+        expect(find.byType(TextField), findsOneWidget);
+        expect(_richText('这是解密后的密文内容'), findsNothing);
+      },
+    );
+  });
+
+  group('table bleed renderMode caching', () {
+    testWidgets(
+      'preserves HtmlWidget cache across parent rebuilds for table content',
+      (tester) async {
+        const html =
+            '<table><tbody><tr><td>单元格</td></tr></tbody></table>'
+            '<collapse title="表外折叠">隐藏文本</collapse>';
+        final tick = ValueNotifier<int>(0);
+        addTearDown(tick.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _theme,
+            home: Scaffold(
+              body: ValueListenableBuilder<int>(
+                valueListenable: tick,
+                builder: (_, _, _) =>
+                    const NgaHtml(html, horizontalPadding: 16),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final firstRenderMode = tester
+            .widget<HtmlWidget>(find.byType(HtmlWidget))
+            .renderMode;
+
+        // 展开同楼层折叠块，再触发外层重建：若缓存未失效，renderMode 相等且折叠块保持展开态。
+        await tester.tap(find.text('点击展开:表外折叠'));
+        await tester.pumpAndSettle();
+        expect(find.text('点击收起:表外折叠'), findsOneWidget);
+
+        tick.value = 1;
+        await tester.pumpAndSettle();
+
+        final secondRenderMode = tester
+            .widget<HtmlWidget>(find.byType(HtmlWidget))
+            .renderMode;
+        expect(secondRenderMode, equals(firstRenderMode));
+        expect(find.text('点击收起:表外折叠'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'horizontal table scrolling inside EasyRefresh uses isolated physics and never triggers refresh/load',
+      (tester) async {
+        var refreshCount = 0;
+        var loadCount = 0;
+        final cells = List.generate(10, (i) => '<td>超宽表格列内容_$i</td>').join();
+        final html = '<table><tbody><tr>$cells</tr></tbody></table>';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _theme,
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                height: 600,
+                child: EasyRefresh(
+                  triggerAxis: Axis.vertical,
+                  onRefresh: () async {
+                    refreshCount++;
+                  },
+                  onLoad: () async {
+                    loadCount++;
+                  },
+                  child: ListView(
+                    children: [NgaHtml(html, horizontalPadding: 16)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final horizontalScrollFinder = find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal,
+        );
+        expect(horizontalScrollFinder, findsOneWidget);
+        final scrollView = tester.widget<SingleChildScrollView>(
+          horizontalScrollFinder,
+        );
+        expect(scrollView.physics, isA<ClampingScrollPhysics>());
+
+        // 先向右越界拖动，再大幅向左越界拖动，均不得触发外层 EasyRefresh 的刷新或加载。
+        await tester.drag(horizontalScrollFinder, const Offset(200, 0));
+        await tester.pumpAndSettle();
+        await tester.drag(horizontalScrollFinder, const Offset(-800, 0));
+        await tester.pumpAndSettle();
+        await tester.drag(horizontalScrollFinder, const Offset(-400, 0));
+        await tester.pumpAndSettle();
+
+        expect(refreshCount, 0);
+        expect(loadCount, 0);
+      },
+    );
   });
 
   group('nga_dict', () {
@@ -749,5 +1021,44 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    test('NgaHtmlWidgetFactory routes network images through CachedNetworkImageProvider with ResizeImage for non-GIFs', () {
+      final factory = NgaHtmlWidgetFactory(maxImageDecodeWidth: 1280);
+
+      final jpgProvider = factory.imageProviderFromNetwork(
+        'https://img.nga.cn/attachments/mon_202612/18/photo.jpg',
+      );
+      expect(jpgProvider, isA<ResizeImage>());
+      final resized = jpgProvider! as ResizeImage;
+      expect(resized.width, 1280);
+      expect(resized.height, isNull);
+      expect(resized.imageProvider, isA<CachedNetworkImageProvider>());
+
+      final gifProvider = factory.imageProviderFromNetwork(
+        'https://img.nga.cn/attachments/mon_202612/18/anim.gif',
+      );
+      expect(gifProvider, isA<CachedNetworkImageProvider>());
+      expect(factory.imageProviderFromNetwork(''), isNull);
+    });
   });
+}
+
+class _MountProbe extends StatefulWidget {
+  const _MountProbe({required this.onInit});
+
+  final VoidCallback onInit;
+
+  @override
+  State<_MountProbe> createState() => _MountProbeState();
+}
+
+class _MountProbeState extends State<_MountProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('已挂载');
 }

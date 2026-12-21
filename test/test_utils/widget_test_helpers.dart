@@ -68,3 +68,64 @@ Future<void> cleanUpToasts(WidgetTester tester) async {
   toastification.managers.clear();
   await tester.pumpWidget(const SizedBox.shrink());
 }
+
+/// 构建包裹在 [PageStorage] 与 `scrollCacheExtent: 0` 的可回收 [ListView.builder]，
+/// 并在 `addTearDown` 中自动释放 [ScrollController]，用于验证列表项回收后再滚回时的状态保持。
+Future<ScrollController> pumpRecyclableTestList(
+  WidgetTester tester, {
+  required List<Widget Function(BuildContext context)> leadingItems,
+  double? width,
+  double height = 400,
+  ThemeData? theme,
+  Widget Function(Widget child)? wrapApp,
+  int totalCount = 30,
+}) async {
+  final controller = ScrollController();
+  addTearDown(controller.dispose);
+  final bucket = PageStorageBucket();
+  Widget app = MaterialApp(
+    theme: theme,
+    home: Scaffold(
+      body: PageStorage(
+        bucket: bucket,
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: ListView.builder(
+            controller: controller,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+            itemCount: totalCount,
+            itemBuilder: (context, index) {
+              if (index < leadingItems.length) {
+                return leadingItems[index](context);
+              }
+              return SizedBox(height: 200, child: Text('占位楼层 $index'));
+            },
+          ),
+        ),
+      ),
+    ),
+  );
+  if (wrapApp != null) {
+    app = wrapApp(app);
+  }
+  await tester.pumpWidget(app);
+  await tester.pumpAndSettle();
+  return controller;
+}
+
+/// 将 [controller] 滚到底部触发顶部项彻底回收，可选执行 [whileRecycled] 断言后再滚回顶部。
+/// 存在持续加载动画时可将 [settle] 设为 `false`。
+Future<void> recycleTestListToBottomAndBack(
+  WidgetTester tester,
+  ScrollController controller, {
+  bool settle = true,
+  void Function()? whileRecycled,
+}) async {
+  Future<void> advance() => settle ? tester.pumpAndSettle() : tester.pump();
+  controller.jumpTo(controller.position.maxScrollExtent);
+  await advance();
+  whileRecycled?.call();
+  controller.jumpTo(0);
+  await advance();
+}

@@ -41,6 +41,7 @@ class NgaHtmlCommentWidget extends ConsumerWidget {
         postDateTimestamp: postDateTimestamp,
       ),
       decorateBlocks: false,
+      storageScope: ('nga_comment', tid, pid, content.hashCode),
       textStyle: TextStyle(
         fontSize: Dimen.bodyMedium * contentSizeMultiple,
         height: lineHeight.size,

@@ -5,9 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+
+import '../../../test_utils/widget_test_helpers.dart';
 
 void main() {
   testWidgets(
@@ -89,6 +93,86 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('下载'), findsOneWidget);
       expect(find.text('使用外部浏览器打开'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'preserves expanded attachments and revealed blocked floor state across ListView recycling',
+    (tester) async {
+      final replyWithAttachment = Reply(
+        pid: 2001,
+        tid: 47983700,
+        fid: 275,
+        lou: 1,
+        content: '带附件的楼层正文',
+        commentList: const [],
+        attachmentList: const [
+          Attachment(
+            attachUrl: 'mon_202612/18/pic.jpg',
+            type: 'img',
+            ext: 'jpg',
+            size: 120,
+          ),
+        ],
+      );
+      final blockedReply = Reply(
+        pid: 2002,
+        tid: 47983700,
+        fid: 275,
+        lou: 2,
+        content: '被屏蔽楼层的真实正文',
+        commentList: const [],
+        attachmentList: const [],
+      );
+
+      final controller = await pumpRecyclableTestList(
+        tester,
+        height: 500,
+        theme: ThemeBuilder.buildLightTheme(Colors.brown),
+        wrapApp: (child) => ProviderScope(
+          overrides: [currentLoginUidProvider.overrideWith((_) async => null)],
+          child: child,
+        ),
+        leadingItems: [
+          (_) => TopicReplyItemWidget(
+            reply: replyWithAttachment,
+            user: User(uid: 42, username: '附件作者'),
+          ),
+          (_) => TopicReplyItemWidget(
+            reply: blockedReply,
+            user: User(uid: 43, username: '被屏蔽作者'),
+            blockMode: BlockMode.COLLAPSE,
+          ),
+        ],
+      );
+
+      // 展开 1 楼附件并点开 2 楼屏蔽折叠
+      await tester.tap(find.text('展开附件'));
+      await tester.pumpAndSettle();
+      expect(find.text('收起附件'), findsOneWidget);
+
+      await tester.tap(find.text('折叠的屏蔽内容，点击展开'));
+      await tester.pumpAndSettle();
+      expect(find.text('折叠的屏蔽内容，点击展开'), findsNothing);
+      expect(
+        find.textContaining('被屏蔽楼层的真实正文', findRichText: true),
+        findsOneWidget,
+      );
+
+      // 滚到底部回收前两楼，再滚回顶部
+      await recycleTestListToBottomAndBack(
+        tester,
+        controller,
+        whileRecycled: () =>
+            expect(find.byType(TopicReplyItemWidget), findsNothing),
+      );
+
+      expect(find.text('收起附件'), findsOneWidget);
+      expect(find.text('折叠的屏蔽内容，点击展开'), findsNothing);
+      expect(
+        find.textContaining('被屏蔽楼层的真实正文', findRichText: true),
+        findsOneWidget,
+      );
     },
   );
 }

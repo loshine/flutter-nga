@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
+import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
@@ -11,27 +12,39 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeDetailRaceRepository implements TopicRepository {
-  _FakeDetailRaceRepository(this._onGetTopicDetail);
+  _FakeDetailRaceRepository(this._onGetTopicDetail, {this.onGetTopicReplies});
 
   final Future<TopicDetailData> Function() _onGetTopicDetail;
+  final Future<TopicDetailData> Function(int? pid)? onGetTopicReplies;
 
   @override
   Future<TopicDetailData> getTopicDetail(int tid, int page, int? authorid) =>
       _onGetTopicDetail();
 
   @override
+  Future<TopicDetailData> getTopicReplies(int? pid) =>
+      onGetTopicReplies?.call(pid) ??
+      super.noSuchMethod(Invocation.method(#getTopicReplies, [pid]));
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-TopicDetailData _buildSingleReplyDetail(int tid, String content) {
+TopicDetailData _buildSingleReplyDetail(
+  int tid,
+  String content, {
+  int pid = 100,
+  List<int> hotReplies = const [],
+  Map<String, User> userList = const {},
+}) {
   return TopicDetailData(
-    userList: const {},
+    userList: userList,
     replyList: {
       '0': Reply(
         content: content,
         tid: tid,
         fid: 7,
-        pid: 100,
+        pid: pid,
         lou: 1,
         commentList: const [],
         attachmentList: const [],
@@ -44,7 +57,7 @@ TopicDetailData _buildSingleReplyDetail(int tid, String content) {
     currentRows: 1,
     replyPageRows: 20,
     topic: Topic(tid: tid, fid: 7, subject: '测试帖'),
-    hotReplies: const [],
+    hotReplies: hotReplies,
   );
 }
 
@@ -446,4 +459,113 @@ void main() {
     await notifier.toggleFavourite();
     expect(container.read(favouriteTopicListProvider.exists), isFalse);
   });
+
+  test('page 1 refresh renders main replies immediately without blocking on hot replies, then merges hot replies asynchronously', () async {
+    final hot1 = Completer<TopicDetailData>();
+    final hot2 = Completer<TopicDetailData>();
+    final repo = _FakeDetailRaceRepository(
+      () async => _buildSingleReplyDetail(
+        55,
+        '主楼正文',
+        hotReplies: const [201, 202],
+        userList: {'1': User(uid: 1, username: '楼主')},
+      ),
+      onGetTopicReplies: (pid) => pid == 201 ? hot1.future : hot2.future,
+    );
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+
+    const pageKey = (tid: 55, page: 1, authorid: null);
+    final sub = container.listen(topicSinglePageProvider(pageKey), (_, _) {});
+    addTearDown(sub.close);
+
+    // refresh 立即返回，不必等待热评完成
+    final firstState = await container
+        .read(topicSinglePageProvider(pageKey).notifier)
+        .refresh();
+    expect(firstState.replyList.map((r) => r.content), ['主楼正文']);
+    expect(firstState.hotReplyList, isEmpty);
+
+    // 其中一条热评失败，另一条成功：成功的热评与用户仍应合并展示
+    hot1.completeError(Exception('timeout'));
+    hot2.complete(
+      _buildSingleReplyDetail(
+        55,
+        '热门回复内容',
+        pid: 202,
+        userList: {'2': User(uid: 2, username: '热评作者')},
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    final merged = container.read(topicSinglePageProvider(pageKey));
+    expect(merged.replyList.map((r) => r.content), ['主楼正文']);
+    expect(merged.hotReplyList.map((r) => r.content), ['热门回复内容']);
+    expect(merged.userList.map((u) => u.uid), containsAll([1, 2]));
+  });
+
+  test('stale hot reply responses from an earlier refresh are ignored after a newer refresh', () async {
+    final staleHot = Completer<TopicDetailData>();
+    var detailCall = 0;
+    final repo = _FakeDetailRaceRepository(() async {
+      detailCall++;
+      if (detailCall == 1) {
+        return _buildSingleReplyDetail(56, '旧主楼', hotReplies: const [301]);
+      }
+      return _buildSingleReplyDetail(56, '新主楼', hotReplies: const []);
+    }, onGetTopicReplies: (_) => staleHot.future);
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+
+    const pageKey = (tid: 56, page: 1, authorid: null);
+    final sub = container.listen(topicSinglePageProvider(pageKey), (_, _) {});
+    addTearDown(sub.close);
+    final notifier = container.read(topicSinglePageProvider(pageKey).notifier);
+
+    await notifier.refresh();
+    await notifier.refresh();
+    expect(
+      container.read(topicSinglePageProvider(pageKey)).replyList.first.content,
+      '新主楼',
+    );
+
+    // 第一轮热评迟到，必须被丢弃
+    staleHot.complete(_buildSingleReplyDetail(56, '过期热评', pid: 301));
+    await Future<void>.delayed(Duration.zero);
+
+    final latest = container.read(topicSinglePageProvider(pageKey));
+    expect(latest.replyList.first.content, '新主楼');
+    expect(latest.hotReplyList, isEmpty);
+  });
+
+  test(
+    'in-flight hot replies safely complete after page provider auto-disposes',
+    () async {
+      final hotCompleter = Completer<TopicDetailData>();
+      final repo = _FakeDetailRaceRepository(
+        () async => _buildSingleReplyDetail(57, '主楼', hotReplies: const [401]),
+        onGetTopicReplies: (_) => hotCompleter.future,
+      );
+      final container = ProviderContainer(
+        overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+
+      const pageKey = (tid: 57, page: 1, authorid: null);
+      final sub = container.listen(topicSinglePageProvider(pageKey), (_, _) {});
+      await container.read(topicSinglePageProvider(pageKey).notifier).refresh();
+
+      sub.close();
+      await container.pump();
+      expect(container.read(topicSinglePageProvider(pageKey).exists), isFalse);
+
+      hotCompleter.complete(_buildSingleReplyDetail(57, '热评', pid: 401));
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(topicSinglePageProvider(pageKey).exists), isFalse);
+    },
+  );
 }

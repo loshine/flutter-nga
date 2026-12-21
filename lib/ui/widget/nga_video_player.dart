@@ -16,6 +16,7 @@ import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
+import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -1239,13 +1240,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       color: const Color(0xFF1E1E22),
       child: poster == null || poster.isEmpty
           ? fallbackIcon
-          : CachedNetworkImage(
-              imageUrl: poster,
-              fit: BoxFit.contain,
-              fadeInDuration: const Duration(milliseconds: 120),
-              placeholder: (_, _) => const SizedBox.expand(),
-              errorWidget: (_, _, _) => fallbackIcon,
-            ),
+          : _VideoPosterImage(posterUrl: poster, fallbackIcon: fallbackIcon),
     );
   }
 
@@ -1579,6 +1574,28 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _VideoPosterImage extends StatelessWidget {
+  const _VideoPosterImage({
+    required this.posterUrl,
+    required this.fallbackIcon,
+  });
+
+  final String posterUrl;
+  final Widget fallbackIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    return CachedNetworkImage(
+      imageUrl: posterUrl,
+      fit: BoxFit.contain,
+      memCacheWidth: resolveContentImageDecodeWidthOf(context, url: posterUrl),
+      fadeInDuration: const Duration(milliseconds: 120),
+      placeholder: (_, _) => const SizedBox.expand(),
+      errorWidget: (_, _, _) => fallbackIcon,
     );
   }
 }

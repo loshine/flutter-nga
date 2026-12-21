@@ -9,9 +9,11 @@ import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
+import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
@@ -23,7 +25,7 @@ import 'package:flutter_nga/utils/route.dart';
 /// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
 ///   `nga_crypt` / `nga_audio` / `nga_video` / `nga_dict` / `nga_emoticon` /
 ///   `nga_img_button`）
-///   由 [NgaHtmlWidgetFactory] 与 [_buildCustomWidget] 处理；
+///   由 [NgaHtmlWidgetFactory] 与 [_buildEmoticonWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
 /// - 链接点击交给 [Routes.onLinkTap]。
 ///
@@ -35,6 +37,7 @@ class NgaHtml extends StatelessWidget {
     this.textStyle,
     this.decorateBlocks = true,
     this.horizontalPadding = 0,
+    this.storageScope,
   });
 
   final String html;
@@ -50,6 +53,9 @@ class NgaHtml extends StatelessWidget {
   /// 保持相同的左右边距。
   final double horizontalPadding;
 
+  /// 用于在 [PageStorage] 中区分不同楼层/区块内折叠块状态的稳定作用域。
+  final Object? storageScope;
+
   static final _tableTagPattern = RegExp(r'<table\b', caseSensitive: false);
 
   @override
@@ -63,9 +69,13 @@ class NgaHtml extends StatelessWidget {
     );
     final useBleedLayout =
         horizontalPadding > 0 && _tableTagPattern.hasMatch(html);
+    final maxImageDecodeWidth = resolveContentImageDecodeWidthOf(context);
+    final effectiveStorageScope =
+        storageScope ?? Object.hash(html, decorateBlocks);
 
     final widget = HtmlWidget(
       html,
+      key: ValueKey(effectiveStorageScope),
       textStyle: textStyle,
       // 全项目统一使用 material_ui，直接指定模式跳过 auto 下的双主题查找。
       materialThemeMode: MaterialThemeMode.materialUi,
@@ -76,8 +86,9 @@ class NgaHtml extends StatelessWidget {
           : RenderMode.column,
       factoryBuilder: () => NgaHtmlWidgetFactory(
         horizontalPadding: useBleedLayout ? horizontalPadding : 0,
+        maxImageDecodeWidth: maxImageDecodeWidth,
+        storageScope: effectiveStorageScope,
       ),
-      customWidgetBuilder: _buildCustomWidget,
       customStylesBuilder: (element) {
         switch (element.localName) {
           case 'nga_dict':
@@ -183,6 +194,14 @@ class _BleedColumnMode extends RenderMode {
   final double horizontalPadding;
 
   @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _BleedColumnMode && other.horizontalPadding == horizontalPadding;
+
+  @override
+  int get hashCode => horizontalPadding.hashCode;
+
+  @override
   Widget buildBodyWidget(
     WidgetFactory wf,
     BuildContext context,
@@ -232,27 +251,16 @@ String cssColor(Color color) {
 /// 占位和图片都没有文字基线，[EmoticonBaseline] 按同一个 `descent` 对齐，
 /// 加载前后位置一致；失败时的 `[表情]` 沿用文字自身基线。关掉淡入淡出，
 /// 避免占位在淡出期间把宽度撑在正方形上，也让缓存命中的表情直接出现。
-Widget? _buildCustomWidget(dom.Element element) {
-  if (element.localName == 'nga_img_button') {
-    final src = element.attributes['src']?.trim();
-    if (src == null || src.isEmpty) {
-      return const InlineCustomWidget(child: Text('[图片]'));
-    }
-    final sizeLabel = element.attributes['size']?.trim();
-    return InlineCustomWidget(
-      child: _NgaManualImage(
-        url: src,
-        sizeLabel: (sizeLabel == null || sizeLabel.isEmpty) ? null : sizeLabel,
-        insideLink: NgaHtmlWidgetFactory.isInsideLink(element),
-      ),
-    );
-  }
+Widget? _buildEmoticonWidget(dom.Element element) {
   if (element.localName != 'nga_emoticon') return null;
   final src = element.attributes['src'];
   if (src == null || src.isEmpty) {
     return const InlineCustomWidget(child: Text('[表情]'));
   }
   final height = double.tryParse(element.attributes['height'] ?? '');
+  final memCacheHeight = height != null
+      ? picture_utils.resolveImageMemCacheExtent(height, 3.0, url: src)
+      : null;
   return InlineCustomWidget(
     child: EmoticonBaseline(
       descent: double.tryParse(element.attributes['descent'] ?? '') ?? 0,
@@ -261,6 +269,7 @@ Widget? _buildCustomWidget(dom.Element element) {
         child: CachedNetworkImage(
           imageUrl: src,
           height: height,
+          memCacheHeight: memCacheHeight,
           fadeInDuration: Duration.zero,
           fadeOutDuration: Duration.zero,
           placeholder: (_, _) => SizedBox.square(dimension: height ?? 0),
@@ -324,9 +333,84 @@ class RenderEmoticonBaseline extends RenderProxyBox {
 
 /// 注册 NGA 自定义块级标签，并把图片加载 / 失败占位换成 material_ui 组件。
 class NgaHtmlWidgetFactory extends WidgetFactory {
-  NgaHtmlWidgetFactory({this.horizontalPadding = 0});
+  NgaHtmlWidgetFactory({
+    this.horizontalPadding = 0,
+    this.maxImageDecodeWidth,
+    this.storageScope,
+  });
 
   final double horizontalPadding;
+
+  /// 正文网络图片的解码宽度上限（物理像素）；为 null 时按原图解码。
+  final int? maxImageDecodeWidth;
+
+  /// 折叠块 / 手动展图 / 加密块 / 横滑容器的状态持久化作用域，与文档内出现序号组合为唯一 [PageStorage] 标识。
+  final Object? storageScope;
+
+  Map<String, int>? _slotCounters;
+  Map<String, Expando<int>>? _slotIndices;
+
+  /// 按出现顺序为同类型元素分配文档内稳定序号。
+  ///
+  /// `collapse` / `nga_crypt` 等块级标签的 `onRenderBlock` 在嵌套场景下可能自底向上触发，
+  /// 因此必须在自顶向下的 `parse()` 阶段先调用本方法预编号，再于渲染阶段以
+  /// `assignIfMissing: false` 读取，保证同一文档重建时各块序号一致。
+  int _assignSlotIndex(String kind, dom.Element element) {
+    final indices = (_slotIndices ??= {})[kind] ??= Expando<int>();
+    final existing = indices[element];
+    if (existing != null) return existing;
+    final counters = _slotCounters ??= {};
+    final next = counters[kind] ?? 0;
+    counters[kind] = next + 1;
+    indices[element] = next;
+    return next;
+  }
+
+  Object? _scopedStorageKey(
+    String kind,
+    dom.Element element, {
+    bool assignIfMissing = true,
+    Object? extra,
+  }) {
+    final scope = storageScope;
+    if (scope == null) return null;
+    final index = assignIfMissing
+        ? _assignSlotIndex(kind, element)
+        : _slotIndices?[kind]?[element];
+    if (index == null) return null;
+    return extra == null ? (kind, scope, index) : (kind, scope, index, extra);
+  }
+
+  @override
+  void reset(State state) {
+    super.reset(state);
+    _slotCounters?.clear();
+  }
+
+  @override
+  Widget? customWidgetBuilder(dom.Element element) {
+    if (element.localName == 'nga_img_button') {
+      final src = element.attributes['src']?.trim();
+      if (src == null || src.isEmpty) {
+        return const InlineCustomWidget(child: Text('[图片]'));
+      }
+      final sizeLabel = element.attributes['size']?.trim();
+      return InlineCustomWidget(
+        child: _NgaManualImage(
+          url: src,
+          sizeLabel: (sizeLabel == null || sizeLabel.isEmpty)
+              ? null
+              : sizeLabel,
+          insideLink: NgaHtmlWidgetFactory.isInsideLink(element),
+          memCacheWidth: picture_utils.isGifImageUrl(src)
+              ? null
+              : maxImageDecodeWidth,
+          storageKey: _scopedStorageKey('nga_manual_img', element),
+        ),
+      );
+    }
+    return _buildEmoticonWidget(element) ?? super.customWidgetBuilder(element);
+  }
 
   BuildOp? _quoteOp;
   BuildOp? _diceOp;
@@ -444,6 +528,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           ),
         );
       case 'collapse':
+        if (storageScope != null) {
+          _assignSlotIndex('nga_collapse', tree.element);
+        }
         tree.register(
           _collapseOp ??= BuildOp(
             debugLabel: 'collapse',
@@ -451,6 +538,11 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: CollapseWidget.fromNodes(
                 title: tree.element.attributes['title'],
+                storageKey: _scopedStorageKey(
+                  'nga_collapse',
+                  tree.element,
+                  assignIfMissing: false,
+                ),
                 child: placeholder,
               ),
             ),
@@ -466,6 +558,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         );
       case 'nga_crypt':
         // 解密后的正文要按当前位置的文字样式渲染，所以把样式解析器传下去。
+        if (storageScope != null) {
+          _assignSlotIndex('nga_crypt_decrypted', tree.element);
+        }
         tree.register(
           _cryptOp ??= BuildOp(
             debugLabel: 'nga_crypt',
@@ -473,12 +568,20 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               final resolvers = tree.inheritanceResolvers;
               final attributes = tree.element.attributes;
               int? intAttr(String key) => int.tryParse(attributes[key] ?? '');
+              final cipher = NgaCrypt.fromHex(attributes['data'] ?? '');
+              final storageKey = _scopedStorageKey(
+                'nga_crypt_decrypted',
+                tree.element,
+                assignIfMissing: false,
+                extra: _cipherDigest(cipher),
+              );
               return NgaCryptBlock(
-                cipher: NgaCrypt.fromHex(attributes['data'] ?? ''),
+                cipher: cipher,
                 authorId: intAttr('author'),
                 tid: intAttr('tid'),
                 pid: intAttr('pid'),
                 postDateTimestamp: intAttr('date'),
+                storageKey: storageKey,
                 textStyleOf: (context) =>
                     _unscaledTextStyle(resolvers.resolve(context)),
               );
@@ -580,16 +683,23 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     );
   }
 
+  /// 横向滚动容器（宽表格、`<pre>` 代码块等）显式使用独立 [ClampingScrollPhysics]，
+  /// 避免经由祖先 `ScrollConfiguration` 继承外层 `EasyRefresh` 注入的 `_ERScrollPhysics`，
+  /// 导致横向左拉/右拉触边时误触发纵向刷新或加载更多；同时通过 [PageStorageKey]
+  /// 记住横向滚动位置，列表项回收滚回后不重置到最左端。
   @override
   Widget? buildHorizontalScrollView(BuildTree tree, Widget child) {
-    if (horizontalPadding > 0 && _isTopLevelTable(tree.element)) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-        child: child,
-      );
-    }
-    return super.buildHorizontalScrollView(tree, child);
+    final padding = horizontalPadding > 0 && _isTopLevelTable(tree.element)
+        ? EdgeInsets.symmetric(horizontal: horizontalPadding)
+        : null;
+    final key = _scopedStorageKey('nga_hscroll', tree.element);
+    return SingleChildScrollView(
+      key: key != null ? PageStorageKey<Object>(key) : null,
+      scrollDirection: Axis.horizontal,
+      physics: const ClampingScrollPhysics(),
+      padding: padding,
+      child: child,
+    );
   }
 
   static final _widthDecl = RegExp(r'(?<![-\w])width\s*:[^;]*;?');
@@ -660,6 +770,59 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     }
   }
 
+  /// 正文网络图片统一走 [CachedNetworkImageProvider] 磁盘缓存，并对非 GIF
+  /// 静态大图按视口物理宽度降采样解码（`allowUpscaling: false` 保证不放大小图）；
+  /// 磁盘仍保存原图，点击大图预览或保存相册时可直接复用缓存。
+  @override
+  ImageProvider? imageProviderFromNetwork(String url) {
+    if (url.isEmpty) return null;
+    final provider = CachedNetworkImageProvider(url);
+    final maxWidth = maxImageDecodeWidth;
+    if (maxWidth == null || picture_utils.isGifImageUrl(url)) {
+      return provider;
+    }
+    return ResizeImage.resizeIfNeeded(maxWidth, null, provider);
+  }
+
+  /// 为网络图片补充 `frameBuilder`：在磁盘缓存查询与首字节到达前（`frame == null`
+  /// 且尚无 `loadingProgress`）同样展示 loading 占位，避免图片区域先塌陷为 0×0。
+  @override
+  Widget? buildImageWidget(BuildTree tree, ImageSource src) {
+    final url = src.url;
+    if (url.startsWith('asset:') ||
+        url.startsWith('data:image/') ||
+        url.startsWith('file:')) {
+      return super.buildImageWidget(tree, src);
+    }
+    final provider = imageProviderFromNetwork(url);
+    if (provider == null) return null;
+
+    final image = src.image;
+    final semanticLabel = image?.alt ?? image?.title;
+    return Image(
+      image: provider,
+      fit: BoxFit.fill,
+      excludeFromSemantics: semanticLabel == null,
+      semanticLabel: semanticLabel,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) {
+          return child;
+        }
+        return _buildLoadingIndicator(null);
+      },
+      loadingBuilder: (context, child, loadingProgress) {
+        if (loadingProgress == null) {
+          return child;
+        }
+        final total = loadingProgress.expectedTotalBytes;
+        final loaded = loadingProgress.cumulativeBytesLoaded;
+        final progress = total != null && total > 0 ? loaded / total : null;
+        return _buildLoadingIndicator(progress);
+      },
+      errorBuilder: (context, error, _) => _buildErrorIcon(context),
+    );
+  }
+
   /// 正文 `<img>` 点击打开大图预览。表情是 `nga_emoticon` 自定义组件，不经过
   /// 这里；放在链接里的图片（`[url][img]…[/img][/url]`）保留链接跳转。
   ///
@@ -698,13 +861,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       '${entry.key}': entry.value,
   };
 
-  @override
-  Widget? onLoadingBuilder(
-    BuildContext context,
-    BuildTree tree, [
-    double? loadingProgress,
-    dynamic data,
-  ]) {
+  static Widget _buildLoadingIndicator(double? loadingProgress) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(8),
@@ -719,18 +876,28 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     );
   }
 
+  static Widget _buildErrorIcon(BuildContext context) {
+    return Icon(
+      Icons.broken_image_outlined,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+  }
+
+  @override
+  Widget? onLoadingBuilder(
+    BuildContext context,
+    BuildTree tree, [
+    double? loadingProgress,
+    dynamic data,
+  ]) => _buildLoadingIndicator(loadingProgress);
+
   @override
   Widget? onErrorBuilder(
     BuildContext context,
     BuildTree tree, [
     dynamic error,
     dynamic data,
-  ]) {
-    return Icon(
-      Icons.broken_image_outlined,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-    );
-  }
+  ]) => _buildErrorIcon(context);
 }
 
 /// 为缩略图叠加与网页端 `adjImgSize` 一致的 1px 内描边，提示点击可查看原图。
@@ -760,18 +927,46 @@ class _NgaManualImage extends StatefulWidget {
     required this.url,
     this.sizeLabel,
     this.insideLink = false,
+    this.memCacheWidth,
+    this.storageKey,
   });
 
   final String url;
   final String? sizeLabel;
   final bool insideLink;
+  final int? memCacheWidth;
+  final Object? storageKey;
 
   @override
   State<_NgaManualImage> createState() => _NgaManualImageState();
 }
 
 class _NgaManualImageState extends State<_NgaManualImage> {
+  final _expandedSlot = PageStorageSlot<bool>();
   bool _expanded = false;
+
+  Object? get _storageIdentifier => widget.storageKey ?? widget.key;
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = _expandedSlot.init(context, _storageIdentifier) == true;
+  }
+
+  @override
+  void didUpdateWidget(covariant _NgaManualImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _expandedSlot.sync(
+      context,
+      _storageIdentifier,
+      onChanged: (saved) => _expanded = saved == true,
+    );
+  }
+
+  void _expand() {
+    setState(() => _expanded = true);
+    _expandedSlot.write(context, true);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -785,7 +980,7 @@ class _NgaManualImageState extends State<_NgaManualImage> {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: OutlinedButton.icon(
-            onPressed: () => setState(() => _expanded = true),
+            onPressed: _expand,
             icon: const Icon(Icons.image_outlined, size: 18),
             label: Text(label),
           ),
@@ -801,7 +996,7 @@ class _NgaManualImageState extends State<_NgaManualImage> {
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: () => setState(() => _expanded = true),
+            onTap: _expand,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Row(
@@ -828,6 +1023,7 @@ class _NgaManualImageState extends State<_NgaManualImage> {
 
     Widget image = CachedNetworkImage(
       imageUrl: widget.url,
+      memCacheWidth: widget.memCacheWidth,
       placeholder: (context, _) => Padding(
         padding: const EdgeInsets.all(8),
         child: isApple
@@ -973,6 +1169,7 @@ class NgaCryptBlock extends StatefulWidget {
     this.tid,
     this.pid,
     this.postDateTimestamp,
+    this.storageKey,
     this.textStyleOf,
   });
 
@@ -985,6 +1182,9 @@ class NgaCryptBlock extends StatefulWidget {
   final int? pid;
   final int? postDateTimestamp;
 
+  /// 可选的 [PageStorage] 持久化标识，列表回收再滚回时保留已解密内容。
+  final Object? storageKey;
+
   /// 解密后正文的文字样式，缺省沿用 [DefaultTextStyle]。
   final TextStyle Function(BuildContext context)? textStyleOf;
 
@@ -992,9 +1192,34 @@ class NgaCryptBlock extends StatefulWidget {
   State<NgaCryptBlock> createState() => _NgaCryptBlockState();
 }
 
+Object _cipherDigest(String? cipher) =>
+    cipher == null ? 0 : (cipher.length, cipher.hashCode);
+
 class _NgaCryptBlockState extends State<NgaCryptBlock> {
   final _controller = TextEditingController();
+  final _decryptedSlot = PageStorageSlot<String>();
   String? _html;
+
+  Object? get _storageIdentifier => widget.storageKey ?? widget.key;
+
+  static String? _nonEmpty(String? value) =>
+      value != null && value.isNotEmpty ? value : null;
+
+  @override
+  void initState() {
+    super.initState();
+    _html = _nonEmpty(_decryptedSlot.init(context, _storageIdentifier));
+  }
+
+  @override
+  void didUpdateWidget(covariant NgaCryptBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _decryptedSlot.sync(
+      context,
+      _storageIdentifier,
+      onChanged: (saved) => _html = _nonEmpty(saved),
+    );
+  }
 
   @override
   void dispose() {
@@ -1007,15 +1232,20 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
     if (cipher == null) return;
     final plain = NgaCrypt.decrypt(_controller.text, cipher);
     if (plain == null) return;
-    setState(() {
-      _html = NgaContentParser.parse(
-        plain.replaceAll('\r\n', '\n').replaceAll('\n', '<br/>'),
-        authorId: widget.authorId,
-        tid: widget.tid,
-        pid: widget.pid,
-        postDateTimestamp: widget.postDateTimestamp,
-      );
-    });
+    final decrypted = NgaContentParser.parse(
+      plain.replaceAll('\r\n', '\n').replaceAll('\n', '<br/>'),
+      authorId: widget.authorId,
+      tid: widget.tid,
+      pid: widget.pid,
+      postDateTimestamp: widget.postDateTimestamp,
+    );
+    setState(() => _html = decrypted);
+    _decryptedSlot.write(context, decrypted);
+  }
+
+  void _resetDecrypted() {
+    setState(() => _html = null);
+    _decryptedSlot.write(context, null);
   }
 
   @override
@@ -1035,11 +1265,19 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
       child = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          NgaHtml(html, textStyle: widget.textStyleOf?.call(context)),
+          NgaHtml(
+            html,
+            textStyle: widget.textStyleOf?.call(context),
+            storageScope: (
+              'nga_crypt',
+              _storageIdentifier ??
+                  (widget.tid, widget.pid, _cipherDigest(widget.cipher)),
+            ),
+          ),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: () => setState(() => _html = null),
+              onPressed: _resetDecrypted,
               child: const Text('重新输入密码'),
             ),
           ),

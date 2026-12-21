@@ -28,6 +28,7 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/motion.dart';
+import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 /// macOS / iPadOS 横屏三栏工作区当前选中的导航目标。
@@ -1017,13 +1018,20 @@ class _SidebarForumIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final iconUrl = forum.getIconUrl();
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: CachedNetworkImage(
-        imageUrl: forum.getIconUrl(),
+        imageUrl: iconUrl,
         width: 18,
         height: 18,
         fit: BoxFit.cover,
+        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+          18,
+          dpr,
+          url: iconUrl,
+        ),
         placeholder: (_, _) =>
             Image.asset('images/default_forum_icon.png', width: 18, height: 18),
         errorWidget: (_, _, _) =>

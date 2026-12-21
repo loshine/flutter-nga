@@ -32,7 +32,9 @@ import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
+import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/parser/plain_text.dart';
+import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 
@@ -115,6 +117,40 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
 
   /// 正文 SelectionArea 当前选中的纯文本，用于划词「引用回复」。
   String _selectedText = '';
+
+  final _attachmentsSlot = PageStorageSlot<bool>();
+
+  Object? get _attachmentsStorageKey {
+    if (widget.reply.attachmentList.isEmpty) return null;
+    return (
+      'nga_reply_attachments',
+      _effectiveTid,
+      widget.reply.pid,
+      widget.reply.lou,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _attachmentsExpanded =
+        _attachmentsSlot.init(context, _attachmentsStorageKey) == true;
+  }
+
+  @override
+  void didUpdateWidget(covariant TopicReplyItemWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _attachmentsSlot.sync(
+      context,
+      _attachmentsStorageKey,
+      onChanged: (saved) => _attachmentsExpanded = saved == true,
+    );
+  }
+
+  void _toggleAttachmentsExpanded() {
+    setState(() => _attachmentsExpanded = !_attachmentsExpanded);
+    _attachmentsSlot.write(context, _attachmentsExpanded);
+  }
 
   /// 匿名用户没有可访问的主页，也无法按用户名屏蔽。
   bool get _isAnonymous =>
@@ -618,7 +654,11 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       }
     }
 
-    return BlockedContent(mode: widget.blockMode, child: wrapped);
+    return BlockedContent(
+      mode: widget.blockMode,
+      storageKey: ('reply', _effectiveTid, widget.reply.pid, widget.reply.lou),
+      child: wrapped,
+    );
   }
 
   Widget _buildFloorMenuButton(
@@ -685,14 +725,21 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   }
 
   List<Widget> _getMedalListWidgets() {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     return widget.medalList!.map((medal) {
+      final medalUrl = "$ngaImage4Origin/ngabbs/medal/${medal.image}";
       return Padding(
         padding: EdgeInsets.only(right: 4),
         child: CachedNetworkImage(
-          imageUrl: "$ngaImage4Origin/ngabbs/medal/${medal.image}",
+          imageUrl: medalUrl,
           width: 12,
           height: 12,
           fit: BoxFit.cover,
+          memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+            18,
+            dpr,
+            url: medalUrl,
+          ),
         ),
       );
     }).toList();
@@ -945,6 +992,12 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                 ),
               BlockedContent(
                 mode: mode,
+                storageKey: (
+                  'comment',
+                  _effectiveTid,
+                  widget.reply.pid,
+                  comment.pid ?? index,
+                ),
                 child: TopicReplyCommentItemWidget(
                   comment,
                   widget.userList!.firstWhereOrNull(
@@ -968,8 +1021,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     final isApple = context.isAppleStyle;
     List<Widget> columnWidgets = [];
     final button = FilledButton.tonal(
-      onPressed: () =>
-          setState(() => _attachmentsExpanded = !_attachmentsExpanded),
+      onPressed: _toggleAttachmentsExpanded,
       style: isApple
           ? FilledButton.styleFrom(
               minimumSize: const Size(0, 32),
@@ -995,6 +1047,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       }
 
       if (imageAttachments.isNotEmpty) {
+        final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
         columnWidgets.add(
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1002,12 +1055,18 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
               spacing: 12,
               runSpacing: 12,
               children: imageAttachments.map((attachment) {
+                final imageUrl = attachment.realUrl;
                 final tile = Stack(
                   fit: StackFit.expand,
                   children: [
                     CachedNetworkImage(
-                      imageUrl: attachment.realUrl,
+                      imageUrl: imageUrl,
                       fit: BoxFit.cover,
+                      memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+                        180,
+                        dpr,
+                        url: imageUrl,
+                      ),
                       placeholder: (context, url) =>
                           const AttachmentPlaceholder(),
                       errorWidget: (context, url, err) =>
@@ -1017,10 +1076,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                     Material(
                       type: MaterialType.transparency,
                       child: InkWell(
-                        onTap: () => Routes.openPhotoPreview(
-                          context,
-                          attachment.realUrl,
-                        ),
+                        onTap: () => Routes.openPhotoPreview(context, imageUrl),
                       ),
                     ),
                   ],
