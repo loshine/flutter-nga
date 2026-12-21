@@ -1,9 +1,14 @@
 import 'dart:math' as math;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
+
+import '../../test_utils/preferences.dart';
 
 void main() {
   testWidgets('uses a stable color for the same user', (tester) async {
@@ -132,6 +137,90 @@ void main() {
     );
 
     expect(find.byType(InkWell), findsNothing);
+  });
+
+  testWidgets('omits colored background when showColorBackground is false', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              UsernameText(
+                username: '测试用户',
+                uid: 123,
+                suffix: '(3)',
+                showColorBackground: false,
+              ),
+              UsernameText(
+                username: 'UID:12345678',
+                uid: 456,
+                showColorBackground: false,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.descendant(
+        of: find.byType(UsernameText),
+        matching: find.byType(Container),
+      ),
+      findsNothing,
+    );
+    expect(find.text('测试用户(3)'), findsOneWidget);
+    expect(find.text('UID:12345678'), findsOneWidget);
+
+    final navigation = await _tapUsername(
+      tester,
+      const UsernameText(
+        username: 'Alice',
+        uid: 42,
+        showColorBackground: false,
+      ),
+    );
+    expect(navigation.queryParameters, {'uid': '42'});
+  });
+
+  testWidgets('follows interfaceSettingsProvider username background toggle', (
+    tester,
+  ) async {
+    setUpTestPreferences();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: UsernameText(username: '测试用户', uid: 123)),
+        ),
+      ),
+    );
+
+    final badgeFinder = find.descendant(
+      of: find.byType(UsernameText),
+      matching: find.byType(Container),
+    );
+    expect(badgeFinder, findsOneWidget);
+
+    await container
+        .read(interfaceSettingsProvider.notifier)
+        .setUsernameInitialBackgroundEnabled(false);
+    await tester.pump();
+
+    expect(badgeFinder, findsNothing);
+    expect(find.text('测试用户'), findsOneWidget);
+
+    await container
+        .read(interfaceSettingsProvider.notifier)
+        .setUsernameInitialBackgroundEnabled(true);
+    await tester.pump();
+
+    expect(badgeFinder, findsOneWidget);
   });
 }
 

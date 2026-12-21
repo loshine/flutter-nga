@@ -328,6 +328,9 @@ class InterfaceSettingsState {
   /// 底栏展示回复与更多操作；关闭后恢复经典样式）。
   final bool replyBottomActionsEnabled;
 
+  /// 用户名首字（UID 账号为末四位）是否显示彩色背景（默认开启；关闭后以纯文本显示）。
+  final bool usernameInitialBackgroundEnabled;
+
   /// 点击「发布的回复」或 `read.php?tid=...&pid=...` 链接时的打开方式。
   final ReplyOpenMode replyOpenMode;
 
@@ -342,6 +345,7 @@ class InterfaceSettingsState {
     this.swipePageTurnEnabled = false,
     this.pullUpAutoNextPage = true,
     this.replyBottomActionsEnabled = true,
+    this.usernameInitialBackgroundEnabled = true,
     this.replyOpenMode = ReplyOpenMode.locateInTopic,
     this.timeDisplayConfig = TimeDisplayConfig.defaults,
   });
@@ -354,6 +358,7 @@ class InterfaceSettingsState {
     bool? swipePageTurnEnabled,
     bool? pullUpAutoNextPage,
     bool? replyBottomActionsEnabled,
+    bool? usernameInitialBackgroundEnabled,
     ReplyOpenMode? replyOpenMode,
     TimeDisplayConfig? timeDisplayConfig,
   }) {
@@ -366,6 +371,9 @@ class InterfaceSettingsState {
       pullUpAutoNextPage: pullUpAutoNextPage ?? this.pullUpAutoNextPage,
       replyBottomActionsEnabled:
           replyBottomActionsEnabled ?? this.replyBottomActionsEnabled,
+      usernameInitialBackgroundEnabled:
+          usernameInitialBackgroundEnabled ??
+          this.usernameInitialBackgroundEnabled,
       replyOpenMode: replyOpenMode ?? this.replyOpenMode,
       timeDisplayConfig: timeDisplayConfig ?? this.timeDisplayConfig,
     );
@@ -382,6 +390,8 @@ class InterfaceSettingsState {
           other.swipePageTurnEnabled == swipePageTurnEnabled &&
           other.pullUpAutoNextPage == pullUpAutoNextPage &&
           other.replyBottomActionsEnabled == replyBottomActionsEnabled &&
+          other.usernameInitialBackgroundEnabled ==
+              usernameInitialBackgroundEnabled &&
           other.replyOpenMode == replyOpenMode &&
           other.timeDisplayConfig == timeDisplayConfig;
 
@@ -394,6 +404,7 @@ class InterfaceSettingsState {
     swipePageTurnEnabled,
     pullUpAutoNextPage,
     replyBottomActionsEnabled,
+    usernameInitialBackgroundEnabled,
     replyOpenMode,
     timeDisplayConfig,
   );
@@ -435,6 +446,8 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
         settings.getBool(PrefsKeys.uiPullUpAutoNextPage) ?? true;
     final replyBottomActionsEnabled =
         settings.getBool(PrefsKeys.uiReplyBottomActionsEnabled) ?? true;
+    final usernameInitialBackgroundEnabled =
+        settings.getBool(PrefsKeys.uiUsernameInitialBackgroundEnabled) ?? true;
     final replyOpenMode = ReplyOpenMode.fromStorage(
       settings.getString(PrefsKeys.uiReplyOpenMode),
     );
@@ -458,6 +471,7 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
       swipePageTurnEnabled: swipePageTurnEnabled,
       pullUpAutoNextPage: pullUpAutoNextPage,
       replyBottomActionsEnabled: replyBottomActionsEnabled,
+      usernameInitialBackgroundEnabled: usernameInitialBackgroundEnabled,
       replyOpenMode: replyOpenMode,
       timeDisplayConfig: timeDisplayConfig,
     );
@@ -524,6 +538,16 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     state = state.copyWith(replyBottomActionsEnabled: enabled);
     final settings = await _settings;
     await settings.setBool(PrefsKeys.uiReplyBottomActionsEnabled, enabled);
+  }
+
+  Future<void> setUsernameInitialBackgroundEnabled(bool enabled) async {
+    if (enabled == state.usernameInitialBackgroundEnabled) return;
+    state = state.copyWith(usernameInitialBackgroundEnabled: enabled);
+    final settings = await _settings;
+    await settings.setBool(
+      PrefsKeys.uiUsernameInitialBackgroundEnabled,
+      enabled,
+    );
   }
 
   Future<void> setReplyOpenMode(ReplyOpenMode mode) async {
