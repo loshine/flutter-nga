@@ -646,28 +646,35 @@ class _AnimatedHotRepliesSlot extends StatelessWidget {
       context,
       Motion.durationMedium1,
     );
-    return ClipRect(
-      child: AnimatedSize(
-        duration: sizeDuration,
-        curve: Motion.emphasized,
-        alignment: Alignment.topCenter,
-        child: AnimatedSwitcher(
-          duration: fadeDuration,
-          switchInCurve: Motion.emphasizedDecelerate,
-          switchOutCurve: Motion.emphasizedAccelerate,
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            alignment: Alignment.topCenter,
-            children: [...previousChildren, ?currentChild],
+    return SizedBox(
+      width: double.infinity,
+      child: ClipRect(
+        child: AnimatedSize(
+          duration: sizeDuration,
+          curve: Motion.emphasized,
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
+            duration: fadeDuration,
+            switchInCurve: Motion.emphasizedDecelerate,
+            switchOutCurve: Motion.emphasizedAccelerate,
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              alignment: Alignment.topCenter,
+              children: [...previousChildren, ?currentChild],
+            ),
+            child: replies.isEmpty
+                ? const SizedBox(
+                    key: ValueKey('hot_replies_empty'),
+                    width: double.infinity,
+                    height: 0,
+                  )
+                : HotRepliesSection(
+                    key: const ValueKey('hot_replies_content'),
+                    replies: replies,
+                    userList: userList,
+                    onJumpToFloor: onJumpToFloor,
+                    quoteBodyByPid: quoteBodyByPid,
+                  ),
           ),
-          child: replies.isEmpty
-              ? const SizedBox.shrink(key: ValueKey('hot_replies_empty'))
-              : HotRepliesSection(
-                  key: const ValueKey('hot_replies_content'),
-                  replies: replies,
-                  userList: userList,
-                  onJumpToFloor: onJumpToFloor,
-                  quoteBodyByPid: quoteBodyByPid,
-                ),
         ),
       ),
     );

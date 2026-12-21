@@ -130,11 +130,18 @@ void main() {
 
     // 0 楼已立即展示且热评尚未到达；展开 0 楼内的折叠块。
     expect(find.byType(HotRepliesSection), findsNothing);
+    final listWidth = tester.getSize(find.byType(ListView)).width;
+    final emptySlotSize = tester.getSize(
+      find.byKey(const ValueKey('hot_replies_empty')),
+    );
+    expect(emptySlotSize.width, listWidth);
+    expect(emptySlotSize.height, 0);
+
     await tester.tap(find.text('点击展开:隐藏段落'));
     await tester.pumpAndSettle();
     expect(find.text('点击收起:隐藏段落'), findsOneWidget);
 
-    // 热评异步返回并平滑展开：热评出现的同时，0 楼折叠块仍保持展开态。
+    // 热评异步返回并平滑展开：动画中段宽度保持满宽（纯纵向展开），且 0 楼折叠块仍保持展开态。
     hotCompleter.complete(
       TopicDetailData(
         userList: {'2': User(uid: 2, username: '热评用户')},
@@ -160,6 +167,9 @@ void main() {
         hotReplies: const [],
       ),
     );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(find.byType(AnimatedSize).last).width, listWidth);
     await tester.pumpAndSettle();
 
     expect(find.byType(HotRepliesSection), findsOneWidget);
