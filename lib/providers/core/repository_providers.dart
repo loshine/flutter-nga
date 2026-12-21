@@ -1,6 +1,7 @@
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/repository/forum_repository.dart';
 import 'package:flutter_nga/data/repository/message_repository.dart';
+import 'package:flutter_nga/data/repository/reading_progress_repository.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,4 +20,10 @@ final userRepositoryProvider = Provider<UserRepository>((ref) {
 
 final messageRepositoryProvider = Provider<MessageRepository>((ref) {
   return Data().messageRepository;
+});
+
+final readingProgressRepositoryProvider = Provider<ReadingProgressRepository>((
+  ref,
+) {
+  return Data().readingProgressRepository;
 });

@@ -10,6 +10,7 @@ import 'package:flutter_nga/data/entity/user_agent_config.dart';
 import 'package:flutter_nga/data/repository/expression_repository.dart';
 import 'package:flutter_nga/data/repository/forum_repository.dart';
 import 'package:flutter_nga/data/repository/message_repository.dart';
+import 'package:flutter_nga/data/repository/reading_progress_repository.dart';
 import 'package:flutter_nga/data/repository/resource_repository.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
@@ -41,6 +42,9 @@ class Data {
 
   MessageRepository get messageRepository =>
       _requireRepositories().messageRepository;
+
+  ReadingProgressRepository get readingProgressRepository =>
+      _requireRepositories().readingProgressRepository;
 
   ResourceRepository get resourceRepository =>
       _requireRepositories().resourceRepository;

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 
 class TopicHistoryListState {
@@ -109,6 +110,9 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
       enablePullUp: histories.length == _limit,
       dateTopicHistoryMap: map,
     );
+    await ref
+        .read(readingProgressProvider.notifier)
+        .ensureLoaded(histories.map((h) => h.tid));
     return state;
   }
 
@@ -140,6 +144,9 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
       enablePullUp: histories.length == _limit,
       dateTopicHistoryMap: map,
     );
+    await ref
+        .read(readingProgressProvider.notifier)
+        .ensureLoaded(histories.map((h) => h.tid));
     return state;
   }
 
@@ -246,6 +253,7 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
       if (ref.mounted) {
         state = TopicHistoryListState.initial();
         ref.read(readTopicIdsProvider.notifier).reload();
+        await ref.read(readingProgressProvider.notifier).clearAll();
       }
       return count;
     } finally {
