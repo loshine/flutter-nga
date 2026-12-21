@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:image/image.dart' as img;
@@ -16,9 +17,11 @@ final _theme = ThemeBuilder.buildLightTheme(Colors.brown);
 
 Future<void> _pumpHtml(WidgetTester tester, String html) async {
   await tester.pumpWidget(
-    MaterialApp(
-      theme: _theme,
-      home: Scaffold(body: SingleChildScrollView(child: NgaHtml(html))),
+    ProviderScope(
+      child: MaterialApp(
+        theme: _theme,
+        home: Scaffold(body: SingleChildScrollView(child: NgaHtml(html))),
+      ),
     ),
   );
   await tester.pump();

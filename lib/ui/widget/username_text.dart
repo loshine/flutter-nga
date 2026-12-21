@@ -5,7 +5,10 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/route.dart';
 
-class UsernameText extends StatelessWidget {
+final _usernameInitialBackgroundEnabledProvider = interfaceSettingsProvider
+    .select((s) => s.usernameInitialBackgroundEnabled);
+
+class UsernameText extends ConsumerWidget {
   const UsernameText({
     required this.username,
     this.uid,
@@ -13,7 +16,6 @@ class UsernameText extends StatelessWidget {
     this.style,
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
-    this.showColorBackground,
     super.key,
   });
 
@@ -24,10 +26,6 @@ class UsernameText extends StatelessWidget {
   final int maxLines;
   final TextOverflow overflow;
 
-  /// 是否显示用户名首字（UID 账号为末四位）彩色背景。
-  /// 为 null 时跟随 [interfaceSettingsProvider]（无 [ProviderScope] 时默认开启）。
-  final bool? showColorBackground;
-
   bool get _isAnonymous => username.startsWith('#anony_');
 
   bool get _hasValidUid => uid != null && uid! > 0;
@@ -37,81 +35,21 @@ class UsernameText extends StatelessWidget {
   String get _colorSeed => _hasValidUid ? '$uid' : username;
 
   @override
-  Widget build(BuildContext context) {
-    if (showColorBackground != null) {
-      return _buildContent(context, showBackground: showColorBackground!);
-    }
-    if (!_hasProviderScope(context)) {
-      return _buildContent(context, showBackground: true);
-    }
-    return Consumer(
-      builder: (context, ref, _) {
-        final enabled = ref.watch(
-          interfaceSettingsProvider.select(
-            (s) => s.usernameInitialBackgroundEnabled,
-          ),
-        );
-        return _buildContent(context, showBackground: enabled);
-      },
-    );
-  }
-
-  Widget _buildContent(BuildContext context, {required bool showBackground}) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final showBackground = ref.watch(_usernameInitialBackgroundEnabledProvider);
     final displayName = name_utils.getShowName(username);
     final visibleText = '$displayName$suffix';
     final textStyle = DefaultTextStyle.of(context).style.merge(style);
     final onTap = _canNavigate ? () => _navigateToUser(context) : null;
 
-    final Widget text;
-    if (!showBackground) {
-      text = Text(
-        visibleText,
-        style: textStyle,
-        maxLines: maxLines,
-        overflow: overflow,
-      );
-    } else {
-      final nameParts = _splitUsernameParts(
-        displayName,
-        highlightLastFour: username.startsWith('UID:'),
-      );
-      final colors = _usernameColorsFromSeed(
-        _colorSeed,
-        Theme.of(context).brightness,
-      );
-      text = Text.rich(
-        TextSpan(
-          style: textStyle,
-          children: [
-            TextSpan(text: nameParts.leading),
-            if (nameParts.highlighted.isNotEmpty)
-              WidgetSpan(
-                alignment: PlaceholderAlignment.baseline,
-                baseline: TextBaseline.alphabetic,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  decoration: BoxDecoration(
-                    color: colors.background,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    nameParts.highlighted,
-                    style: textStyle.copyWith(
-                      color: colors.foreground,
-                      fontWeight: textStyle.fontWeight ?? FontWeight.w600,
-                    ),
-                    // WidgetSpan 已随外层 Text.rich 整体缩放，这里不再重复缩放。
-                    textScaler: TextScaler.noScaling,
-                  ),
-                ),
-              ),
-            TextSpan(text: '${nameParts.trailing}$suffix'),
-          ],
-        ),
-        maxLines: maxLines,
-        overflow: overflow,
-      );
-    }
+    final text = showBackground
+        ? _buildHighlightedText(context, displayName, textStyle)
+        : Text(
+            visibleText,
+            style: textStyle,
+            maxLines: maxLines,
+            overflow: overflow,
+          );
 
     return Semantics(
       label: visibleText,
@@ -125,6 +63,53 @@ class UsernameText extends StatelessWidget {
                 child: InkWell(onTap: onTap, child: text),
               ),
       ),
+    );
+  }
+
+  Widget _buildHighlightedText(
+    BuildContext context,
+    String displayName,
+    TextStyle textStyle,
+  ) {
+    final nameParts = _splitUsernameParts(
+      displayName,
+      highlightLastFour: username.startsWith('UID:'),
+    );
+    final colors = _usernameColorsFromSeed(
+      _colorSeed,
+      Theme.of(context).brightness,
+    );
+    return Text.rich(
+      TextSpan(
+        style: textStyle,
+        children: [
+          TextSpan(text: nameParts.leading),
+          if (nameParts.highlighted.isNotEmpty)
+            WidgetSpan(
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: colors.background,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  nameParts.highlighted,
+                  style: textStyle.copyWith(
+                    color: colors.foreground,
+                    fontWeight: textStyle.fontWeight ?? FontWeight.w600,
+                  ),
+                  // WidgetSpan 已随外层 Text.rich 整体缩放，这里不再重复缩放。
+                  textScaler: TextScaler.noScaling,
+                ),
+              ),
+            ),
+          TextSpan(text: '${nameParts.trailing}$suffix'),
+        ],
+      ),
+      maxLines: maxLines,
+      overflow: overflow,
     );
   }
 
@@ -185,13 +170,4 @@ int _stableHash(String value) {
     hash = (hash * 0x01000193) & 0xffffffff;
   }
   return hash;
-}
-
-bool _hasProviderScope(BuildContext context) {
-  try {
-    ProviderScope.containerOf(context, listen: false);
-    return true;
-  } on StateError {
-    return false;
-  }
 }

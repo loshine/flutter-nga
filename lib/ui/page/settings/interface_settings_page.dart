@@ -548,8 +548,6 @@ class _TypographyPreviewCard extends StatelessWidget {
                           child: UsernameText(
                             username: '艾泽拉斯旅人',
                             uid: 1,
-                            showColorBackground:
-                                state.usernameInitialBackgroundEnabled,
                             style: textTheme.bodyMedium?.copyWith(
                               color: colorScheme.onSurface,
                               fontWeight: FontWeight.w600,

@@ -13,14 +13,16 @@ import '../../test_utils/preferences.dart';
 void main() {
   testWidgets('uses a stable color for the same user', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: Column(
-            children: [
-              UsernameText(username: 'Alice', uid: 1),
-              UsernameText(username: 'Alice', uid: 1),
-              UsernameText(username: 'Bob', uid: 2),
-            ],
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                UsernameText(username: 'Alice', uid: 1),
+                UsernameText(username: 'Alice', uid: 1),
+                UsernameText(username: 'Bob', uid: 2),
+              ],
+            ),
           ),
         ),
       ),
@@ -35,9 +37,13 @@ void main() {
   ) async {
     for (final brightness in Brightness.values) {
       await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(brightness: brightness),
-          home: const Scaffold(body: UsernameText(username: '测试用户', uid: 123)),
+        ProviderScope(
+          child: MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: const Scaffold(
+              body: UsernameText(username: '测试用户', uid: 123),
+            ),
+          ),
         ),
       );
 
@@ -56,8 +62,10 @@ void main() {
     final semantics = tester.ensureSemantics();
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: UsernameText(username: username, uid: 1)),
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: UsernameText(username: username, uid: 1)),
+        ),
       ),
     );
 
@@ -73,8 +81,10 @@ void main() {
     final semantics = tester.ensureSemantics();
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: UsernameText(username: username, uid: 1)),
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: UsernameText(username: username, uid: 1)),
+        ),
       ),
     );
 
@@ -123,7 +133,9 @@ void main() {
       ],
     );
 
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(
+      ProviderScope(child: MaterialApp.router(routerConfig: router)),
+    );
     await tester.tap(find.byType(UsernameText));
     await tester.pumpAndSettle();
 
@@ -131,58 +143,14 @@ void main() {
     expect(find.byType(InkWell), findsNothing);
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: UsernameText(username: '', uid: 1)),
-      ),
-    );
-
-    expect(find.byType(InkWell), findsNothing);
-  });
-
-  testWidgets('omits colored background when showColorBackground is false', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: Column(
-            children: [
-              UsernameText(
-                username: '测试用户',
-                uid: 123,
-                suffix: '(3)',
-                showColorBackground: false,
-              ),
-              UsernameText(
-                username: 'UID:12345678',
-                uid: 456,
-                showColorBackground: false,
-              ),
-            ],
-          ),
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: UsernameText(username: '', uid: 1)),
         ),
       ),
     );
 
-    expect(
-      find.descendant(
-        of: find.byType(UsernameText),
-        matching: find.byType(Container),
-      ),
-      findsNothing,
-    );
-    expect(find.text('测试用户(3)'), findsOneWidget);
-    expect(find.text('UID:12345678'), findsOneWidget);
-
-    final navigation = await _tapUsername(
-      tester,
-      const UsernameText(
-        username: 'Alice',
-        uid: 42,
-        showColorBackground: false,
-      ),
-    );
-    expect(navigation.queryParameters, {'uid': '42'});
+    expect(find.byType(InkWell), findsNothing);
   });
 
   testWidgets('follows interfaceSettingsProvider username background toggle', (
@@ -196,35 +164,54 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: const MaterialApp(
-          home: Scaffold(body: UsernameText(username: '测试用户', uid: 123)),
+          home: Scaffold(
+            body: Column(
+              children: [
+                UsernameText(username: '测试用户', uid: 123, suffix: '(3)'),
+                UsernameText(username: 'UID:12345678', uid: 456),
+              ],
+            ),
+          ),
         ),
       ),
     );
 
-    final badgeFinder = find.descendant(
-      of: find.byType(UsernameText),
-      matching: find.byType(Container),
-    );
-    expect(badgeFinder, findsOneWidget);
+    expect(_badges(), findsNWidgets(2));
 
     await container
         .read(interfaceSettingsProvider.notifier)
         .setUsernameInitialBackgroundEnabled(false);
     await tester.pump();
 
-    expect(badgeFinder, findsNothing);
-    expect(find.text('测试用户'), findsOneWidget);
+    expect(_badges(), findsNothing);
+    expect(find.text('测试用户(3)'), findsOneWidget);
+    expect(find.text('UID:12345678'), findsOneWidget);
 
     await container
         .read(interfaceSettingsProvider.notifier)
         .setUsernameInitialBackgroundEnabled(true);
     await tester.pump();
 
-    expect(badgeFinder, findsOneWidget);
+    expect(_badges(), findsNWidgets(2));
+
+    await container
+        .read(interfaceSettingsProvider.notifier)
+        .setUsernameInitialBackgroundEnabled(false);
+    final navigation = await _tapUsername(
+      tester,
+      const UsernameText(username: 'Alice', uid: 42),
+      container: container,
+    );
+    expect(_badges(), findsNothing);
+    expect(navigation.queryParameters, {'uid': '42'});
   });
 }
 
-Future<Uri> _tapUsername(WidgetTester tester, UsernameText username) async {
+Future<Uri> _tapUsername(
+  WidgetTester tester,
+  UsernameText username, {
+  ProviderContainer? container,
+}) async {
   late Uri navigation;
   final router = GoRouter(
     routes: [
@@ -242,11 +229,21 @@ Future<Uri> _tapUsername(WidgetTester tester, UsernameText username) async {
     ],
   );
 
-  await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+  final app = MaterialApp.router(routerConfig: router);
+  await tester.pumpWidget(
+    container != null
+        ? UncontrolledProviderScope(container: container, child: app)
+        : ProviderScope(child: app),
+  );
   await tester.tap(find.byType(UsernameText));
   await tester.pumpAndSettle();
   return navigation;
 }
+
+Finder _badges() => find.descendant(
+  of: find.byType(UsernameText),
+  matching: find.byType(Container),
+);
 
 Color _badgeBackground(WidgetTester tester, int index) {
   final decoration =
@@ -259,20 +256,12 @@ Color _badgeForeground(WidgetTester tester, int index) {
 }
 
 Container _badgeContainer(WidgetTester tester, int index) {
-  final badges = find.descendant(
-    of: find.byType(UsernameText),
-    matching: find.byType(Container),
-  );
-  return tester.widget<Container>(badges.at(index));
+  return tester.widget<Container>(_badges().at(index));
 }
 
 Text _badgeText(WidgetTester tester, int index) {
-  final badges = find.descendant(
-    of: find.byType(UsernameText),
-    matching: find.byType(Container),
-  );
   final text = find.descendant(
-    of: badges.at(index),
+    of: _badges().at(index),
     matching: find.byType(Text),
   );
   return tester.widget<Text>(text);
