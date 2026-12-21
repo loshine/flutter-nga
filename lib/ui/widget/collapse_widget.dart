@@ -128,9 +128,6 @@ class _CollapseState extends State<CollapseWidget> {
                         Padding(
                           padding: const EdgeInsets.only(top: 1),
                           child: _CollapseBadge(
-                            key: _storageIdentifier == null
-                                ? null
-                                : ValueKey(_storageIdentifier),
                             expanded: _expanded,
                             statesController: _statesController,
                             isApple: isApple,
@@ -167,90 +164,23 @@ class _CollapseState extends State<CollapseWidget> {
   }
 }
 
-/// 左侧 22dp `+` / `−` 折叠徽章：Material 下按需创建 Spatial 弹簧完成圆角方 ↔ 圆形形变，
-/// 色彩过渡独立走 Effects 无过冲曲线，按压/悬停状态仅局部重建本徽章。
-class _CollapseBadge extends StatefulWidget {
+/// 左侧 22dp `+` / `−` 折叠徽章：Material 下在圆角方 ↔ 圆形与容器色阶间平滑过渡，
+/// 按压/悬停状态仅通过 [WidgetStatesController] 局部刷新本徽章。
+class _CollapseBadge extends StatelessWidget {
   const _CollapseBadge({
-    super.key,
     required this.expanded,
     required this.statesController,
     required this.isApple,
   });
 
-  final bool expanded;
-  final WidgetStatesController statesController;
-  final bool isApple;
-
-  @override
-  State<_CollapseBadge> createState() => _CollapseBadgeState();
-}
-
-class _CollapseBadgeState extends State<_CollapseBadge>
-    with SingleTickerProviderStateMixin {
   static const double _size = 22;
   static const double _circleRadius = _size / 2;
   static const double _squircleRadius = 6;
   static const double _appleRadius = 5;
 
-  AnimationController? _radiusController;
-
-  static double _targetRadius({
-    required bool expanded,
-    required bool isApple,
-  }) => isApple ? _appleRadius : (expanded ? _circleRadius : _squircleRadius);
-
-  void _handleAnimationStatus(AnimationStatus status) {
-    final target = _targetRadius(
-      expanded: widget.expanded,
-      isApple: widget.isApple,
-    );
-    if (status == AnimationStatus.completed &&
-        _radiusController != null &&
-        _radiusController!.value != target) {
-      _radiusController!.value = target;
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _CollapseBadge oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final oldTarget = _targetRadius(
-      expanded: oldWidget.expanded,
-      isApple: oldWidget.isApple,
-    );
-    final newTarget = _targetRadius(
-      expanded: widget.expanded,
-      isApple: widget.isApple,
-    );
-    if (newTarget == oldTarget) return;
-
-    if (widget.isApple || Motion.isReducedMotion(context)) {
-      _radiusController?.value = newTarget;
-      return;
-    }
-
-    final controller = _radiusController ??= AnimationController.unbounded(
-      vsync: this,
-      value: oldTarget,
-    )..addStatusListener(_handleAnimationStatus);
-    controller.animateWith(
-      Motion.createSpringSimulation(
-        Motion.expressiveFastSpatial,
-        start: controller.value,
-        end: newTarget,
-        velocity: controller.velocity,
-        tolerance: const Tolerance(distance: 0.05, velocity: 0.5),
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _radiusController
-      ?..removeStatusListener(_handleAnimationStatus)
-      ..dispose();
-    super.dispose();
-  }
+  final bool expanded;
+  final WidgetStatesController statesController;
+  final bool isApple;
 
   @override
   Widget build(BuildContext context) {
@@ -264,22 +194,21 @@ class _CollapseBadgeState extends State<_CollapseBadge>
       Motion.durationShort2,
     );
 
-    final baseBg = widget.isApple
-        ? (widget.expanded
+    final baseBg = isApple
+        ? (expanded
               ? colorScheme.primary.withValues(alpha: 0.14)
               : colorScheme.surfaceContainerHighest)
-        : (widget.expanded
+        : (expanded
               ? colorScheme.primaryContainer
               : colorScheme.secondaryContainer);
-    final iconColor = widget.isApple
-        ? (widget.expanded ? colorScheme.primary : colorScheme.onSurfaceVariant)
-        : (widget.expanded
+    final iconColor = isApple
+        ? (expanded ? colorScheme.primary : colorScheme.onSurfaceVariant)
+        : (expanded
               ? colorScheme.onPrimaryContainer
               : colorScheme.onSecondaryContainer);
-    final staticRadius = _targetRadius(
-      expanded: widget.expanded,
-      isApple: widget.isApple,
-    );
+    final radius = isApple
+        ? _appleRadius
+        : (expanded ? _circleRadius : _squircleRadius);
 
     final iconSwitcher = Center(
       child: AnimatedSwitcher(
@@ -289,8 +218,8 @@ class _CollapseBadgeState extends State<_CollapseBadge>
         transitionBuilder: (child, anim) =>
             ScaleTransition(scale: anim, child: child),
         child: Icon(
-          widget.expanded ? Icons.remove : Icons.add,
-          key: ValueKey(widget.expanded),
+          expanded ? Icons.remove : Icons.add,
+          key: ValueKey(expanded),
           size: 15,
           color: iconColor,
         ),
@@ -298,7 +227,7 @@ class _CollapseBadgeState extends State<_CollapseBadge>
     );
 
     return ValueListenableBuilder<Set<WidgetState>>(
-      valueListenable: widget.statesController,
+      valueListenable: statesController,
       builder: (context, states, child) {
         final pressed = states.contains(WidgetState.pressed);
         final hovered = states.contains(WidgetState.hovered);
@@ -308,37 +237,21 @@ class _CollapseBadgeState extends State<_CollapseBadge>
             ? Color.alphaBlend(iconColor.withValues(alpha: 0.08), baseBg)
             : baseBg;
 
-        final surface = AnimatedContainer(
-          duration: effectsDuration,
-          curve: Motion.expressiveFastEffectsCurve,
-          width: _size,
-          height: _size,
-          color: effectiveBg,
-          child: child,
-        );
-
-        final controller = _radiusController;
-        final clipped = (controller == null || widget.isApple)
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(staticRadius),
-                child: surface,
-              )
-            : AnimatedBuilder(
-                animation: controller,
-                builder: (_, animatedChild) => ClipRRect(
-                  borderRadius: BorderRadius.circular(
-                    controller.value.clamp(4.0, _circleRadius),
-                  ),
-                  child: animatedChild,
-                ),
-                child: surface,
-              );
-
         return AnimatedScale(
           scale: pressed ? 0.88 : 1.0,
           duration: pressDuration,
           curve: Motion.expressiveFastEffectsCurve,
-          child: clipped,
+          child: AnimatedContainer(
+            duration: effectsDuration,
+            curve: Motion.expressiveFastEffectsCurve,
+            width: _size,
+            height: _size,
+            decoration: BoxDecoration(
+              color: effectiveBg,
+              borderRadius: BorderRadius.circular(radius),
+            ),
+            child: child,
+          ),
         );
       },
       child: iconSwitcher,
