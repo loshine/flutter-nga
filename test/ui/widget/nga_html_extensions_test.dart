@@ -334,6 +334,83 @@ void main() {
 
       expect(find.text('点击展开'), findsOneWidget);
     });
+
+    testWidgets('lazy-mounts child only on first expansion and keeps state', (
+      tester,
+    ) async {
+      var mountCount = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          home: Scaffold(
+            body: CollapseWidget.fromNodes(
+              title: '懒加载',
+              child: _MountProbe(onInit: () => mountCount++),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(mountCount, 0);
+      expect(find.byType(_MountProbe), findsNothing);
+
+      await tester.tap(find.text('点击展开:懒加载'));
+      await tester.pumpAndSettle();
+      expect(mountCount, 1);
+      expect(find.byType(_MountProbe), findsOneWidget);
+
+      await tester.tap(find.text('点击收起:懒加载'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('点击展开:懒加载'));
+      await tester.pumpAndSettle();
+      expect(mountCount, 1);
+    });
+  });
+
+  group('table bleed renderMode caching', () {
+    testWidgets(
+      'preserves HtmlWidget cache across parent rebuilds for table content',
+      (tester) async {
+        const html =
+            '<table><tbody><tr><td>单元格</td></tr></tbody></table>'
+            '<collapse title="表外折叠">隐藏文本</collapse>';
+        final tick = ValueNotifier<int>(0);
+        addTearDown(tick.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _theme,
+            home: Scaffold(
+              body: ValueListenableBuilder<int>(
+                valueListenable: tick,
+                builder: (_, _, _) =>
+                    const NgaHtml(html, horizontalPadding: 16),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final firstRenderMode = tester
+            .widget<HtmlWidget>(find.byType(HtmlWidget))
+            .renderMode;
+
+        // 展开同楼层折叠块，再触发外层重建：若缓存未失效，renderMode 相等且折叠块保持展开态。
+        await tester.tap(find.text('点击展开:表外折叠'));
+        await tester.pumpAndSettle();
+        expect(find.text('点击收起:表外折叠'), findsOneWidget);
+
+        tick.value = 1;
+        await tester.pumpAndSettle();
+
+        final secondRenderMode = tester
+            .widget<HtmlWidget>(find.byType(HtmlWidget))
+            .renderMode;
+        expect(secondRenderMode, equals(firstRenderMode));
+        expect(find.text('点击收起:表外折叠'), findsOneWidget);
+      },
+    );
   });
 
   group('nga_dict', () {
@@ -750,4 +827,24 @@ void main() {
       },
     );
   });
+}
+
+class _MountProbe extends StatefulWidget {
+  const _MountProbe({required this.onInit});
+
+  final VoidCallback onInit;
+
+  @override
+  State<_MountProbe> createState() => _MountProbeState();
+}
+
+class _MountProbeState extends State<_MountProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('已挂载');
 }

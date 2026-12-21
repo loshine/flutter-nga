@@ -15,6 +15,16 @@ class CollapseWidget extends StatefulWidget {
 
 class _CollapseState extends State<CollapseWidget> {
   var _collapsed = true; // 默认收起
+  var _hasExpanded = false; // 首次展开前不挂载子树，避免预加载折叠块内图片/视频
+
+  void _toggle() {
+    setState(() {
+      _collapsed = !_collapsed;
+      if (!_collapsed) {
+        _hasExpanded = true;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,13 +42,10 @@ class _CollapseState extends State<CollapseWidget> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (isApple)
-            FilledButton.tonal(
-              onPressed: () => setState(() => _collapsed = !_collapsed),
-              child: Text(labelText),
-            )
+            FilledButton.tonal(onPressed: _toggle, child: Text(labelText))
           else
             FilledButton.tonalIcon(
-              onPressed: () => setState(() => _collapsed = !_collapsed),
+              onPressed: _toggle,
               icon: AnimatedRotation(
                 turns: _collapsed ? 0 : 0.5,
                 duration: Motion.resolveDuration(
@@ -56,7 +63,9 @@ class _CollapseState extends State<CollapseWidget> {
             alignment: Alignment.topCenter,
             child: SizedBox(
               width: double.infinity,
-              child: Offstage(offstage: _collapsed, child: widget.child),
+              child: _hasExpanded
+                  ? Offstage(offstage: _collapsed, child: widget.child)
+                  : const SizedBox.shrink(),
             ),
           ),
         ],

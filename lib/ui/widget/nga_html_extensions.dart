@@ -183,6 +183,14 @@ class _BleedColumnMode extends RenderMode {
   final double horizontalPadding;
 
   @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _BleedColumnMode && other.horizontalPadding == horizontalPadding;
+
+  @override
+  int get hashCode => horizontalPadding.hashCode;
+
+  @override
   Widget buildBodyWidget(
     WidgetFactory wf,
     BuildContext context,
