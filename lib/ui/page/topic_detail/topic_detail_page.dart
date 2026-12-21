@@ -36,6 +36,62 @@ import 'package:flutter_nga/utils/hooks/material_tab_controller_hook.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
 
+/// `TabBarView` 中最多同时保持挂载的 `TopicSinglePage` 页数（当前页 + 最近邻近页）。
+/// 超出窗口的历史页退回轻量占位；若仍在 [TopicDetailNotifier.maxRetainedPages] 内，
+/// 切回时可复用内存数据，无需重新请求网络。
+@visibleForTesting
+const int maxMountedTopicPages = 3;
+
+/// 将新访问的 [pageIndex] 记录到保序挂载集合末尾；当 [prune] 为 true 时按 LRU
+/// 裁剪到 [maxMounted] 页（始终保留 [pageIndex] 与 [keepIndex]，并丢弃超出 [length] 的越界页）。
+@visibleForTesting
+Set<int> updateMountedTopicPages(
+  Set<int> current, {
+  required int pageIndex,
+  required int length,
+  int? keepIndex,
+  bool prune = true,
+  int maxMounted = maxMountedTopicPages,
+}) {
+  final next = <int>{};
+  for (final index in current) {
+    if (index >= 0 && index < length && index != pageIndex) {
+      next.add(index);
+    }
+  }
+  if (pageIndex >= 0 && pageIndex < length) {
+    next.add(pageIndex);
+  }
+  if (keepIndex != null &&
+      keepIndex >= 0 &&
+      keepIndex < length &&
+      !next.contains(keepIndex)) {
+    next.add(keepIndex);
+  }
+  if (!prune) return next;
+  while (next.length > maxMounted) {
+    int? victim;
+    for (final candidate in next) {
+      if (candidate == pageIndex || candidate == keepIndex) continue;
+      victim = candidate;
+      break;
+    }
+    if (victim == null) break;
+    next.remove(victim);
+  }
+  return next;
+}
+
+bool _sameOrderedIntSet(Set<int> a, Set<int> b) {
+  if (a.length != b.length) return false;
+  final iterA = a.iterator;
+  final iterB = b.iterator;
+  while (iterA.moveNext() && iterB.moveNext()) {
+    if (iterA.current != iterB.current) return false;
+  }
+  return true;
+}
+
 /// 帖子详情 AppBar 溢出菜单
 enum TopicDetailMenuAction {
   toggleTheme('切换外观'),
@@ -406,33 +462,36 @@ class _TopicDetailBody extends HookConsumerWidget {
       keys: [providerKey, length],
     );
 
-    // Only mount TopicSinglePage for pages the user has actually opened.
+    // 仅挂载最近访问的窗口页（滑动窗口上限 maxMountedTopicPages），长楼翻页时回收远端旧页视图。
     final visitedPages = useValueNotifier<Set<int>>(
       {initialIndex},
       [providerKey],
     );
     useValueListenable(visitedPages);
 
-    useEffect(() {
-      void retainVisited() {
-        for (final pageIndex in visitedPages.value) {
-          notifier.retainPage(pageIndex + 1);
-        }
+    void setMountedPages(Set<int> next) {
+      if (!_sameOrderedIntSet(visitedPages.value, next)) {
+        visitedPages.value = next;
       }
+    }
 
-      retainVisited();
-      visitedPages.addListener(retainVisited);
-      return () => visitedPages.removeListener(retainVisited);
-    }, [providerKey, visitedPages]);
+    useEffect(() {
+      notifier.retainPage(initialIndex + 1);
+      return null;
+    }, [providerKey]);
 
     usePostFrameEffect(() {
       if (pendingInitialPage == null) return;
       appliedInitialRequest.value = currentInitialRequest;
       notifier.openInitialPage(pendingInitialPage);
       final targetIndex = pendingInitialPage - 1;
-      if (!visitedPages.value.contains(targetIndex)) {
-        visitedPages.value = {...visitedPages.value, targetIndex};
-      }
+      setMountedPages(
+        updateMountedTopicPages(
+          visitedPages.value,
+          pageIndex: targetIndex,
+          length: length,
+        ),
+      );
       if (targetIndex < tabController.length &&
           tabController.index != targetIndex) {
         tabController.index = targetIndex;
@@ -441,14 +500,13 @@ class _TopicDetailBody extends HookConsumerWidget {
 
     useEffect(() {
       // Drop indices that no longer exist after maxPage shrinks/grows rebuild.
-      final valid = visitedPages.value.where((i) => i < length).toSet();
-      if (!valid.contains(tabController.index)) {
-        valid.add(tabController.index);
-      }
-      if (valid.length != visitedPages.value.length ||
-          !valid.containsAll(visitedPages.value)) {
-        visitedPages.value = valid;
-      }
+      setMountedPages(
+        updateMountedTopicPages(
+          visitedPages.value,
+          pageIndex: tabController.index,
+          length: length,
+        ),
+      );
       return null;
     }, [providerKey, length]);
 
@@ -456,9 +514,13 @@ class _TopicDetailBody extends HookConsumerWidget {
       void listener() {
         if (tabController.indexIsChanging) return;
         final index = tabController.index;
-        if (!visitedPages.value.contains(index)) {
-          visitedPages.value = {...visitedPages.value, index};
-        }
+        setMountedPages(
+          updateMountedTopicPages(
+            visitedPages.value,
+            pageIndex: index,
+            length: tabController.length,
+          ),
+        );
         notifier.setCurrentPage(index + 1);
       }
 
@@ -496,7 +558,16 @@ class _TopicDetailBody extends HookConsumerWidget {
           target = current - 1;
         }
         if (target != null && !visitedPages.value.contains(target)) {
-          visitedPages.value = {...visitedPages.value, target};
+          setMountedPages(
+            updateMountedTopicPages(
+              visitedPages.value,
+              pageIndex: target,
+              length: tabController.length,
+              keepIndex: current,
+              prune: false,
+            ),
+          );
+          notifier.retainPage(target + 1);
         }
       }
 
@@ -514,9 +585,17 @@ class _TopicDetailBody extends HookConsumerWidget {
       final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
       final safeMax = latestMax < 1 ? 1 : latestMax;
       if (target < 0 || target >= safeMax) return;
-      if (!visitedPages.value.contains(target)) {
-        visitedPages.value = {...visitedPages.value, target};
-      }
+      final isTransitioning =
+          target < tabController.length && tabController.index != target;
+      setMountedPages(
+        updateMountedTopicPages(
+          visitedPages.value,
+          pageIndex: target,
+          length: math.max(length, safeMax),
+          keepIndex: isTransitioning ? tabController.index : null,
+          prune: !isTransitioning,
+        ),
+      );
       // 立即同步目标页码，避免 300ms 动画期间或同帧 maxPage 扩页重建 TabController 时弹回旧页。
       notifier.setCurrentPage(target + 1);
       if (target < tabController.length) {

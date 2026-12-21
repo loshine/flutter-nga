@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_nga/data/entity/topic.dart';
@@ -165,9 +166,15 @@ class TopicDetailState {
 class TopicDetailNotifier extends Notifier<TopicDetailState> {
   TopicDetailNotifier(this.key);
 
+  /// 单帖子会话内最多保活的最近访问分页数据数，避免连续翻阅长楼时内存无限增长。
+  static const int maxRetainedPages = 6;
+
   final TopicDetailKey key;
   final Map<int, ProviderSubscription<TopicSinglePageState>> _retainedPages =
       {};
+
+  @visibleForTesting
+  List<int> get retainedPages => _retainedPages.keys.toList(growable: false);
 
   @override
   TopicDetailState build() {
@@ -176,9 +183,15 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     return TopicDetailState(preferFallbackSubject: key.authorid != null);
   }
 
-  /// 在当前帖子会话存活期间保活指定页的数据缓存；翻页不重拉，退出帖子时自动释放。
+  /// 在当前帖子会话存活期间按 LRU 保活最近访问的 [maxRetainedPages] 页数据缓存；
+  /// 超限时淘汰最久未访问页，退出帖子时自动全部释放。
   void retainPage(int page) {
-    if (page < 1 || _retainedPages.containsKey(page)) return;
+    if (page < 1) return;
+    final existing = _retainedPages.remove(page);
+    if (existing != null) {
+      _retainedPages[page] = existing;
+      return;
+    }
     _retainedPages[page] = ref.listen(
       topicSinglePageProvider((
         tid: key.tid,
@@ -187,6 +200,22 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
       )),
       (_, _) {},
     );
+    _evictOverflowPages(protectedPage: page);
+  }
+
+  void _evictOverflowPages({int? protectedPage}) {
+    while (_retainedPages.length > maxRetainedPages) {
+      int? victim;
+      for (final candidate in _retainedPages.keys) {
+        if (candidate == protectedPage || candidate == state.currentPage) {
+          continue;
+        }
+        victim = candidate;
+        break;
+      }
+      if (victim == null) break;
+      _retainedPages.remove(victim)?.close();
+    }
   }
 
   void setFallbackSubject(String? subject) {
@@ -283,9 +312,10 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     if (safeCurrentPage > maxPage) {
       safeCurrentPage = maxPage;
     }
+    if (state.currentPage != safeCurrentPage) {
+      state = state.copyWith(currentPage: safeCurrentPage);
+    }
     retainPage(safeCurrentPage);
-    if (state.currentPage == safeCurrentPage) return;
-    state = state.copyWith(currentPage: safeCurrentPage);
   }
 
   /// 以指定页码打开帖子（如深链 `read.php?tid=...&page=3`）。
@@ -294,10 +324,11 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
   /// 避免被默认的 `maxPage = 1` 截断；后续由 [syncFromPage] 收敛。
   void openInitialPage(int page) {
     if (page < 1) return;
-    retainPage(page);
     final nextMaxPage = state.maxPage < page ? page : state.maxPage;
-    if (state.currentPage == page && state.maxPage == nextMaxPage) return;
-    state = state.copyWith(currentPage: page, maxPage: nextMaxPage);
+    if (state.currentPage != page || state.maxPage != nextMaxPage) {
+      state = state.copyWith(currentPage: page, maxPage: nextMaxPage);
+    }
+    retainPage(page);
   }
 }
 
