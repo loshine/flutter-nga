@@ -24,24 +24,17 @@ class CollapseWidget extends StatefulWidget {
   State<CollapseWidget> createState() => _CollapseState();
 }
 
-class _CollapseState extends State<CollapseWidget>
-    with SingleTickerProviderStateMixin {
+class _CollapseState extends State<CollapseWidget> {
   final _expandedSlot = PageStorageSlot<bool>();
-  var _collapsed = true; // 默认收起
-  var _pressed = false;
-  var _hovered = false;
-  late final AnimationController _springController;
+  final _statesController = WidgetStatesController();
+  var _expanded = false; // 默认收起
 
   Object? get _storageIdentifier => widget.storageKey ?? widget.key;
 
   @override
   void initState() {
     super.initState();
-    _collapsed = _expandedSlot.init(context, _storageIdentifier) != true;
-    _springController = AnimationController.unbounded(
-      vsync: this,
-      value: _collapsed ? 0.0 : 1.0,
-    );
+    _expanded = _expandedSlot.init(context, _storageIdentifier) == true;
   }
 
   @override
@@ -50,39 +43,21 @@ class _CollapseState extends State<CollapseWidget>
     _expandedSlot.sync(
       context,
       _storageIdentifier,
-      onChanged: (saved) {
-        _collapsed = saved != true;
-        _springController.value = _collapsed ? 0.0 : 1.0;
-      },
+      onChanged: (saved) => _expanded = saved == true,
     );
   }
 
   @override
   void dispose() {
-    _springController.dispose();
+    _statesController.dispose();
     super.dispose();
   }
 
   void _toggle() {
-    final nextCollapsed = !_collapsed;
     setState(() {
-      _collapsed = nextCollapsed;
+      _expanded = !_expanded;
     });
-    _expandedSlot.write(context, !nextCollapsed);
-
-    final target = nextCollapsed ? 0.0 : 1.0;
-    if (Motion.isReducedMotion(context) || context.isAppleStyle) {
-      _springController.value = target;
-    } else {
-      _springController.animateWith(
-        Motion.createSpringSimulation(
-          Motion.expressiveFastSpatial,
-          start: _springController.value,
-          end: target,
-          velocity: _springController.velocity,
-        ),
-      );
-    }
+    _expandedSlot.write(context, _expanded);
   }
 
   @override
@@ -90,23 +65,20 @@ class _CollapseState extends State<CollapseWidget>
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isApple = context.isAppleStyle;
-    final expanded = !_collapsed;
     final trimmedTitle = widget.title?.trim() ?? '';
     final displayTitle = trimmedTitle.isEmpty
-        ? (expanded ? '点击收起' : '点击展开')
+        ? (_expanded ? '点击收起' : '点击展开')
         : trimmedTitle;
 
     final effectsDuration = Motion.resolveDuration(
       context,
       Motion.expressiveFastEffectsDuration,
     );
-    final sizeDuration = Motion.resolveDuration(
-      context,
-      expanded ? Motion.durationMedium2 : Motion.durationShort4,
-    );
+    final sizeMotion = _expanded ? Motion.expand : Motion.collapse;
+    final sizeDuration = Motion.resolveDuration(context, sizeMotion.duration);
     final hairlineColor = isApple
-        ? theme.dividerColor.withValues(alpha: expanded ? 0.9 : 0.65)
-        : colorScheme.outlineVariant.withValues(alpha: expanded ? 0.85 : 0.55);
+        ? theme.dividerColor.withValues(alpha: _expanded ? 0.9 : 0.65)
+        : colorScheme.outlineVariant.withValues(alpha: _expanded ? 0.85 : 0.55);
 
     final titleStyle =
         (isApple
@@ -123,36 +95,26 @@ class _CollapseState extends State<CollapseWidget>
 
     // 对齐 NGA 网页端「上细线 + 标题行 + 裸正文 + 下细线」结构，不做容器卡、不挤压内容宽度；
     // 无行级水波纹，将按压/悬停触控反馈收敛到左侧 22dp 有实物的 +/− 形变徽章上。
-    return SizedBox(
-      width: double.infinity,
+    return AnimatedContainer(
+      duration: effectsDuration,
+      curve: Motion.expressiveFastEffectsCurve,
+      decoration: BoxDecoration(
+        border: Border.symmetric(horizontal: BorderSide(color: hairlineColor)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AnimatedContainer(
-            duration: effectsDuration,
-            curve: Motion.expressiveFastEffectsCurve,
-            height: 1,
-            color: hairlineColor,
-          ),
           Semantics(
             button: true,
-            toggled: expanded,
-            hint: expanded ? '点击收起' : '点击展开',
+            toggled: _expanded,
+            hint: _expanded ? '点击收起' : '点击展开',
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
                 onTap: _toggle,
-                onHighlightChanged: (value) {
-                  if (_pressed != value) setState(() => _pressed = value);
-                },
-                onHover: (value) {
-                  if (_hovered != value) setState(() => _hovered = value);
-                },
+                statesController: _statesController,
                 splashFactory: NoSplash.splashFactory,
-                splashColor: Colors.transparent,
-                highlightColor: Colors.transparent,
-                hoverColor: Colors.transparent,
-                focusColor: Colors.transparent,
+                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 44),
                   child: Padding(
@@ -166,10 +128,11 @@ class _CollapseState extends State<CollapseWidget>
                         Padding(
                           padding: const EdgeInsets.only(top: 1),
                           child: _CollapseBadge(
-                            animation: _springController,
-                            expanded: expanded,
-                            pressed: _pressed,
-                            hovered: _hovered,
+                            key: _storageIdentifier == null
+                                ? null
+                                : ValueKey(_storageIdentifier),
+                            expanded: _expanded,
+                            statesController: _statesController,
                             isApple: isApple,
                           ),
                         ),
@@ -184,28 +147,19 @@ class _CollapseState extends State<CollapseWidget>
           ),
           AnimatedSize(
             duration: sizeDuration,
-            curve: Motion.emphasized,
+            curve: sizeMotion.curve,
             alignment: Alignment.topCenter,
-            child: SizedBox(
-              width: double.infinity,
-              // 收起时卸载子树而非使用 Offstage，避免隐藏文本仍注册在 SelectionArea
-              // 中劫持下方折叠块的长按选词与全选，并同时释放离屏布局与媒体开销。
-              child: _collapsed
-                  ? const SizedBox.shrink()
-                  : Align(
-                      alignment: AlignmentDirectional.topStart,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 4, bottom: 12),
-                        child: widget.child,
-                      ),
+            // 收起时卸载子树而非使用 Offstage，避免隐藏文本仍注册在 SelectionArea
+            // 中劫持下方折叠块的长按选词与全选，并同时释放离屏布局与媒体开销。
+            child: _expanded
+                ? Align(
+                    alignment: AlignmentDirectional.topStart,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 12),
+                      child: widget.child,
                     ),
-            ),
-          ),
-          AnimatedContainer(
-            duration: effectsDuration,
-            curve: Motion.expressiveFastEffectsCurve,
-            height: 1,
-            color: hairlineColor,
+                  )
+                : const SizedBox.shrink(),
           ),
         ],
       ),
@@ -213,25 +167,90 @@ class _CollapseState extends State<CollapseWidget>
   }
 }
 
-/// 左侧 22dp `+` / `−` 折叠徽章：Material 下以 M3E Spatial 弹簧完成圆角方 ↔ 圆形形变。
-class _CollapseBadge extends StatelessWidget {
+/// 左侧 22dp `+` / `−` 折叠徽章：Material 下按需创建 Spatial 弹簧完成圆角方 ↔ 圆形形变，
+/// 色彩过渡独立走 Effects 无过冲曲线，按压/悬停状态仅局部重建本徽章。
+class _CollapseBadge extends StatefulWidget {
   const _CollapseBadge({
-    required this.animation,
+    super.key,
     required this.expanded,
-    required this.pressed,
-    required this.hovered,
+    required this.statesController,
     required this.isApple,
   });
 
+  final bool expanded;
+  final WidgetStatesController statesController;
+  final bool isApple;
+
+  @override
+  State<_CollapseBadge> createState() => _CollapseBadgeState();
+}
+
+class _CollapseBadgeState extends State<_CollapseBadge>
+    with SingleTickerProviderStateMixin {
   static const double _size = 22;
+  static const double _circleRadius = _size / 2;
   static const double _squircleRadius = 6;
   static const double _appleRadius = 5;
 
-  final Animation<double> animation;
-  final bool expanded;
-  final bool pressed;
-  final bool hovered;
-  final bool isApple;
+  AnimationController? _radiusController;
+
+  static double _targetRadius({
+    required bool expanded,
+    required bool isApple,
+  }) => isApple ? _appleRadius : (expanded ? _circleRadius : _squircleRadius);
+
+  void _handleAnimationStatus(AnimationStatus status) {
+    final target = _targetRadius(
+      expanded: widget.expanded,
+      isApple: widget.isApple,
+    );
+    if (status == AnimationStatus.completed &&
+        _radiusController != null &&
+        _radiusController!.value != target) {
+      _radiusController!.value = target;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _CollapseBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldTarget = _targetRadius(
+      expanded: oldWidget.expanded,
+      isApple: oldWidget.isApple,
+    );
+    final newTarget = _targetRadius(
+      expanded: widget.expanded,
+      isApple: widget.isApple,
+    );
+    if (newTarget == oldTarget) return;
+
+    if (widget.isApple || Motion.isReducedMotion(context)) {
+      _radiusController?.value = newTarget;
+      return;
+    }
+
+    final controller = _radiusController ??= AnimationController.unbounded(
+      vsync: this,
+      value: oldTarget,
+    )..addStatusListener(_handleAnimationStatus);
+    controller.animateWith(
+      Motion.createSpringSimulation(
+        Motion.expressiveFastSpatial,
+        start: controller.value,
+        end: newTarget,
+        velocity: controller.velocity,
+        tolerance: const Tolerance(distance: 0.05, velocity: 0.5),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _radiusController
+      ?..removeStatusListener(_handleAnimationStatus)
+      ..dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -244,65 +263,85 @@ class _CollapseBadge extends StatelessWidget {
       context,
       Motion.durationShort2,
     );
-    const circleRadius = _size / 2;
 
-    final baseBg = isApple
-        ? (expanded
+    final baseBg = widget.isApple
+        ? (widget.expanded
               ? colorScheme.primary.withValues(alpha: 0.14)
               : colorScheme.surfaceContainerHighest)
-        : (expanded
+        : (widget.expanded
               ? colorScheme.primaryContainer
               : colorScheme.secondaryContainer);
-    final iconColor = isApple
-        ? (expanded ? colorScheme.primary : colorScheme.onSurfaceVariant)
-        : (expanded
+    final iconColor = widget.isApple
+        ? (widget.expanded ? colorScheme.primary : colorScheme.onSurfaceVariant)
+        : (widget.expanded
               ? colorScheme.onPrimaryContainer
               : colorScheme.onSecondaryContainer);
-    final effectiveBg = pressed
-        ? Color.alphaBlend(iconColor.withValues(alpha: 0.14), baseBg)
-        : hovered
-        ? Color.alphaBlend(iconColor.withValues(alpha: 0.08), baseBg)
-        : baseBg;
+    final staticRadius = _targetRadius(
+      expanded: widget.expanded,
+      isApple: widget.isApple,
+    );
 
-    return AnimatedScale(
-      scale: pressed ? 0.88 : 1.0,
-      duration: pressDuration,
-      curve: Motion.expressiveFastEffectsCurve,
-      child: AnimatedBuilder(
-        animation: animation,
-        builder: (context, _) {
-          final radius = isApple
-              ? _appleRadius
-              : (_squircleRadius +
-                        (circleRadius - _squircleRadius) * animation.value)
-                    .clamp(4.0, circleRadius);
-          return AnimatedContainer(
-            duration: effectsDuration,
-            curve: Motion.expressiveFastEffectsCurve,
-            width: _size,
-            height: _size,
-            decoration: BoxDecoration(
-              color: effectiveBg,
-              borderRadius: BorderRadius.circular(radius),
-            ),
-            child: Center(
-              child: AnimatedSwitcher(
-                duration: effectsDuration,
-                switchInCurve: Motion.expressiveFastEffectsCurve,
-                switchOutCurve: Motion.expressiveFastEffectsCurve,
-                transitionBuilder: (child, anim) =>
-                    ScaleTransition(scale: anim, child: child),
-                child: Icon(
-                  expanded ? Icons.remove : Icons.add,
-                  key: ValueKey(expanded),
-                  size: 15,
-                  color: iconColor,
-                ),
-              ),
-            ),
-          );
-        },
+    final iconSwitcher = Center(
+      child: AnimatedSwitcher(
+        duration: effectsDuration,
+        switchInCurve: Motion.expressiveFastEffectsCurve,
+        switchOutCurve: Motion.expressiveFastEffectsCurve,
+        transitionBuilder: (child, anim) =>
+            ScaleTransition(scale: anim, child: child),
+        child: Icon(
+          widget.expanded ? Icons.remove : Icons.add,
+          key: ValueKey(widget.expanded),
+          size: 15,
+          color: iconColor,
+        ),
       ),
+    );
+
+    return ValueListenableBuilder<Set<WidgetState>>(
+      valueListenable: widget.statesController,
+      builder: (context, states, child) {
+        final pressed = states.contains(WidgetState.pressed);
+        final hovered = states.contains(WidgetState.hovered);
+        final effectiveBg = pressed
+            ? Color.alphaBlend(iconColor.withValues(alpha: 0.14), baseBg)
+            : hovered
+            ? Color.alphaBlend(iconColor.withValues(alpha: 0.08), baseBg)
+            : baseBg;
+
+        final surface = AnimatedContainer(
+          duration: effectsDuration,
+          curve: Motion.expressiveFastEffectsCurve,
+          width: _size,
+          height: _size,
+          color: effectiveBg,
+          child: child,
+        );
+
+        final controller = _radiusController;
+        final clipped = (controller == null || widget.isApple)
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(staticRadius),
+                child: surface,
+              )
+            : AnimatedBuilder(
+                animation: controller,
+                builder: (_, animatedChild) => ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    controller.value.clamp(4.0, _circleRadius),
+                  ),
+                  child: animatedChild,
+                ),
+                child: surface,
+              );
+
+        return AnimatedScale(
+          scale: pressed ? 0.88 : 1.0,
+          duration: pressDuration,
+          curve: Motion.expressiveFastEffectsCurve,
+          child: clipped,
+        );
+      },
+      child: iconSwitcher,
     );
   }
 }

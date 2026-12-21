@@ -50,7 +50,8 @@ TextStyle? _styleOf(WidgetTester tester, String text) {
   return found;
 }
 
-Finder _richText(String text) => find.textContaining(text, findRichText: true);
+Finder _richText(String text, {bool skipOffstage = true}) =>
+    find.textContaining(text, findRichText: true, skipOffstage: skipOffstage);
 
 final _dictButton = find.byWidgetPredicate(
   (w) => w is Semantics && w.properties.hint == '查看词条注释',
@@ -421,12 +422,7 @@ void main() {
         await tester.tap(find.text('上折叠'));
         await tester.pumpAndSettle();
         expect(
-          find.byWidgetPredicate(
-            (w) =>
-                w is RichText &&
-                w.text.toPlainText().contains('ALPHA_HIDDEN_LINE_0'),
-            skipOffstage: false,
-          ),
+          _richText('ALPHA_HIDDEN_LINE_0', skipOffstage: false),
           findsNothing,
         );
 
