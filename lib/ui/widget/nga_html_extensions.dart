@@ -603,16 +603,20 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     );
   }
 
+  /// 横向滚动容器（宽表格、`<pre>` 代码块等）显式使用独立 [ClampingScrollPhysics]，
+  /// 避免经由祖先 `ScrollConfiguration` 继承外层 `EasyRefresh` 注入的 `_ERScrollPhysics`，
+  /// 导致横向左拉/右拉触边时误触发纵向刷新或加载更多。
   @override
   Widget? buildHorizontalScrollView(BuildTree tree, Widget child) {
-    if (horizontalPadding > 0 && _isTopLevelTable(tree.element)) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-        child: child,
-      );
-    }
-    return super.buildHorizontalScrollView(tree, child);
+    final padding = horizontalPadding > 0 && _isTopLevelTable(tree.element)
+        ? EdgeInsets.symmetric(horizontal: horizontalPadding)
+        : null;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const ClampingScrollPhysics(),
+      padding: padding,
+      child: child,
+    );
   }
 
   static final _widthDecl = RegExp(r'(?<![-\w])width\s*:[^;]*;?');

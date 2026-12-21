@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -409,6 +410,63 @@ void main() {
             .renderMode;
         expect(secondRenderMode, equals(firstRenderMode));
         expect(find.text('点击收起:表外折叠'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'horizontal table scrolling inside EasyRefresh uses isolated physics and never triggers refresh/load',
+      (tester) async {
+        var refreshCount = 0;
+        var loadCount = 0;
+        final cells = List.generate(10, (i) => '<td>超宽表格列内容_$i</td>').join();
+        final html = '<table><tbody><tr>$cells</tr></tbody></table>';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _theme,
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                height: 600,
+                child: EasyRefresh(
+                  triggerAxis: Axis.vertical,
+                  onRefresh: () async {
+                    refreshCount++;
+                  },
+                  onLoad: () async {
+                    loadCount++;
+                  },
+                  child: ListView(
+                    children: [NgaHtml(html, horizontalPadding: 16)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final horizontalScrollFinder = find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal,
+        );
+        expect(horizontalScrollFinder, findsOneWidget);
+        final scrollView = tester.widget<SingleChildScrollView>(
+          horizontalScrollFinder,
+        );
+        expect(scrollView.physics, isA<ClampingScrollPhysics>());
+
+        // 先向右越界拖动，再大幅向左越界拖动，均不得触发外层 EasyRefresh 的刷新或加载。
+        await tester.drag(horizontalScrollFinder, const Offset(200, 0));
+        await tester.pumpAndSettle();
+        await tester.drag(horizontalScrollFinder, const Offset(-800, 0));
+        await tester.pumpAndSettle();
+        await tester.drag(horizontalScrollFinder, const Offset(-400, 0));
+        await tester.pumpAndSettle();
+
+        expect(refreshCount, 0);
+        expect(loadCount, 0);
       },
     );
   });
