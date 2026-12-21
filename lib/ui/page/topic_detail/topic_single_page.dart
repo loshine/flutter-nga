@@ -52,6 +52,12 @@ double? computeLocateApproachOffset({
     if (currentPixels <= 1.0) return null;
     final maxBackward = (currentPixels - step).clamp(0.0, maxScrollExtent);
     if (next > maxBackward) next = maxBackward;
+  } else if ((next - currentPixels).abs() < 1.0) {
+    // 尚无已挂载下标范围作方向参考且比例估算恰好落在当前位置附近时，主动迈出一步触发目标区布局。
+    final fallback = currentPixels < maxScrollExtent - 1.0
+        ? (currentPixels + step).clamp(0.0, maxScrollExtent)
+        : (currentPixels - step).clamp(0.0, maxScrollExtent);
+    next = fallback;
   }
 
   if ((next - currentPixels).abs() < 1.0) return null;
@@ -274,8 +280,16 @@ class TopicSinglePage extends HookConsumerWidget {
 
         // 目标尚未挂载时保持常规 cacheExtent，按估算位置多步 jumpTo 逼近，挂载后再 ensureVisible 精调。
         const maxApproaches = 8;
-        double? nextOffset;
-        if (attempt < maxApproaches && scrollController.hasClients) {
+        if (attempt < maxApproaches) {
+          if (!scrollController.hasClients ||
+              floorContexts.value.isEmpty ||
+              scrollController.position.maxScrollExtent <= 0) {
+            // 列表尚未完成首次布局/计算出有效滚动范围时，在有界次数内顺延一帧重试。
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              runLocateAttempt(attempt + 1);
+            });
+            return;
+          }
           final position = scrollController.position;
           int? minMountedIndex;
           int? maxMountedIndex;
@@ -287,7 +301,7 @@ class TopicSinglePage extends HookConsumerWidget {
             minMountedIndex ??= i;
             maxMountedIndex = i;
           }
-          nextOffset = computeLocateApproachOffset(
+          final nextOffset = computeLocateApproachOffset(
             targetIndex: targetIndex,
             itemCount: state.replyList.length,
             currentPixels: position.pixels,
@@ -296,14 +310,13 @@ class TopicSinglePage extends HookConsumerWidget {
             minMountedIndex: minMountedIndex,
             maxMountedIndex: maxMountedIndex,
           );
-        }
-
-        if (nextOffset != null) {
-          scrollController.jumpTo(nextOffset);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            runLocateAttempt(attempt + 1);
-          });
-          return;
+          if (nextOffset != null) {
+            scrollController.jumpTo(nextOffset);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              runLocateAttempt(attempt + 1);
+            });
+            return;
+          }
         }
 
         handledTargetPid.value = pid;

@@ -2339,6 +2339,17 @@ void main() {
         ),
         isNull,
       );
+
+      // 无已挂载下标参考且比例估算恰好等于当前偏移时，仍主动迈出一步避免提前放弃
+      final nudged = computeLocateApproachOffset(
+        targetIndex: 10,
+        itemCount: 21,
+        currentPixels: 2000,
+        maxScrollExtent: 4000,
+        viewportDimension: 800,
+      );
+      expect(nudged, isNotNull);
+      expect((nudged! - 2000).abs(), greaterThan(1.0));
     });
 
     testWidgets(
