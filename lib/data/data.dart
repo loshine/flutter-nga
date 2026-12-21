@@ -71,8 +71,17 @@ class Data {
   }
 
   Future<void> _initInternal() async {
-    _database = await _openDatabase();
-    await _configService.init();
+    Database? openedDatabase;
+    try {
+      final (db, _) = await (
+        _openDatabase().then((db) => openedDatabase = db),
+        _configService.init(),
+      ).wait;
+      _database = db;
+    } catch (_) {
+      await openedDatabase?.close();
+      rethrow;
+    }
 
     _dio = Dio();
     _applyBaseUrl(_configService.currentBaseUrlConfig);

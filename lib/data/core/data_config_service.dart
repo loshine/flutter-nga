@@ -12,8 +12,14 @@ class DataConfigService {
   static const String _customBaseUrlPrefsKey = PrefsKeys.customBaseUrlValue;
   static const String _userAgentPrefsKey = PrefsKeys.userAgentConfigKey;
   static const String _customUserAgentPrefsKey = PrefsKeys.customUserAgentValue;
+  static final RegExp _schemeRegex = RegExp(r'^https?://');
+  static final RegExp _trailingSlashRegex = RegExp(r'/$');
+
+  static String _extractDomain(String url) =>
+      url.replaceAll(_schemeRegex, '').replaceAll(_trailingSlashRegex, '');
 
   BaseUrlConfig _currentBaseUrlConfig = BaseUrlPresets.defaultConfig;
+  String _currentDomain = _extractDomain(BaseUrlPresets.defaultConfig.url);
   UserAgentConfig _currentUserAgentConfig = UserAgentPresets.defaultConfig;
   String _currentUserAgent = '';
 
@@ -28,9 +34,12 @@ class DataConfigService {
 
   String get baseUrl => _currentBaseUrlConfig.url;
 
-  String get domain => _currentBaseUrlConfig.url
-      .replaceAll(RegExp(r'^https?://'), '')
-      .replaceAll(RegExp(r'/$'), '');
+  String get domain => _currentDomain;
+
+  void _setBaseUrlConfig(BaseUrlConfig config) {
+    _currentBaseUrlConfig = config;
+    _currentDomain = _extractDomain(config.url);
+  }
 
   Future<void> init() async {
     await _loadBaseUrlConfig();
@@ -52,7 +61,7 @@ class DataConfigService {
       return;
     }
 
-    _currentBaseUrlConfig = targetConfig;
+    _setBaseUrlConfig(targetConfig);
     await _saveBaseUrlConfig(targetConfig);
     _notifyBaseUrlChanged(targetConfig);
     debugPrint('Data: BaseUrl 已切换至: ${targetConfig.url}');
@@ -103,12 +112,12 @@ class DataConfigService {
       final prefs = await AppPreferences.instance();
       final savedKey = prefs.getString(_baseUrlPrefsKey);
       if (savedKey == null) {
-        _currentBaseUrlConfig = BaseUrlPresets.defaultConfig;
+        _setBaseUrlConfig(BaseUrlPresets.defaultConfig);
         return;
       }
 
       if (savedKey == BaseUrlPresets.legacyNga178Key) {
-        _currentBaseUrlConfig = BaseUrlPresets.ngaOfficial;
+        _setBaseUrlConfig(BaseUrlPresets.ngaOfficial);
         await _saveBaseUrlConfig(_currentBaseUrlConfig);
         debugPrint('Data: 已将旧版 baseUrl 迁移至: ${_currentBaseUrlConfig.url}');
         return;
@@ -116,25 +125,27 @@ class DataConfigService {
 
       final preset = BaseUrlPresets.getByKey(savedKey);
       if (preset == null) {
-        _currentBaseUrlConfig = BaseUrlPresets.defaultConfig;
+        _setBaseUrlConfig(BaseUrlPresets.defaultConfig);
         return;
       }
 
       if (preset.key != BaseUrlPresets.custom.key) {
-        _currentBaseUrlConfig = preset;
+        _setBaseUrlConfig(preset);
         debugPrint('Data: 加载 baseUrl 配置: ${_currentBaseUrlConfig.url}');
         return;
       }
 
       final customUrl = prefs.getString(_customBaseUrlPrefsKey) ?? '';
       final normalizedUrl = _normalizeBaseUrl(customUrl);
-      _currentBaseUrlConfig = normalizedUrl.isEmpty
-          ? BaseUrlPresets.defaultConfig
-          : preset.copyWith(url: normalizedUrl);
+      _setBaseUrlConfig(
+        normalizedUrl.isEmpty
+            ? BaseUrlPresets.defaultConfig
+            : preset.copyWith(url: normalizedUrl),
+      );
       debugPrint('Data: 加载 baseUrl 配置: ${_currentBaseUrlConfig.url}');
     } catch (e) {
       debugPrint('加载 baseUrl 配置失败: $e');
-      _currentBaseUrlConfig = BaseUrlPresets.defaultConfig;
+      _setBaseUrlConfig(BaseUrlPresets.defaultConfig);
     }
   }
 

@@ -38,5 +38,25 @@ void main() {
       preferences.getString(PrefsKeys.baseUrlConfigKey),
       BaseUrlPresets.ngaOfficial.key,
     );
+    expect(service.domain, 'bbs.nga.cn');
   });
+
+  test(
+    'domain cache updates when switching preset or custom baseUrl',
+    () async {
+      setUpTestPreferences();
+      final service = DataConfigService();
+      await service.init();
+
+      expect(service.domain, 'bbs.nga.cn');
+
+      await service.switchBaseUrl(BaseUrlPresets.ngaBbs);
+      expect(service.domain, 'ngabbs.cn');
+
+      await service.switchBaseUrl(
+        BaseUrlPresets.custom.copyWith(url: 'http://nga.example.com/'),
+      );
+      expect(service.domain, 'nga.example.com');
+    },
+  );
 }
