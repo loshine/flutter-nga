@@ -69,10 +69,7 @@ class NgaHtml extends StatelessWidget {
     );
     final useBleedLayout =
         horizontalPadding > 0 && _tableTagPattern.hasMatch(html);
-    final maxImageDecodeWidth = resolveContentImageDecodeWidthOf(
-      context,
-      listen: false,
-    );
+    final maxImageDecodeWidth = resolveContentImageDecodeWidthOf(context);
     final effectiveStorageScope =
         storageScope ?? Object.hash(html, decorateBlocks);
 
@@ -353,6 +350,11 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   Map<String, int>? _slotCounters;
   Map<String, Expando<int>>? _slotIndices;
 
+  /// 按出现顺序为同类型元素分配文档内稳定序号。
+  ///
+  /// `collapse` / `nga_crypt` 等块级标签的 `onRenderBlock` 在嵌套场景下可能自底向上触发，
+  /// 因此必须在自顶向下的 `parse()` 阶段先调用本方法预编号，再于渲染阶段以
+  /// `assignIfMissing: false` 读取，保证同一文档重建时各块序号一致。
   int _assignSlotIndex(String kind, dom.Element element) {
     final indices = (_slotIndices ??= {})[kind] ??= Expando<int>();
     final existing = indices[element];

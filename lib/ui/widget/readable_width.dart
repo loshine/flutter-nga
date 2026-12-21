@@ -8,27 +8,14 @@ const double kReadableMaxWidth = 840;
 
 /// 基于当前视口与 [kReadableMaxWidth] 计算正文大图的内存解码宽度上限（物理像素）。
 ///
-/// 当 [listen] 为 `false` 时，采用不注册依赖的 [BuildContext.getInheritedWidgetOfExactType]
-/// 读取一次 `MediaQueryData`，避免纯文本或一次性构造工厂的场景订阅窗口尺寸变化。
-int? resolveContentImageDecodeWidthOf(
-  BuildContext context, {
-  String? url,
-  bool listen = true,
-}) {
+/// 采用不注册依赖的 [BuildContext.getInheritedWidgetOfExactType] 读取当前
+/// `MediaQueryData`，避免纯文本、一次性 HTML 工厂或视频封面订阅窗口缩放重建。
+int? resolveContentImageDecodeWidthOf(BuildContext context, {String? url}) {
   if (url != null && picture_utils.isGifImageUrl(url)) return null;
-  final double viewportWidth;
-  final double devicePixelRatio;
-  if (listen) {
-    viewportWidth = MediaQuery.maybeSizeOf(context)?.width ?? kReadableMaxWidth;
-    devicePixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-  } else {
-    final mq = context.getInheritedWidgetOfExactType<MediaQuery>()?.data;
-    viewportWidth = mq?.size.width ?? kReadableMaxWidth;
-    devicePixelRatio = mq?.devicePixelRatio ?? 1.0;
-  }
+  final mq = context.getInheritedWidgetOfExactType<MediaQuery>()?.data;
   return picture_utils.resolveContentImageDecodeWidth(
-    viewportWidth: viewportWidth,
-    devicePixelRatio: devicePixelRatio,
+    viewportWidth: mq?.size.width ?? kReadableMaxWidth,
+    devicePixelRatio: mq?.devicePixelRatio ?? 1.0,
     maxReadableWidth: kReadableMaxWidth,
   );
 }
