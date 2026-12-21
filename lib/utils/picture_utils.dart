@@ -297,8 +297,22 @@ String getOriginalUrl(String url) {
 ///
 /// GIF 动图不套用内存降采样，避免部分平台解码器出现丢帧或静帧退化。
 bool isGifImageUrl(String url) {
-  final cleaned = url.trim().split('#').first.split('?').first.toLowerCase();
-  return cleaned.endsWith('.gif');
+  var end = url.length;
+  while (end > 0 && url.codeUnitAt(end - 1) <= 0x20) {
+    end--;
+  }
+  for (var i = 0; i < end; i++) {
+    final c = url.codeUnitAt(i);
+    if (c == 0x23 /* # */ || c == 0x3F /* ? */ ) {
+      end = i;
+      break;
+    }
+  }
+  return end >= 4 &&
+      url.codeUnitAt(end - 4) == 0x2E /* . */ &&
+      (url.codeUnitAt(end - 3) | 0x20) == 0x67 /* g */ &&
+      (url.codeUnitAt(end - 2) | 0x20) == 0x69 /* i */ &&
+      (url.codeUnitAt(end - 1) | 0x20) == 0x66 /* f */;
 }
 
 /// 将展示逻辑尺寸换算为 `CachedNetworkImage` 的单边内存解码上限（物理像素）。

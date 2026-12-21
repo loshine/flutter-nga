@@ -32,6 +32,7 @@ import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
+import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/parser/plain_text.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
@@ -117,49 +118,38 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   /// 正文 SelectionArea 当前选中的纯文本，用于划词「引用回复」。
   String _selectedText = '';
 
-  Object get _attachmentsStorageKey => (
-    'nga_reply_attachments',
-    _effectiveTid,
-    widget.reply.pid,
-    widget.reply.lou,
-  );
+  final _attachmentsSlot = PageStorageSlot<bool>();
+
+  Object? get _attachmentsStorageKey {
+    if (widget.reply.attachmentList.isEmpty) return null;
+    return (
+      'nga_reply_attachments',
+      _effectiveTid,
+      widget.reply.pid,
+      widget.reply.lou,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _restoreAttachmentsExpanded();
+    _attachmentsExpanded =
+        _attachmentsSlot.init(context, _attachmentsStorageKey) == true;
   }
 
   @override
   void didUpdateWidget(covariant TopicReplyItemWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldKey = (
-      'nga_reply_attachments',
-      oldWidget.reply.tid ?? oldWidget.topicTid,
-      oldWidget.reply.pid,
-      oldWidget.reply.lou,
+    _attachmentsSlot.sync(
+      context,
+      _attachmentsStorageKey,
+      onChanged: (saved) => _attachmentsExpanded = saved == true,
     );
-    if (oldKey != _attachmentsStorageKey) {
-      _attachmentsExpanded = false;
-      _restoreAttachmentsExpanded();
-    }
-  }
-
-  void _restoreAttachmentsExpanded() {
-    final saved = PageStorage.maybeOf(context)
-        ?.readState(context, identifier: _attachmentsStorageKey);
-    if (saved == true) {
-      _attachmentsExpanded = true;
-    }
   }
 
   void _toggleAttachmentsExpanded() {
     setState(() => _attachmentsExpanded = !_attachmentsExpanded);
-    PageStorage.maybeOf(context)?.writeState(
-      context,
-      _attachmentsExpanded,
-      identifier: _attachmentsStorageKey,
-    );
+    _attachmentsSlot.write(context, _attachmentsExpanded);
   }
 
   /// 匿名用户没有可访问的主页，也无法按用户名屏蔽。

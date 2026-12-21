@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/page_storage_slot.dart';
 
 /// 按屏蔽模式包装楼层 / 评论：折叠与涂抹可点击查看，隐藏不占位，淡化降低透明度。
 /// 删除线模式需要作用到文字本身，由 [child] 自行处理，这里原样展示。
@@ -27,48 +28,40 @@ class BlockedContent extends StatefulWidget {
 }
 
 class _BlockedContentState extends State<BlockedContent> {
+  final _revealedSlot = PageStorageSlot<bool>();
   bool _revealed = false;
+
+  bool get _isRevealable =>
+      widget.mode == BlockMode.COLLAPSE || widget.mode == BlockMode.PAINT;
 
   Object? get _storageIdentifier {
     final key = widget.storageKey ?? widget.key;
-    final mode = widget.mode;
-    if (key == null || mode == null) return null;
-    return ('nga_blocked', key, mode);
+    if (key == null || !_isRevealable) return null;
+    return ('nga_blocked', key, widget.mode);
   }
 
   @override
   void initState() {
     super.initState();
-    _restoreRevealed();
+    _revealed = _revealedSlot.init(context, _storageIdentifier) == true;
   }
 
   @override
   void didUpdateWidget(BlockedContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldKey = oldWidget.storageKey ?? oldWidget.key;
-    final newKey = widget.storageKey ?? widget.key;
-    if (oldWidget.mode != widget.mode || oldKey != newKey) {
+    final changed = _revealedSlot.sync(
+      context,
+      _storageIdentifier,
+      onChanged: (saved) => _revealed = saved == true,
+    );
+    if (!changed && oldWidget.mode != widget.mode) {
       _revealed = false;
-      _restoreRevealed();
-    }
-  }
-
-  void _restoreRevealed() {
-    final id = _storageIdentifier;
-    if (id == null) return;
-    final saved = PageStorage.maybeOf(context)
-        ?.readState(context, identifier: id);
-    if (saved == true) {
-      _revealed = true;
     }
   }
 
   void _reveal() {
     setState(() => _revealed = true);
-    final id = _storageIdentifier;
-    if (id != null) {
-      PageStorage.maybeOf(context)?.writeState(context, true, identifier: id);
-    }
+    _revealedSlot.write(context, true);
   }
 
   @override

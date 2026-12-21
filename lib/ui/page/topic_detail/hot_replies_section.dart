@@ -7,6 +7,7 @@ import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/motion.dart';
+import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 /// 热点回复区块：标题 + 容器包裹的紧凑热评卡片列表
@@ -115,48 +116,38 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
   /// 折叠态内容最大高度
   static const _collapsedHeight = 140.0;
 
+  final _expandedSlot = PageStorageSlot<bool>();
   bool _expanded = false;
 
-  Object get _expandStorageKey => (
-    'nga_hot_reply_expanded',
-    widget.reply.tid,
-    widget.reply.pid,
-    widget.reply.lou,
-  );
+  Object? get _expandStorageKey {
+    if (widget.reply.content.length <= _collapseThreshold) return null;
+    return (
+      'nga_hot_reply_expanded',
+      widget.reply.tid,
+      widget.reply.pid,
+      widget.reply.lou,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _restoreExpanded();
+    _expanded = _expandedSlot.init(context, _expandStorageKey) == true;
   }
 
   @override
   void didUpdateWidget(covariant _HotReplyItemCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldKey = (
-      'nga_hot_reply_expanded',
-      oldWidget.reply.tid,
-      oldWidget.reply.pid,
-      oldWidget.reply.lou,
+    _expandedSlot.sync(
+      context,
+      _expandStorageKey,
+      onChanged: (saved) => _expanded = saved == true,
     );
-    if (oldKey != _expandStorageKey) {
-      _expanded = false;
-      _restoreExpanded();
-    }
-  }
-
-  void _restoreExpanded() {
-    final saved = PageStorage.maybeOf(context)
-        ?.readState(context, identifier: _expandStorageKey);
-    if (saved == true) {
-      _expanded = true;
-    }
   }
 
   void _toggleExpanded() {
     setState(() => _expanded = !_expanded);
-    PageStorage.maybeOf(context)
-        ?.writeState(context, _expanded, identifier: _expandStorageKey);
+    _expandedSlot.write(context, _expanded);
   }
 
   void _jumpToOriginal() {

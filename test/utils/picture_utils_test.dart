@@ -142,8 +142,12 @@ void main() {
     test('isGifImageUrl detects gif regardless of case, query or fragment', () {
       expect(isGifImageUrl('https://img.nga.cn/a.gif'), isTrue);
       expect(isGifImageUrl('https://img.nga.cn/a.GIF?v=1#hash'), isTrue);
+      expect(isGifImageUrl('  https://img.nga.cn/a.GiF#top  '), isTrue);
       expect(isGifImageUrl('https://img.nga.cn/a.gif.medium.jpg'), isFalse);
       expect(isGifImageUrl('https://img.nga.cn/a.png'), isFalse);
+      expect(isGifImageUrl(''), isFalse);
+      expect(isGifImageUrl('gif'), isFalse);
+      expect(isGifImageUrl('?a=.gif'), isFalse);
     });
 
     test('resolveImageMemCacheExtent scales by DPR, clamps and skips GIFs', () {

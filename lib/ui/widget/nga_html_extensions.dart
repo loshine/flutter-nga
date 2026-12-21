@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
@@ -24,7 +25,7 @@ import 'package:flutter_nga/utils/route.dart';
 /// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
 ///   `nga_crypt` / `nga_audio` / `nga_video` / `nga_dict` / `nga_emoticon` /
 ///   `nga_img_button`）
-///   由 [NgaHtmlWidgetFactory] 与 [_buildCustomWidget] 处理；
+///   由 [NgaHtmlWidgetFactory] 与 [_buildEmoticonWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
 /// - 链接点击交给 [Routes.onLinkTap]。
 ///
@@ -68,17 +69,16 @@ class NgaHtml extends StatelessWidget {
     );
     final useBleedLayout =
         horizontalPadding > 0 && _tableTagPattern.hasMatch(html);
-    final maxImageDecodeWidth = picture_utils.resolveContentImageDecodeWidth(
-      viewportWidth:
-          MediaQuery.maybeSizeOf(context)?.width ?? kReadableMaxWidth,
-      devicePixelRatio: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
-      maxReadableWidth: kReadableMaxWidth,
+    final maxImageDecodeWidth = resolveContentImageDecodeWidthOf(
+      context,
+      listen: false,
     );
     final effectiveStorageScope =
         storageScope ?? Object.hash(html, decorateBlocks);
 
     final widget = HtmlWidget(
       html,
+      key: ValueKey(effectiveStorageScope),
       textStyle: textStyle,
       // 全项目统一使用 material_ui，直接指定模式跳过 auto 下的双主题查找。
       materialThemeMode: MaterialThemeMode.materialUi,
@@ -350,22 +350,39 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   /// 折叠块 / 手动展图 / 加密块 / 横滑容器的状态持久化作用域，与文档内出现序号组合为唯一 [PageStorage] 标识。
   final Object? storageScope;
 
-  int _collapseCounter = 0;
-  final _collapseIndexByElement = Expando<int>();
-  int _manualImageCounter = 0;
-  final _manualImageIndexByElement = Expando<int>();
-  int _cryptCounter = 0;
-  final _cryptIndexByElement = Expando<int>();
-  int _horizontalScrollCounter = 0;
-  final _horizontalScrollIndexByElement = Expando<int>();
+  Map<String, int>? _slotCounters;
+  Map<String, Expando<int>>? _slotIndices;
+
+  int _assignSlotIndex(String kind, dom.Element element) {
+    final indices = (_slotIndices ??= {})[kind] ??= Expando<int>();
+    final existing = indices[element];
+    if (existing != null) return existing;
+    final counters = _slotCounters ??= {};
+    final next = counters[kind] ?? 0;
+    counters[kind] = next + 1;
+    indices[element] = next;
+    return next;
+  }
+
+  Object? _scopedStorageKey(
+    String kind,
+    dom.Element element, {
+    bool assignIfMissing = true,
+    Object? extra,
+  }) {
+    final scope = storageScope;
+    if (scope == null) return null;
+    final index = assignIfMissing
+        ? _assignSlotIndex(kind, element)
+        : _slotIndices?[kind]?[element];
+    if (index == null) return null;
+    return extra == null ? (kind, scope, index) : (kind, scope, index, extra);
+  }
 
   @override
   void reset(State state) {
     super.reset(state);
-    _collapseCounter = 0;
-    _manualImageCounter = 0;
-    _cryptCounter = 0;
-    _horizontalScrollCounter = 0;
+    _slotCounters?.clear();
   }
 
   @override
@@ -376,11 +393,6 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         return const InlineCustomWidget(child: Text('[图片]'));
       }
       final sizeLabel = element.attributes['size']?.trim();
-      final index = _manualImageIndexByElement[element] ??=
-          _manualImageCounter++;
-      final storageKey = storageScope != null
-          ? ('nga_manual_img', storageScope, index)
-          : null;
       return InlineCustomWidget(
         child: _NgaManualImage(
           url: src,
@@ -388,7 +400,10 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               ? null
               : sizeLabel,
           insideLink: NgaHtmlWidgetFactory.isInsideLink(element),
-          storageKey: storageKey,
+          memCacheWidth: picture_utils.isGifImageUrl(src)
+              ? null
+              : maxImageDecodeWidth,
+          storageKey: _scopedStorageKey('nga_manual_img', element),
         ),
       );
     }
@@ -511,24 +526,24 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           ),
         );
       case 'collapse':
-        _collapseIndexByElement[tree.element] ??= _collapseCounter++;
+        if (storageScope != null) {
+          _assignSlotIndex('nga_collapse', tree.element);
+        }
         tree.register(
           _collapseOp ??= BuildOp(
             debugLabel: 'collapse',
-            onRenderBlock: (tree, placeholder) {
-              final index = _collapseIndexByElement[tree.element];
-              final storageKey = storageScope != null && index != null
-                  ? ('nga_collapse', storageScope, index)
-                  : null;
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: CollapseWidget.fromNodes(
-                  title: tree.element.attributes['title'],
-                  storageKey: storageKey,
-                  child: placeholder,
+            onRenderBlock: (tree, placeholder) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: CollapseWidget.fromNodes(
+                title: tree.element.attributes['title'],
+                storageKey: _scopedStorageKey(
+                  'nga_collapse',
+                  tree.element,
+                  assignIfMissing: false,
                 ),
-              );
-            },
+                child: placeholder,
+              ),
+            ),
           ),
         );
       case 'nga_headline':
@@ -541,7 +556,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         );
       case 'nga_crypt':
         // 解密后的正文要按当前位置的文字样式渲染，所以把样式解析器传下去。
-        _cryptIndexByElement[tree.element] ??= _cryptCounter++;
+        if (storageScope != null) {
+          _assignSlotIndex('nga_crypt_decrypted', tree.element);
+        }
         tree.register(
           _cryptOp ??= BuildOp(
             debugLabel: 'nga_crypt',
@@ -550,10 +567,12 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               final attributes = tree.element.attributes;
               int? intAttr(String key) => int.tryParse(attributes[key] ?? '');
               final cipher = NgaCrypt.fromHex(attributes['data'] ?? '');
-              final index = _cryptIndexByElement[tree.element];
-              final storageKey = storageScope != null && index != null
-                  ? ('nga_crypt_decrypted', storageScope, index, cipher)
-                  : null;
+              final storageKey = _scopedStorageKey(
+                'nga_crypt_decrypted',
+                tree.element,
+                assignIfMissing: false,
+                extra: _cipherDigest(cipher),
+              );
               return NgaCryptBlock(
                 cipher: cipher,
                 authorId: intAttr('author'),
@@ -671,13 +690,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     final padding = horizontalPadding > 0 && _isTopLevelTable(tree.element)
         ? EdgeInsets.symmetric(horizontal: horizontalPadding)
         : null;
-    final index = _horizontalScrollIndexByElement[tree.element] ??=
-        _horizontalScrollCounter++;
-    final storageKey = storageScope != null
-        ? PageStorageKey<Object>(('nga_hscroll', storageScope, index))
-        : null;
+    final key = _scopedStorageKey('nga_hscroll', tree.element);
     return SingleChildScrollView(
-      key: storageKey,
+      key: key != null ? PageStorageKey<Object>(key) : null,
       scrollDirection: Axis.horizontal,
       physics: const ClampingScrollPhysics(),
       padding: padding,
@@ -791,7 +806,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         if (wasSynchronouslyLoaded || frame != null) {
           return child;
         }
-        return onLoadingBuilder(context, tree, null, src) ?? child;
+        return _buildLoadingIndicator(null);
       },
       loadingBuilder: (context, child, loadingProgress) {
         if (loadingProgress == null) {
@@ -800,10 +815,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         final total = loadingProgress.expectedTotalBytes;
         final loaded = loadingProgress.cumulativeBytesLoaded;
         final progress = total != null && total > 0 ? loaded / total : null;
-        return onLoadingBuilder(context, tree, progress, src) ?? child;
+        return _buildLoadingIndicator(progress);
       },
-      errorBuilder: (context, error, _) =>
-          onErrorBuilder(context, tree, error, src) ?? widget0,
+      errorBuilder: (context, error, _) => _buildErrorIcon(context),
     );
   }
 
@@ -845,13 +859,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       '${entry.key}': entry.value,
   };
 
-  @override
-  Widget? onLoadingBuilder(
-    BuildContext context,
-    BuildTree tree, [
-    double? loadingProgress,
-    dynamic data,
-  ]) {
+  static Widget _buildLoadingIndicator(double? loadingProgress) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(8),
@@ -866,18 +874,28 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     );
   }
 
+  static Widget _buildErrorIcon(BuildContext context) {
+    return Icon(
+      Icons.broken_image_outlined,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+  }
+
+  @override
+  Widget? onLoadingBuilder(
+    BuildContext context,
+    BuildTree tree, [
+    double? loadingProgress,
+    dynamic data,
+  ]) => _buildLoadingIndicator(loadingProgress);
+
   @override
   Widget? onErrorBuilder(
     BuildContext context,
     BuildTree tree, [
     dynamic error,
     dynamic data,
-  ]) {
-    return Icon(
-      Icons.broken_image_outlined,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-    );
-  }
+  ]) => _buildErrorIcon(context);
 }
 
 /// 为缩略图叠加与网页端 `adjImgSize` 一致的 1px 内描边，提示点击可查看原图。
@@ -907,12 +925,14 @@ class _NgaManualImage extends StatefulWidget {
     required this.url,
     this.sizeLabel,
     this.insideLink = false,
+    this.memCacheWidth,
     this.storageKey,
   });
 
   final String url;
   final String? sizeLabel;
   final bool insideLink;
+  final int? memCacheWidth;
   final Object? storageKey;
 
   @override
@@ -920,6 +940,7 @@ class _NgaManualImage extends StatefulWidget {
 }
 
 class _NgaManualImageState extends State<_NgaManualImage> {
+  final _expandedSlot = PageStorageSlot<bool>();
   bool _expanded = false;
 
   Object? get _storageIdentifier => widget.storageKey ?? widget.key;
@@ -927,35 +948,22 @@ class _NgaManualImageState extends State<_NgaManualImage> {
   @override
   void initState() {
     super.initState();
-    _restoreExpanded();
+    _expanded = _expandedSlot.init(context, _storageIdentifier) == true;
   }
 
   @override
   void didUpdateWidget(covariant _NgaManualImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldId = oldWidget.storageKey ?? oldWidget.key;
-    if (oldId != _storageIdentifier) {
-      _expanded = false;
-      _restoreExpanded();
-    }
-  }
-
-  void _restoreExpanded() {
-    final id = _storageIdentifier;
-    if (id == null) return;
-    final saved = PageStorage.maybeOf(context)
-        ?.readState(context, identifier: id);
-    if (saved == true) {
-      _expanded = true;
-    }
+    _expandedSlot.sync(
+      context,
+      _storageIdentifier,
+      onChanged: (saved) => _expanded = saved == true,
+    );
   }
 
   void _expand() {
     setState(() => _expanded = true);
-    final id = _storageIdentifier;
-    if (id != null) {
-      PageStorage.maybeOf(context)?.writeState(context, true, identifier: id);
-    }
+    _expandedSlot.write(context, true);
   }
 
   @override
@@ -1011,16 +1019,9 @@ class _NgaManualImageState extends State<_NgaManualImage> {
       );
     }
 
-    final memCacheWidth = picture_utils.resolveContentImageDecodeWidth(
-      viewportWidth:
-          MediaQuery.maybeSizeOf(context)?.width ?? kReadableMaxWidth,
-      devicePixelRatio: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
-      url: widget.url,
-      maxReadableWidth: kReadableMaxWidth,
-    );
     Widget image = CachedNetworkImage(
       imageUrl: widget.url,
-      memCacheWidth: memCacheWidth,
+      memCacheWidth: widget.memCacheWidth,
       placeholder: (context, _) => Padding(
         padding: const EdgeInsets.all(8),
         child: isApple
@@ -1189,36 +1190,33 @@ class NgaCryptBlock extends StatefulWidget {
   State<NgaCryptBlock> createState() => _NgaCryptBlockState();
 }
 
+Object _cipherDigest(String? cipher) =>
+    cipher == null ? 0 : (cipher.length, cipher.hashCode);
+
 class _NgaCryptBlockState extends State<NgaCryptBlock> {
   final _controller = TextEditingController();
+  final _decryptedSlot = PageStorageSlot<String>();
   String? _html;
 
   Object? get _storageIdentifier => widget.storageKey ?? widget.key;
 
+  static String? _nonEmpty(String? value) =>
+      value != null && value.isNotEmpty ? value : null;
+
   @override
   void initState() {
     super.initState();
-    _restoreDecryptedHtml();
+    _html = _nonEmpty(_decryptedSlot.init(context, _storageIdentifier));
   }
 
   @override
   void didUpdateWidget(covariant NgaCryptBlock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldId = oldWidget.storageKey ?? oldWidget.key;
-    if (oldId != _storageIdentifier) {
-      _html = null;
-      _restoreDecryptedHtml();
-    }
-  }
-
-  void _restoreDecryptedHtml() {
-    final id = _storageIdentifier;
-    if (id == null) return;
-    final saved = PageStorage.maybeOf(context)
-        ?.readState(context, identifier: id);
-    if (saved is String && saved.isNotEmpty) {
-      _html = saved;
-    }
+    _decryptedSlot.sync(
+      context,
+      _storageIdentifier,
+      onChanged: (saved) => _html = _nonEmpty(saved),
+    );
   }
 
   @override
@@ -1240,19 +1238,12 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
       postDateTimestamp: widget.postDateTimestamp,
     );
     setState(() => _html = decrypted);
-    final id = _storageIdentifier;
-    if (id != null) {
-      PageStorage.maybeOf(context)
-          ?.writeState(context, decrypted, identifier: id);
-    }
+    _decryptedSlot.write(context, decrypted);
   }
 
   void _resetDecrypted() {
     setState(() => _html = null);
-    final id = _storageIdentifier;
-    if (id != null) {
-      PageStorage.maybeOf(context)?.writeState(context, null, identifier: id);
-    }
+    _decryptedSlot.write(context, null);
   }
 
   @override
@@ -1275,7 +1266,11 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
           NgaHtml(
             html,
             textStyle: widget.textStyleOf?.call(context),
-            storageScope: ('nga_crypt', widget.tid, widget.pid, widget.cipher),
+            storageScope: (
+              'nga_crypt',
+              _storageIdentifier ??
+                  (widget.tid, widget.pid, _cipherDigest(widget.cipher)),
+            ),
           ),
           Align(
             alignment: Alignment.centerRight,

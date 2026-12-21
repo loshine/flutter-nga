@@ -15,6 +15,8 @@ import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+import '../../test_utils/widget_test_helpers.dart';
+
 final _theme = ThemeBuilder.buildLightTheme(Colors.brown);
 
 Future<void> _pumpHtml(WidgetTester tester, String html) async {
@@ -372,52 +374,30 @@ void main() {
     testWidgets(
       'restores expanded state after ListView item is recycled while keeping untouched collapses lazy',
       (tester) async {
-        final controller = ScrollController();
-        addTearDown(controller.dispose);
-        final bucket = PageStorageBucket();
         var untouchedMountCount = 0;
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: _theme,
-            home: Scaffold(
-              body: PageStorage(
-                bucket: bucket,
-                child: SizedBox(
-                  height: 300,
-                  child: ListView.builder(
-                    controller: controller,
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                    itemCount: 30,
-                    itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const NgaHtml(
-                              "<collapse title='折叠A'>内容A</collapse>"
-                              "<collapse title='折叠B'>内容B</collapse>",
-                              storageScope: ('test_floor', 1, 100),
-                            ),
-                            CollapseWidget.fromNodes(
-                              title: '未展开探针',
-                              storageKey: ('test_probe', 1, 100),
-                              child: _MountProbe(
-                                onInit: () => untouchedMountCount++,
-                              ),
-                            ),
-                          ],
-                        );
-                      }
-                      return SizedBox(height: 200, child: Text('占位楼层 $index'));
-                    },
-                  ),
+        final controller = await pumpRecyclableTestList(
+          tester,
+          height: 300,
+          theme: _theme,
+          leadingItems: [
+            (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const NgaHtml(
+                  "<collapse title='折叠A'>内容A</collapse>"
+                  "<collapse title='折叠B'>内容B</collapse>",
+                  storageScope: ('test_floor', 1, 100),
                 ),
-              ),
+                CollapseWidget.fromNodes(
+                  title: '未展开探针',
+                  storageKey: ('test_probe', 1, 100),
+                  child: _MountProbe(onInit: () => untouchedMountCount++),
+                ),
+              ],
             ),
-          ),
+          ],
         );
-        await tester.pumpAndSettle();
 
         // 仅展开折叠 A，折叠 B 与探针保持收起。
         await tester.tap(find.text('点击展开:折叠A'));
@@ -426,14 +406,13 @@ void main() {
         expect(find.text('点击展开:折叠B'), findsOneWidget);
         expect(untouchedMountCount, 0);
 
-        // 滚到列表底部将第 0 项完全回收出树。
-        controller.jumpTo(controller.position.maxScrollExtent);
-        await tester.pumpAndSettle();
-        expect(find.byType(CollapseWidget), findsNothing);
-
-        // 滚回顶部重新构建第 0 项：折叠 A 保持展开，折叠 B 仍收起，探针依然未被预挂载。
-        controller.jumpTo(0);
-        await tester.pumpAndSettle();
+        // 滚到列表底部将第 0 项完全回收出树，再滚回顶部：折叠 A 保持展开，折叠 B 仍收起，探针依然未被预挂载。
+        await recycleTestListToBottomAndBack(
+          tester,
+          controller,
+          whileRecycled: () =>
+              expect(find.byType(CollapseWidget), findsNothing),
+        );
         expect(find.text('点击收起:折叠A'), findsOneWidget);
         expect(_richText('内容A'), findsOneWidget);
         expect(find.text('点击展开:折叠B'), findsOneWidget);
@@ -443,10 +422,7 @@ void main() {
         // 手动收起折叠 A 后再次回收滚回：保持收起状态。
         await tester.tap(find.text('点击收起:折叠A'));
         await tester.pumpAndSettle();
-        controller.jumpTo(controller.position.maxScrollExtent);
-        await tester.pumpAndSettle();
-        controller.jumpTo(0);
-        await tester.pumpAndSettle();
+        await recycleTestListToBottomAndBack(tester, controller);
         expect(find.text('点击展开:折叠A'), findsOneWidget);
         expect(_richText('内容A'), findsNothing);
       },
@@ -455,9 +431,6 @@ void main() {
     testWidgets(
       'restores manual [img0], decrypted [crypt], and horizontal table scroll offset across ListView recycling',
       (tester) async {
-        final controller = ScrollController();
-        addTearDown(controller.dispose);
-        final bucket = PageStorageBucket();
         final cipher = NgaCrypt.encrypt('secret', '这是解密后的密文内容');
         final cells = List.generate(12, (i) => '<td>宽表格单元格_$i</td>').join();
         final html =
@@ -465,36 +438,19 @@ void main() {
             "${NgaContentParser.parse('[crypt]$cipher[/crypt]', tid: 9, pid: 88)}"
             '<table><tbody><tr>$cells</tr></tbody></table>';
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: _theme,
-            home: Scaffold(
-              body: PageStorage(
-                bucket: bucket,
-                child: SizedBox(
-                  width: 360,
-                  height: 600,
-                  child: ListView.builder(
-                    controller: controller,
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                    itemCount: 30,
-                    itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return NgaHtml(
-                          html,
-                          horizontalPadding: 16,
-                          storageScope: ('recycle_combo', 9, 88),
-                        );
-                      }
-                      return SizedBox(height: 200, child: Text('占位楼层 $index'));
-                    },
-                  ),
-                ),
-              ),
+        final controller = await pumpRecyclableTestList(
+          tester,
+          width: 360,
+          height: 600,
+          theme: _theme,
+          leadingItems: [
+            (_) => NgaHtml(
+              html,
+              horizontalPadding: 16,
+              storageScope: ('recycle_combo', 9, 88),
             ),
-          ),
+          ],
         );
-        await tester.pumpAndSettle();
 
         // 1) 点开 [img0] 手动展图
         expect(find.text('显示图片 (64K)'), findsOneWidget);
@@ -523,12 +479,12 @@ void main() {
         expect(savedOffset, greaterThan(0));
 
         // 滚到底部彻底回收第 0 项，再滚回顶部
-        controller.jumpTo(controller.position.maxScrollExtent);
-        await tester.pump();
-        expect(find.byType(NgaHtml), findsNothing);
-
-        controller.jumpTo(0);
-        await tester.pump();
+        await recycleTestListToBottomAndBack(
+          tester,
+          controller,
+          settle: false,
+          whileRecycled: () => expect(find.byType(NgaHtml), findsNothing),
+        );
 
         // 验证三项状态均完整恢复
         expect(find.text('显示图片 (64K)'), findsNothing);
@@ -543,10 +499,7 @@ void main() {
         // 点击「重新输入密码」后回收再滚回：不再自动恢复已解密正文
         await tester.tap(find.text('重新输入密码'));
         await tester.pump();
-        controller.jumpTo(controller.position.maxScrollExtent);
-        await tester.pump();
-        controller.jumpTo(0);
-        await tester.pump();
+        await recycleTestListToBottomAndBack(tester, controller, settle: false);
         expect(find.byType(TextField), findsOneWidget);
         expect(_richText('这是解密后的密文内容'), findsNothing);
       },

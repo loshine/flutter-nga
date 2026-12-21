@@ -13,6 +13,8 @@ import 'package:flutter_nga/ui/page/topic_detail/hot_replies_section.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_single_page.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 
+import '../../../test_utils/widget_test_helpers.dart';
+
 void main() {
   testWidgets('shows original link when pid exists without floor number', (
     tester,
@@ -178,9 +180,6 @@ void main() {
   });
 
   testWidgets('长热评展开状态在 ListView 回收再滚回后得以保留', (tester) async {
-    final controller = ScrollController();
-    addTearDown(controller.dispose);
-    final bucket = PageStorageBucket();
     final longHotReply = Reply(
       content: '这是一段很长的热评正文' * 40,
       tid: 202,
@@ -190,48 +189,29 @@ void main() {
       attachmentList: const [],
     );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: PageStorage(
-              bucket: bucket,
-              child: SizedBox(
-                width: 360,
-                height: 400,
-                child: ListView.builder(
-                  controller: controller,
-                  scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                  itemCount: 30,
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return HotRepliesSection(
-                        replies: [longHotReply],
-                        userList: [User(uid: 1, username: '热评作者')],
-                      );
-                    }
-                    return SizedBox(height: 200, child: Text('占位楼层 $index'));
-                  },
-                ),
-              ),
-            ),
-          ),
+    final controller = await pumpRecyclableTestList(
+      tester,
+      width: 360,
+      height: 400,
+      wrapApp: (child) => ProviderScope(child: child),
+      leadingItems: [
+        (_) => HotRepliesSection(
+          replies: [longHotReply],
+          userList: [User(uid: 1, username: '热评作者')],
         ),
-      ),
+      ],
     );
-    await tester.pumpAndSettle();
 
     expect(find.text('展开全部'), findsOneWidget);
     await tester.tap(find.text('展开全部'));
     await tester.pumpAndSettle();
     expect(find.text('收起'), findsOneWidget);
 
-    controller.jumpTo(controller.position.maxScrollExtent);
-    await tester.pumpAndSettle();
-    expect(find.byType(HotRepliesSection), findsNothing);
-
-    controller.jumpTo(0);
-    await tester.pumpAndSettle();
+    await recycleTestListToBottomAndBack(
+      tester,
+      controller,
+      whileRecycled: () => expect(find.byType(HotRepliesSection), findsNothing),
+    );
     expect(find.text('收起'), findsOneWidget);
     expect(find.text('展开全部'), findsNothing);
   });

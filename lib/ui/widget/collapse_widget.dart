@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/utils/motion.dart';
+import 'package:flutter_nga/utils/page_storage_slot.dart';
 
 class CollapseWidget extends StatefulWidget {
   const CollapseWidget.fromNodes({
@@ -23,6 +24,7 @@ class CollapseWidget extends StatefulWidget {
 }
 
 class _CollapseState extends State<CollapseWidget> {
+  final _expandedSlot = PageStorageSlot<bool>();
   var _collapsed = true; // 默认收起
   var _hasExpanded = false; // 首次展开前不挂载子树，避免预加载折叠块内图片/视频
 
@@ -31,29 +33,22 @@ class _CollapseState extends State<CollapseWidget> {
   @override
   void initState() {
     super.initState();
-    _restoreExpandedState();
+    _applyExpanded(_expandedSlot.init(context, _storageIdentifier) == true);
   }
 
   @override
   void didUpdateWidget(covariant CollapseWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldId = oldWidget.storageKey ?? oldWidget.key;
-    if (oldId != _storageIdentifier) {
-      _collapsed = true;
-      _hasExpanded = false;
-      _restoreExpandedState();
-    }
+    _expandedSlot.sync(
+      context,
+      _storageIdentifier,
+      onChanged: (saved) => _applyExpanded(saved == true),
+    );
   }
 
-  void _restoreExpandedState() {
-    final id = _storageIdentifier;
-    if (id == null) return;
-    final saved = PageStorage.maybeOf(context)
-        ?.readState(context, identifier: id);
-    if (saved == true) {
-      _collapsed = false;
-      _hasExpanded = true;
-    }
+  void _applyExpanded(bool expanded) {
+    _collapsed = !expanded;
+    _hasExpanded = expanded;
   }
 
   void _toggle() {
@@ -63,11 +58,7 @@ class _CollapseState extends State<CollapseWidget> {
         _hasExpanded = true;
       }
     });
-    final id = _storageIdentifier;
-    if (id != null) {
-      PageStorage.maybeOf(context)
-          ?.writeState(context, !_collapsed, identifier: id);
-    }
+    _expandedSlot.write(context, !_collapsed);
   }
 
   @override
