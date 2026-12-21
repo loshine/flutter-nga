@@ -26,14 +26,13 @@ class CollapseWidget extends StatefulWidget {
 class _CollapseState extends State<CollapseWidget> {
   final _expandedSlot = PageStorageSlot<bool>();
   var _collapsed = true; // 默认收起
-  var _hasExpanded = false; // 首次展开前不挂载子树，避免预加载折叠块内图片/视频
 
   Object? get _storageIdentifier => widget.storageKey ?? widget.key;
 
   @override
   void initState() {
     super.initState();
-    _applyExpanded(_expandedSlot.init(context, _storageIdentifier) == true);
+    _collapsed = _expandedSlot.init(context, _storageIdentifier) != true;
   }
 
   @override
@@ -42,21 +41,13 @@ class _CollapseState extends State<CollapseWidget> {
     _expandedSlot.sync(
       context,
       _storageIdentifier,
-      onChanged: (saved) => _applyExpanded(saved == true),
+      onChanged: (saved) => _collapsed = saved != true,
     );
-  }
-
-  void _applyExpanded(bool expanded) {
-    _collapsed = !expanded;
-    _hasExpanded = expanded;
   }
 
   void _toggle() {
     setState(() {
       _collapsed = !_collapsed;
-      if (!_collapsed) {
-        _hasExpanded = true;
-      }
     });
     _expandedSlot.write(context, !_collapsed);
   }
@@ -98,9 +89,9 @@ class _CollapseState extends State<CollapseWidget> {
             alignment: Alignment.topCenter,
             child: SizedBox(
               width: double.infinity,
-              child: _hasExpanded
-                  ? Offstage(offstage: _collapsed, child: widget.child)
-                  : const SizedBox.shrink(),
+              // 收起时卸载子树而非使用 Offstage，避免隐藏文本仍注册在 SelectionArea
+              // 中劫持下方折叠块的长按选词与全选，并同时释放离屏布局与媒体开销。
+              child: _collapsed ? const SizedBox.shrink() : widget.child,
             ),
           ),
         ],
