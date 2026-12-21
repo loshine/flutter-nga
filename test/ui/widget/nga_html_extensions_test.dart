@@ -826,6 +826,25 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    test('NgaHtmlWidgetFactory routes network images through CachedNetworkImageProvider with ResizeImage for non-GIFs', () {
+      final factory = NgaHtmlWidgetFactory(maxImageDecodeWidth: 1280);
+
+      final jpgProvider = factory.imageProviderFromNetwork(
+        'https://img.nga.cn/attachments/mon_202612/18/photo.jpg',
+      );
+      expect(jpgProvider, isA<ResizeImage>());
+      final resized = jpgProvider! as ResizeImage;
+      expect(resized.width, 1280);
+      expect(resized.height, isNull);
+      expect(resized.imageProvider, isA<CachedNetworkImageProvider>());
+
+      final gifProvider = factory.imageProviderFromNetwork(
+        'https://img.nga.cn/attachments/mon_202612/18/anim.gif',
+      );
+      expect(gifProvider, isA<CachedNetworkImageProvider>());
+      expect(factory.imageProviderFromNetwork(''), isNull);
+    });
   });
 }
 

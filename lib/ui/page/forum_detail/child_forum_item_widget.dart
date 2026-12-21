@@ -4,6 +4,7 @@ import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 class ChildForumItemWidget extends StatelessWidget {
@@ -33,6 +34,8 @@ class ChildForumItemWidget extends StatelessWidget {
       });
     }
 
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final iconUrl = childForum.getIconUrl();
     final tile = ListTile(
       onTap: asCard && !isApple ? openForum : null,
       leading: ClipRRect(
@@ -41,7 +44,12 @@ class ChildForumItemWidget extends StatelessWidget {
           width: 48,
           height: 48,
           fit: BoxFit.cover,
-          imageUrl: childForum.getIconUrl(),
+          imageUrl: iconUrl,
+          memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+            48,
+            dpr,
+            url: iconUrl,
+          ),
           placeholder: (context, url) => Image.asset(
             'images/default_forum_icon.png',
             width: 48,

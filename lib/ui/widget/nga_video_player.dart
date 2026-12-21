@@ -16,6 +16,7 @@ import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
+import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -1235,6 +1236,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       ),
     );
     final poster = _resolvedPosterUrl;
+    final memCacheWidth = poster == null || poster.isEmpty
+        ? null
+        : resolveContentImageDecodeWidth(
+            viewportWidth:
+                MediaQuery.maybeSizeOf(context)?.width ?? kReadableMaxWidth,
+            devicePixelRatio:
+                MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
+            url: poster,
+            maxReadableWidth: kReadableMaxWidth,
+          );
     return ColoredBox(
       color: const Color(0xFF1E1E22),
       child: poster == null || poster.isEmpty
@@ -1242,6 +1253,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           : CachedNetworkImage(
               imageUrl: poster,
               fit: BoxFit.contain,
+              memCacheWidth: memCacheWidth,
               fadeInDuration: const Duration(milliseconds: 120),
               placeholder: (_, _) => const SizedBox.expand(),
               errorWidget: (_, _, _) => fallbackIcon,

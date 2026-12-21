@@ -9,6 +9,7 @@ import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
+import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -63,6 +64,12 @@ class NgaHtml extends StatelessWidget {
     );
     final useBleedLayout =
         horizontalPadding > 0 && _tableTagPattern.hasMatch(html);
+    final maxImageDecodeWidth = picture_utils.resolveContentImageDecodeWidth(
+      viewportWidth:
+          MediaQuery.maybeSizeOf(context)?.width ?? kReadableMaxWidth,
+      devicePixelRatio: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
+      maxReadableWidth: kReadableMaxWidth,
+    );
 
     final widget = HtmlWidget(
       html,
@@ -76,6 +83,7 @@ class NgaHtml extends StatelessWidget {
           : RenderMode.column,
       factoryBuilder: () => NgaHtmlWidgetFactory(
         horizontalPadding: useBleedLayout ? horizontalPadding : 0,
+        maxImageDecodeWidth: maxImageDecodeWidth,
       ),
       customWidgetBuilder: _buildCustomWidget,
       customStylesBuilder: (element) {
@@ -261,6 +269,9 @@ Widget? _buildCustomWidget(dom.Element element) {
     return const InlineCustomWidget(child: Text('[表情]'));
   }
   final height = double.tryParse(element.attributes['height'] ?? '');
+  final memCacheHeight = height != null
+      ? picture_utils.resolveImageMemCacheExtent(height, 3.0, url: src)
+      : null;
   return InlineCustomWidget(
     child: EmoticonBaseline(
       descent: double.tryParse(element.attributes['descent'] ?? '') ?? 0,
@@ -269,6 +280,7 @@ Widget? _buildCustomWidget(dom.Element element) {
         child: CachedNetworkImage(
           imageUrl: src,
           height: height,
+          memCacheHeight: memCacheHeight,
           fadeInDuration: Duration.zero,
           fadeOutDuration: Duration.zero,
           placeholder: (_, _) => SizedBox.square(dimension: height ?? 0),
@@ -332,9 +344,12 @@ class RenderEmoticonBaseline extends RenderProxyBox {
 
 /// 注册 NGA 自定义块级标签，并把图片加载 / 失败占位换成 material_ui 组件。
 class NgaHtmlWidgetFactory extends WidgetFactory {
-  NgaHtmlWidgetFactory({this.horizontalPadding = 0});
+  NgaHtmlWidgetFactory({this.horizontalPadding = 0, this.maxImageDecodeWidth});
 
   final double horizontalPadding;
+
+  /// 正文网络图片的解码宽度上限（物理像素）；为 null 时按原图解码。
+  final int? maxImageDecodeWidth;
 
   BuildOp? _quoteOp;
   BuildOp? _diceOp;
@@ -668,6 +683,60 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     }
   }
 
+  /// 正文网络图片统一走 [CachedNetworkImageProvider] 磁盘缓存，并对非 GIF
+  /// 静态大图按视口物理宽度降采样解码（`allowUpscaling: false` 保证不放大小图）；
+  /// 磁盘仍保存原图，点击大图预览或保存相册时可直接复用缓存。
+  @override
+  ImageProvider? imageProviderFromNetwork(String url) {
+    if (url.isEmpty) return null;
+    final provider = CachedNetworkImageProvider(url);
+    final maxWidth = maxImageDecodeWidth;
+    if (maxWidth == null || picture_utils.isGifImageUrl(url)) {
+      return provider;
+    }
+    return ResizeImage.resizeIfNeeded(maxWidth, null, provider);
+  }
+
+  /// 为网络图片补充 `frameBuilder`：在磁盘缓存查询与首字节到达前（`frame == null`
+  /// 且尚无 `loadingProgress`）同样展示 loading 占位，避免图片区域先塌陷为 0×0。
+  @override
+  Widget? buildImageWidget(BuildTree tree, ImageSource src) {
+    final url = src.url;
+    if (url.startsWith('asset:') ||
+        url.startsWith('data:image/') ||
+        url.startsWith('file:')) {
+      return super.buildImageWidget(tree, src);
+    }
+    final provider = imageProviderFromNetwork(url);
+    if (provider == null) return null;
+
+    final image = src.image;
+    final semanticLabel = image?.alt ?? image?.title;
+    return Image(
+      image: provider,
+      fit: BoxFit.fill,
+      excludeFromSemantics: semanticLabel == null,
+      semanticLabel: semanticLabel,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) {
+          return child;
+        }
+        return onLoadingBuilder(context, tree, null, src) ?? child;
+      },
+      loadingBuilder: (context, child, loadingProgress) {
+        if (loadingProgress == null) {
+          return child;
+        }
+        final total = loadingProgress.expectedTotalBytes;
+        final loaded = loadingProgress.cumulativeBytesLoaded;
+        final progress = total != null && total > 0 ? loaded / total : null;
+        return onLoadingBuilder(context, tree, progress, src) ?? child;
+      },
+      errorBuilder: (context, error, _) =>
+          onErrorBuilder(context, tree, error, src) ?? widget0,
+    );
+  }
+
   /// 正文 `<img>` 点击打开大图预览。表情是 `nga_emoticon` 自定义组件，不经过
   /// 这里；放在链接里的图片（`[url][img]…[/img][/url]`）保留链接跳转。
   ///
@@ -834,8 +903,16 @@ class _NgaManualImageState extends State<_NgaManualImage> {
       );
     }
 
+    final memCacheWidth = picture_utils.resolveContentImageDecodeWidth(
+      viewportWidth:
+          MediaQuery.maybeSizeOf(context)?.width ?? kReadableMaxWidth,
+      devicePixelRatio: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
+      url: widget.url,
+      maxReadableWidth: kReadableMaxWidth,
+    );
     Widget image = CachedNetworkImage(
       imageUrl: widget.url,
+      memCacheWidth: memCacheWidth,
       placeholder: (context, _) => Padding(
         padding: const EdgeInsets.all(8),
         child: isApple

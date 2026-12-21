@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 /// 手机竖屏及以下宽度的版块网格断点：小于此宽度固定为 3 列，确保从老小屏
@@ -159,6 +160,8 @@ class ForumGridItemWidget extends StatelessWidget {
       height: metrics.iconSize,
     );
 
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final iconUrl = forum.getIconUrl();
     final content = Column(
       mainAxisAlignment: MainAxisAlignment.start,
       children: [
@@ -171,8 +174,13 @@ class ForumGridItemWidget extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: CachedNetworkImage(
-            imageUrl: forum.getIconUrl(),
+            imageUrl: iconUrl,
             fit: BoxFit.cover,
+            memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+              metrics.iconSize,
+              dpr,
+              url: iconUrl,
+            ),
             placeholder: (context, url) => defaultIcon,
             errorWidget: (context, url, err) => defaultIcon,
           ),

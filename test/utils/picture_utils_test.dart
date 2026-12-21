@@ -137,4 +137,69 @@ void main() {
       expect(options.single.suffix, '');
     });
   });
+
+  group('image memory decode sizing helpers', () {
+    test('isGifImageUrl detects gif regardless of case, query or fragment', () {
+      expect(isGifImageUrl('https://img.nga.cn/a.gif'), isTrue);
+      expect(isGifImageUrl('https://img.nga.cn/a.GIF?v=1#hash'), isTrue);
+      expect(isGifImageUrl('https://img.nga.cn/a.gif.medium.jpg'), isFalse);
+      expect(isGifImageUrl('https://img.nga.cn/a.png'), isFalse);
+    });
+
+    test('resolveImageMemCacheExtent scales by DPR, clamps and skips GIFs', () {
+      expect(resolveImageMemCacheExtent(48, 3.0), 144);
+      expect(resolveImageMemCacheExtent(48, 2.5), 120);
+      expect(resolveImageMemCacheExtent(1000, 3.0, maxPixels: 2048), 2048);
+      expect(
+        resolveImageMemCacheExtent(
+          48,
+          3.0,
+          url: 'https://img.nga.cn/avatar.gif',
+        ),
+        isNull,
+      );
+      expect(resolveImageMemCacheExtent(0, 3.0), isNull);
+      expect(resolveImageMemCacheExtent(double.nan, 3.0), isNull);
+      expect(resolveImageMemCacheExtent(48, 0), isNull);
+    });
+
+    test(
+      'resolveContentImageDecodeWidth buckets by 128px and clamps range',
+      () {
+        // 390 * 3 = 1170 -> 对齐到 1280
+        expect(
+          resolveContentImageDecodeWidth(
+            viewportWidth: 390,
+            devicePixelRatio: 3.0,
+          ),
+          1280,
+        );
+        // 桌面宽屏受 maxReadableWidth (840) 与 maxPixels (1920) 限制
+        expect(
+          resolveContentImageDecodeWidth(
+            viewportWidth: 1600,
+            devicePixelRatio: 3.0,
+          ),
+          1920,
+        );
+        // 窄视口下限保护为 640
+        expect(
+          resolveContentImageDecodeWidth(
+            viewportWidth: 320,
+            devicePixelRatio: 1.0,
+          ),
+          640,
+        );
+        // GIF 动图跳过降采样
+        expect(
+          resolveContentImageDecodeWidth(
+            viewportWidth: 390,
+            devicePixelRatio: 3.0,
+            url: 'https://img.nga.cn/anim.gif?t=1',
+          ),
+          isNull,
+        );
+      },
+    );
+  });
 }

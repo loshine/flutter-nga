@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -839,7 +840,15 @@ void main() {
 
     final images = tester.widgetList<Image>(find.byType(Image));
     expect(
-      images.map((image) => image.image.toString()),
+      images.map((image) {
+        final provider = image.image;
+        final inner = provider is ResizeImage
+            ? provider.imageProvider
+            : provider;
+        return inner is CachedNetworkImageProvider
+            ? inner.url
+            : inner.toString();
+      }),
       contains(contains('attachments/mon_202511/17/abc.jpg')),
     );
   });

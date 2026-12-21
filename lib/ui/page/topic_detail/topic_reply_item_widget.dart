@@ -33,6 +33,7 @@ import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/parser/plain_text.dart';
+import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 
@@ -685,14 +686,21 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   }
 
   List<Widget> _getMedalListWidgets() {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     return widget.medalList!.map((medal) {
+      final medalUrl = "$ngaImage4Origin/ngabbs/medal/${medal.image}";
       return Padding(
         padding: EdgeInsets.only(right: 4),
         child: CachedNetworkImage(
-          imageUrl: "$ngaImage4Origin/ngabbs/medal/${medal.image}",
+          imageUrl: medalUrl,
           width: 12,
           height: 12,
           fit: BoxFit.cover,
+          memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+            18,
+            dpr,
+            url: medalUrl,
+          ),
         ),
       );
     }).toList();
@@ -995,6 +1003,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       }
 
       if (imageAttachments.isNotEmpty) {
+        final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
         columnWidgets.add(
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1002,12 +1011,18 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
               spacing: 12,
               runSpacing: 12,
               children: imageAttachments.map((attachment) {
+                final imageUrl = attachment.realUrl;
                 final tile = Stack(
                   fit: StackFit.expand,
                   children: [
                     CachedNetworkImage(
-                      imageUrl: attachment.realUrl,
+                      imageUrl: imageUrl,
                       fit: BoxFit.cover,
+                      memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+                        180,
+                        dpr,
+                        url: imageUrl,
+                      ),
                       placeholder: (context, url) =>
                           const AttachmentPlaceholder(),
                       errorWidget: (context, url, err) =>
@@ -1017,10 +1032,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                     Material(
                       type: MaterialType.transparency,
                       child: InkWell(
-                        onTap: () => Routes.openPhotoPreview(
-                          context,
-                          attachment.realUrl,
-                        ),
+                        onTap: () => Routes.openPhotoPreview(context, imageUrl),
                       ),
                     ),
                   ],

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 const _THUMB_SUFFIX = ".thumb.jpg";
 const _THUMB_S_SUFFIX = ".thumb_s.jpg";
 const _THUMB_SS_SUFFIX = ".thumb_ss.jpg";
@@ -289,4 +291,57 @@ String getOriginalUrl(String url) {
   } else {
     return url;
   }
+}
+
+/// 判断图片 URL 是否指向 GIF 动图（忽略查询参数与锚点）。
+///
+/// GIF 动图不套用内存降采样，避免部分平台解码器出现丢帧或静帧退化。
+bool isGifImageUrl(String url) {
+  final cleaned = url.trim().split('#').first.split('?').first.toLowerCase();
+  return cleaned.endsWith('.gif');
+}
+
+/// 将展示逻辑尺寸换算为 `CachedNetworkImage` 的单边内存解码上限（物理像素）。
+///
+/// 仅传单边维度（`memCacheWidth` 或 `memCacheHeight`）可保持原图纵横比、避免非正方图拉伸变形；
+/// GIF 动图或非法尺寸返回 `null`。
+int? resolveImageMemCacheExtent(
+  double logicalSize,
+  double devicePixelRatio, {
+  String? url,
+  int maxPixels = 2048,
+}) {
+  if (url != null && isGifImageUrl(url)) return null;
+  if (!logicalSize.isFinite ||
+      logicalSize <= 0 ||
+      !devicePixelRatio.isFinite ||
+      devicePixelRatio <= 0) {
+    return null;
+  }
+  return (logicalSize * devicePixelRatio).ceil().clamp(1, maxPixels);
+}
+
+/// 计算帖子正文大图（`<img>` / `[img0]` / 视频封面）的内存解码宽度上限（物理像素）。
+///
+/// 按视口宽度与最大阅读宽度取较小值乘以 DPR，并向上对齐至 128px 档位，
+/// 在保持屏幕 1:1 清晰度的同时限制大图内存占用，并提高桌面端缩放窗口时的缓存命中率。
+/// GIF 动图返回 `null`。
+int? resolveContentImageDecodeWidth({
+  required double viewportWidth,
+  required double devicePixelRatio,
+  String? url,
+  double maxReadableWidth = 840,
+  int minPixels = 640,
+  int maxPixels = 1920,
+}) {
+  if (url != null && isGifImageUrl(url)) return null;
+  final effectiveLogical = (viewportWidth.isFinite && viewportWidth > 0)
+      ? math.min(viewportWidth, maxReadableWidth)
+      : maxReadableWidth;
+  final effectiveDpr = (devicePixelRatio.isFinite && devicePixelRatio > 0)
+      ? devicePixelRatio
+      : 1.0;
+  final rawPixels = (effectiveLogical * effectiveDpr).ceil();
+  final bucketed = ((rawPixels + 127) ~/ 128) * 128;
+  return bucketed.clamp(minPixels, maxPixels);
 }
