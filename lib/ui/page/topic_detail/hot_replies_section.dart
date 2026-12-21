@@ -117,6 +117,48 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
 
   bool _expanded = false;
 
+  Object get _expandStorageKey => (
+    'nga_hot_reply_expanded',
+    widget.reply.tid,
+    widget.reply.pid,
+    widget.reply.lou,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreExpanded();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HotReplyItemCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldKey = (
+      'nga_hot_reply_expanded',
+      oldWidget.reply.tid,
+      oldWidget.reply.pid,
+      oldWidget.reply.lou,
+    );
+    if (oldKey != _expandStorageKey) {
+      _expanded = false;
+      _restoreExpanded();
+    }
+  }
+
+  void _restoreExpanded() {
+    final saved = PageStorage.maybeOf(context)
+        ?.readState(context, identifier: _expandStorageKey);
+    if (saved == true) {
+      _expanded = true;
+    }
+  }
+
+  void _toggleExpanded() {
+    setState(() => _expanded = !_expanded);
+    PageStorage.maybeOf(context)
+        ?.writeState(context, _expanded, identifier: _expandStorageKey);
+  }
+
   void _jumpToOriginal() {
     final pid = widget.reply.pid;
     if (pid != null && pid > 0) {
@@ -241,7 +283,7 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
           ),
         ),
         InkWell(
-          onTap: () => setState(() => _expanded = !_expanded),
+          onTap: _toggleExpanded,
           child: ConstrainedBox(
             constraints: BoxConstraints(
               minHeight: context.isAppleStyle ? 0 : 48,

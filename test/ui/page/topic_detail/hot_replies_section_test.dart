@@ -176,6 +176,65 @@ void main() {
     expect(find.text('热点回复'), findsOneWidget);
     expect(find.text('点击收起:隐藏段落'), findsOneWidget);
   });
+
+  testWidgets('长热评展开状态在 ListView 回收再滚回后得以保留', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final bucket = PageStorageBucket();
+    final longHotReply = Reply(
+      content: '这是一段很长的热评正文' * 40,
+      tid: 202,
+      pid: 601,
+      lou: 5,
+      commentList: const [],
+      attachmentList: const [],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: PageStorage(
+              bucket: bucket,
+              child: SizedBox(
+                width: 360,
+                height: 400,
+                child: ListView.builder(
+                  controller: controller,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+                  itemCount: 30,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return HotRepliesSection(
+                        replies: [longHotReply],
+                        userList: [User(uid: 1, username: '热评作者')],
+                      );
+                    }
+                    return SizedBox(height: 200, child: Text('占位楼层 $index'));
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('展开全部'), findsOneWidget);
+    await tester.tap(find.text('展开全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起'), findsOneWidget);
+
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(find.byType(HotRepliesSection), findsNothing);
+
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.text('收起'), findsOneWidget);
+    expect(find.text('展开全部'), findsNothing);
+  });
 }
 
 class _FakeHotReplyTopicRepository implements TopicRepository {

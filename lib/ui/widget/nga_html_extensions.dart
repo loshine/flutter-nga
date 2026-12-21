@@ -92,7 +92,6 @@ class NgaHtml extends StatelessWidget {
         maxImageDecodeWidth: maxImageDecodeWidth,
         storageScope: effectiveStorageScope,
       ),
-      customWidgetBuilder: _buildCustomWidget,
       customStylesBuilder: (element) {
         switch (element.localName) {
           case 'nga_dict':
@@ -255,21 +254,7 @@ String cssColor(Color color) {
 /// 占位和图片都没有文字基线，[EmoticonBaseline] 按同一个 `descent` 对齐，
 /// 加载前后位置一致；失败时的 `[表情]` 沿用文字自身基线。关掉淡入淡出，
 /// 避免占位在淡出期间把宽度撑在正方形上，也让缓存命中的表情直接出现。
-Widget? _buildCustomWidget(dom.Element element) {
-  if (element.localName == 'nga_img_button') {
-    final src = element.attributes['src']?.trim();
-    if (src == null || src.isEmpty) {
-      return const InlineCustomWidget(child: Text('[图片]'));
-    }
-    final sizeLabel = element.attributes['size']?.trim();
-    return InlineCustomWidget(
-      child: _NgaManualImage(
-        url: src,
-        sizeLabel: (sizeLabel == null || sizeLabel.isEmpty) ? null : sizeLabel,
-        insideLink: NgaHtmlWidgetFactory.isInsideLink(element),
-      ),
-    );
-  }
+Widget? _buildEmoticonWidget(dom.Element element) {
   if (element.localName != 'nga_emoticon') return null;
   final src = element.attributes['src'];
   if (src == null || src.isEmpty) {
@@ -362,16 +347,52 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   /// 正文网络图片的解码宽度上限（物理像素）；为 null 时按原图解码。
   final int? maxImageDecodeWidth;
 
-  /// 折叠块展开状态持久化作用域，与文档内出现序号组合为唯一 [PageStorage] 标识。
+  /// 折叠块 / 手动展图 / 加密块 / 横滑容器的状态持久化作用域，与文档内出现序号组合为唯一 [PageStorage] 标识。
   final Object? storageScope;
 
   int _collapseCounter = 0;
   final _collapseIndexByElement = Expando<int>();
+  int _manualImageCounter = 0;
+  final _manualImageIndexByElement = Expando<int>();
+  int _cryptCounter = 0;
+  final _cryptIndexByElement = Expando<int>();
+  int _horizontalScrollCounter = 0;
+  final _horizontalScrollIndexByElement = Expando<int>();
 
   @override
   void reset(State state) {
     super.reset(state);
     _collapseCounter = 0;
+    _manualImageCounter = 0;
+    _cryptCounter = 0;
+    _horizontalScrollCounter = 0;
+  }
+
+  @override
+  Widget? customWidgetBuilder(dom.Element element) {
+    if (element.localName == 'nga_img_button') {
+      final src = element.attributes['src']?.trim();
+      if (src == null || src.isEmpty) {
+        return const InlineCustomWidget(child: Text('[图片]'));
+      }
+      final sizeLabel = element.attributes['size']?.trim();
+      final index = _manualImageIndexByElement[element] ??=
+          _manualImageCounter++;
+      final storageKey = storageScope != null
+          ? ('nga_manual_img', storageScope, index)
+          : null;
+      return InlineCustomWidget(
+        child: _NgaManualImage(
+          url: src,
+          sizeLabel: (sizeLabel == null || sizeLabel.isEmpty)
+              ? null
+              : sizeLabel,
+          insideLink: NgaHtmlWidgetFactory.isInsideLink(element),
+          storageKey: storageKey,
+        ),
+      );
+    }
+    return _buildEmoticonWidget(element) ?? super.customWidgetBuilder(element);
   }
 
   BuildOp? _quoteOp;
@@ -520,6 +541,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         );
       case 'nga_crypt':
         // 解密后的正文要按当前位置的文字样式渲染，所以把样式解析器传下去。
+        _cryptIndexByElement[tree.element] ??= _cryptCounter++;
         tree.register(
           _cryptOp ??= BuildOp(
             debugLabel: 'nga_crypt',
@@ -527,12 +549,18 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               final resolvers = tree.inheritanceResolvers;
               final attributes = tree.element.attributes;
               int? intAttr(String key) => int.tryParse(attributes[key] ?? '');
+              final cipher = NgaCrypt.fromHex(attributes['data'] ?? '');
+              final index = _cryptIndexByElement[tree.element];
+              final storageKey = storageScope != null && index != null
+                  ? ('nga_crypt_decrypted', storageScope, index, cipher)
+                  : null;
               return NgaCryptBlock(
-                cipher: NgaCrypt.fromHex(attributes['data'] ?? ''),
+                cipher: cipher,
                 authorId: intAttr('author'),
                 tid: intAttr('tid'),
                 pid: intAttr('pid'),
                 postDateTimestamp: intAttr('date'),
+                storageKey: storageKey,
                 textStyleOf: (context) =>
                     _unscaledTextStyle(resolvers.resolve(context)),
               );
@@ -636,13 +664,20 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
 
   /// 横向滚动容器（宽表格、`<pre>` 代码块等）显式使用独立 [ClampingScrollPhysics]，
   /// 避免经由祖先 `ScrollConfiguration` 继承外层 `EasyRefresh` 注入的 `_ERScrollPhysics`，
-  /// 导致横向左拉/右拉触边时误触发纵向刷新或加载更多。
+  /// 导致横向左拉/右拉触边时误触发纵向刷新或加载更多；同时通过 [PageStorageKey]
+  /// 记住横向滚动位置，列表项回收滚回后不重置到最左端。
   @override
   Widget? buildHorizontalScrollView(BuildTree tree, Widget child) {
     final padding = horizontalPadding > 0 && _isTopLevelTable(tree.element)
         ? EdgeInsets.symmetric(horizontal: horizontalPadding)
         : null;
+    final index = _horizontalScrollIndexByElement[tree.element] ??=
+        _horizontalScrollCounter++;
+    final storageKey = storageScope != null
+        ? PageStorageKey<Object>(('nga_hscroll', storageScope, index))
+        : null;
     return SingleChildScrollView(
+      key: storageKey,
       scrollDirection: Axis.horizontal,
       physics: const ClampingScrollPhysics(),
       padding: padding,
@@ -872,11 +907,13 @@ class _NgaManualImage extends StatefulWidget {
     required this.url,
     this.sizeLabel,
     this.insideLink = false,
+    this.storageKey,
   });
 
   final String url;
   final String? sizeLabel;
   final bool insideLink;
+  final Object? storageKey;
 
   @override
   State<_NgaManualImage> createState() => _NgaManualImageState();
@@ -884,6 +921,42 @@ class _NgaManualImage extends StatefulWidget {
 
 class _NgaManualImageState extends State<_NgaManualImage> {
   bool _expanded = false;
+
+  Object? get _storageIdentifier => widget.storageKey ?? widget.key;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreExpanded();
+  }
+
+  @override
+  void didUpdateWidget(covariant _NgaManualImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldId = oldWidget.storageKey ?? oldWidget.key;
+    if (oldId != _storageIdentifier) {
+      _expanded = false;
+      _restoreExpanded();
+    }
+  }
+
+  void _restoreExpanded() {
+    final id = _storageIdentifier;
+    if (id == null) return;
+    final saved = PageStorage.maybeOf(context)
+        ?.readState(context, identifier: id);
+    if (saved == true) {
+      _expanded = true;
+    }
+  }
+
+  void _expand() {
+    setState(() => _expanded = true);
+    final id = _storageIdentifier;
+    if (id != null) {
+      PageStorage.maybeOf(context)?.writeState(context, true, identifier: id);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -897,7 +970,7 @@ class _NgaManualImageState extends State<_NgaManualImage> {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: OutlinedButton.icon(
-            onPressed: () => setState(() => _expanded = true),
+            onPressed: _expand,
             icon: const Icon(Icons.image_outlined, size: 18),
             label: Text(label),
           ),
@@ -913,7 +986,7 @@ class _NgaManualImageState extends State<_NgaManualImage> {
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: () => setState(() => _expanded = true),
+            onTap: _expand,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Row(
@@ -1093,6 +1166,7 @@ class NgaCryptBlock extends StatefulWidget {
     this.tid,
     this.pid,
     this.postDateTimestamp,
+    this.storageKey,
     this.textStyleOf,
   });
 
@@ -1105,6 +1179,9 @@ class NgaCryptBlock extends StatefulWidget {
   final int? pid;
   final int? postDateTimestamp;
 
+  /// 可选的 [PageStorage] 持久化标识，列表回收再滚回时保留已解密内容。
+  final Object? storageKey;
+
   /// 解密后正文的文字样式，缺省沿用 [DefaultTextStyle]。
   final TextStyle Function(BuildContext context)? textStyleOf;
 
@@ -1115,6 +1192,34 @@ class NgaCryptBlock extends StatefulWidget {
 class _NgaCryptBlockState extends State<NgaCryptBlock> {
   final _controller = TextEditingController();
   String? _html;
+
+  Object? get _storageIdentifier => widget.storageKey ?? widget.key;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreDecryptedHtml();
+  }
+
+  @override
+  void didUpdateWidget(covariant NgaCryptBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldId = oldWidget.storageKey ?? oldWidget.key;
+    if (oldId != _storageIdentifier) {
+      _html = null;
+      _restoreDecryptedHtml();
+    }
+  }
+
+  void _restoreDecryptedHtml() {
+    final id = _storageIdentifier;
+    if (id == null) return;
+    final saved = PageStorage.maybeOf(context)
+        ?.readState(context, identifier: id);
+    if (saved is String && saved.isNotEmpty) {
+      _html = saved;
+    }
+  }
 
   @override
   void dispose() {
@@ -1127,15 +1232,27 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
     if (cipher == null) return;
     final plain = NgaCrypt.decrypt(_controller.text, cipher);
     if (plain == null) return;
-    setState(() {
-      _html = NgaContentParser.parse(
-        plain.replaceAll('\r\n', '\n').replaceAll('\n', '<br/>'),
-        authorId: widget.authorId,
-        tid: widget.tid,
-        pid: widget.pid,
-        postDateTimestamp: widget.postDateTimestamp,
-      );
-    });
+    final decrypted = NgaContentParser.parse(
+      plain.replaceAll('\r\n', '\n').replaceAll('\n', '<br/>'),
+      authorId: widget.authorId,
+      tid: widget.tid,
+      pid: widget.pid,
+      postDateTimestamp: widget.postDateTimestamp,
+    );
+    setState(() => _html = decrypted);
+    final id = _storageIdentifier;
+    if (id != null) {
+      PageStorage.maybeOf(context)
+          ?.writeState(context, decrypted, identifier: id);
+    }
+  }
+
+  void _resetDecrypted() {
+    setState(() => _html = null);
+    final id = _storageIdentifier;
+    if (id != null) {
+      PageStorage.maybeOf(context)?.writeState(context, null, identifier: id);
+    }
   }
 
   @override
@@ -1163,7 +1280,7 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: () => setState(() => _html = null),
+              onPressed: _resetDecrypted,
               child: const Text('重新输入密码'),
             ),
           ),

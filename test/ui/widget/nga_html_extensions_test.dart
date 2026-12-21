@@ -12,6 +12,7 @@ import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 final _theme = ThemeBuilder.buildLightTheme(Colors.brown);
@@ -448,6 +449,106 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('点击展开:折叠A'), findsOneWidget);
         expect(_richText('内容A'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'restores manual [img0], decrypted [crypt], and horizontal table scroll offset across ListView recycling',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final bucket = PageStorageBucket();
+        final cipher = NgaCrypt.encrypt('secret', '这是解密后的密文内容');
+        final cells = List.generate(12, (i) => '<td>宽表格单元格_$i</td>').join();
+        final html =
+            "${NgaContentParser.parse('[img0]./mon_202109/21/-10yuu8Qj7t-6vtlK1sT3cSj6-8w.jpg[/img]')}"
+            "${NgaContentParser.parse('[crypt]$cipher[/crypt]', tid: 9, pid: 88)}"
+            '<table><tbody><tr>$cells</tr></tbody></table>';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _theme,
+            home: Scaffold(
+              body: PageStorage(
+                bucket: bucket,
+                child: SizedBox(
+                  width: 360,
+                  height: 600,
+                  child: ListView.builder(
+                    controller: controller,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+                    itemCount: 30,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return NgaHtml(
+                          html,
+                          horizontalPadding: 16,
+                          storageScope: ('recycle_combo', 9, 88),
+                        );
+                      }
+                      return SizedBox(height: 200, child: Text('占位楼层 $index'));
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1) 点开 [img0] 手动展图
+        expect(find.text('显示图片 (64K)'), findsOneWidget);
+        await tester.tap(find.text('显示图片 (64K)'));
+        await tester.pump();
+        expect(find.byType(CachedNetworkImage), findsOneWidget);
+
+        // 2) 解密 [crypt] 加密块
+        await tester.enterText(find.byType(TextField), 'secret');
+        await tester.tap(find.text('确认'));
+        await tester.pump();
+        expect(_richText('这是解密后的密文内容'), findsOneWidget);
+
+        // 3) 横向滚动宽表格
+        final hScrollFinder = find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal,
+        );
+        await tester.drag(hScrollFinder, const Offset(-200, 0));
+        await tester.pump();
+        final scrollableState = tester.state<ScrollableState>(
+          find.descendant(of: hScrollFinder, matching: find.byType(Scrollable)),
+        );
+        final savedOffset = scrollableState.position.pixels;
+        expect(savedOffset, greaterThan(0));
+
+        // 滚到底部彻底回收第 0 项，再滚回顶部
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pump();
+        expect(find.byType(NgaHtml), findsNothing);
+
+        controller.jumpTo(0);
+        await tester.pump();
+
+        // 验证三项状态均完整恢复
+        expect(find.text('显示图片 (64K)'), findsNothing);
+        expect(find.byType(CachedNetworkImage), findsOneWidget);
+        expect(_richText('这是解密后的密文内容'), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+        final restoredScrollable = tester.state<ScrollableState>(
+          find.descendant(of: hScrollFinder, matching: find.byType(Scrollable)),
+        );
+        expect(restoredScrollable.position.pixels, closeTo(savedOffset, 0.5));
+
+        // 点击「重新输入密码」后回收再滚回：不再自动恢复已解密正文
+        await tester.tap(find.text('重新输入密码'));
+        await tester.pump();
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pump();
+        controller.jumpTo(0);
+        await tester.pump();
+        expect(find.byType(TextField), findsOneWidget);
+        expect(_richText('这是解密后的密文内容'), findsNothing);
       },
     );
   });

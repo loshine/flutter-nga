@@ -117,6 +117,51 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   /// 正文 SelectionArea 当前选中的纯文本，用于划词「引用回复」。
   String _selectedText = '';
 
+  Object get _attachmentsStorageKey => (
+    'nga_reply_attachments',
+    _effectiveTid,
+    widget.reply.pid,
+    widget.reply.lou,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreAttachmentsExpanded();
+  }
+
+  @override
+  void didUpdateWidget(covariant TopicReplyItemWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldKey = (
+      'nga_reply_attachments',
+      oldWidget.reply.tid ?? oldWidget.topicTid,
+      oldWidget.reply.pid,
+      oldWidget.reply.lou,
+    );
+    if (oldKey != _attachmentsStorageKey) {
+      _attachmentsExpanded = false;
+      _restoreAttachmentsExpanded();
+    }
+  }
+
+  void _restoreAttachmentsExpanded() {
+    final saved = PageStorage.maybeOf(context)
+        ?.readState(context, identifier: _attachmentsStorageKey);
+    if (saved == true) {
+      _attachmentsExpanded = true;
+    }
+  }
+
+  void _toggleAttachmentsExpanded() {
+    setState(() => _attachmentsExpanded = !_attachmentsExpanded);
+    PageStorage.maybeOf(context)?.writeState(
+      context,
+      _attachmentsExpanded,
+      identifier: _attachmentsStorageKey,
+    );
+  }
+
   /// 匿名用户没有可访问的主页，也无法按用户名屏蔽。
   bool get _isAnonymous =>
       (widget.user?.username ?? '').startsWith('#anony_') ||
@@ -619,7 +664,11 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       }
     }
 
-    return BlockedContent(mode: widget.blockMode, child: wrapped);
+    return BlockedContent(
+      mode: widget.blockMode,
+      storageKey: ('reply', _effectiveTid, widget.reply.pid, widget.reply.lou),
+      child: wrapped,
+    );
   }
 
   Widget _buildFloorMenuButton(
@@ -953,6 +1002,12 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                 ),
               BlockedContent(
                 mode: mode,
+                storageKey: (
+                  'comment',
+                  _effectiveTid,
+                  widget.reply.pid,
+                  comment.pid ?? index,
+                ),
                 child: TopicReplyCommentItemWidget(
                   comment,
                   widget.userList!.firstWhereOrNull(
@@ -976,8 +1031,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     final isApple = context.isAppleStyle;
     List<Widget> columnWidgets = [];
     final button = FilledButton.tonal(
-      onPressed: () =>
-          setState(() => _attachmentsExpanded = !_attachmentsExpanded),
+      onPressed: _toggleAttachmentsExpanded,
       style: isApple
           ? FilledButton.styleFrom(
               minimumSize: const Size(0, 32),
