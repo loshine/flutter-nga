@@ -858,7 +858,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: NgaHtml(parsed))));
 
     expect(tester.takeException(), isNull);
-    expect(find.text('点击展开:用户因此帖中的发言被处罚'), findsOneWidget);
+    expect(find.text('用户因此帖中的发言被处罚'), findsOneWidget);
   });
 
   testWidgets('nested color tags render inner and outer colors distinctly', (
@@ -904,18 +904,18 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(find.text('点击展开:外层'), findsOneWidget);
+    expect(find.text('外层'), findsOneWidget);
     expect(find.textContaining('外层正文', findRichText: true), findsNothing);
-    expect(find.text('点击展开:内层'), findsNothing);
+    expect(find.text('内层'), findsNothing);
 
-    await tester.tap(find.text('点击展开:外层'));
+    await tester.tap(find.text('外层'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('外层正文', findRichText: true), findsOneWidget);
-    expect(find.text('点击展开:内层'), findsOneWidget);
+    expect(find.text('内层'), findsOneWidget);
     expect(find.textContaining('内层正文', findRichText: true), findsNothing);
 
-    await tester.tap(find.text('点击展开:内层'));
+    await tester.tap(find.text('内层'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('内层正文', findRichText: true), findsOneWidget);

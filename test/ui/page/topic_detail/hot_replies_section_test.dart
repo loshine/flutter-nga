@@ -142,9 +142,9 @@ void main() {
     expect(emptySlotSize.width, listWidth);
     expect(emptySlotSize.height, 0);
 
-    await tester.tap(find.text('点击展开:隐藏段落'));
+    await tester.tap(find.text('隐藏段落'));
     await tester.pumpAndSettle();
-    expect(find.text('点击收起:隐藏段落'), findsOneWidget);
+    expect(find.byIcon(Icons.remove), findsOneWidget);
 
     // 热评异步返回并平滑展开：动画中段宽度保持满宽（纯纵向展开），且 0 楼折叠块仍保持展开态。
     hotCompleter.complete(
@@ -179,7 +179,7 @@ void main() {
 
     expect(find.byType(HotRepliesSection), findsOneWidget);
     expect(find.text('热点回复'), findsOneWidget);
-    expect(find.text('点击收起:隐藏段落'), findsOneWidget);
+    expect(find.byIcon(Icons.remove), findsOneWidget);
   });
 
   testWidgets('长热评展开状态在 ListView 回收再滚回后得以保留', (tester) async {
