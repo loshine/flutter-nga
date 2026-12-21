@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
@@ -48,6 +49,12 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
     final history = topicHistory!;
+    final progress = ref.watch(
+      readingProgressProvider.select((map) => map[history.tid]),
+    );
+    final progressLabel = (progress != null && progress.hasResumablePosition)
+        ? progress.summaryLabel
+        : null;
     final subjectText = code_utils.unescapeHtml(history.subject);
 
     if (context.isAppleStyle) {
@@ -56,6 +63,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
         ref,
         history: history,
         subjectText: subjectText,
+        progressLabel: progressLabel,
         titleSizeMultiple: titleSizeMultiple,
         lineHeight: lineHeight,
         colorScheme: colorScheme,
@@ -101,6 +109,17 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (progressLabel != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    progressLabel,
+                    style: effectiveTextTheme.bodySmall?.copyWith(
+                      color: effectiveColorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                  ),
+                ],
               ],
             ),
           ],
@@ -114,6 +133,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     WidgetRef ref, {
     required TopicHistory history,
     required String subjectText,
+    required String? progressLabel,
     required double titleSizeMultiple,
     required CustomLineHeight lineHeight,
     required ColorScheme colorScheme,
@@ -174,11 +194,28 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
           appleCompact: isMac,
         ),
         SizedBox(height: isMac ? 5 : 6),
-        Text(
-          name_utils.getShowName(history.author ?? ''),
-          style: metaStyle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                name_utils.getShowName(history.author ?? ''),
+                style: metaStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (progressLabel != null) ...[
+              const SizedBox(width: 8),
+              Text(
+                progressLabel,
+                style: metaStyle?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+              ),
+            ],
+          ],
         ),
       ],
     );

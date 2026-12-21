@@ -11,6 +11,7 @@ import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/reply_bookmark_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/page/forum_group/forum_group_tabs.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
@@ -128,6 +129,20 @@ class _HomePageContent extends HookConsumerWidget {
       case 1:
         final libraryTab = ref.watch(libraryHubTabProvider);
         if (libraryTab == 1) {
+          final hasBookmarks = ref.watch(
+            replyBookmarkListProvider.select((s) => s.bookmarks.isNotEmpty),
+          );
+          return [
+            IconButton(
+              tooltip: '清空书签',
+              icon: Icon(AppIcons.delete(context)),
+              onPressed: hasBookmarks
+                  ? () => _confirmClearBookmarks(context, ref)
+                  : null,
+            ),
+          ];
+        }
+        if (libraryTab == 2) {
           final hasHistory = ref.watch(
             topicHistoryListProvider.select((s) => s.list.isNotEmpty),
           );
@@ -186,6 +201,26 @@ class _HomePageContent extends HookConsumerWidget {
       default:
         return const [];
     }
+  }
+
+  void _confirmClearBookmarks(BuildContext context, WidgetRef ref) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => M3ConfirmDialog(
+        title: '清空书签',
+        content: '确定移除全部本地楼层书签吗？此操作无法撤销。',
+        confirmText: '清空',
+        destructive: true,
+        onConfirm: () {
+          ref.read(replyBookmarkListProvider.notifier).clean().catchError((
+            err,
+          ) {
+            AppToast.error(err);
+            return 0;
+          });
+        },
+      ),
+    );
   }
 
   void _confirmClearHistory(BuildContext context, WidgetRef ref) {

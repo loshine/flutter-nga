@@ -12,6 +12,7 @@ import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/page/bookmark/reply_bookmark_list_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_list_page.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
@@ -48,6 +49,10 @@ final class _FavouriteForumDestination extends _WorkspaceDestination {
 
 final class _FavouriteTopicsDestination extends _WorkspaceDestination {
   const _FavouriteTopicsDestination();
+}
+
+final class _BookmarksDestination extends _WorkspaceDestination {
+  const _BookmarksDestination();
 }
 
 final class _HistoryDestination extends _WorkspaceDestination {
@@ -178,6 +183,9 @@ class AppleWorkspaceShell extends HookConsumerWidget {
       switch (path) {
         case Routes.FAVOURITE_TOPICS:
           destination.value = const _FavouriteTopicsDestination();
+          return true;
+        case Routes.REPLY_BOOKMARKS:
+          destination.value = const _BookmarksDestination();
           return true;
         case Routes.TOPIC_HISTORY:
           destination.value = const _HistoryDestination();
@@ -313,6 +321,11 @@ class AppleWorkspaceShell extends HookConsumerWidget {
         ),
         _FavouriteTopicsDestination() => FavouriteTopicListPage(
           key: ValueKey('workspace-fav-topics-$accountSession'),
+          embedded: true,
+          leading: collapsedToggleLeading(),
+        ),
+        _BookmarksDestination() => ReplyBookmarkListPage(
+          key: const ValueKey('workspace-bookmarks'),
           embedded: true,
           leading: collapsedToggleLeading(),
         ),
@@ -483,7 +496,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                 ),
                                                 _SidebarRow(
                                                   icon: Icon(
-                                                    AppIcons.bookmark(context),
+                                                    AppIcons.star(context),
                                                     size: 16,
                                                   ),
                                                   label: '帖子收藏',
@@ -492,6 +505,18 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                           is _FavouriteTopicsDestination,
                                                   onTap: () => destination.value =
                                                       const _FavouriteTopicsDestination(),
+                                                ),
+                                                _SidebarRow(
+                                                  icon: Icon(
+                                                    AppIcons.bookmark(context),
+                                                    size: 16,
+                                                  ),
+                                                  label: '书签',
+                                                  selected:
+                                                      destination.value
+                                                          is _BookmarksDestination,
+                                                  onTap: () => destination.value =
+                                                      const _BookmarksDestination(),
                                                 ),
                                                 _SidebarRow(
                                                   icon: Icon(
