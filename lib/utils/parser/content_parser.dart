@@ -670,22 +670,18 @@ class _ReplyParser implements Parser {
   }
 
   /// 判断原文是否可能在 `unescapeHtml + _LesserNukeParser` 后以 `[_cachedReplyPrefix]` 开头：
-  /// 仅允许首字符为 `&`（实体转义的 `[`）或以 `[b]` / `[/lessernuke` / `[&` 开头，
+  /// 仅放行首字符为 `&`（实体转义 `[`）或 `[b]` / `[&` / `[/lessernuke` 等极少数前缀，
   /// 避免含普通 HTML 实体（如 `&amp;`、`&quot;`）的正文在命中缓存前触发整串解码。
   static bool _mightStartWithCachedReply(String content) {
-    final first = content.codeUnitAt(0);
-    if (first == 0x26 /* & */ ) return true;
-    if (first != 0x5B /* [ */ || content.length < 3) return false;
-    final second = content.codeUnitAt(1);
-    if (second == 0x26 /* & */ ) return true;
-    if (second == 0x62 /* b */ && content.codeUnitAt(2) == 0x5D /* ] */ ) {
-      return content.length > 3 &&
-          (content.codeUnitAt(3) == 0x52 /* R */ ||
-              content.codeUnitAt(3) == 0x26 /* & */ ||
-              content.codeUnitAt(3) == 0x5B /* [ */ );
+    if (content.startsWith('&') || content.startsWith('[&')) return true;
+    if (content.startsWith('[b]')) {
+      return content.startsWith('[b]R') ||
+          content.startsWith('[b]&') ||
+          content.startsWith('[b][');
     }
-    return second == 0x2F /* / */ &&
-        content.length >= 12 &&
+    if (content.startsWith('[b&')) return true;
+    return content.length >= 12 &&
+        content.startsWith('[/') &&
         content.substring(2, 12).toLowerCase() == 'lessernuke';
   }
 
@@ -1210,61 +1206,39 @@ class _ContentParser implements Parser {
       result = result.replaceAll('======', '<br/><hr/>');
     }
 
-    var hasBracket = result.contains('[');
-    if (hasBracket) {
-      var hasCloseTag = result.contains('[/');
-      void step(String next) {
-        if (!identical(next, result)) {
-          result = next;
-          hasBracket = result.contains('[');
-          hasCloseTag = hasBracket && result.contains('[/');
-        }
-      }
+    if (result.contains('[')) {
+      result = result.replaceAll(_stripBrRegex, '<br/>');
+      result = _rewriteListSyntax(result);
 
-      step(result.replaceAll(_stripBrRegex, '<br/>'));
-      if (hasBracket) step(_rewriteListSyntax(result));
-
-      if (hasCloseTag) {
-        step(result.replaceAllMapped(_noImgRegex, _noImgReplacer));
-        if (hasCloseTag) step(result.replaceAllMapped(_imgRegex, _imgReplacer));
-        if (hasCloseTag) {
-          step(result.replaceAllMapped(_uidWithIdRegex, _uidWithIdReplacer));
-        }
-        if (hasCloseTag) {
-          step(result.replaceAllMapped(_uidTextRegex, _uidTextReplacer));
-        }
-        if (hasCloseTag) step(result.replaceAllMapped(_pidRegex, _pidReplacer));
-        if (hasCloseTag) step(result.replaceAllMapped(_tidRegex, _tidReplacer));
-        if (hasCloseTag) {
-          step(result.replaceAllMapped(_forumLinkRegex, _forumLinkReplacer));
-        }
+      if (result.contains('[/')) {
+        result = result
+            .replaceAllMapped(_noImgRegex, _noImgReplacer)
+            .replaceAllMapped(_imgRegex, _imgReplacer)
+            .replaceAllMapped(_uidWithIdRegex, _uidWithIdReplacer)
+            .replaceAllMapped(_uidTextRegex, _uidTextReplacer)
+            .replaceAllMapped(_pidRegex, _pidReplacer)
+            .replaceAllMapped(_tidRegex, _tidReplacer)
+            .replaceAllMapped(_forumLinkRegex, _forumLinkReplacer);
       }
-      if (hasBracket && result.contains('[@')) {
-        step(result.replaceAllMapped(_atRegex, _atReplacer));
+      if (result.contains('[@')) {
+        result = result.replaceAllMapped(_atRegex, _atReplacer);
       }
-      if (hasCloseTag) {
-        step(
-          result.replaceAllMapped(_urlWithTitleRegex, _urlWithTitleReplacer),
-        );
-        if (hasCloseTag) step(result.replaceAllMapped(_urlRegex, _urlReplacer));
-        if (hasCloseTag) {
-          step(result.replaceAllMapped(_attachRegex, _attachReplacer));
-        }
-        if (hasCloseTag) {
-          step(result.replaceAllMapped(_flashRegex, _flashReplacer));
-        }
-        if (hasCloseTag) {
-          step(result.replaceAllMapped(_iframeRegex, _iframeReplacer));
-        }
-        if (hasCloseTag) {
-          step(result.replaceAllMapped(_codeRegex, _codeReplacer));
-        }
-        if (hasCloseTag) step(_rewriteCollapseSyntax(result));
+      if (result.contains('[/')) {
+        result = result
+            .replaceAllMapped(_urlWithTitleRegex, _urlWithTitleReplacer)
+            .replaceAllMapped(_urlRegex, _urlReplacer)
+            .replaceAllMapped(_attachRegex, _attachReplacer)
+            .replaceAllMapped(_flashRegex, _flashReplacer)
+            .replaceAllMapped(_iframeRegex, _iframeReplacer)
+            .replaceAllMapped(_codeRegex, _codeReplacer);
+        result = _rewriteCollapseSyntax(result);
       }
-      if (hasBracket) step(_rewriteFormatSyntax(result));
-      if (hasCloseTag) {
-        step(_rewriteLrSyntax(result));
-        if (hasCloseTag) step(result.replaceAllMapped(_hRegex, _hReplacer));
+      if (result.contains('[')) {
+        result = _rewriteFormatSyntax(result);
+      }
+      if (result.contains('[/')) {
+        result = _rewriteLrSyntax(result);
+        result = result.replaceAllMapped(_hRegex, _hReplacer);
       }
     }
 
@@ -1272,8 +1246,9 @@ class _ContentParser implements Parser {
       result = result.replaceAllMapped(_h2Regex, _h2Replacer);
     }
     if (result.contains('---')) {
-      result = result.replaceAllMapped(_dashTitleRegex, _dashTitleReplacer);
-      result = result.replaceAllMapped(_dashRegex, _dashReplacer);
+      result = result
+          .replaceAllMapped(_dashTitleRegex, _dashTitleReplacer)
+          .replaceAllMapped(_dashRegex, _dashReplacer);
     }
 
     return result;
