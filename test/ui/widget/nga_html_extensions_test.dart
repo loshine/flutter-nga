@@ -50,7 +50,8 @@ TextStyle? _styleOf(WidgetTester tester, String text) {
   return found;
 }
 
-Finder _richText(String text) => find.textContaining(text, findRichText: true);
+Finder _richText(String text, {bool skipOffstage = true}) =>
+    find.textContaining(text, findRichText: true, skipOffstage: skipOffstage);
 
 final _dictButton = find.byWidgetPredicate(
   (w) => w is Semantics && w.properties.hint == '查看词条注释',
@@ -283,17 +284,23 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(CollapseWidget),
-          matching: find.byType(AnimatedRotation),
+          matching: find.byIcon(Icons.add),
         ),
         findsOneWidget,
       );
-      expect(find.text('点击展开:剧透'), findsOneWidget);
+      expect(find.text('剧透'), findsOneWidget);
       expect(_richText('隐藏内容'), findsNothing);
 
-      await tester.tap(find.text('点击展开:剧透'));
+      await tester.tap(find.text('剧透'));
       await tester.pumpAndSettle();
 
-      expect(find.text('点击收起:剧透'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CollapseWidget),
+          matching: find.byIcon(Icons.remove),
+        ),
+        findsOneWidget,
+      );
       expect(tester.getSize(_richText('隐藏内容')).height, greaterThan(0));
     });
 
@@ -339,7 +346,7 @@ void main() {
       expect(find.text('点击展开'), findsOneWidget);
     });
 
-    testWidgets('lazy-mounts child only on first expansion and keeps state', (
+    testWidgets('mounts child only while expanded and unmounts on collapse', (
       tester,
     ) async {
       var mountCount = 0;
@@ -357,19 +364,100 @@ void main() {
       await tester.pump();
 
       expect(mountCount, 0);
-      expect(find.byType(_MountProbe), findsNothing);
+      expect(find.byType(_MountProbe, skipOffstage: false), findsNothing);
 
-      await tester.tap(find.text('点击展开:懒加载'));
+      await tester.tap(find.text('懒加载'));
       await tester.pumpAndSettle();
       expect(mountCount, 1);
       expect(find.byType(_MountProbe), findsOneWidget);
 
-      await tester.tap(find.text('点击收起:懒加载'));
+      await tester.tap(find.text('懒加载'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('点击展开:懒加载'));
+      expect(find.byType(_MountProbe, skipOffstage: false), findsNothing);
+
+      await tester.tap(find.text('懒加载'));
       await tester.pumpAndSettle();
-      expect(mountCount, 1);
+      expect(mountCount, 2);
+      expect(find.byType(_MountProbe), findsOneWidget);
     });
+
+    testWidgets(
+      'collapsed block does not hijack SelectionArea selection of following blocks',
+      (tester) async {
+        // 回归 Issue #115：上方折叠块展开后收起，长按下方折叠块标题或展开正文时，
+        // 不应被上方隐藏文本截获；全选也不应包含已收起折叠块内的隐藏文本。
+        final tallLines = List.generate(
+          16,
+          (i) => 'ALPHA_HIDDEN_LINE_$i',
+        ).join('<br/>');
+        final html =
+            "<collapse title='上折叠'>$tallLines</collapse>"
+            "<collapse title='下折叠'>BETA_VISIBLE_BODY</collapse>";
+        var selectedText = '';
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: _theme,
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: SelectionArea(
+                    onSelectionChanged: (content) {
+                      selectedText = content?.plainText ?? '';
+                    },
+                    child: NgaHtml(html, storageScope: ('issue_115', 1, 1)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // 展开再收起上方包含多行内容的折叠块。
+        await tester.tap(find.text('上折叠'));
+        await tester.pumpAndSettle();
+        expect(_richText('ALPHA_HIDDEN_LINE_0'), findsOneWidget);
+
+        await tester.tap(find.text('上折叠'));
+        await tester.pumpAndSettle();
+        expect(
+          _richText('ALPHA_HIDDEN_LINE_0', skipOffstage: false),
+          findsNothing,
+        );
+
+        // 长按下方折叠块标题文字区域，应选中标题本身，而非上方折叠块隐藏正文。
+        await tester.longPressAt(
+          tester.getTopLeft(find.text('下折叠')) + const Offset(12, 10),
+        );
+        await tester.pumpAndSettle();
+        expect(selectedText, isNotEmpty);
+        expect(selectedText, isNot(contains('ALPHA')));
+        expect('下折叠', contains(selectedText.trim()));
+
+        // 清除选区后展开下方折叠块，再长按其内部文本，应选中自身内容。
+        final regionState = tester.state<SelectableRegionState>(
+          find.byType(SelectableRegion),
+        );
+        regionState.clearSelection();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('下折叠'));
+        await tester.pumpAndSettle();
+        selectedText = '';
+
+        await tester.longPress(_richText('BETA_VISIBLE_BODY'));
+        await tester.pumpAndSettle();
+        expect(selectedText, contains('BETA'));
+        expect(selectedText, isNot(contains('ALPHA')));
+
+        // 全选时应包含已展开的下方正文，且不包含已收起的上方隐藏文本。
+        regionState.selectAll();
+        await tester.pumpAndSettle();
+        expect(selectedText, contains('BETA_VISIBLE_BODY'));
+        expect(selectedText, isNot(contains('ALPHA_HIDDEN_LINE')));
+      },
+    );
 
     testWidgets(
       'restores expanded state after ListView item is recycled while keeping untouched collapses lazy',
@@ -400,10 +488,10 @@ void main() {
         );
 
         // 仅展开折叠 A，折叠 B 与探针保持收起。
-        await tester.tap(find.text('点击展开:折叠A'));
+        await tester.tap(find.text('折叠A'));
         await tester.pumpAndSettle();
-        expect(find.text('点击收起:折叠A'), findsOneWidget);
-        expect(find.text('点击展开:折叠B'), findsOneWidget);
+        expect(_richText('内容A'), findsOneWidget);
+        expect(_richText('内容B'), findsNothing);
         expect(untouchedMountCount, 0);
 
         // 滚到列表底部将第 0 项完全回收出树，再滚回顶部：折叠 A 保持展开，折叠 B 仍收起，探针依然未被预挂载。
@@ -413,17 +501,17 @@ void main() {
           whileRecycled: () =>
               expect(find.byType(CollapseWidget), findsNothing),
         );
-        expect(find.text('点击收起:折叠A'), findsOneWidget);
+        expect(find.text('折叠A'), findsOneWidget);
         expect(_richText('内容A'), findsOneWidget);
-        expect(find.text('点击展开:折叠B'), findsOneWidget);
+        expect(find.text('折叠B'), findsOneWidget);
         expect(_richText('内容B'), findsNothing);
         expect(untouchedMountCount, 0);
 
         // 手动收起折叠 A 后再次回收滚回：保持收起状态。
-        await tester.tap(find.text('点击收起:折叠A'));
+        await tester.tap(find.text('折叠A'));
         await tester.pumpAndSettle();
         await recycleTestListToBottomAndBack(tester, controller);
-        expect(find.text('点击展开:折叠A'), findsOneWidget);
+        expect(find.text('折叠A'), findsOneWidget);
         expect(_richText('内容A'), findsNothing);
       },
     );
@@ -535,9 +623,9 @@ void main() {
             .renderMode;
 
         // 展开同楼层折叠块，再触发外层重建：若缓存未失效，renderMode 相等且折叠块保持展开态。
-        await tester.tap(find.text('点击展开:表外折叠'));
+        await tester.tap(find.text('表外折叠'));
         await tester.pumpAndSettle();
-        expect(find.text('点击收起:表外折叠'), findsOneWidget);
+        expect(_richText('隐藏文本'), findsOneWidget);
 
         tick.value = 1;
         await tester.pumpAndSettle();
@@ -546,7 +634,7 @@ void main() {
             .widget<HtmlWidget>(find.byType(HtmlWidget))
             .renderMode;
         expect(secondRenderMode, equals(firstRenderMode));
-        expect(find.text('点击收起:表外折叠'), findsOneWidget);
+        expect(_richText('隐藏文本'), findsOneWidget);
       },
     );
 

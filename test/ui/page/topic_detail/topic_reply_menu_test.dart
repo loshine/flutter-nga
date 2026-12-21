@@ -488,9 +488,9 @@ void main() {
     testWidgets('collapse blocks still toggle', (tester) async {
       final h = _Harness(tester);
       await h.pump(content: '[collapse=剧透]隐藏内容[/collapse]');
-      await tester.tap(find.textContaining('点击展开'));
+      await tester.tap(find.text('剧透'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('点击收起'), findsOneWidget);
+      expect(find.textContaining('隐藏内容', findRichText: true), findsOneWidget);
       await h.cleanUp();
     });
   });
