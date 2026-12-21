@@ -380,7 +380,9 @@ class ForumDetailPage extends HookConsumerWidget {
                                 final topic = topics[index];
                                 return TopicListItemWidget(
                                   topic: topic,
-                                  blockMode: blockFilter.topicMode(topic),
+                                  blockMode: blockFilter.mode == BlockMode.GONE
+                                      ? null
+                                      : blockFilter.topicMode(topic),
                                   selected:
                                       isTwoPane &&
                                       selectedTopic.value?.tid == topic.tid,

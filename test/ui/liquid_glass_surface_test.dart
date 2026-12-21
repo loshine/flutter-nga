@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 
 void main() {
@@ -80,7 +81,36 @@ void main() {
     final renderFilter = tester.renderObject<RenderBackdropFilter>(finder);
     expect(filter.filter, ImageFilter.blur(sigmaX: 12, sigmaY: 12));
     expect(renderFilter.backdropKey, isNotNull);
+    expect(find.byType(ClipRect), findsOneWidget);
+    expect(find.byType(ClipRRect), findsNothing);
     expect(find.text('通栏'), findsOneWidget);
+  });
+
+  testWidgets('AppScaffold keeps BackdropGroup key stable across rebuilds', (
+    tester,
+  ) async {
+    Widget buildPage(String title) {
+      return AppDesignStyleScope(
+        style: AppDesignStyle.apple,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp(
+          home: AppScaffold(title: Text(title), body: const SizedBox.expand()),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildPage('初始标题'));
+    final firstKey = tester
+        .renderObject<RenderBackdropFilter>(find.byType(BackdropFilter))
+        .backdropKey;
+    expect(firstKey, isNotNull);
+
+    await tester.pumpWidget(buildPage('更新后标题'));
+    final secondKey = tester
+        .renderObject<RenderBackdropFilter>(find.byType(BackdropFilter))
+        .backdropKey;
+    expect(identical(firstKey, secondKey), isTrue);
   });
 
   testWidgets(

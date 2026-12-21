@@ -45,16 +45,19 @@ class UserDataRepository implements UserRepository {
   }
 
   StoreRef<int, dynamic>? _lateInitStore;
-  bool _hasCachedDefaultUser = false;
-  CacheUser? _cachedDefaultUser;
-  Future<CacheUser?>? _pendingDefaultUserLoad;
-  int _cacheGeneration = 0;
+  Future<CacheUser?>? _defaultUserFuture;
 
   void _invalidateDefaultUserCache() {
-    _cacheGeneration++;
-    _hasCachedDefaultUser = false;
-    _cachedDefaultUser = null;
-    _pendingDefaultUserLoad = null;
+    _defaultUserFuture = null;
+  }
+
+  Future<T> _runUserMutation<T>(Future<T> Function() action) async {
+    _invalidateDefaultUserCache();
+    try {
+      return await action();
+    } finally {
+      _invalidateDefaultUserCache();
+    }
   }
 
   @override
@@ -95,34 +98,25 @@ class UserDataRepository implements UserRepository {
 
   @override
   Future<CacheUser?> getDefaultUser() {
-    if (_hasCachedDefaultUser) {
-      return Future<CacheUser?>.value(_cachedDefaultUser);
-    }
-    final pending = _pendingDefaultUserLoad;
-    if (pending != null) return pending;
+    final cached = _defaultUserFuture;
+    if (cached != null) return cached;
 
-    final generation = _cacheGeneration;
-    final future = _store
+    late final Future<CacheUser?> future;
+    future = _store
         .findFirst(
           database,
           finder: Finder(filter: Filter.equals('enabled', true)),
         )
-        .then((record) {
-          final user = record != null ? CacheUser.fromJson(record.value) : null;
-          if (_cacheGeneration == generation) {
-            _cachedDefaultUser = user;
-            _hasCachedDefaultUser = true;
-            _pendingDefaultUserLoad = null;
-          }
-          return user;
-        })
+        .then(
+          (record) => record != null ? CacheUser.fromJson(record.value) : null,
+        )
         .catchError((Object error, StackTrace stackTrace) {
-          if (_cacheGeneration == generation) {
-            _pendingDefaultUserLoad = null;
+          if (identical(_defaultUserFuture, future)) {
+            _defaultUserFuture = null;
           }
           Error.throwWithStackTrace(error, stackTrace);
         });
-    _pendingDefaultUserLoad = future;
+    _defaultUserFuture = future;
     return future;
   }
 
@@ -133,13 +127,8 @@ class UserDataRepository implements UserRepository {
   }
 
   @override
-  Future<int> quitAllLoginUser() async {
-    _invalidateDefaultUserCache();
-    try {
-      return await _store.delete(database);
-    } finally {
-      _invalidateDefaultUserCache();
-    }
+  Future<int> quitAllLoginUser() {
+    return _runUserMutation(() => _store.delete(database));
   }
 
   @override
@@ -194,9 +183,8 @@ class UserDataRepository implements UserRepository {
     return true;
   }
 
-  Future<CacheUser> saveCacheUser(CacheUser user) async {
-    _invalidateDefaultUserCache();
-    try {
+  Future<CacheUser> saveCacheUser(CacheUser user) {
+    return _runUserMutation(() async {
       final finder = Finder(filter: Filter.equals('uid', user.uid));
       List<RecordSnapshot<int, dynamic>> list = await _store.find(
         database,
@@ -208,23 +196,17 @@ class UserDataRepository implements UserRepository {
       }
       await _store.add(database, user.toJson());
       return user;
-    } finally {
-      _invalidateDefaultUserCache();
-    }
+    });
   }
 
   @override
   Future<bool> deleteCacheUser(CacheUser cacheUser) async {
-    _invalidateDefaultUserCache();
-    final int count;
-    try {
-      count = await _store.delete(
+    final count = await _runUserMutation(
+      () => _store.delete(
         database,
         finder: Finder(filter: Filter.equals('uid', cacheUser.uid)),
-      );
-    } finally {
-      _invalidateDefaultUserCache();
-    }
+      ),
+    );
     final defaultUser = await getDefaultUser();
     final totalCount = await _store.count(database);
     if (defaultUser == null && totalCount > 0) {

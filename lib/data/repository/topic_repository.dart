@@ -909,19 +909,56 @@ class TopicDataRepository implements TopicRepository {
       final totalCount = await _store.count(txn);
       if (totalCount > maxHistoryCount) {
         final overflow = totalCount - maxHistoryCount;
-        final oldestKeys = await _store.findKeys(
-          txn,
-          finder: Finder(
-            sortOrders: [SortOrder('time', true), SortOrder(Field.key, true)],
-            limit: overflow,
-          ),
-        );
-        if (oldestKeys.isNotEmpty) {
-          await _store.records(oldestKeys).delete(txn);
+        if (overflow == 1) {
+          // 达到上限后的常态单条淘汰走 O(N) 线性扫描，避免每次点击都对全表做 O(N log N) 排序。
+          final oldestKey = await _findOldestHistoryKey(txn);
+          if (oldestKey != null) {
+            await _store.record(oldestKey).delete(txn);
+          }
+        } else {
+          final oldestKeys = await _store.findKeys(
+            txn,
+            finder: Finder(
+              sortOrders: [SortOrder('time', true), SortOrder(Field.key, true)],
+              limit: overflow,
+            ),
+          );
+          if (oldestKeys.isNotEmpty) {
+            await _store.records(oldestKeys).delete(txn);
+          }
         }
       }
       return insertedKey;
     });
+  }
+
+  Future<int?> _findOldestHistoryKey(Transaction txn) async {
+    final records = await _store.find(txn);
+    int? oldestKey;
+    num? oldestTime;
+    for (final record in records) {
+      final rawTime = record.value is Map ? record.value['time'] : null;
+      final time = rawTime is num ? rawTime : null;
+      if (oldestKey == null ||
+          _isOlderHistoryRecord(time, record.key, oldestTime, oldestKey)) {
+        oldestKey = record.key;
+        oldestTime = time;
+      }
+    }
+    return oldestKey;
+  }
+
+  static bool _isOlderHistoryRecord(
+    num? timeA,
+    int keyA,
+    num? timeB,
+    int keyB,
+  ) {
+    if (timeA == null && timeB == null) return keyA < keyB;
+    if (timeA == null) return true;
+    if (timeB == null) return false;
+    if (timeA != timeB) return timeA < timeB;
+    return keyA < keyB;
   }
 
   @override

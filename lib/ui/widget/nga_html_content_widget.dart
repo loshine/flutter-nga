@@ -39,6 +39,7 @@ class NgaHtmlContentWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (content.isEmpty) return const SizedBox.shrink();
     final (contentSizeMultiple, lineHeight) = ref.watch(
       interfaceSettingsProvider.select(
         (s) => (s.contentSizeMultiple, s.lineHeight),

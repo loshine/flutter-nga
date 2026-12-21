@@ -573,13 +573,13 @@ void main() {
 
     TopicHistory history({
       required int tid,
-      required String subject,
+      String? subject,
       required DateTime time,
     }) {
       return TopicHistory(
         tid: tid,
         fid: -7,
-        subject: subject,
+        subject: subject ?? '帖子 $tid',
         author: '作者',
         type: 0,
         time: time.millisecondsSinceEpoch,
@@ -737,6 +737,74 @@ void main() {
         records[1].time,
         DateTime(2026, 5, 1, 23, 59).millisecondsSinceEpoch,
       );
+    });
+
+    test('默认上限为 5000 且超限时淘汰最旧记录', () async {
+      expect(TopicDataRepository.defaultMaxHistoryCount, 5000);
+      final cappedRepo = TopicDataRepository(
+        database,
+        Dio(),
+        maxHistoryCount: 3,
+      );
+
+      await cappedRepo.insertTopicHistory(
+        history(tid: 1, time: DateTime(2026, 12, 1, 10, 0)),
+      );
+      await cappedRepo.insertTopicHistory(
+        history(tid: 2, time: DateTime(2026, 12, 2, 10, 0)),
+      );
+      await cappedRepo.insertTopicHistory(
+        history(tid: 3, time: DateTime(2026, 12, 3, 10, 0)),
+      );
+      await cappedRepo.insertTopicHistory(
+        history(tid: 4, time: DateTime(2026, 12, 4, 10, 0)),
+      );
+
+      final histories = await cappedRepo.getTopicHistories(10, 0);
+      expect(histories.map((h) => h.tid), [4, 3, 2]);
+      expect(await cappedRepo.getHistoryTopicIds(), {2, 3, 4});
+    });
+
+    test('同日重复访问原地更新不会误删其他记录，且既有超量数据在下次新增时裁剪至上限', () async {
+      final cappedRepo = TopicDataRepository(
+        database,
+        Dio(),
+        maxHistoryCount: 3,
+      );
+
+      await cappedRepo.insertTopicHistory(
+        history(tid: 1, time: DateTime(2026, 12, 1, 9, 0)),
+      );
+      await cappedRepo.insertTopicHistory(
+        history(tid: 2, time: DateTime(2026, 12, 2, 9, 0)),
+      );
+      await cappedRepo.insertTopicHistory(
+        history(tid: 3, time: DateTime(2026, 12, 3, 9, 0)),
+      );
+
+      // 同日再次访问 tid=1，仅更新时间戳而不增加条数，不淘汰任何记录。
+      await cappedRepo.insertTopicHistory(
+        history(tid: 1, time: DateTime(2026, 12, 1, 18, 0)),
+      );
+      expect(await cappedRepo.getHistoryTopicIds(), {1, 2, 3});
+
+      // 模拟历史存量远超上限后，再次写入新纪录时一次性收敛到 maxHistoryCount。
+      final store = intMapStoreFactory.store('topic_histories');
+      await store.add(
+        database,
+        history(tid: 10, time: DateTime(2026, 11, 1, 9, 0)).toJson(),
+      );
+      await store.add(
+        database,
+        history(tid: 11, time: DateTime(2026, 11, 2, 9, 0)).toJson(),
+      );
+      await cappedRepo.insertTopicHistory(
+        history(tid: 4, time: DateTime(2026, 12, 4, 9, 0)),
+      );
+
+      final histories = await cappedRepo.getTopicHistories(10, 0);
+      expect(histories.map((h) => h.tid), [4, 3, 2]);
+      expect(await cappedRepo.getHistoryTopicIds(), {2, 3, 4});
     });
   });
 
@@ -1008,87 +1076,6 @@ void main() {
               .having((e) => e.error, 'error', '不支持的文件类型'),
         ),
       );
-    });
-  });
-
-  group('TopicDataRepository.insertTopicHistory 上限裁剪', () {
-    late Database database;
-
-    setUp(() async {
-      database = await databaseFactoryMemory.openDatabase(
-        'topic-history-prune-${DateTime.now().microsecondsSinceEpoch}.db',
-      );
-    });
-
-    tearDown(() async {
-      await database.close();
-    });
-
-    TopicHistory buildHistory(int tid, DateTime time) => TopicHistory(
-      tid: tid,
-      fid: 7,
-      subject: '帖子 $tid',
-      time: time.millisecondsSinceEpoch,
-    );
-
-    test('默认上限为 5000 且超限时淘汰最旧记录', () async {
-      expect(TopicDataRepository.defaultMaxHistoryCount, 5000);
-      final repo = TopicDataRepository(database, Dio(), maxHistoryCount: 3);
-
-      await repo.insertTopicHistory(
-        buildHistory(1, DateTime(2026, 12, 1, 10, 0)),
-      );
-      await repo.insertTopicHistory(
-        buildHistory(2, DateTime(2026, 12, 2, 10, 0)),
-      );
-      await repo.insertTopicHistory(
-        buildHistory(3, DateTime(2026, 12, 3, 10, 0)),
-      );
-      await repo.insertTopicHistory(
-        buildHistory(4, DateTime(2026, 12, 4, 10, 0)),
-      );
-
-      final histories = await repo.getTopicHistories(10, 0);
-      expect(histories.map((h) => h.tid), [4, 3, 2]);
-      expect(await repo.getHistoryTopicIds(), {2, 3, 4});
-    });
-
-    test('同日重复访问原地更新不会误删其他记录，且既有超量数据在下次新增时裁剪至上限', () async {
-      final repo = TopicDataRepository(database, Dio(), maxHistoryCount: 3);
-
-      await repo.insertTopicHistory(
-        buildHistory(1, DateTime(2026, 12, 1, 9, 0)),
-      );
-      await repo.insertTopicHistory(
-        buildHistory(2, DateTime(2026, 12, 2, 9, 0)),
-      );
-      await repo.insertTopicHistory(
-        buildHistory(3, DateTime(2026, 12, 3, 9, 0)),
-      );
-
-      // 同日再次访问 tid=1，仅更新时间戳而不增加条数，不淘汰任何记录。
-      await repo.insertTopicHistory(
-        buildHistory(1, DateTime(2026, 12, 1, 18, 0)),
-      );
-      expect(await repo.getHistoryTopicIds(), {1, 2, 3});
-
-      // 模拟历史存量远超上限后，再次写入新纪录时一次性收敛到 maxHistoryCount。
-      final store = intMapStoreFactory.store('topic_histories');
-      await store.add(
-        database,
-        buildHistory(10, DateTime(2026, 11, 1, 9, 0)).toJson(),
-      );
-      await store.add(
-        database,
-        buildHistory(11, DateTime(2026, 11, 2, 9, 0)).toJson(),
-      );
-      await repo.insertTopicHistory(
-        buildHistory(4, DateTime(2026, 12, 4, 9, 0)),
-      );
-
-      final histories = await repo.getTopicHistories(10, 0);
-      expect(histories.map((h) => h.tid), [4, 3, 2]);
-      expect(await repo.getHistoryTopicIds(), {2, 3, 4});
     });
   });
 }

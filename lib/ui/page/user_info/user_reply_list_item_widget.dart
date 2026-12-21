@@ -11,7 +11,6 @@ import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -58,7 +57,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
         (s) => (s.titleSizeMultiple, s.lineHeight, s.timeDisplayConfig),
       ),
     );
-    final topicSubject = code_utils.unescapeHtml(topic.subject);
+    final topicSubject = topic.unescapedSubject;
     final isRead = ref.watch(
       readTopicIdsProvider.select((ids) => ids.contains(topic.tid)),
     );

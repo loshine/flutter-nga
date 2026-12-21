@@ -105,7 +105,9 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
               final topic = topics[index];
               return TopicListItemWidget(
                 topic: topic,
-                blockMode: blockFilter.topicMode(topic),
+                blockMode: blockFilter.mode == BlockMode.GONE
+                    ? null
+                    : blockFilter.topicMode(topic),
                 selected: selectedTid != null && selectedTid == topic.tid,
                 onTap: onTopicSelected != null
                     ? () => onTopicSelected!(topic)

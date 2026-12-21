@@ -194,44 +194,31 @@ class _FlutterLiquidGlassContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final baseAlpha = switch (variant) {
-      LiquidGlassVariant.regular => isDark ? 0.72 : 0.84,
-      LiquidGlassVariant.clear => isDark ? 0.42 : 0.56,
-      LiquidGlassVariant.sidebar => 0.94,
-      LiquidGlassVariant.bar => isDark ? 0.88 : 0.90,
+    final (sigma, baseAlpha, defaultFill) = switch (variant) {
+      LiquidGlassVariant.regular => (
+        14.0,
+        isDark ? 0.72 : 0.84,
+        isDark ? const Color(0xFF242427) : const Color(0xFFFFFFFF),
+      ),
+      LiquidGlassVariant.clear => (
+        10.0,
+        isDark ? 0.42 : 0.56,
+        isDark ? const Color(0xFF242427) : const Color(0xFFFFFFFF),
+      ),
+      // sidebar 本身接近不透明（0.94），跳过 BackdropFilter 避免整栏高斯模糊开销。
+      LiquidGlassVariant.sidebar => (
+        null,
+        0.94,
+        isDark ? const Color(0xFF232326) : const Color(0xFFF4F4F6),
+      ),
+      LiquidGlassVariant.bar => (
+        12.0,
+        isDark ? 0.88 : 0.90,
+        isDark ? const Color(0xFF1D1D20) : const Color(0xFFFAFAFC),
+      ),
     };
 
-    final baseFill =
-        tintColor ??
-        switch (variant) {
-          LiquidGlassVariant.sidebar =>
-            isDark ? const Color(0xFF232326) : const Color(0xFFF4F4F6),
-          LiquidGlassVariant.bar =>
-            isDark ? const Color(0xFF1D1D20) : const Color(0xFFFAFAFC),
-          _ => isDark ? const Color(0xFF242427) : const Color(0xFFFFFFFF),
-        };
-
-    // sidebar 本身接近不透明（0.94），跳过 BackdropFilter 避免整栏高斯模糊开销。
-    if (variant == LiquidGlassVariant.sidebar) {
-      final surface = DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: borderRadius,
-          color: baseFill.withValues(alpha: baseAlpha),
-        ),
-        child: child,
-      );
-      return borderRadius == BorderRadius.zero
-          ? surface
-          : ClipRRect(borderRadius: borderRadius, child: surface);
-    }
-
-    final sigma = switch (variant) {
-      LiquidGlassVariant.regular => 14.0,
-      LiquidGlassVariant.clear => 10.0,
-      LiquidGlassVariant.bar => 12.0,
-      LiquidGlassVariant.sidebar => 0.0,
-    };
-
+    final baseFill = tintColor ?? defaultFill;
     final rimLight = isDark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.white.withValues(alpha: 0.85);
@@ -239,55 +226,68 @@ class _FlutterLiquidGlassContainer extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.08)
         : Colors.black.withValues(alpha: 0.09);
 
-    final isFullBleed = variant == LiquidGlassVariant.bar;
+    final isFullBleed =
+        variant == LiquidGlassVariant.sidebar ||
+        variant == LiquidGlassVariant.bar;
 
-    final glass = ClipRRect(
-      borderRadius: borderRadius,
-      child: BackdropFilter.grouped(
-        filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: borderRadius,
-            color: isFullBleed ? baseFill.withValues(alpha: baseAlpha) : null,
-            gradient: isFullBleed
-                ? null
-                : LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      baseFill.withValues(
-                        alpha: (baseAlpha + 0.06).clamp(0.0, 1.0),
-                      ),
-                      baseFill.withValues(alpha: baseAlpha),
-                    ],
+    final surface = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        color: isFullBleed ? baseFill.withValues(alpha: baseAlpha) : null,
+        gradient: isFullBleed
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  baseFill.withValues(
+                    alpha: (baseAlpha + 0.06).clamp(0.0, 1.0),
                   ),
-            border: isFullBleed
-                ? null
-                : Border.all(color: isDark ? rimLight : rimBottom, width: 0.75),
-          ),
-          child: isFullBleed
-              ? child
-              : DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: borderRadius,
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: const [0.0, 0.20, 1.0],
-                      colors: [
-                        rimLight.withValues(alpha: isDark ? 0.09 : 0.45),
-                        Colors.transparent,
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                  child: child,
-                ),
-        ),
+                  baseFill.withValues(alpha: baseAlpha),
+                ],
+              ),
+        border: isFullBleed
+            ? null
+            : Border.all(color: isDark ? rimLight : rimBottom, width: 0.75),
       ),
+      child: isFullBleed
+          ? child
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: borderRadius,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.20, 1.0],
+                  colors: [
+                    rimLight.withValues(alpha: isDark ? 0.09 : 0.45),
+                    Colors.transparent,
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+              child: child,
+            ),
     );
 
-    if (!showShadow) {
+    final blurred = sigma != null
+        ? BackdropFilter.grouped(
+            filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            child: surface,
+          )
+        : surface;
+
+    final Widget glass;
+    if (borderRadius != BorderRadius.zero) {
+      glass = ClipRRect(borderRadius: borderRadius, child: blurred);
+    } else if (sigma != null) {
+      // 零圆角通栏使用 ClipRect（hardEdge）约束 BackdropFilter 范围，避免抗锯齿圆角裁剪层。
+      glass = ClipRect(child: blurred);
+    } else {
+      glass = blurred;
+    }
+
+    if (!showShadow || sigma == null) {
       return glass;
     }
 
