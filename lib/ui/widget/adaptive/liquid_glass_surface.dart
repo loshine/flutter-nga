@@ -194,17 +194,10 @@ class _FlutterLiquidGlassContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sigma = switch (variant) {
-      LiquidGlassVariant.regular => 24.0,
-      LiquidGlassVariant.clear => 16.0,
-      LiquidGlassVariant.sidebar => 20.0,
-      LiquidGlassVariant.bar => 18.0,
-    };
-
     final baseAlpha = switch (variant) {
       LiquidGlassVariant.regular => isDark ? 0.72 : 0.84,
       LiquidGlassVariant.clear => isDark ? 0.42 : 0.56,
-      LiquidGlassVariant.sidebar => isDark ? 0.94 : 0.94,
+      LiquidGlassVariant.sidebar => 0.94,
       LiquidGlassVariant.bar => isDark ? 0.88 : 0.90,
     };
 
@@ -217,6 +210,28 @@ class _FlutterLiquidGlassContainer extends StatelessWidget {
             isDark ? const Color(0xFF1D1D20) : const Color(0xFFFAFAFC),
           _ => isDark ? const Color(0xFF242427) : const Color(0xFFFFFFFF),
         };
+
+    // sidebar 本身接近不透明（0.94），跳过 BackdropFilter 避免整栏高斯模糊开销。
+    if (variant == LiquidGlassVariant.sidebar) {
+      final surface = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          color: baseFill.withValues(alpha: baseAlpha),
+        ),
+        child: child,
+      );
+      return borderRadius == BorderRadius.zero
+          ? surface
+          : ClipRRect(borderRadius: borderRadius, child: surface);
+    }
+
+    final sigma = switch (variant) {
+      LiquidGlassVariant.regular => 14.0,
+      LiquidGlassVariant.clear => 10.0,
+      LiquidGlassVariant.bar => 12.0,
+      LiquidGlassVariant.sidebar => 0.0,
+    };
+
     final rimLight = isDark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.white.withValues(alpha: 0.85);
@@ -224,13 +239,11 @@ class _FlutterLiquidGlassContainer extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.08)
         : Colors.black.withValues(alpha: 0.09);
 
-    final isFullBleed =
-        variant == LiquidGlassVariant.sidebar ||
-        variant == LiquidGlassVariant.bar;
+    final isFullBleed = variant == LiquidGlassVariant.bar;
 
     final glass = ClipRRect(
       borderRadius: borderRadius,
-      child: BackdropFilter(
+      child: BackdropFilter.grouped(
         filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -274,7 +287,7 @@ class _FlutterLiquidGlassContainer extends StatelessWidget {
       ),
     );
 
-    if (!showShadow || variant == LiquidGlassVariant.sidebar) {
+    if (!showShadow) {
       return glass;
     }
 
@@ -284,8 +297,8 @@ class _FlutterLiquidGlassContainer extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),

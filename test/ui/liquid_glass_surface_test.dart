@@ -1,4 +1,7 @@
+import 'dart:ui';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,6 +27,61 @@ void main() {
       expect(find.text('玻璃卡片'), findsOneWidget);
     },
   );
+
+  testWidgets('LiquidGlassSurface skips BackdropFilter for sidebar variant', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      AppDesignStyleScope(
+        style: AppDesignStyle.apple,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: LiquidGlassSurface(
+              variant: LiquidGlassVariant.sidebar,
+              borderRadius: BorderRadius.zero,
+              child: Text('侧边栏'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.text('侧边栏'), findsOneWidget);
+  });
+
+  testWidgets('LiquidGlassSurface uses reduced blur sigma on bar fallback', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      AppDesignStyleScope(
+        style: AppDesignStyle.apple,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp(
+          home: Scaffold(
+            body: BackdropGroup(
+              child: const LiquidGlassSurface(
+                variant: LiquidGlassVariant.bar,
+                borderRadius: BorderRadius.zero,
+                showShadow: false,
+                child: Text('通栏'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final finder = find.byType(BackdropFilter);
+    final filter = tester.widget<BackdropFilter>(finder);
+    final renderFilter = tester.renderObject<RenderBackdropFilter>(finder);
+    expect(filter.filter, ImageFilter.blur(sigmaX: 12, sigmaY: 12));
+    expect(renderFilter.backdropKey, isNotNull);
+    expect(find.text('通栏'), findsOneWidget);
+  });
 
   testWidgets(
     'LiquidGlassSurface uses opaque surface in high contrast accessibility mode',

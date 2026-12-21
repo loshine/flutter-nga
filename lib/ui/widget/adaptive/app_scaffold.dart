@@ -153,24 +153,27 @@ class AppScaffold extends StatelessWidget {
         : 0.0;
     final resolvedHeight = toolbarHeight ?? (isMacDesktop ? 52.0 : 48.0);
 
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      extendBody: extendBody,
-      resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-      appBar: showAppBar
-          ? AppTopBar(
-              title: title,
-              leading: leading,
-              automaticallyImplyLeading: automaticallyImplyLeading && !embedded,
-              centerTitle: centerTitle ?? !(embedded || isMacDesktop),
-              actions: mergedActions,
-              bottom: bottom,
-              toolbarHeight: resolvedHeight,
-              trafficLightInset: trafficLightInset,
-            )
-          : null,
-      body: body,
-      bottomNavigationBar: bottomNavigationBar,
+    return BackdropGroup(
+      child: Scaffold(
+        backgroundColor: backgroundColor,
+        extendBody: extendBody,
+        resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+        appBar: showAppBar
+            ? AppTopBar(
+                title: title,
+                leading: leading,
+                automaticallyImplyLeading:
+                    automaticallyImplyLeading && !embedded,
+                centerTitle: centerTitle ?? !(embedded || isMacDesktop),
+                actions: mergedActions,
+                bottom: bottom,
+                toolbarHeight: resolvedHeight,
+                trafficLightInset: trafficLightInset,
+              )
+            : null,
+        body: body,
+        bottomNavigationBar: bottomNavigationBar,
+      ),
     );
   }
 
