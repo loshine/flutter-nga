@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -112,40 +114,10 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
         return state;
       }
 
-      List<Reply> replyList = [];
-      for (var reply in data.replyList.values) {
-        replyList.add(reply);
-      }
-
-      List<User> userList = data.userList.values.toList();
-      Set<Group> groups = data.groupList.values.toSet();
-      Set<Medal> medals = data.medalList.values.toSet();
-
-      List<Reply> hotReplyList = [];
-      if (key.page == 1 && data.hotReplies.isNotEmpty && key.authorid == null) {
-        try {
-          List<dynamic> hots = await Future.wait(
-            data.hotReplies.map((e) => repository.getTopicReplies(e)),
-          );
-          for (var e in hots) {
-            userList.addAll(e.userList.values);
-            groups.addAll(e.groupList.values);
-            medals.addAll(e.medalList.values);
-            hotReplyList.addAll(e.replyList.values);
-          }
-        } catch (_) {
-          // 热评加载失败时降级为不显示热评区，不阻塞主列表
-          hotReplyList = [];
-        }
-      }
-
-      // 丢弃已销毁、已被更新请求或更高编辑版本取代的过期响应，避免旧数据回退覆盖编辑结果。
-      if (!ref.mounted) {
-        return TopicSinglePageState.initial();
-      }
-      if (seq != _requestSeq || editVersion < state.syncedEditVersion) {
-        return state;
-      }
+      final replyList = data.replyList.values.toList();
+      final userList = data.userList.values.toList();
+      final groups = data.groupList.values.toSet();
+      final medals = data.medalList.values.toSet();
 
       state = TopicSinglePageState(
         page: 1,
@@ -155,15 +127,76 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
         syncedEditVersion: editVersion,
         topic: data.topic,
         replyList: replyList,
-        hotReplyList: hotReplyList,
+        hotReplyList: const [],
         userList: userList,
         groupSet: groups,
         medalSet: medals,
       );
+
+      // 热评异步非阻塞拉取，避免拖慢第 1 页主楼与回复列表的首屏展示。
+      if (key.page == 1 && data.hotReplies.isNotEmpty && key.authorid == null) {
+        unawaited(
+          _loadHotReplies(
+            seq: seq,
+            editVersion: editVersion,
+            hotReplyPids: data.hotReplies,
+            repository: repository,
+          ),
+        );
+      }
+
       return state;
     } catch (err) {
       rethrow;
     }
+  }
+
+  Future<void> _loadHotReplies({
+    required int seq,
+    required int editVersion,
+    required List<int> hotReplyPids,
+    required TopicRepository repository,
+  }) async {
+    final results = await Future.wait<TopicDetailData?>(
+      hotReplyPids.map(
+        (pid) => repository
+            .getTopicReplies(pid)
+            .then<TopicDetailData?>((value) => value)
+            .catchError((Object _) => null),
+      ),
+    );
+
+    if (!ref.mounted ||
+        seq != _requestSeq ||
+        editVersion < state.syncedEditVersion) {
+      return;
+    }
+
+    final hotReplyList = <Reply>[];
+    final extraUsers = <User>[];
+    final extraGroups = <Group>{};
+    final extraMedals = <Medal>{};
+    for (final hot in results) {
+      if (hot == null) continue;
+      extraUsers.addAll(hot.userList.values);
+      extraGroups.addAll(hot.groupList.values);
+      extraMedals.addAll(hot.medalList.values);
+      hotReplyList.addAll(hot.replyList.values);
+    }
+    if (hotReplyList.isEmpty) return;
+
+    state = state.copyWith(
+      hotReplyList: hotReplyList,
+      userList: extraUsers.isEmpty
+          ? state.userList
+          : [...state.userList, ...extraUsers],
+      groupSet: extraGroups.isEmpty
+          ? state.groupSet
+          : {...state.groupSet, ...extraGroups},
+      medalSet: extraMedals.isEmpty
+          ? state.medalSet
+          : {...state.medalSet, ...extraMedals},
+    );
   }
 }
 
