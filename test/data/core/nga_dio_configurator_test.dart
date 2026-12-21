@@ -501,4 +501,90 @@ void main() {
       },
     );
   });
+
+  group('large response Isolate decoding (>=32KB)', () {
+    test('decodes large GBK JSON payload with control chars via compute', () async {
+      final largeText = '长帖正文测试数据\t含换行\n与中文' * 2200;
+      final payload =
+          '<html><head><meta http-equiv=\'Content-Type\' content=\'text/html; charset=GBK\'></head><body><script>'
+          'window.script_muti_get_var_store={"data":{"body":"$largeText","legacy":"\\\\x1b"}}'
+          '</script></body></html>';
+      final bytes = gbk.encode(payload);
+      expect(
+        bytes.length,
+        greaterThan(NgaDioConfigurator.isolateDecodeThresholdBytes),
+      );
+
+      final dio = Dio()
+        ..options.baseUrl = 'https://bbs.nga.cn/'
+        ..httpClientAdapter = RecordingHttpClientAdapter(
+          (_) => ResponseBody.fromBytes(bytes, 200),
+        );
+      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
+
+      final response = await dio.get<Map<String, dynamic>>(
+        'read.php?__output=8&tid=1&page=1',
+      );
+      expect(response.data?['body'], largeText);
+      expect(response.data?['legacy'], r'\x1b');
+    });
+
+    test('decodes large textResponseKey GBK HTML via compute', () async {
+      final body = '网页正文块' * 5000;
+      final bytes = gbk.encode('<html><body>$body</body></html>');
+      expect(
+        bytes.length,
+        greaterThan(NgaDioConfigurator.isolateDecodeThresholdBytes),
+      );
+
+      final dio = Dio()
+        ..options.baseUrl = 'https://bbs.nga.cn/'
+        ..httpClientAdapter = RecordingHttpClientAdapter(
+          (_) => ResponseBody.fromBytes(bytes, 200),
+        );
+      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
+
+      final response = await dio.get<dynamic>(
+        'read.php?tid=1&page=1',
+        options: Options(extra: {NgaDioConfigurator.textResponseKey: true}),
+      );
+      expect(response.data, '<html><body>$body</body></html>');
+    });
+
+    test(
+      'reports truncated JSON error for large truncated guest response',
+      () async {
+        final padding = '甲乙丙丁' * 5000;
+        final bytes = gbk.encode('{"data":{"content":"$padding');
+        expect(
+          bytes.length,
+          greaterThan(NgaDioConfigurator.isolateDecodeThresholdBytes),
+        );
+
+        final dio = Dio()
+          ..options.baseUrl = 'https://bbs.nga.cn/'
+          ..httpClientAdapter = RecordingHttpClientAdapter(
+            (_) => ResponseBody.fromBytes(bytes, 200),
+          );
+        NgaDioConfigurator(
+          () async => null,
+          enableLogging: false,
+        ).configure(dio);
+
+        await expectLater(
+          () =>
+              dio.get<Map<String, dynamic>>('read.php?__output=8&tid=1&page=1'),
+          throwsA(
+            isA<NgaDioException>()
+                .having(
+                  NgaDioConfigurator.isParseFailure,
+                  'isParseFailure',
+                  isTrue,
+                )
+                .having((e) => e.error, 'error', contains('请登录后重试')),
+          ),
+        );
+      },
+    );
+  });
 }
