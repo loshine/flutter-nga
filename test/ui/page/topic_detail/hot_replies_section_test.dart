@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/data/repository/topic_repository.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/hot_replies_section.dart';
+import 'package:flutter_nga/ui/page/topic_detail/topic_single_page.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 
 void main() {
@@ -79,4 +86,107 @@ void main() {
     expect(tester.getSize(section).height, collapsedHeight);
     expect(find.text('展开全部'), findsOneWidget);
   });
+
+  testWidgets('异步热评平滑出现时不重建 0 楼（保留已展开折叠块状态）', (tester) async {
+    final hotCompleter = Completer<TopicDetailData>();
+    final repo = _FakeHotReplyTopicRepository(
+      mainDetail: TopicDetailData(
+        userList: {'1': User(uid: 1, username: '楼主')},
+        replyList: {
+          '0': Reply(
+            content: '主楼导语[collapse=隐藏段落]已展开内容[/collapse]',
+            tid: 101,
+            fid: 7,
+            pid: 0,
+            lou: 0,
+            commentList: const [],
+            attachmentList: const [],
+          ),
+        },
+        groupList: const {},
+        medalList: const {},
+        reputationList: const {},
+        rows: 1,
+        currentRows: 1,
+        replyPageRows: 20,
+        topic: const Topic(tid: 101, fid: 7, subject: '热评测试帖'),
+        hotReplies: const [501],
+      ),
+      hotFuture: hotCompleter.future,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          topicRepositoryProvider.overrideWithValue(repo),
+          currentLoginUidProvider.overrideWith((_) async => null),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: TopicSinglePage(tid: 101, page: 1)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 0 楼已立即展示且热评尚未到达；展开 0 楼内的折叠块。
+    expect(find.byType(HotRepliesSection), findsNothing);
+    await tester.tap(find.text('点击展开:隐藏段落'));
+    await tester.pumpAndSettle();
+    expect(find.text('点击收起:隐藏段落'), findsOneWidget);
+
+    // 热评异步返回并平滑展开：热评出现的同时，0 楼折叠块仍保持展开态。
+    hotCompleter.complete(
+      TopicDetailData(
+        userList: {'2': User(uid: 2, username: '热评用户')},
+        replyList: {
+          '0': Reply(
+            content: '一条热门回复',
+            tid: 101,
+            fid: 7,
+            pid: 501,
+            lou: 3,
+            authorId: 2,
+            commentList: const [],
+            attachmentList: const [],
+          ),
+        },
+        groupList: const {},
+        medalList: const {},
+        reputationList: const {},
+        rows: 1,
+        currentRows: 1,
+        replyPageRows: 20,
+        topic: const Topic(tid: 101, fid: 7, subject: '热评测试帖'),
+        hotReplies: const [],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(HotRepliesSection), findsOneWidget);
+    expect(find.text('热点回复'), findsOneWidget);
+    expect(find.text('点击收起:隐藏段落'), findsOneWidget);
+  });
+}
+
+class _FakeHotReplyTopicRepository implements TopicRepository {
+  _FakeHotReplyTopicRepository({
+    required this.mainDetail,
+    required this.hotFuture,
+  });
+
+  final TopicDetailData mainDetail;
+  final Future<TopicDetailData> hotFuture;
+
+  @override
+  Future<TopicDetailData> getTopicDetail(
+    int tid,
+    int page,
+    int? authorid,
+  ) async => mainDetail;
+
+  @override
+  Future<TopicDetailData> getTopicReplies(int? pid) => hotFuture;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

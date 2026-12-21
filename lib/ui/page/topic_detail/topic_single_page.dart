@@ -444,14 +444,16 @@ class TopicSinglePage extends HookConsumerWidget {
         replyWidgetCache,
       ),
     );
-    if (hotReplies.isEmpty) {
+    if (position != 0 || page != 1) {
       return replyWidget;
     }
-    // 楼主下方展示热点回复区块
+    // 第 1 页 0 楼始终保持稳定的 Column 结构，避免热评异步到达时外层节点切换导致 0 楼整体重建，
+    // 并通过 _AnimatedHotRepliesSlot 让热评区块平滑展开与淡入。
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         replyWidget,
-        HotRepliesSection(
+        _AnimatedHotRepliesSlot(
           replies: hotReplies,
           userList: state.userList,
           onJumpToFloor: onJumpToFloor,
@@ -616,6 +618,58 @@ class _TopicFloorSlotState extends State<_TopicFloorSlot> {
           child: child,
         );
       },
+    );
+  }
+}
+
+/// 热点回复异步到达时的平滑展开/淡入容器。
+class _AnimatedHotRepliesSlot extends StatelessWidget {
+  const _AnimatedHotRepliesSlot({
+    required this.replies,
+    required this.userList,
+    this.onJumpToFloor,
+    this.quoteBodyByPid,
+  });
+
+  final List<Reply> replies;
+  final List<User> userList;
+  final ValueChanged<int>? onJumpToFloor;
+  final Map<int, String>? quoteBodyByPid;
+
+  @override
+  Widget build(BuildContext context) {
+    final sizeDuration = Motion.resolveDuration(
+      context,
+      Motion.durationMedium2,
+    );
+    final fadeDuration = Motion.resolveDuration(
+      context,
+      Motion.durationMedium1,
+    );
+    return ClipRect(
+      child: AnimatedSize(
+        duration: sizeDuration,
+        curve: Motion.emphasized,
+        alignment: Alignment.topCenter,
+        child: AnimatedSwitcher(
+          duration: fadeDuration,
+          switchInCurve: Motion.emphasizedDecelerate,
+          switchOutCurve: Motion.emphasizedAccelerate,
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: Alignment.topCenter,
+            children: [...previousChildren, ?currentChild],
+          ),
+          child: replies.isEmpty
+              ? const SizedBox.shrink(key: ValueKey('hot_replies_empty'))
+              : HotRepliesSection(
+                  key: const ValueKey('hot_replies_content'),
+                  replies: replies,
+                  userList: userList,
+                  onJumpToFloor: onJumpToFloor,
+                  quoteBodyByPid: quoteBodyByPid,
+                ),
+        ),
+      ),
     );
   }
 }
