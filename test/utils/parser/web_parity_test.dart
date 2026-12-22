@@ -1,9 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart'
+    show HtmlTable;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/code_utils.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+import 'package:flutter_nga/utils/parser/plain_text.dart';
 
 /// 与网页版 js_bbscode_core.js 行为对照的用例，期望值取自网页版规则。
 void main() {
@@ -314,5 +317,125 @@ void main() {
       );
       expect(tester.takeException(), isNull, reason: half);
     }
+  });
+
+  group('line breaks next to block tags', () {
+    test('one break on each inner side of quote / collapse is dropped', () {
+      expect(parse('[quote]<br/>甲<br/>[/quote]'), '<blockquote>甲</blockquote>');
+      expect(
+        parse('[collapse=t]<br/>甲<br/>[/collapse]'),
+        "<collapse title='t'>甲</collapse>",
+      );
+      expect(
+        parse('[quote]<br/><br/>甲<br/><br/>[/quote]'),
+        '<blockquote><br/>甲<br/></blockquote>',
+      );
+    });
+
+    test('random blocks do not leave blank lines behind', () {
+      expect(
+        parse('前<br/>[randomblock]<br/>甲<br/>[/randomblock]<br/>后'),
+        '前<div>甲</div>后',
+      );
+      expect(
+        parse(
+          '前<br/>[randomblock]同[/randomblock]<br/><br/>'
+          '[randomblock]同[/randomblock]<br/>后',
+        ),
+        '前<div>同</div>后',
+      );
+    });
+  });
+
+  test('tag arguments may be separated by spaces', () {
+    expect(
+      parse('[size 120%]x[/size]'),
+      "<span style='font-size:120%;'>x</span>",
+    );
+    expect(
+      parse('[color red]x[/color][color = red]y[/color]'),
+      "<span style='color:red;'>x</span><span style='color:red;'>y</span>",
+    );
+    expect(
+      parse('[align center]x[/align]'),
+      "<div style='text-align:center;'>x</div>",
+    );
+    // 不需要参数的标签忽略参数。
+    expect(parse('[b x]y[/b]'), '<b>y</b>');
+    expect(parse('[quote x]y[/quote]'), isNot(contains('<blockquote>')));
+  });
+
+  group('addresses', () {
+    for (final (address, href) in [
+      ('www.baidu.com', 'https://www.baidu.com'),
+      ('www.a.com:8080/x', 'https://www.a.com:8080/x'),
+      ('//a.com/x', 'https://a.com/x'),
+      // 站外链接保留 http，站内统一 https。
+      ('http://old.example.com/a', 'http://old.example.com/a'),
+      ('http://bbs.nga.cn/read.php?tid=1', 'https://bbs.nga.cn/read.php?tid=1'),
+      ('/read.php?tid=1', 'https://bbs.nga.cn/read.php?tid=1'),
+      // App 能识别的相对地址、其他协议不改写。
+      ('read.php?tid=1', 'read.php?tid=1'),
+      ('mailto:a@b.com', 'mailto:a@b.com'),
+    ]) {
+      test('link to $address', () {
+        expect(parse('[url=$address]x[/url]'), "<a href='$href'>x</a>");
+        expect(parse('[url]$address[/url]'), startsWith("<a href='$href'>"));
+      });
+    }
+
+    test('image without a scheme is external', () {
+      expect(
+        parse('[img]img.example.com/a.jpg[/img]'),
+        "<img src='https://img.example.com/a.jpg' />",
+      );
+      expect(
+        parse('[img]//img.example.com/a.jpg[/img]'),
+        "<img src='https://img.example.com/a.jpg' />",
+      );
+      expect(
+        parse('[img]mon_202402/17/a.png[/img]'),
+        "<img src='https://img.nga.cn/attachments/mon_202402/17/a.png' />",
+      );
+    });
+  });
+
+  test('tid / pid with both ids link to the reply', () {
+    const reply =
+        "<a href='https://bbs.nga.cn/read.php?searchpost=1&amp;pid=456'>";
+    // 网页版取较大的数作为回复 ID，不论先后。
+    expect(parse('[tid=123,456,2]Reply[/tid]'), '${reply}Reply</a>');
+    expect(parse('[pid=456,123,2]Reply[/pid]'), '${reply}Reply</a>');
+    expect(parse('[pid]456,123[/pid]'), '$reply回复456,123</a>');
+    expect(parse('[tid]123,456[/tid]'), '$reply回复123,456</a>');
+    expect(
+      parse('[tid=123,0,1]x[/tid]'),
+      "<a href='https://bbs.nga.cn/read.php?tid=123'>x</a>",
+    );
+  });
+
+  test('attachment names are not mistaken for unknown tags', () {
+    final parsed = parse('[attach]./mon_202001/01/a.zip[/attach]');
+    expect(parsed, isNot(contains('ubb-unknown')));
+    expect(htmlToPlainText(parsed), contains('[a.zip]'));
+  });
+
+  test('an empty [h] is a divider like ======', () {
+    expect(parse('甲[h][/h]乙'), '甲<hr/>乙');
+  });
+
+  testWidgets('a table is not followed by a blank line', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NgaHtml(parse('[table][tr][td]甲[/td][/tr][/table]<br/>后')),
+        ),
+      ),
+    );
+    final gap =
+        tester.getTopLeft(find.textContaining('后', findRichText: true)).dy -
+        tester.getBottomLeft(find.byType(HtmlTable)).dy;
+    // 只剩表格自身 8px 的下边距。
+    expect(gap, lessThan(10));
   });
 }

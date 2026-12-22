@@ -311,9 +311,12 @@ class _CodeBlocks {
   }
 }
 
+/// `[randomblock]`：随机保留一段，与网页版一样显示在第一段的位置，
+/// 标签两侧的换行一并去掉。
 class _RandomBlockParser implements Parser {
   static final _randomBlockRegex = RegExp(
-    r'\[randomblock\]([\s\S]*?)\[/randomblock\]',
+    r'(?:<br\s*/?>\s*){0,2}\[randomblock\]\s*(?:<br\s*/?>)?([\s\S]*?)'
+    r'(?:<br\s*/?>)?\s*\[/randomblock\](?:\s*<br\s*/?>){0,2}',
     caseSensitive: false,
   );
   static final _random = Random();
@@ -326,21 +329,13 @@ class _RandomBlockParser implements Parser {
     final matches = _randomBlockRegex.allMatches(content).toList();
     if (matches.isEmpty) return content;
 
-    final selectedIndex = matches.length == 1
-        ? 0
-        : _random.nextInt(matches.length);
-    final result = StringBuffer();
-    var cursor = 0;
-    for (var index = 0; index < matches.length; index++) {
-      final match = matches[index];
-      result.write(content.substring(cursor, match.start));
-      if (index == selectedIndex) {
-        result.write(match.group(1) ?? '');
-      }
-      cursor = match.end;
-    }
-    result.write(content.substring(cursor));
-    return result.toString();
+    final selected = matches[_random.nextInt(matches.length)];
+    return content.replaceAllMapped(
+      _randomBlockRegex,
+      (m) => m.start == matches.first.start
+          ? '<div>${selected.group(1)}</div>'
+          : '',
+    );
   }
 }
 
@@ -618,8 +613,7 @@ class _TableParser implements Parser {
     return output
         .toString()
         .replaceAllMapped(_tagBrRegex, (match) => '<${match.group(1)}>')
-        .replaceAllMapped(_brTagRegex, (match) => '<${match.group(1)}>')
-        .replaceAll('</table>', '</table><br/><br/>');
+        .replaceAllMapped(_brTagRegex, (match) => '<${match.group(1)}>');
   }
 
   static bool _hasOption(String options, String name) => _optionWordRegex
@@ -1117,13 +1111,10 @@ class _ContentParser implements Parser {
   );
   static final _anonymousNameRegex = RegExp(r'^#anony_[a-f0-9]{32}$');
 
-  /// `[pid=…]` / `[tid=…]`；不带参数时内容即 ID，文字按网页版补「回复」「主题」。
-  static final _pidRegex = RegExp(
-    r'\[pid(?:=(\d+)?(?:,(\d+)?)?(?:,(\d+)?)?)?\]([\s\S]*?)\[/pid\]',
-    caseSensitive: false,
-  );
-  static final _tidRegex = RegExp(
-    r'\[tid(?:=(\d+)?)?\]([\s\S]*?)\[/tid\]',
+  /// `[pid=回复,主题,页码]` / `[tid=主题]`；不带参数时内容即 ID，文字按网页版补
+  /// 「回复」「主题」。
+  static final _postLinkRegex = RegExp(
+    r'\[(pid|tid)(?:=([\d,]*))?\]([\s\S]*?)\[/\1\]',
     caseSensitive: false,
   );
 
@@ -1160,7 +1151,22 @@ class _ContentParser implements Parser {
     r'\[iframe(?:=[\d,]*)?\]([\s\S]*?)\[/iframe\]',
     caseSensitive: false,
   );
+  static final _schemeRegex = RegExp(
+    r'^[a-z][a-z0-9+\-]*:(?!\d)',
+    caseSensitive: false,
+  );
+  static final _relativePageRegex = RegExp(r'^\w+\.php\b');
   static final _httpUrlRegex = RegExp(r'^https?://\S+$', caseSensitive: false);
+
+  /// 引用、折叠内容首尾各去掉一个换行，否则标签独占一行时会多出空行。
+  static final _blockOpenBreakRegex = RegExp(
+    r'(\[(?:quote|collapse(?:=[^\]]*)?)\])\s*<br\s*/?>',
+    caseSensitive: false,
+  );
+  static final _blockCloseBreakRegex = RegExp(
+    r'<br\s*/?>\s*(\[/(?:quote|collapse)\])',
+    caseSensitive: false,
+  );
 
   /// 格式标签统一 token 正则（对齐网页版 `ubbcode.ubi` 栈式配对）：
   /// 捕获 `(isClose, tag, suffix)`，参数合法性与 HTML 映射由 `_openFormatTag` 统一处理。
@@ -1168,6 +1174,9 @@ class _ContentParser implements Parser {
     r'\[(/?)(color|align|size|font|b|i|u|del|sup|sub|upup|quote)([=\s][^\[\]]*)?\]',
     caseSensitive: false,
   );
+
+  /// 网页版参数可用 `=` 或空格分隔：`[size=120%]`、`[size 120%]`。
+  static final _argSeparatorRegex = RegExp(r'^[=\s]+');
   static const _droppedFormatTag = (openTag: null, closeTag: null);
   static const _simpleFormatTags =
       <String, ({String? openTag, String? closeTag})>{
@@ -1251,8 +1260,7 @@ class _ContentParser implements Parser {
             .replaceAllMapped(_imgRegex, _imgReplacer)
             .replaceAllMapped(_uidWithIdRegex, _uidWithIdReplacer)
             .replaceAllMapped(_uidTextRegex, _uidTextReplacer)
-            .replaceAllMapped(_pidRegex, _pidReplacer)
-            .replaceAllMapped(_tidRegex, _tidReplacer)
+            .replaceAllMapped(_postLinkRegex, _postLinkReplacer)
             .replaceAllMapped(_forumLinkRegex, _forumLinkReplacer);
       }
       if (result.contains('[@')) {
@@ -1264,7 +1272,9 @@ class _ContentParser implements Parser {
             .replaceAllMapped(_urlRegex, _urlReplacer)
             .replaceAllMapped(_attachRegex, _attachReplacer)
             .replaceAllMapped(_flashRegex, _flashReplacer)
-            .replaceAllMapped(_iframeRegex, _iframeReplacer);
+            .replaceAllMapped(_iframeRegex, _iframeReplacer)
+            .replaceAllMapped(_blockOpenBreakRegex, (m) => m.group(1)!)
+            .replaceAllMapped(_blockCloseBreakRegex, (m) => m.group(1)!);
         result = _rewriteCollapseSyntax(result);
       }
     }
@@ -1311,27 +1321,23 @@ class _ContentParser implements Parser {
     return _buildUserLink(value, value);
   }
 
-  static String _pidReplacer(Match m) {
-    final arg = m.group(1);
-    final text = (m.group(4) ?? '').trim();
-    final pid = arg ?? text;
-    if (!_isDigits(pid)) return m.group(0)!;
+  static String _postLinkReplacer(Match m) {
+    final isPid = m.group(1)!.toLowerCase() == 'pid';
+    final arg = m.group(2) ?? '';
+    final text = m.group(3)!.trim();
+    final ids = (arg.isEmpty ? text : arg).split(',');
+    if (!ids.every((id) => id.isEmpty || _isDigits(id))) return m.group(0)!;
+    final first = int.tryParse(ids.first);
+    if (first == null) return m.group(0)!;
+    // 同时给出主题和回复 ID 时，与网页版一样取较大的作为回复 ID。
+    final second = ids.length > 1 ? int.tryParse(ids[1]) ?? 0 : 0;
+    final isReply = isPid || second > 0;
     return _idLink(
-      '/read.php?searchpost=1&pid=$pid',
-      title: arg == null ? '回复$text' : text,
-      emptyTitle: 'Reply',
-    );
-  }
-
-  static String _tidReplacer(Match m) {
-    final arg = m.group(1);
-    final text = (m.group(2) ?? '').trim();
-    final tid = arg ?? text;
-    if (!_isDigits(tid)) return m.group(0)!;
-    return _idLink(
-      '/read.php?tid=$tid',
-      title: arg == null ? '主题$text' : text,
-      emptyTitle: 'Topic',
+      isReply
+          ? '/read.php?searchpost=1&pid=${max(first, second)}'
+          : '/read.php?tid=$first',
+      title: arg.isEmpty ? '${isReply ? '回复' : '主题'}$text' : text,
+      emptyTitle: isPid ? 'Reply' : 'Topic',
     );
   }
 
@@ -1356,14 +1362,14 @@ class _ContentParser implements Parser {
   static String _urlWithTitleReplacer(Match m) {
     final href = m.group(1)!;
     final text = m.group(2) ?? '';
-    final normalized = _normalizeGeneralUrl(href);
+    final normalized = _normalizeLinkUrl(href);
     if (normalized.isEmpty) return text;
     return "<a href='${_escapeHtmlAttribute(normalized)}'>$text</a>";
   }
 
   static String _urlReplacer(Match m) {
     final raw = m.group(1)!;
-    final url = _normalizeGeneralUrl(raw);
+    final url = _normalizeLinkUrl(raw);
     if (url.isEmpty) return raw;
     return raw.startsWith('/')
         ? "<a href='${_escapeHtmlAttribute(url)}'>[站内链接]</a>"
@@ -1378,7 +1384,7 @@ class _ContentParser implements Parser {
       checkQueryFilename: false,
     );
     final label = fileName.isNotEmpty ? '[$fileName]' : '[附件]';
-    return " <a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>${_escapeHtmlText(label)}</a> ";
+    return " <a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>${_escapeUbbText(label)}</a> ";
   }
 
   static String _forumLinkReplacer(Match m) {
@@ -1440,6 +1446,21 @@ class _ContentParser implements Parser {
     return '$baseUrl$path';
   }
 
+  /// `[url]` 的地址：缺协议时补 `https://`，站外链接保留 `http://`。
+  static String _normalizeLinkUrl(String raw) {
+    final value = raw.trim();
+    if (value.startsWith('//')) return 'https:$value';
+    final host = value.startsWith('http://') ? Uri.tryParse(value)?.host : null;
+    if (host != null && !isNgaHost(host)) return value;
+    if (value.isEmpty ||
+        value.startsWith('/') ||
+        _schemeRegex.hasMatch(value) ||
+        _relativePageRegex.hasMatch(value)) {
+      return _normalizeGeneralUrl(value);
+    }
+    return 'https://$value';
+  }
+
   static String _normalizeGeneralUrl(String raw) {
     final value = normalizeNgaImageUrl(raw.trim());
     if (value.isEmpty) return '';
@@ -1464,19 +1485,20 @@ class _ContentParser implements Parser {
     if (value.startsWith('https://')) {
       return value;
     }
-    if (value.startsWith('./mon_')) {
-      return '$_ngaAttachmentBase${value.substring(1)}';
-    }
     if (value.startsWith('mon_')) {
       return '$_ngaAttachmentBase/$value';
     }
     if (value.startsWith('/attachments/')) {
       return '$ngaImageOrigin$value';
     }
+    if (value.startsWith('./')) {
+      return '$_ngaAttachmentBase${value.substring(1)}';
+    }
+    if (value.startsWith('//')) return 'https:$value';
     if (value.startsWith('/')) {
       return _resolveInternalUrl(value);
     }
-    return '$_ngaAttachmentBase/$value';
+    return 'https://$value';
   }
 
   String _buildMediaElement(String mediaUrl, int? imgOpt) {
@@ -1681,14 +1703,14 @@ class _ContentParser implements Parser {
     String tag,
     String? suffix,
   ) {
-    if (tag == 'upup') return _simpleFormatTags['upup'];
+    if (suffix?.length == 1) return null;
     final simple = _simpleFormatTags[tag];
-    if (simple != null) return suffix == null ? simple : null;
-
-    if (suffix == null || !suffix.startsWith('=') || suffix.length == 1) {
-      return null;
+    if (simple != null) {
+      return tag == 'quote' && suffix != null ? null : simple;
     }
-    final rawArg = suffix.substring(1);
+
+    if (suffix == null) return null;
+    final rawArg = suffix.replaceFirst(_argSeparatorRegex, '');
     switch (tag) {
       case 'color':
         final openTag = _colorOpenTag(rawArg);
@@ -1815,7 +1837,10 @@ class _ContentParser implements Parser {
     return frames.single.segments.join();
   }
 
-  static String _hReplacer(Match m) => '<h3>${m.group(1)}</h3>';
+  static String _hReplacer(Match m) {
+    final title = m.group(1)!;
+    return title.isEmpty ? '<hr/>' : '<h3>$title</h3>';
+  }
 
   static String _titleReplacer(Match m) {
     final isEqual = m.group(2) != null;
@@ -2189,7 +2214,7 @@ class _DictionaryParser implements Parser {
       if (definition == null) return _escapeHtmlText(term);
 
       return "<nga_dict term='${_escapeHtmlAttribute(term)}' "
-          "definition='${_escapeDictionaryDefinition(definition)}'>"
+          "definition='${_escapeUbbText(definition)}'>"
           "${_escapeHtmlText(term)}</nga_dict>";
     });
   }
@@ -2272,7 +2297,8 @@ String _escapeHtmlText(String text) {
 
 String _escapeHtmlAttribute(String text) => _escapeHtmlText(text);
 
-String _escapeDictionaryDefinition(String text) {
+/// 方括号一并转义，避免被后续解析器当成 UBB 标签。
+String _escapeUbbText(String text) {
   return _escapeHtmlAttribute(text)
       .replaceAll('[', '&#91;')
       .replaceAll(']', '&#93;');

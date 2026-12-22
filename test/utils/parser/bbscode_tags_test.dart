@@ -32,14 +32,11 @@ void main() {
       expect(
         parsed,
         "<div><table><tbody><tr><td>A</td><td>B</td></tr>"
-        '</tbody></table><br/><br/></div>后文',
+        '</tbody></table></div>后文',
       );
 
       final unclosed = NgaContentParser.parse('[table][tr][td]A');
-      expect(
-        unclosed,
-        endsWith('<td>A</td></tr></tbody></table><br/><br/></div>'),
-      );
+      expect(unclosed, endsWith('<td>A</td></tr></tbody></table></div>'));
     });
 
     test('tr / td outside a table and look-alike tags are left alone', () {
@@ -52,7 +49,7 @@ void main() {
       final parsed = NgaContentParser.parse(
         '[table][tr][td]A[/td][/tr][/table]<br/>后文',
       );
-      expect(parsed, contains('</table><br/><br/></div>'));
+      expect(parsed, contains('</table></div>'));
     });
   });
 
