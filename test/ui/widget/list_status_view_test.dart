@@ -5,13 +5,30 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
+import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/route.dart';
 
+class _FakeFavouriteFolderListNotifier extends FavouriteFolderListNotifier {
+  static const _folders = [
+    FavouriteFolder(id: 11, name: '默认夹', isDefault: true),
+  ];
+
+  @override
+  FavouriteFolderListState build() =>
+      const FavouriteFolderListState(folders: _folders);
+
+  @override
+  Future<List<FavouriteFolder>> refresh() async => _folders;
+}
+
 class _FlakyFavouriteNotifier extends FavouriteTopicListNotifier {
+  _FlakyFavouriteNotifier() : super(11);
+
   int refreshCalls = 0;
 
   @override
@@ -149,7 +166,12 @@ void main() {
     await tester.pumpWidget(
       ToastificationWrapper(
         child: ProviderScope(
-          overrides: [favouriteTopicListProvider.overrideWith(() => notifier)],
+          overrides: [
+            favouriteFolderListProvider.overrideWith(
+              _FakeFavouriteFolderListNotifier.new,
+            ),
+            favouriteTopicListProvider(11).overrideWith(() => notifier),
+          ],
           child: const MaterialApp(home: FavouriteTopicListPage()),
         ),
       ),

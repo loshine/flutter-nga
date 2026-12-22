@@ -47,9 +47,14 @@ class FavouriteTopicListState {
 /// 已从列表移除、等待提交到服务端的收藏删除（`index` 为移除前位置，撤销或失败时按原位插回）
 typedef _PendingDeletion = ({Topic topic, int index});
 
+/// 单个收藏夹的帖子列表，按收藏夹 id 分桶。
 class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
+  FavouriteTopicListNotifier(this.folderId);
+
+  final int folderId;
+
   /// tid → 待提交的删除。删除先只改本地列表，撤销窗口结束后再调接口，
-  /// 这样撤销能真正恢复原状（重新收藏会改变排序和所在收藏夹）。
+  /// 这样撤销能真正恢复原状（重新收藏会改变排序）。
   final _pending = <int, _PendingDeletion>{};
 
   /// 已发出、尚未返回的删除请求。刷新前必须等它们完成，否则服务端还没删掉，
@@ -97,10 +102,9 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
   Future<String?> commitDeletion(int tid) async {
     final pending = _pending.remove(tid);
     if (pending == null) return null;
-    // page 用移除时条目自带的收藏列表页码，与网页版删除参数一致。
     final request = ref
         .read(topicRepositoryProvider)
-        .deleteFavouriteTopic(tid, pending.topic.page);
+        .deleteFavouriteTopic(tid, folderId);
     final tracked = request.then<void>((_) {}, onError: (_) {});
     _inFlight.add(tracked);
     _syncKeepAlive();
@@ -163,7 +167,7 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
     try {
       TopicListData data = await ref
           .read(topicRepositoryProvider)
-          .getFavouriteTopicList(1);
+          .getFavouriteTopicList(folderId, 1);
       if (!ref.mounted || ref.read(accountSessionVersionProvider) != session) {
         return FavouriteTopicListState.initial();
       }
@@ -195,7 +199,7 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
     try {
       TopicListData data = await ref
           .read(topicRepositoryProvider)
-          .getFavouriteTopicList(state.page + 1);
+          .getFavouriteTopicList(folderId, state.page + 1);
       if (!ref.mounted || ref.read(accountSessionVersionProvider) != session) {
         return FavouriteTopicListState.initial();
       }
@@ -223,8 +227,7 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
 }
 
 /// 离开页面即释放，避免常驻内存或在切换账号后残留旧账号的收藏列表。
-final favouriteTopicListProvider =
-    NotifierProvider.autoDispose<
-      FavouriteTopicListNotifier,
-      FavouriteTopicListState
-    >(FavouriteTopicListNotifier.new);
+final favouriteTopicListProvider = NotifierProvider.autoDispose
+    .family<FavouriteTopicListNotifier, FavouriteTopicListState, int>(
+      FavouriteTopicListNotifier.new,
+    );

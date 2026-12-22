@@ -145,7 +145,7 @@ class TopicDetailPane extends StatelessWidget {
     this.onClose,
     this.emptyTitle = '选择一篇帖子开始阅读',
     this.emptySubtitle,
-    this.initiallyFavourited = false,
+    this.favouriteFolderId,
   });
 
   final SelectedTopic? selected;
@@ -162,7 +162,7 @@ class TopicDetailPane extends StatelessWidget {
   final VoidCallback? onClose;
   final String emptyTitle;
   final String? emptySubtitle;
-  final bool initiallyFavourited;
+  final int? favouriteFolderId;
 
   @override
   Widget build(BuildContext context) {
@@ -188,7 +188,7 @@ class TopicDetailPane extends StatelessWidget {
       onlyPost: onlyPost,
       embedded: true,
       onClose: onClose,
-      initiallyFavourited: initiallyFavourited,
+      favouriteFolderId: favouriteFolderId,
     );
   }
 }

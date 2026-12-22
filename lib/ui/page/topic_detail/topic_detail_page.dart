@@ -135,7 +135,7 @@ class TopicDetailPage extends HookConsumerWidget {
     this.onlyPost = false,
     this.embedded = false,
     this.onClose,
-    this.initiallyFavourited = false,
+    this.favouriteFolderId,
   });
 
   final int? tid;
@@ -160,8 +160,8 @@ class TopicDetailPage extends HookConsumerWidget {
   /// 内嵌模式下关闭详情面板的回调
   final VoidCallback? onClose;
 
-  /// 从收藏列表等已知已收藏入口进入时设为 true，使收藏按钮初始即呈现「取消收藏」。
-  final bool initiallyFavourited;
+  /// 从收藏列表进入时传入帖子所在的收藏夹 id，使收藏按钮初始即呈现「取消收藏」。
+  final int? favouriteFolderId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -388,7 +388,7 @@ class TopicDetailPage extends HookConsumerWidget {
             : null,
         embedded: embedded,
         onClose: onClose,
-        initiallyFavourited: initiallyFavourited,
+        favouriteFolderId: favouriteFolderId,
       );
     }
 
@@ -425,7 +425,7 @@ class TopicDetailPage extends HookConsumerWidget {
       initialResumeProgress: null,
       embedded: embedded,
       onClose: onClose,
-      initiallyFavourited: initiallyFavourited,
+      favouriteFolderId: favouriteFolderId,
     );
   }
 
@@ -501,7 +501,7 @@ class _TopicDetailBody extends HookConsumerWidget {
     this.initialResumeProgress,
     this.embedded = false,
     this.onClose,
-    this.initiallyFavourited = false,
+    this.favouriteFolderId,
   });
 
   final int tid;
@@ -519,7 +519,7 @@ class _TopicDetailBody extends HookConsumerWidget {
   final TopicReadingProgress? initialResumeProgress;
   final bool embedded;
   final VoidCallback? onClose;
-  final bool initiallyFavourited;
+  final int? favouriteFolderId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -618,10 +618,13 @@ class _TopicDetailBody extends HookConsumerWidget {
     }, [visibleResumeProgress, firstPageHasData]);
 
     usePostFrameEffect(() {
-      if (initiallyFavourited) {
-        ref.read(topicFavouriteProvider(tid).notifier).markKnownFavourited();
+      final folderId = favouriteFolderId;
+      if (folderId != null) {
+        ref
+            .read(topicFavouriteProvider(tid).notifier)
+            .markKnownFavourited(folderId);
       }
-    }, [tid, initiallyFavourited]);
+    }, [tid, favouriteFolderId]);
 
     usePostFrameEffect(() {
       notifier.setFallbackSubject(subject);

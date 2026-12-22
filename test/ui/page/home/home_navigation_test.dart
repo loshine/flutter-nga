@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/data/entity/notification.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
@@ -20,6 +21,7 @@ import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
@@ -83,8 +85,21 @@ class _FakeFavouriteForumListNotifier extends FavouriteForumListNotifier {
   }
 }
 
+class _FakeFavouriteFolderListNotifier extends FavouriteFolderListNotifier {
+  static const _folders = [
+    FavouriteFolder(id: 11, name: '默认夹', isDefault: true),
+  ];
+
+  @override
+  FavouriteFolderListState build() =>
+      const FavouriteFolderListState(folders: _folders);
+
+  @override
+  Future<List<FavouriteFolder>> refresh() async => _folders;
+}
+
 class _FakeFavouriteTopicListNotifier extends FavouriteTopicListNotifier {
-  _FakeFavouriteTopicListNotifier([this._topics = const []]);
+  _FakeFavouriteTopicListNotifier(super.folderId, this._topics);
 
   final List<Topic> _topics;
 
@@ -162,8 +177,12 @@ Future<void> _pumpHome(
         favouriteForumListProvider.overrideWith(
           () => _FakeFavouriteForumListNotifier(favouriteForums),
         ),
-        favouriteTopicListProvider.overrideWith(
-          () => _FakeFavouriteTopicListNotifier(favouriteTopics),
+        favouriteTopicListProvider.overrideWith2(
+          (folderId) =>
+              _FakeFavouriteTopicListNotifier(folderId, favouriteTopics),
+        ),
+        favouriteFolderListProvider.overrideWith(
+          _FakeFavouriteFolderListNotifier.new,
         ),
         forumCategoryListProvider.overrideWith(
           _FakeForumCategoryListNotifier.new,

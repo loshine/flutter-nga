@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
@@ -37,7 +38,23 @@ TopicListData _data(List<Topic> topics, {int rows = 3}) => TopicListData(
   rRows: 35,
 );
 
+const _folderId = 11;
+const _otherFolderId = 22;
+const _defaultFolder = FavouriteFolder(
+  id: _folderId,
+  name: '默认夹',
+  isDefault: true,
+);
+const _otherFolder = FavouriteFolder(id: _otherFolderId, name: '攻略');
+
+final _listProvider = favouriteTopicListProvider(_folderId);
+
 class _FakeRepository implements TopicRepository {
+  List<FavouriteFolder> folders = const [_defaultFolder];
+  Object? folderError;
+  int folderRequests = 0;
+  final otherFolderTopics = <Topic>[_topic(7)];
+
   final deletes = <String>[];
   final pages = <int, List<Topic>>{
     1: [_topic(1), _topic(2), _topic(3)],
@@ -49,17 +66,29 @@ class _FakeRepository implements TopicRepository {
   int rows = 3;
 
   @override
-  Future<TopicListData> getFavouriteTopicList(int page) async {
+  Future<List<FavouriteFolder>> getFavouriteFolders() async {
+    folderRequests++;
+    final error = folderError;
+    if (error != null) throw error;
+    return folders;
+  }
+
+  @override
+  Future<TopicListData> getFavouriteTopicList(int folderId, int page) async {
+    if (folderId == _otherFolderId) {
+      events.add('other list $page');
+      return _data(otherFolderTopics, rows: otherFolderTopics.length);
+    }
     events.add('list $page');
     return _data(pages[page] ?? const [], rows: rows);
   }
 
   @override
-  Future<String?> deleteFavouriteTopic(int? tid, int? page) async {
+  Future<String?> deleteFavouriteTopic(int tid, int folderId) async {
     events.add('delete start $tid');
     await deleteGate?.future;
     if (failDelete) throw Exception('删除失败');
-    deletes.add('$tid@$page');
+    deletes.add('$tid@$folderId');
     events.add('delete done $tid');
     return '操作成功';
   }
@@ -72,7 +101,7 @@ class _FakeRepository implements TopicRepository {
 }
 
 List<int?> _tids(ProviderContainer c) =>
-    c.read(favouriteTopicListProvider).list.map((t) => t.tid).toList();
+    c.read(_listProvider).list.map((t) => t.tid).toList();
 
 void main() {
   group('FavouriteTopicListNotifier', () {
@@ -86,8 +115,8 @@ void main() {
       container = ProviderContainer(
         overrides: [topicRepositoryProvider.overrideWithValue(repository)],
       );
-      subscription = container.listen(favouriteTopicListProvider, (_, _) {});
-      notifier = container.read(favouriteTopicListProvider.notifier);
+      subscription = container.listen(_listProvider, (_, _) {});
+      notifier = container.read(_listProvider.notifier);
       await notifier.refresh();
     });
     tearDown(() {
@@ -103,11 +132,11 @@ void main() {
       expect(repository.deletes, isEmpty);
     });
 
-    test('commit sends the delete with the topic page once', () async {
+    test('commit sends the delete with the folder id once', () async {
       notifier.removeLocally(_topic(2, page: 1));
       await notifier.commitDeletion(2);
       await notifier.commitDeletion(2);
-      expect(repository.deletes, ['2@1']);
+      expect(repository.deletes, ['2@11']);
       expect(_tids(container), [1, 3]);
     });
 
@@ -122,7 +151,7 @@ void main() {
       notifier.removeLocally(_topic(3));
       repository.pages[1] = [_topic(1), _topic(2)];
       await notifier.refresh();
-      expect(repository.deletes, ['3@1']);
+      expect(repository.deletes, ['3@11']);
       expect(_tids(container), [1, 2]);
     });
 
@@ -158,20 +187,23 @@ void main() {
       subscription.close();
       await container.pump();
 
-      expect(container.read(favouriteTopicListProvider.exists), isTrue);
+      expect(container.read(_listProvider.exists), isTrue);
 
       repository.deleteGate!.complete();
       expect(await commitFuture, isNull);
       await container.pump();
 
-      expect(repository.deletes, ['1@1', '2@1']);
-      expect(container.read(favouriteTopicListProvider.exists), isFalse);
+      expect(repository.deletes, ['1@11', '2@11']);
+      expect(container.read(_listProvider.exists), isFalse);
     });
   });
 
   group('FavouriteTopicListPage', () {
-    Future<_FakeRepository> pump(WidgetTester tester) async {
-      final repository = _FakeRepository();
+    Future<_FakeRepository> pump(
+      WidgetTester tester, {
+      _FakeRepository? repo,
+    }) async {
+      final repository = repo ?? _FakeRepository();
       await tester.pumpWidget(
         ToastificationWrapper(
           child: ProviderScope(
@@ -184,6 +216,120 @@ void main() {
       expect(find.text('收藏2'), findsOneWidget);
       return repository;
     }
+
+    testWidgets('single folder hides the folder bar', (tester) async {
+      final repository = await pump(tester);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(repository.folderRequests, 1);
+      await settleFrames(tester);
+    });
+
+    testWidgets('shows the default folder first and switches folders', (
+      tester,
+    ) async {
+      final repository = await pump(
+        tester,
+        repo: _FakeRepository()..folders = const [_otherFolder, _defaultFolder],
+      );
+      // 服务端把新建的夹排在前面，默认夹仍应最先展示并选中
+      expect(repository.events, ['list 1']);
+      final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+      expect(chips.map((chip) => (chip.label as Text).data), ['默认夹', '攻略']);
+      expect(chips.map((chip) => chip.selected), [true, false]);
+
+      await tester.tap(find.text('攻略'));
+      await settleFrames(tester);
+      expect(repository.events, ['list 1', 'other list 1']);
+      expect(find.text('收藏7'), findsOneWidget);
+      expect(find.text('收藏2'), findsNothing);
+      await settleFrames(tester);
+    });
+
+    testWidgets('pull to refresh falls back when the folder is gone', (
+      tester,
+    ) async {
+      final repository = await pump(
+        tester,
+        repo: _FakeRepository()..folders = const [_defaultFolder, _otherFolder],
+      );
+      await tester.tap(find.text('攻略'));
+      await settleFrames(tester, frames: 25);
+      expect(find.text('收藏7'), findsOneWidget);
+
+      // 收藏夹在网页端被删除后，下拉刷新应回到默认夹
+      repository.folders = const [_defaultFolder];
+      await tester.drag(find.text('收藏7'), const Offset(0, 300));
+      await settleFrames(tester, frames: 40);
+      expect(repository.folderRequests, 2);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('收藏2'), findsOneWidget);
+    });
+
+    testWidgets('switching folders commits the pending deletion once', (
+      tester,
+    ) async {
+      final repository = await pump(
+        tester,
+        repo: _FakeRepository()..folders = const [_defaultFolder, _otherFolder],
+      );
+      await tester.tap(find.byTooltip('更多操作').first);
+      await settleFrames(tester);
+      await tester.tap(find.text('取消收藏'));
+      await settleFrames(tester);
+      expect(repository.deletes, isEmpty);
+
+      await tester.tap(find.text('攻略'));
+      await settleFrames(tester);
+      expect(repository.deletes, ['1@11']);
+      expect(find.text('已取消收藏'), findsNothing);
+
+      await tester.tap(find.byTooltip('更多操作').first);
+      await settleFrames(tester);
+      await tester.tap(find.text('取消收藏'));
+      await settleFrames(tester);
+      await tester.pump(const Duration(seconds: 5));
+      await settleFrames(tester);
+      expect(repository.deletes, ['1@11', '7@22']);
+    });
+
+    testWidgets('folder load failure offers retry without listing topics', (
+      tester,
+    ) async {
+      final repository = _FakeRepository()..folderError = Exception('连接超时');
+      await tester.pumpWidget(
+        ToastificationWrapper(
+          child: ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+            child: const MaterialApp(home: FavouriteTopicListPage()),
+          ),
+        ),
+      );
+      await settleFrames(tester);
+      expect(find.textContaining('连接超时'), findsOneWidget);
+      expect(repository.events, isEmpty);
+
+      repository.folderError = null;
+      await tester.tap(find.text('重试'));
+      await settleFrames(tester, frames: 30);
+      expect(find.text('收藏2'), findsOneWidget);
+    });
+
+    testWidgets('account without folders shows the empty state', (
+      tester,
+    ) async {
+      final repository = _FakeRepository()..folders = const [];
+      await tester.pumpWidget(
+        ToastificationWrapper(
+          child: ProviderScope(
+            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+            child: const MaterialApp(home: FavouriteTopicListPage()),
+          ),
+        ),
+      );
+      await settleFrames(tester);
+      expect(find.text('暂无收藏'), findsOneWidget);
+      expect(repository.events, isEmpty);
+    });
 
     testWidgets('menu removal can be undone', (tester) async {
       final repository = await pump(tester);
@@ -215,7 +361,7 @@ void main() {
 
       await tester.pump(const Duration(seconds: 5));
       await settleFrames(tester);
-      expect(repository.deletes, ['1@1']);
+      expect(repository.deletes, ['1@11']);
     });
 
     testWidgets('swiping left does not remove favourite topic', (tester) async {
@@ -259,7 +405,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
-      expect(repository.deletes, ['1@1']);
+      expect(repository.deletes, ['1@11']);
     });
 
     testWidgets(
@@ -316,12 +462,12 @@ void main() {
         await settleFrames(tester);
         await tester.tap(find.text('取消收藏'));
         await settleFrames(tester);
-        expect(repository.deletes, ['1@1']);
+        expect(repository.deletes, ['1@11']);
 
         // 桌面应用隐藏（AppLifecycleState.hidden）立即结算且不重复提交
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         await settleFrames(tester);
-        expect(repository.deletes, ['1@1', '2@1']);
+        expect(repository.deletes, ['1@11', '2@11']);
       },
     );
 

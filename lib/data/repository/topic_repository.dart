@@ -6,6 +6,7 @@ import 'package:sembast/sembast.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/toggle_like_reaction.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_nga/data/parser/topic_web_html_parser.dart';
 import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/error_utils.dart';
 import 'package:flutter_nga/utils/json_cast.dart';
 
 /// 通过 `read.php?pid=...&to=1` 服务端重定向定位到的帖子与页码。
@@ -42,11 +44,17 @@ abstract class TopicRepository {
   /// 不下载目标页 HTML，天然兼容删楼引起的页码偏移；回复不存在或无重定向时返回 null。
   Future<LocatedReplyTarget?> locateReplyPage(int pid);
 
-  Future<TopicListData> getFavouriteTopicList(int page);
+  /// 当前账号的全部帖子收藏夹。
+  Future<List<FavouriteFolder>> getFavouriteFolders();
 
-  Future<String?> addFavouriteTopic(int? tid);
+  Future<TopicListData> getFavouriteTopicList(int folderId, int page);
 
-  Future<String?> deleteFavouriteTopic(int? tid, int? page);
+  /// 收藏到 [folderId]；传 [FavouriteFolder.createNewId] 时由服务端新建收藏夹。
+  Future<String?> addFavouriteTopic(int tid, int folderId);
+
+  /// 从 [folderId] 移除。帖子不在该收藏夹时服务端同样返回「操作成功」，
+  /// 调用方需确保 [folderId] 是帖子实际所在的收藏夹。
+  Future<String?> deleteFavouriteTopic(int tid, int folderId);
 
   Future<List<TopicTag>> getTopicTagList(int fid);
 
@@ -241,14 +249,75 @@ class TopicDataRepository implements TopicRepository {
     }
   }
 
+  /// 收藏夹翻页保护上限，避免服务端持续返回「还有下一页」时无限请求。
+  static const int _maxFavouriteFolderPages = 20;
+
   @override
-  Future<TopicListData> getFavouriteTopicList(int page) async {
+  Future<List<FavouriteFolder>> getFavouriteFolders() async {
+    final folders = <int, FavouriteFolder>{};
+    for (var page = 1; page <= _maxFavouriteFolderPages; page++) {
+      final response = await _postTopicFavor('list_folder', {'page': page});
+      final data = asJsonIndexedMap(response.data, 'FavouriteFolders');
+      if (!data.containsKey('0')) {
+        throw const FormatException('收藏夹列表响应缺少 "0" 字段');
+      }
+      final items =
+          asJsonIndexedMapOrNull(data['0'], 'FavouriteFolders.0') ?? const {};
+      final countBefore = folders.length;
+      for (final MapEntry(:key, :value) in items.entries) {
+        final folder = FavouriteFolder.tryFromJson(
+          asJsonMap(value, 'FavouriteFolders.0.$key'),
+        );
+        if (folder != null) folders.putIfAbsent(folder.id, () => folder);
+      }
+      // "1" 非零表示还有下一页；没有新增条目时也停止。
+      final hasMore = (asJsonInt(data['1']) ?? 0) != 0;
+      if (!hasMore || folders.length == countBefore) break;
+    }
+    if (folders.isEmpty) await _ensureLoggedInForFavourites();
+    return folders.values.toList();
+  }
+
+  /// 未登录或登录失效时 `list_folder` 只返回空列表而不报错，与「没有收藏夹」
+  /// 无法区分；改用会明确返回「尚未登录」的收藏列表接口确认一次。
+  Future<void> _ensureLoggedInForFavourites() async {
     try {
-      Response<Map<String, dynamic>> response = await _dio.get(
-        "thread.php?favor=1&__output=8&page=$page",
+      await _dio.get<dynamic>('thread.php?favor=1&__output=8&page=1');
+    } on DioException catch (err) {
+      final isOtherServerError =
+          NgaDioConfigurator.isExplicitServerError(err) &&
+          !isAuthRequiredError(err);
+      if (!isOtherServerError) rethrow;
+    }
+  }
+
+  /// `topic_favor_v2` 只接受真实收藏夹 id。旧版 `topic_favor` 与 `favor=1`
+  /// 指向的不一定是默认收藏夹，存在多个收藏夹时会操作错误的收藏夹，不要使用。
+  Future<Response<dynamic>> _postTopicFavor(
+    String act,
+    Map<String, Object> form,
+  ) {
+    return _dio.post<dynamic>(
+      'nuke.php?__lib=topic_favor_v2&__act=$act&__output=3',
+      data: form,
+      options: Options(contentType: Headers.formUrlEncodedContentType),
+    );
+  }
+
+  @override
+  Future<TopicListData> getFavouriteTopicList(int folderId, int page) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        'thread.php?favor=$folderId&__output=8&page=$page',
       );
       return TopicListData.fromJson(response.data!, page);
-    } catch (err) {
+    } on DioException catch (err) {
+      // 取消收藏后总页数可能减少，此时加载下一页会越界，按没有更多内容处理。
+      if (page > 1 &&
+          NgaDioConfigurator.isExplicitServerError(err) &&
+          err.error?.toString().trim() == '无此页') {
+        return _emptyTopicListData;
+      }
       rethrow;
     }
   }
@@ -273,38 +342,30 @@ class TopicDataRepository implements TopicRepository {
   }
 
   @override
-  Future<String?> addFavouriteTopic(int? tid) async {
-    try {
-      Response<Map<String, dynamic>> response = await _dio.post(
-        "nuke.php?__lib=topic_favor&__output=8&__act=topic_favor&action=add&tid=$tid",
-      );
-      return _requireWriteResponseText(response.data, '0', '收藏帖子');
-    } catch (err) {
-      rethrow;
-    }
+  Future<String?> addFavouriteTopic(int tid, int folderId) async {
+    final response = await _postTopicFavor('add', {
+      'folder': folderId,
+      'tid': tid,
+      'pid': 0,
+    });
+    return _requireWriteResponseText(
+      asJsonIndexedMapOrNull(response.data, 'addFavouriteTopic'),
+      '0',
+      '收藏帖子',
+    );
   }
 
   @override
-  Future<String?> deleteFavouriteTopic(int? tid, int? page) async {
-    try {
-      final postData =
-          "__output=8"
-          "&__lib=topic_favor"
-          "&__act=topic_favor"
-          "&action=del"
-          "&page=$page"
-          "&tidarray=$tid";
-      final options = Options()
-        ..contentType = Headers.formUrlEncodedContentType;
-      Response<Map<String, dynamic>> response = await _dio.post(
-        "nuke.php",
-        data: postData,
-        options: options,
-      );
-      return _requireWriteResponseText(response.data, '0', '取消收藏帖子');
-    } catch (err) {
-      rethrow;
-    }
+  Future<String?> deleteFavouriteTopic(int tid, int folderId) async {
+    final response = await _postTopicFavor('del', {
+      'folder': folderId,
+      'tidarray': tid,
+    });
+    return _requireWriteResponseText(
+      asJsonIndexedMapOrNull(response.data, 'deleteFavouriteTopic'),
+      '0',
+      '取消收藏帖子',
+    );
   }
 
   @override

@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
+import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
@@ -63,16 +66,28 @@ TopicDetailData _buildSingleReplyDetail(
 
 class _FakeFavouriteRepository implements TopicRepository {
   final calls = <String>[];
+  List<FavouriteFolder> folders = const [
+    FavouriteFolder(id: 22, name: '攻略'),
+    FavouriteFolder(id: 11, name: '默认夹', isDefault: true),
+  ];
+  Completer<void>? folderGate;
 
   @override
-  Future<String?> addFavouriteTopic(int? tid) async {
-    calls.add('add $tid');
+  Future<List<FavouriteFolder>> getFavouriteFolders() async {
+    final result = folders;
+    await folderGate?.future;
+    return result;
+  }
+
+  @override
+  Future<String?> addFavouriteTopic(int tid, int folderId) async {
+    calls.add('add $tid $folderId');
     return '收藏成功';
   }
 
   @override
-  Future<String?> deleteFavouriteTopic(int? tid, int? page) async {
-    calls.add('del $tid $page');
+  Future<String?> deleteFavouriteTopic(int tid, int folderId) async {
+    calls.add('del $tid $folderId');
     return '删除成功';
   }
 
@@ -100,7 +115,69 @@ void main() {
 
     expect(await container.read(provider.notifier).toggleFavourite(), '删除成功');
     expect(container.read(provider).favourite, FavouriteStatus.notFavourited);
-    expect(repository.calls, ['add 9', 'del 9 1']);
+    expect(repository.calls, ['add 9 11', 'del 9 11']);
+  });
+
+  test('favourite falls back to a new folder when none exists', () async {
+    final repository = _FakeFavouriteRepository()..folders = const [];
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+    );
+    final provider = topicFavouriteProvider(9);
+    final subscription = container.listen(provider, (_, _) {});
+    addTearDown(() {
+      subscription.close();
+      container.dispose();
+    });
+
+    await container.read(provider.notifier).toggleFavourite();
+    expect(repository.calls, ['add 9 -1']);
+
+    // 新建的收藏夹 id 未知，取消时重新查询
+    repository.folders = const [FavouriteFolder(id: 33, name: '新夹')];
+    await container.read(provider.notifier).toggleFavourite();
+    expect(repository.calls, ['add 9 -1', 'del 9 33']);
+  });
+
+  test('switching account resets favourite and folder state', () async {
+    final repository = _FakeFavouriteRepository();
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+    );
+    final favourite = topicFavouriteProvider(9);
+    final favouriteSub = container.listen(favourite, (_, _) {});
+    final folderSub = container.listen(favouriteFolderListProvider, (_, _) {});
+    addTearDown(() {
+      favouriteSub.close();
+      folderSub.close();
+      container.dispose();
+    });
+
+    await container.read(favourite.notifier).toggleFavourite();
+    expect(container.read(favourite).folderId, 11);
+    expect(container.read(favouriteFolderListProvider).folders, hasLength(2));
+
+    // 旧账号的请求在切换账号后才返回，不能写入新账号的状态
+    repository.folderGate = Completer<void>();
+    final stale = container
+        .read(favouriteFolderListProvider.notifier)
+        .refresh();
+    container.read(accountSessionVersionProvider.notifier).bump();
+    expect(container.read(favourite).favourite, FavouriteStatus.unknown);
+    expect(container.read(favourite).folderId, isNull);
+    expect(container.read(favouriteFolderListProvider).folders, isNull);
+
+    repository.folders = const [FavouriteFolder(id: 44, name: '新账号')];
+    final fresh = container
+        .read(favouriteFolderListProvider.notifier)
+        .refresh();
+    repository.folderGate!.complete();
+    await stale;
+    await fresh;
+    expect(
+      container.read(favouriteFolderListProvider).folders!.map((f) => f.id),
+      [44],
+    );
   });
 
   test('favourite ignores taps while a request is in flight', () async {
@@ -119,7 +196,7 @@ void main() {
     final first = notifier.toggleFavourite();
     expect(await notifier.toggleFavourite(), isNull);
     await first;
-    expect(repository.calls, ['add 9']);
+    expect(repository.calls, ['add 9 11']);
   });
 
   test('different topics keep independent detail state', () {
@@ -356,16 +433,16 @@ void main() {
     });
 
     final notifier = container.read(provider.notifier);
-    notifier.markKnownFavourited();
+    notifier.markKnownFavourited(22);
     expect(container.read(provider).favourite, FavouriteStatus.favourited);
 
     // 首次点击即执行取消收藏而非重复添加
     expect(await notifier.toggleFavourite(), '删除成功');
     expect(container.read(provider).favourite, FavouriteStatus.notFavourited);
-    expect(repository.calls, ['del 88 1']);
+    expect(repository.calls, ['del 88 22']);
 
     // 手动取消后再调用 markKnownFavourited 不会覆盖已知未收藏状态
-    notifier.markKnownFavourited();
+    notifier.markKnownFavourited(22);
     expect(container.read(provider).favourite, FavouriteStatus.notFavourited);
   });
 
@@ -378,7 +455,10 @@ void main() {
       );
       final favouriteProvider = topicFavouriteProvider(88);
       final detailSub = container.listen(favouriteProvider, (_, _) {});
-      final listSub = container.listen(favouriteTopicListProvider, (_, _) {});
+      final listSub = container.listen(
+        favouriteTopicListProvider(22),
+        (_, _) {},
+      );
       addTearDown(() {
         detailSub.close();
         listSub.close();
@@ -386,7 +466,7 @@ void main() {
       });
 
       container
-          .read(favouriteTopicListProvider.notifier)
+          .read(favouriteTopicListProvider(22).notifier)
           .state = const FavouriteTopicListState(
         list: [
           Topic(tid: 88, subject: '已收藏帖'),
@@ -395,11 +475,11 @@ void main() {
       );
 
       final notifier = container.read(favouriteProvider.notifier);
-      notifier.markKnownFavourited();
+      notifier.markKnownFavourited(22);
       await notifier.toggleFavourite();
 
       expect(
-        container.read(favouriteTopicListProvider).list.map((t) => t.tid),
+        container.read(favouriteTopicListProvider(22)).list.map((t) => t.tid),
         [99],
       );
     },
@@ -455,9 +535,9 @@ void main() {
     addTearDown(favSub.close);
 
     final notifier = container.read(favouriteProvider.notifier);
-    notifier.markKnownFavourited();
+    notifier.markKnownFavourited(22);
     await notifier.toggleFavourite();
-    expect(container.read(favouriteTopicListProvider.exists), isFalse);
+    expect(container.read(favouriteTopicListProvider(22).exists), isFalse);
   });
 
   test('page 1 refresh renders main replies immediately without blocking on hot replies, then merges hot replies asynchronously', () async {

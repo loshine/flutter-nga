@@ -415,7 +415,9 @@ void main() {
             topic: const Topic(tid: 2, subject: '原帖标题'),
           );
       container.read(topicDetailProvider(fullKey).notifier).setCurrentPage(10);
-      container.read(topicFavouriteProvider(2).notifier).markKnownFavourited();
+      container
+          .read(topicFavouriteProvider(2).notifier)
+          .markKnownFavourited(11);
 
       const authorRequestKey = (tid: 2, page: 1, authorid: 99);
       await tester.pumpWidget(
