@@ -7,6 +7,7 @@ import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 class FavouriteFolderListState {
   const FavouriteFolderListState({this.folders, this.error});
 
+  /// 默认收藏夹排在最前，其余保持服务端顺序（最新建的在前）。
   /// 尚未成功加载过时为 null，已加载但没有收藏夹时为空列表。
   final List<FavouriteFolder>? folders;
 
@@ -25,7 +26,8 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
     return const FavouriteFolderListState();
   }
 
-  /// 从服务端重新加载；已有请求进行中时共用同一个请求。
+  /// 从服务端重新加载，返回顺序同 [FavouriteFolderListState.folders]；
+  /// 已有请求进行中时共用同一个请求。
   ///
   /// 失败时保留已加载的收藏夹并抛出错误。
   Future<List<FavouriteFolder>> refresh() {
@@ -45,9 +47,13 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
 
     if (state.error != null) state = const FavouriteFolderListState();
     try {
-      final folders = await ref
+      final fetched = await ref
           .read(topicRepositoryProvider)
           .getFavouriteFolders();
+      final folders = [
+        ...fetched.where((folder) => folder.isDefault),
+        ...fetched.where((folder) => !folder.isDefault),
+      ];
       if (isCurrent()) state = FavouriteFolderListState(folders: folders);
       return folders;
     } catch (err) {

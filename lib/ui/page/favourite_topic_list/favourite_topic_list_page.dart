@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -18,7 +19,6 @@ import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
@@ -57,11 +57,10 @@ class FavouriteTopicListPage extends HookConsumerWidget {
 
     usePostFrameEffect(loadFolders, [accountSession]);
 
-    final folderId = folders == null
-        ? null
-        : folders.any((folder) => folder.id == pickedFolderId.value)
-        ? pickedFolderId.value
-        : FavouriteFolder.defaultOf(folders)?.id;
+    final pickedFolder = folders?.firstWhereOrNull(
+      (folder) => folder.id == pickedFolderId.value,
+    );
+    final folderId = (pickedFolder ?? folders?.firstOrNull)?.id;
 
     final current = selectedTopic.value;
     final activeSelected =
@@ -90,18 +89,17 @@ class FavouriteTopicListPage extends HookConsumerWidget {
       final tid = topic.tid;
       if (tid == null) return;
       final subject = topic.subject;
-      final buffer = StringBuffer('${Routes.TOPIC_DETAIL}?tid=$tid');
-      if (topic.fid != null) buffer.write('&fid=${topic.fid}');
-      if (subject != null && subject.isNotEmpty) {
-        buffer.write('&subject=${code_utils.encodeParam(subject)}');
-      }
-      buffer.write('&favfolder=$folderId');
-      Routes.navigateTo(context, buffer.toString());
+      Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
+        'tid': '$tid',
+        if (topic.fid != null) 'fid': '${topic.fid}',
+        if (subject != null && subject.isNotEmpty) 'subject': subject,
+        'favfolder': '$folderId',
+      });
     }
 
     void pickFolder(BuildContext paneContext, int id) {
       if (id == folderId) return;
-      // 先关闭撤销提示，让待删条目按原收藏夹提交。
+      // 在列表卸载前关闭撤销提示并提交待删条目，避免卸载过程中改动提示条。
       ScaffoldMessenger.of(paneContext).hideCurrentSnackBar();
       selectedTopic.value = null;
       pickedFolderId.value = id;
@@ -137,7 +135,6 @@ class FavouriteTopicListPage extends HookConsumerWidget {
             child: _FavouriteFolderTopicList(
               key: ValueKey(folderId),
               folderId: folderId,
-              hostContext: paneContext,
               selectedTid: isTwoPane ? activeSelected?.tid : null,
               onTopicTap: isTwoPane ? selectTopic : openFavouritedTopic,
               onTopicRemoved: (tid) {
@@ -168,7 +165,7 @@ class FavouriteTopicListPage extends HookConsumerWidget {
   }
 }
 
-/// 收藏夹切换栏：默认收藏夹排在最前，其余保持服务端顺序，放不下时横向滚动。
+/// 收藏夹切换栏，放不下时横向滚动。
 class _FavouriteFolderBar extends StatelessWidget {
   const _FavouriteFolderBar({
     required this.folders,
@@ -182,10 +179,6 @@ class _FavouriteFolderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ordered = [
-      ...folders.where((folder) => folder.isDefault),
-      ...folders.where((folder) => !folder.isDefault),
-    ];
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: SingleChildScrollView(
@@ -197,7 +190,7 @@ class _FavouriteFolderBar extends StatelessWidget {
         child: Row(
           spacing: Dimen.spacingS,
           children: [
-            for (final folder in ordered)
+            for (final folder in folders)
               ChoiceChip(
                 key: ValueKey(folder.id),
                 label: Text(folder.name),
@@ -213,12 +206,11 @@ class _FavouriteFolderBar extends StatelessWidget {
 }
 
 /// 单个收藏夹的帖子列表。以收藏夹 id 为 key，切换时整体重建，
-/// 刷新、分页与撤销状态互不影响，待删条目由卸载流程提交。
+/// 刷新、分页与撤销状态互不影响。
 class _FavouriteFolderTopicList extends HookConsumerWidget {
   const _FavouriteFolderTopicList({
     super.key,
     required this.folderId,
-    required this.hostContext,
     required this.selectedTid,
     required this.onTopicTap,
     required this.onTopicRemoved,
@@ -226,9 +218,6 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
   });
 
   final int folderId;
-
-  /// 展示撤销提示的宿主，双栏布局下位于列表栏内。
-  final BuildContext hostContext;
   final int? selectedTid;
   final ValueChanged<Topic> onTopicTap;
   final ValueChanged<int> onTopicRemoved;
@@ -292,7 +281,7 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
       onTopicRemoved(tid);
       notifier.removeLocally(topic);
       showUndo(
-        hostContext,
+        context,
         message: '已取消收藏',
         onUndo: () => notifier.undoDeletion(tid),
         onCommit: () => notifier.commitDeletion(tid),

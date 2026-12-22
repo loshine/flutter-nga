@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/topic_misc.dart';
@@ -19,6 +21,20 @@ class FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
 
   @override
   InterfaceSettingsState build() => _initial;
+}
+
+/// 固定只有一个默认收藏夹（id 为 11）的 [FavouriteFolderListNotifier] 测试替身。
+class FixedFavouriteFolderListNotifier extends FavouriteFolderListNotifier {
+  static const _folders = [
+    FavouriteFolder(id: 11, name: '默认夹', isDefault: true),
+  ];
+
+  @override
+  FavouriteFolderListState build() =>
+      const FavouriteFolderListState(folders: _folders);
+
+  @override
+  Future<List<FavouriteFolder>> refresh() async => _folders;
 }
 
 /// 步进推进若干帧，用于存在持续动画（如 EasyRefresh）而无法使用 `pumpAndSettle` 的页面测试。

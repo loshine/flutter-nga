@@ -284,10 +284,11 @@ class TopicDataRepository implements TopicRepository {
     try {
       await _dio.get<dynamic>('thread.php?favor=1&__output=8&page=1');
     } on DioException catch (err) {
-      final isOtherServerError =
-          NgaDioConfigurator.isExplicitServerError(err) &&
-          !isAuthRequiredError(err);
-      if (!isOtherServerError) rethrow;
+      // 其他服务端错误（如没有收藏夹）说明登录有效，按空列表处理。
+      if (!NgaDioConfigurator.isExplicitServerError(err) ||
+          isAuthRequiredError(err)) {
+        rethrow;
+      }
     }
   }
 
@@ -322,15 +323,13 @@ class TopicDataRepository implements TopicRepository {
     }
   }
 
-  String _requireWriteResponseText(
-    Map<String, dynamic>? data,
-    String key,
-    String action,
-  ) {
-    if (data == null || !data.containsKey(key)) {
-      throw FormatException('$action响应缺少 "$key" 字段');
+  /// 取写操作响应 `{"0": "操作成功"}` 中的提示文案，缺失或为空时抛错。
+  String _requireWriteResponseText(dynamic response, String action) {
+    final data = asJsonIndexedMapOrNull(response, action);
+    if (data == null || !data.containsKey('0')) {
+      throw FormatException('$action响应缺少 "0" 字段');
     }
-    final raw = data[key];
+    final raw = data['0'];
     if (raw == null || raw == false || raw is Map || raw is List) {
       throw FormatException('$action响应格式异常: ${raw.runtimeType}');
     }
@@ -348,11 +347,7 @@ class TopicDataRepository implements TopicRepository {
       'tid': tid,
       'pid': 0,
     });
-    return _requireWriteResponseText(
-      asJsonIndexedMapOrNull(response.data, 'addFavouriteTopic'),
-      '0',
-      '收藏帖子',
-    );
+    return _requireWriteResponseText(response.data, '收藏帖子');
   }
 
   @override
@@ -361,11 +356,7 @@ class TopicDataRepository implements TopicRepository {
       'folder': folderId,
       'tidarray': tid,
     });
-    return _requireWriteResponseText(
-      asJsonIndexedMapOrNull(response.data, 'deleteFavouriteTopic'),
-      '0',
-      '取消收藏帖子',
-    );
+    return _requireWriteResponseText(response.data, '取消收藏帖子');
   }
 
   @override

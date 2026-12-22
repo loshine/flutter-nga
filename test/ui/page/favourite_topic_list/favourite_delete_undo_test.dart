@@ -199,11 +199,10 @@ void main() {
   });
 
   group('FavouriteTopicListPage', () {
-    Future<_FakeRepository> pump(
-      WidgetTester tester, {
-      _FakeRepository? repo,
-    }) async {
-      final repository = repo ?? _FakeRepository();
+    Future<void> pumpPage(
+      WidgetTester tester,
+      _FakeRepository repository,
+    ) async {
       await tester.pumpWidget(
         ToastificationWrapper(
           child: ProviderScope(
@@ -213,6 +212,14 @@ void main() {
         ),
       );
       await settleFrames(tester);
+    }
+
+    Future<_FakeRepository> pump(
+      WidgetTester tester, {
+      _FakeRepository? repo,
+    }) async {
+      final repository = repo ?? _FakeRepository();
+      await pumpPage(tester, repository);
       expect(find.text('收藏2'), findsOneWidget);
       return repository;
     }
@@ -296,15 +303,7 @@ void main() {
       tester,
     ) async {
       final repository = _FakeRepository()..folderError = Exception('连接超时');
-      await tester.pumpWidget(
-        ToastificationWrapper(
-          child: ProviderScope(
-            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-            child: const MaterialApp(home: FavouriteTopicListPage()),
-          ),
-        ),
-      );
-      await settleFrames(tester);
+      await pumpPage(tester, repository);
       expect(find.textContaining('连接超时'), findsOneWidget);
       expect(repository.events, isEmpty);
 
@@ -318,15 +317,7 @@ void main() {
       tester,
     ) async {
       final repository = _FakeRepository()..folders = const [];
-      await tester.pumpWidget(
-        ToastificationWrapper(
-          child: ProviderScope(
-            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-            child: const MaterialApp(home: FavouriteTopicListPage()),
-          ),
-        ),
-      );
-      await settleFrames(tester);
+      await pumpPage(tester, repository);
       expect(find.text('暂无收藏'), findsOneWidget);
       expect(repository.events, isEmpty);
     });

@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/data/entity/notification.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
@@ -31,6 +30,8 @@ import 'package:flutter_nga/ui/page/mine/mine_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+
+import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakeHeaderNotifier extends HomeDrawerHeaderNotifier {
   _FakeHeaderNotifier(this._user);
@@ -83,19 +84,6 @@ class _FakeFavouriteForumListNotifier extends FavouriteForumListNotifier {
   void setStateForTest(FavouriteForumListState next) {
     state = next;
   }
-}
-
-class _FakeFavouriteFolderListNotifier extends FavouriteFolderListNotifier {
-  static const _folders = [
-    FavouriteFolder(id: 11, name: '默认夹', isDefault: true),
-  ];
-
-  @override
-  FavouriteFolderListState build() =>
-      const FavouriteFolderListState(folders: _folders);
-
-  @override
-  Future<List<FavouriteFolder>> refresh() async => _folders;
 }
 
 class _FakeFavouriteTopicListNotifier extends FavouriteTopicListNotifier {
@@ -182,7 +170,7 @@ Future<void> _pumpHome(
               _FakeFavouriteTopicListNotifier(folderId, favouriteTopics),
         ),
         favouriteFolderListProvider.overrideWith(
-          _FakeFavouriteFolderListNotifier.new,
+          FixedFavouriteFolderListNotifier.new,
         ),
         forumCategoryListProvider.overrideWith(
           _FakeForumCategoryListNotifier.new,

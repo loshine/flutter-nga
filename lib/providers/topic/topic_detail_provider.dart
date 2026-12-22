@@ -70,34 +70,35 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
     bool isCurrent() =>
         ref.mounted && ref.read(accountSessionVersionProvider) == session;
 
-    final remove = state.favourite == FavouriteStatus.favourited;
-    final knownFolderId = remove ? state.folderId : null;
     final repository = ref.read(topicRepositoryProvider);
     final folderNotifier = ref.read(favouriteFolderListProvider.notifier);
+    final remove = state.favourite == FavouriteStatus.favourited;
     state = state.withBusy(true);
     try {
-      // 默认收藏夹可能已在网页端改变，写入前总是取最新的收藏夹列表。
+      // 收藏夹未知时取默认夹（排在首位）；它可能已在网页端改变，所以总是重新加载。
       final folderId =
-          knownFolderId ??
-          FavouriteFolder.defaultOf(await folderNotifier.refresh())?.id;
-      final String? message;
-      if (remove) {
-        if (folderId == null) throw '没有找到帖子所在的收藏夹';
-        message = await repository.deleteFavouriteTopic(tid, folderId);
-      } else {
-        message = await repository.addFavouriteTopic(
+          state.folderId ?? (await folderNotifier.refresh()).firstOrNull?.id;
+
+      if (!remove) {
+        final message = await repository.addFavouriteTopic(
           tid,
           folderId ?? FavouriteFolder.createNewId,
         );
+        if (isCurrent()) {
+          state = TopicFavouriteState(
+            favourite: FavouriteStatus.favourited,
+            folderId: folderId,
+          );
+        }
+        return message;
       }
-      if (!isCurrent()) return message;
-      state = remove
-          ? const TopicFavouriteState(favourite: FavouriteStatus.notFavourited)
-          : TopicFavouriteState(
-              favourite: FavouriteStatus.favourited,
-              folderId: folderId,
-            );
-      if (remove && folderId != null) {
+
+      if (folderId == null) throw '没有找到帖子所在的收藏夹';
+      final message = await repository.deleteFavouriteTopic(tid, folderId);
+      if (isCurrent()) {
+        state = const TopicFavouriteState(
+          favourite: FavouriteStatus.notFavourited,
+        );
         final listProvider = favouriteTopicListProvider(folderId);
         if (ref.read(listProvider.exists)) {
           ref.read(listProvider.notifier).removeConfirmedByTid(tid);
