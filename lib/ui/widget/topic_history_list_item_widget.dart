@@ -140,9 +140,6 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     required TextTheme textTheme,
   }) {
     final isMac = context.isMacDesktopAppleStyle;
-    final selectedBg = isMac
-        ? colorScheme.primary.withValues(alpha: 0.14)
-        : colorScheme.primary.withValues(alpha: 0.10);
     final metaStyle = textTheme.bodySmall?.copyWith(
       fontSize: isMac ? 11.5 : 12,
       color: colorScheme.onSurfaceVariant,
@@ -220,74 +217,15 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
       ],
     );
 
-    final rowBody = Padding(
-      padding: EdgeInsets.fromLTRB(
-        isMac ? 10 : 16,
-        isMac ? 9 : 12,
-        trailing == null ? (isMac ? 10 : 16) : 4,
-        isMac ? 9 : 12,
-      ),
-      child: trailing == null
-          ? content
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: content),
-                trailing!,
-              ],
-            ),
-    );
-
-    if (isMac) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: GestureDetector(
-              onSecondaryTapDown: (d) => showContextMenu(d.globalPosition),
-              child: Material(
-                color: selected ? selectedBg : Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => _handleTap(context, history, ref),
-                  onLongPress: onLongPress,
-                  child: rowBody,
-                ),
-              ),
-            ),
-          ),
-          if (!selected)
-            Divider(
-              height: 0.5,
-              thickness: 0.5,
-              indent: 18,
-              endIndent: 18,
-              color: colorScheme.outlineVariant,
-            ),
-        ],
-      );
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          color: selected ? selectedBg : Colors.transparent,
-          child: InkWell(
-            onTap: () => _handleTap(context, history, ref),
-            onLongPress: onLongPress,
-            child: rowBody,
-          ),
-        ),
-        Divider(
-          height: 0.5,
-          thickness: 0.5,
-          indent: 16,
-          color: colorScheme.outlineVariant,
-        ),
-      ],
+    return AppleSelectableTopicRow(
+      selected: selected,
+      onTap: () => _handleTap(context, history, ref),
+      onLongPress: onLongPress,
+      onSecondaryTapDown: isMac
+          ? (d) => showContextMenu(d.globalPosition)
+          : null,
+      trailing: trailing,
+      child: content,
     );
   }
 

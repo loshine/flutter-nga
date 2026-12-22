@@ -26,26 +26,11 @@ import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 
-/// 单页内楼层滚动定位目标：优先按 [pid] 精确匹配，未命中或缺失时回退按 [lou] 匹配。
-class TopicFloorTarget {
-  const TopicFloorTarget({this.pid, this.lou, this.highlight = true});
+/// 单页内楼层滚动定位目标：优先按 `pid` 精确匹配，未命中或缺失时回退按 `lou` 匹配。
+typedef TopicFloorTarget = ({int? pid, int? lou});
 
-  final int? pid;
-  final int? lou;
-  final bool highlight;
-
+extension TopicFloorTargetX on TopicFloorTarget {
   bool get isValid => (pid != null && pid! > 0) || (lou != null && lou! >= 0);
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is TopicFloorTarget &&
-          other.pid == pid &&
-          other.lou == lou &&
-          other.highlight == highlight;
-
-  @override
-  int get hashCode => Object.hash(pid, lou, highlight);
 }
 
 /// 在当前页 [replies] 中解析 [target] 对应的列表下标。
@@ -203,12 +188,18 @@ class TopicSinglePage extends HookConsumerWidget {
     final handledTarget = useRef<TopicFloorTarget?>(null);
     final highlightTimer = useRef<Timer?>(null);
     final recheckTimers = useRef<List<Timer>>([]);
-    final progressDebounceTimer = useRef<Timer?>(null);
     final hasUserScrolled = useRef(false);
-    final reportedNonFirstPageLoad = useRef(false);
+    // 本次页激活是否由目标定位接管（防止目标定位清空 targetFloor 后回退覆盖为页首）。
+    final hadTargetOnActivation = useRef(false);
+    // 本次页激活是否已上报过位置（切离本页后重置，支持预加载/缓存页再次滑入时更新进度）。
+    final reportedForActivation = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
+    final isCurrentPage = ref.watch(
+      topicDetailProvider(detailProviderKey)
+          .select((s) => s.currentPage == page),
+    );
     final jumpToPage = onJumpToPage;
     final turnNextOnPullUp =
         jumpToPage != null &&
@@ -226,10 +217,6 @@ class TopicSinglePage extends HookConsumerWidget {
     // 带目标楼层的首屏不走 EasyRefresh 下拉头回弹，避免回弹动画打断楼层滚动定位。
     final needsSilentInitialLoad = hasValidTarget && needsInitialLoad;
     final silentInitialLoadStarted = useRef(false);
-    final latestRepliesRef = useRef(state.replyList);
-    latestRepliesRef.value = state.replyList;
-    final latestProgressCallbackRef = useRef(onVisibleFloorChanged);
-    latestProgressCallbackRef.value = onVisibleFloorChanged;
     final quoteBodyByPid = useMemoized(() => _quoteBodyCacheFor(state), [
       state.replyList,
       state.hotReplyList,
@@ -245,8 +232,8 @@ class TopicSinglePage extends HookConsumerWidget {
     );
 
     void reportCurrentVisibleFloor() {
-      final callback = latestProgressCallbackRef.value;
-      final replies = latestRepliesRef.value;
+      final callback = onVisibleFloorChanged;
+      final replies = state.replyList;
       if (callback == null || replies.isEmpty) return;
       final viewportObject = viewportKey.currentContext?.findRenderObject();
       if (viewportObject is! RenderBox || !viewportObject.attached) return;
@@ -273,33 +260,6 @@ class TopicSinglePage extends HookConsumerWidget {
       callback(page, reply.lou, reply.pid);
     }
 
-    void flushPendingProgress() {
-      final timer = progressDebounceTimer.value;
-      if (timer != null && timer.isActive) {
-        timer.cancel();
-        progressDebounceTimer.value = null;
-        reportCurrentVisibleFloor();
-      }
-    }
-
-    void scheduleProgressReport() {
-      if (latestProgressCallbackRef.value == null) return;
-      progressDebounceTimer.value?.cancel();
-      progressDebounceTimer.value = Timer(
-        const Duration(milliseconds: 450),
-        () {
-          progressDebounceTimer.value = null;
-          if (!context.mounted) return;
-          if (activeLocateTarget.value != null) return;
-          if (ref.read(topicDetailProvider(detailProviderKey)).currentPage !=
-              page) {
-            return;
-          }
-          reportCurrentVisibleFloor();
-        },
-      );
-    }
-
     void cancelRecheckTimers() {
       for (final timer in recheckTimers.value) {
         timer.cancel();
@@ -323,7 +283,6 @@ class TopicSinglePage extends HookConsumerWidget {
 
     useEffect(() {
       return () {
-        flushPendingProgress();
         cancelActiveLocate();
         highlightTimer.value?.cancel();
         highlightTimer.value = null;
@@ -334,29 +293,41 @@ class TopicSinglePage extends HookConsumerWidget {
     useEffect(() {
       if (targetFloor == null) {
         handledTarget.value = null;
+      } else if (targetFloor!.isValid) {
+        hadTargetOnActivation.value = true;
       }
       return null;
     }, [targetFloor]);
 
-    // 非首页首次加载出楼层时（且未在做特定楼层定位），记录该页首楼作为阅读进度；
-    // 刻意不对第 1 页首次加载做写入，避免未点「继续阅读」时覆盖已有深页进度。
+    useEffect(() {
+      if (!isCurrentPage) {
+        reportedForActivation.value = false;
+        hadTargetOnActivation.value = false;
+      }
+      return null;
+    }, [isCurrentPage]);
+
+    // 普通非首页成为当前激活页且已有楼层数据时，上报当前阅读位置；
+    // 若本页携带有楼层定位目标则由定位逻辑负责上报命中的精确楼层；
+    // 刻意不对第 1 页未滚动时做写入，避免未点「继续阅读」时覆盖已有深页进度。
     usePostFrameEffect(() {
       if (page <= 1 ||
-          reportedNonFirstPageLoad.value ||
-          hasUserScrolled.value ||
+          !isCurrentPage ||
+          reportedForActivation.value ||
+          hadTargetOnActivation.value ||
           hasValidTarget ||
           state.replyList.isEmpty ||
           onVisibleFloorChanged == null) {
         return;
       }
-      if (ref.read(topicDetailProvider(detailProviderKey)).currentPage !=
-          page) {
-        return;
+      reportedForActivation.value = true;
+      if (hasUserScrolled.value) {
+        reportCurrentVisibleFloor();
+      } else {
+        final first = state.replyList.first;
+        onVisibleFloorChanged!(page, first.lou, first.pid);
       }
-      reportedNonFirstPageLoad.value = true;
-      final first = state.replyList.first;
-      onVisibleFloorChanged!(page, first.lou, first.pid);
-    }, [page, state.replyList, hasValidTarget]);
+    }, [page, isCurrentPage, state.replyList, hasValidTarget]);
 
     usePostFrameEffect(() {
       final target = targetFloor;
@@ -366,6 +337,7 @@ class TopicSinglePage extends HookConsumerWidget {
           handledTarget.value == target) {
         return;
       }
+      hadTargetOnActivation.value = true;
       final targetIndex = resolveTargetFloorIndex(state.replyList, target);
       if (targetIndex == null) {
         handledTarget.value = target;
@@ -379,6 +351,11 @@ class TopicSinglePage extends HookConsumerWidget {
 
       activeLocateTarget.value = target;
       final currentSeq = ++locateSeq.value;
+
+      void reportLocatedFloor(Reply matchedReply) {
+        reportedForActivation.value = true;
+        onVisibleFloorChanged?.call(page, matchedReply.lou, matchedReply.pid);
+      }
 
       void finishLocate() {
         if (!context.mounted) return;
@@ -401,10 +378,21 @@ class TopicSinglePage extends HookConsumerWidget {
           finishLocate();
           return;
         }
-        final targetContext = floorContexts.value[targetIndex];
+        final latestReplies = ref
+            .read(topicSinglePageProvider(providerKey))
+            .replyList;
+        final resolvedIndex = resolveTargetFloorIndex(latestReplies, target);
+        if (resolvedIndex == null) {
+          handledTarget.value = target;
+          finishLocate();
+          onTargetFloorHandled?.call();
+          return;
+        }
+        final targetContext = floorContexts.value[resolvedIndex];
         if (targetContext != null && targetContext.mounted) {
           handledTarget.value = target;
-          if (target.highlight) startHighlight(targetIndex);
+          startHighlight(resolvedIndex);
+          reportLocatedFloor(latestReplies[resolvedIndex]);
           cancelRecheckTimers();
           onTargetFloorHandled?.call();
 
@@ -420,7 +408,7 @@ class TopicSinglePage extends HookConsumerWidget {
                 return;
               }
               // 上方楼层的网络图片异步解码完成后可能撑高列表并把目标楼层顶出视口，
-              // 在短窗口内做两次轻量二次校准；一旦用户手动滚动或切离本页则立刻取消。
+              // 在短窗口内做两次轻量二次校准；每次均基于最新回复列表重新解析下标。
               const delays = [
                 Duration(milliseconds: 450),
                 Duration(milliseconds: 1100),
@@ -434,7 +422,16 @@ class TopicSinglePage extends HookConsumerWidget {
                       finishLocate();
                       return;
                     }
-                    final ctx = floorContexts.value[targetIndex];
+                    final currentReplies = ref
+                        .read(topicSinglePageProvider(providerKey))
+                        .replyList;
+                    final recheckIndex = resolveTargetFloorIndex(
+                      currentReplies,
+                      target,
+                    );
+                    final ctx = recheckIndex == null
+                        ? null
+                        : floorContexts.value[recheckIndex];
                     if (ctx == null || !ctx.mounted) {
                       if (isLast) finishLocate();
                       return;
@@ -487,8 +484,8 @@ class TopicSinglePage extends HookConsumerWidget {
             }
           }
           final nextOffset = computeLocateApproachOffset(
-            targetIndex: targetIndex,
-            itemCount: state.replyList.length,
+            targetIndex: resolvedIndex,
+            itemCount: latestReplies.length,
             currentPixels: position.pixels,
             maxScrollExtent: position.maxScrollExtent,
             viewportDimension: position.viewportDimension,
@@ -506,15 +503,20 @@ class TopicSinglePage extends HookConsumerWidget {
 
         handledTarget.value = target;
         finishLocate();
-        if (target.highlight) startHighlight(targetIndex);
+        startHighlight(resolvedIndex);
+        reportLocatedFloor(latestReplies[resolvedIndex]);
         onTargetFloorHandled?.call();
       }
 
       runLocateAttempt(0);
     }, [targetFloor, state.replyList]);
 
-    // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
+    // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget，
+    // 同时取消针对旧列表实例的延迟二次校准，防止下标错位。
     if (!identical(cachedReplyList.value, state.replyList)) {
+      if (cachedReplyList.value != null && activeLocateTarget.value != null) {
+        cancelActiveLocate();
+      }
       replyWidgetCache.value.clear();
       cachedReplyList.value = state.replyList;
     }
@@ -594,7 +596,6 @@ class TopicSinglePage extends HookConsumerWidget {
       topicDetailProvider(detailProviderKey).select((s) => s.currentPage),
       (_, nextPage) {
         if (nextPage != page) {
-          flushPendingProgress();
           cancelActiveLocate();
         }
       },
@@ -637,8 +638,10 @@ class TopicSinglePage extends HookConsumerWidget {
           onUserScrollStart?.call();
         } else if (notification is ScrollEndNotification &&
             hasUserScrolled.value &&
-            activeLocateTarget.value == null) {
-          scheduleProgressReport();
+            activeLocateTarget.value == null &&
+            isCurrentPage) {
+          // 视图仍有效时立即采集并保存（Provider 内置按位置去重），避免退出页面时卸载失步丢进度。
+          reportCurrentVisibleFloor();
         }
         return false;
       },

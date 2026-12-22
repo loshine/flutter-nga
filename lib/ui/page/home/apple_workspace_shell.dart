@@ -184,9 +184,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
         case Routes.FAVOURITE_TOPICS:
           destination.value = const _FavouriteTopicsDestination();
           return true;
-        case Routes.REPLY_BOOKMARKS:
-          destination.value = const _BookmarksDestination();
-          return true;
         case Routes.TOPIC_HISTORY:
           destination.value = const _HistoryDestination();
           return true;

@@ -174,7 +174,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
   bool get _isBookmarked {
     final pid = widget.reply.pid;
     if (pid == null || pid <= 0) return false;
-    return ref.read(bookmarkedReplyIdsProvider).contains(pid);
+    return ref.read(replyBookmarksProvider).contains(pid);
   }
 
   List<ReplyMenuAction> get _actions => [
@@ -786,12 +786,18 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       lou: widget.hideFloorNumber ? null : widget.reply.lou,
       subject: rawSubject,
       author: widget.user?.username,
-      excerpt: ReplyBookmark.buildExcerpt(contentReply.content),
+      excerpt: ngaContentToExcerpt(
+        contentReply.content,
+        authorId: contentReply.authorId,
+        tid: contentReply.tid,
+        pid: contentReply.pid,
+        postDateTimestamp: contentReply.postDateTimestamp,
+      ),
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
     try {
       final added = await ref
-          .read(bookmarkedReplyIdsProvider.notifier)
+          .read(replyBookmarksProvider.notifier)
           .toggleBookmark(bookmark);
       AppHaptics.selectionChanged();
       AppToast.success(added ? '已加入书签' : '已移除书签');
@@ -1491,7 +1497,7 @@ class _ReplyBookmarkBadge extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bookmarked = ref.watch(
-      bookmarkedReplyIdsProvider.select((ids) => ids.contains(pid)),
+      replyBookmarksProvider.select((s) => s.contains(pid)),
     );
     if (!bookmarked) return const SizedBox.shrink();
     return Padding(

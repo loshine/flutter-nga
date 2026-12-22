@@ -37,7 +37,7 @@ void main() {
       );
       expect(
         const TopicLinkTarget(tid: 99999, page: 1).toRouteLocation(),
-        '/topic_detail?tid=99999',
+        '/topic_detail?tid=99999&page=1',
       );
     });
 

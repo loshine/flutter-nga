@@ -20,6 +20,7 @@ import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
@@ -197,31 +198,57 @@ class TopicDetailPage extends HookConsumerWidget {
         normalizedPid == null &&
         tid != null &&
         tid! > 0;
-    final cachedProgress = canResumeReading
-        ? ref.read(readingProgressProvider)[tid!]
-        : null;
-    final needsAutoResumeLookup =
-        canResumeReading &&
-        readingResumeMode == ReadingResumeMode.auto &&
-        cachedProgress == null;
-    final autoResumeState =
-        useState<({int tid, TopicReadingProgress? progress})?>(null);
+    final needsResumeSnapshot =
+        canResumeReading && readingResumeMode != ReadingResumeMode.off;
+
+    // 每个 tid 仅冻结一次初始续读快照，后续阅读过程中实时保存的新进度不会反向触发重新定位。
+    final resumeSnapshot =
+        useState<({int tid, bool loaded, TopicReadingProgress? progress})?>(
+          null,
+        );
+    final syncSnapshotRef =
+        useRef<({int tid, TopicReadingProgress? progress})?>(null);
+    if (needsResumeSnapshot &&
+        resumeSnapshot.value?.tid != tid &&
+        syncSnapshotRef.value?.tid != tid) {
+      final cached = ref.read(readingProgressProvider)[tid!];
+      if (cached != null) {
+        syncSnapshotRef.value = (tid: tid!, progress: cached);
+      }
+    } else if (!needsResumeSnapshot) {
+      syncSnapshotRef.value = null;
+    }
+
+    final hasSyncSnapshot =
+        needsResumeSnapshot && syncSnapshotRef.value?.tid == tid;
+    final hasAsyncSnapshot =
+        needsResumeSnapshot &&
+        resumeSnapshot.value?.tid == tid &&
+        resumeSnapshot.value!.loaded;
 
     useEffect(() {
-      if (!needsAutoResumeLookup) return null;
+      if (!needsResumeSnapshot || hasSyncSnapshot) return null;
       var cancelled = false;
       final targetTid = tid!;
       ref.read(readingProgressProvider.notifier).loadProgress(targetTid).then((
         progress,
       ) {
         if (!cancelled) {
-          autoResumeState.value = (tid: targetTid, progress: progress);
+          resumeSnapshot.value = (
+            tid: targetTid,
+            loaded: true,
+            progress: progress,
+          );
         }
       });
       return () {
         cancelled = true;
       };
-    }, [tid, needsAutoResumeLookup]);
+    }, [tid, needsResumeSnapshot, hasSyncSnapshot]);
+
+    final resolvedResumeProgress = hasSyncSnapshot
+        ? syncSnapshotRef.value!.progress
+        : (hasAsyncSnapshot ? resumeSnapshot.value!.progress : null);
 
     final retryTick = useState(0);
     final located = useState<({int tid, int page, int? targetPid})?>(null);
@@ -320,25 +347,21 @@ class TopicDetailPage extends HookConsumerWidget {
       }
       int? effectiveInitialPage = initialPage;
       TopicFloorTarget? effectiveInitialTarget = normalizedPid != null
-          ? TopicFloorTarget(pid: normalizedPid)
+          ? (pid: normalizedPid, lou: null)
           : null;
       var effectiveLocateSeq = 0;
 
       if (canResumeReading && readingResumeMode == ReadingResumeMode.auto) {
-        final resolvedResume =
-            cachedProgress ??
-            (autoResumeState.value?.tid == tid
-                ? autoResumeState.value!.progress
-                : null);
-        if (needsAutoResumeLookup && autoResumeState.value?.tid != tid) {
+        if (!hasSyncSnapshot && !hasAsyncSnapshot) {
           return _buildLocateStatusScaffold(
             context,
             body: const Center(child: AppActivityIndicator()),
           );
         }
+        final resolvedResume = resolvedResumeProgress;
         if (resolvedResume != null && resolvedResume.hasResumablePosition) {
           effectiveInitialPage = resolvedResume.page;
-          effectiveInitialTarget = TopicFloorTarget(
+          effectiveInitialTarget = (
             pid: resolvedResume.pid,
             lou: resolvedResume.lou,
           );
@@ -356,6 +379,10 @@ class TopicDetailPage extends HookConsumerWidget {
         locateSeq: effectiveLocateSeq,
         enableResumePrompt:
             canResumeReading && readingResumeMode == ReadingResumeMode.prompt,
+        initialResumeProgress:
+            canResumeReading && readingResumeMode == ReadingResumeMode.prompt
+            ? resolvedResumeProgress
+            : null,
         embedded: embedded,
         onClose: onClose,
         initiallyFavourited: initiallyFavourited,
@@ -388,10 +415,11 @@ class TopicDetailPage extends HookConsumerWidget {
       authorid: authorid,
       initialPage: resolved.page,
       initialTarget: resolved.targetPid != null
-          ? TopicFloorTarget(pid: resolved.targetPid)
+          ? (pid: resolved.targetPid, lou: null)
           : null,
       locateSeq: locateSeq.value,
       enableResumePrompt: false,
+      initialResumeProgress: null,
       embedded: embedded,
       onClose: onClose,
       initiallyFavourited: initiallyFavourited,
@@ -466,6 +494,7 @@ class _TopicDetailBody extends HookConsumerWidget {
     this.initialTarget,
     this.locateSeq = 0,
     this.enableResumePrompt = false,
+    this.initialResumeProgress,
     this.embedded = false,
     this.onClose,
     this.initiallyFavourited = false,
@@ -479,6 +508,7 @@ class _TopicDetailBody extends HookConsumerWidget {
   final TopicFloorTarget? initialTarget;
   final int locateSeq;
   final bool enableResumePrompt;
+  final TopicReadingProgress? initialResumeProgress;
   final bool embedded;
   final VoidCallback? onClose;
   final bool initiallyFavourited;
@@ -524,16 +554,14 @@ class _TopicDetailBody extends HookConsumerWidget {
       return null;
     }, [tid, initialTarget, requestedInitialPage, locateSeq]);
 
-    final resumePromptProgress = useState<TopicReadingProgress?>(null);
-    final resumePromptDismissed = useRef(false);
+    final resumePromptDismissed = useState(false);
     final resumeAutoHideTimer = useRef<Timer?>(null);
 
     void dismissResumePrompt() {
       resumeAutoHideTimer.value?.cancel();
       resumeAutoHideTimer.value = null;
-      resumePromptDismissed.value = true;
-      if (resumePromptProgress.value != null) {
-        resumePromptProgress.value = null;
+      if (!resumePromptDismissed.value) {
+        resumePromptDismissed.value = true;
       }
     }
 
@@ -541,34 +569,44 @@ class _TopicDetailBody extends HookConsumerWidget {
       resumeAutoHideTimer.value?.cancel();
       resumeAutoHideTimer.value = null;
       resumePromptDismissed.value = false;
-      resumePromptProgress.value = null;
-      if (!enableResumePrompt || authorid != null) return null;
-      var cancelled = false;
-      ref.read(readingProgressProvider.notifier).loadProgress(tid).then((
-        progress,
-      ) {
-        if (cancelled ||
-            resumePromptDismissed.value ||
-            progress == null ||
-            !progress.hasResumablePosition) {
-          return;
-        }
-        final currentDetail = ref.read(topicDetailProvider(providerKey));
-        if (currentDetail.currentPage > 1) return;
-        resumePromptProgress.value = progress;
-        resumeAutoHideTimer.value?.cancel();
-        resumeAutoHideTimer.value = Timer(const Duration(seconds: 8), () {
-          if (!cancelled && context.mounted) {
-            resumePromptProgress.value = null;
-          }
-        });
-      });
       return () {
-        cancelled = true;
         resumeAutoHideTimer.value?.cancel();
         resumeAutoHideTimer.value = null;
       };
     }, [tid, enableResumePrompt, authorid]);
+
+    final visibleResumeProgress =
+        enableResumePrompt &&
+            authorid == null &&
+            !resumePromptDismissed.value &&
+            state.currentPage == 1 &&
+            initialResumeProgress != null &&
+            initialResumeProgress!.hasResumablePosition
+        ? initialResumeProgress
+        : null;
+
+    final firstPageHasData =
+        visibleResumeProgress != null &&
+        ref.watch(
+          topicSinglePageProvider((tid: tid, page: 1, authorid: authorid))
+              .select((s) => s.replyList.isNotEmpty),
+        );
+
+    // 仅在首屏正文可阅读后开始自动收起倒计时，避免弱网加载期间提示条已提前消失。
+    useEffect(() {
+      resumeAutoHideTimer.value?.cancel();
+      resumeAutoHideTimer.value = null;
+      if (visibleResumeProgress == null || !firstPageHasData) return null;
+      resumeAutoHideTimer.value = Timer(const Duration(seconds: 8), () {
+        if (context.mounted) {
+          resumePromptDismissed.value = true;
+        }
+      });
+      return () {
+        resumeAutoHideTimer.value?.cancel();
+        resumeAutoHideTimer.value = null;
+      };
+    }, [visibleResumeProgress, firstPageHasData]);
 
     usePostFrameEffect(() {
       if (initiallyFavourited) {
@@ -734,7 +772,7 @@ class _TopicDetailBody extends HookConsumerWidget {
       if (targetPage < 1) return;
       dismissResumePrompt();
       final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
-      final floorTarget = TopicFloorTarget(pid: pid, lou: lou);
+      final TopicFloorTarget floorTarget = (pid: pid, lou: lou);
       if (floorTarget.isValid) {
         pendingTarget.value = (page: targetPage, target: floorTarget);
       }
@@ -748,9 +786,10 @@ class _TopicDetailBody extends HookConsumerWidget {
 
     void jumpToFloor(int lou) {
       if (lou < 0) return;
-      final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
-      final safeMax = latestMax < 1 ? 1 : latestMax;
-      final targetPage = ((lou ~/ 20) + 1).clamp(1, safeMax);
+      final detail = ref.read(topicDetailProvider(providerKey));
+      final safeMax = detail.maxPage < 1 ? 1 : detail.maxPage;
+      final pageRows = detail.replyPageRows > 0 ? detail.replyPageRows : 20;
+      final targetPage = ((lou ~/ pageRows) + 1).clamp(1, safeMax);
       jumpToPageAndFloor(targetPage, lou: lou);
     }
 
@@ -785,7 +824,8 @@ class _TopicDetailBody extends HookConsumerWidget {
                 ? (targetPage) => goToPage(targetPage - 1)
                 : null,
             onVisibleFloorChanged: handleVisibleFloorChanged,
-            onUserScrollStart: resumePromptProgress.value != null
+            onUserScrollStart:
+                enableResumePrompt && !resumePromptDismissed.value
                 ? dismissResumePrompt
                 : null,
           )
@@ -794,7 +834,7 @@ class _TopicDetailBody extends HookConsumerWidget {
     ];
 
     Widget wrapWithResumeBanner(Widget content, {required double bottomInset}) {
-      final progress = resumePromptProgress.value;
+      final progress = visibleResumeProgress;
       return Stack(
         children: [
           content,

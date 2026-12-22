@@ -11,8 +11,9 @@ import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
-import 'package:flutter_nga/providers/topic/reply_bookmark_list_provider.dart';
+import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
+import 'package:flutter_nga/ui/page/bookmark/reply_bookmark_list_page.dart';
 import 'package:flutter_nga/ui/page/forum_group/forum_group_tabs.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
 import 'package:flutter_nga/ui/page/home/inbox_hub_page.dart';
@@ -130,14 +131,14 @@ class _HomePageContent extends HookConsumerWidget {
         final libraryTab = ref.watch(libraryHubTabProvider);
         if (libraryTab == 1) {
           final hasBookmarks = ref.watch(
-            replyBookmarkListProvider.select((s) => s.bookmarks.isNotEmpty),
+            replyBookmarksProvider.select((s) => !s.isEmpty),
           );
           return [
             IconButton(
               tooltip: '清空书签',
               icon: Icon(AppIcons.delete(context)),
               onPressed: hasBookmarks
-                  ? () => _confirmClearBookmarks(context, ref)
+                  ? () => showClearBookmarksDialog(context, ref)
                   : null,
             ),
           ];
@@ -203,32 +204,12 @@ class _HomePageContent extends HookConsumerWidget {
     }
   }
 
-  void _confirmClearBookmarks(BuildContext context, WidgetRef ref) {
-    showDialog<void>(
-      context: context,
-      builder: (_) => M3ConfirmDialog(
-        title: '清空书签',
-        content: '确定移除全部本地楼层书签吗？此操作无法撤销。',
-        confirmText: '清空',
-        destructive: true,
-        onConfirm: () {
-          ref.read(replyBookmarkListProvider.notifier).clean().catchError((
-            err,
-          ) {
-            AppToast.error(err);
-            return 0;
-          });
-        },
-      ),
-    );
-  }
-
   void _confirmClearHistory(BuildContext context, WidgetRef ref) {
     showDialog<void>(
       context: context,
       builder: (_) => M3ConfirmDialog(
         title: '清空浏览历史',
-        content: '确定删除全部本地浏览记录吗？此操作无法撤销。',
+        content: '确定删除全部本机浏览记录与阅读进度吗？（已保存的楼层书签不受影响）此操作无法撤销。',
         confirmText: '清空',
         destructive: true,
         onConfirm: () {

@@ -210,7 +210,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
       context: context,
       builder: (_) => M3ConfirmDialog(
         title: '清空浏览历史',
-        content: '将删除本机保存的全部浏览历史，此操作不可恢复。',
+        content: '将删除本机保存的全部浏览历史与阅读进度（已保存的楼层书签不受影响），此操作不可恢复。',
         confirmText: '清空',
         destructive: true,
         onConfirm: () {

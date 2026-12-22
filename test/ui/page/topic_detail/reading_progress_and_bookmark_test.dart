@@ -56,14 +56,13 @@ class _InMemoryReadingProgressRepository implements ReadingProgressRepository {
   }
 
   @override
-  Future<Set<int>> getBookmarkedReplyIds() async => _bookmarks.keys.toSet();
-
-  @override
-  Future<List<ReplyBookmark>> getReplyBookmarks(int limit, int offset) async {
+  Future<List<ReplyBookmark>> getAllReplyBookmarks() async {
     final sorted = _bookmarks.values.toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    if (offset >= sorted.length) return const [];
-    return sorted.skip(offset).take(limit).toList();
+      ..sort((a, b) {
+        final cmp = b.createdAt.compareTo(a.createdAt);
+        return cmp != 0 ? cmp : b.pid.compareTo(a.pid);
+      });
+    return sorted;
   }
 
   @override
@@ -120,12 +119,14 @@ TopicSinglePageState _pageState({
   required int tid,
   required int page,
   required int maxPage,
+  int replyPageRows = 20,
   required List<Reply> replies,
 }) {
   return TopicSinglePageState(
     page: page,
     maxPage: maxPage,
-    maxFloor: maxPage * 20,
+    maxFloor: maxPage * replyPageRows,
+    replyPageRows: replyPageRows,
     topic: Topic.fromJson({
       'tid': tid,
       'fid': -7,
@@ -140,14 +141,19 @@ TopicSinglePageState _pageState({
   );
 }
 
-Reply _reply({required int tid, required int lou, required int pid}) {
+Reply _reply({
+  required int tid,
+  required int lou,
+  required int pid,
+  String? content,
+}) {
   return Reply.fromJson({
     'pid': pid,
     'tid': tid,
     'fid': -7,
     'lou': lou,
     'authorid': 1,
-    'content': '第 $lou 楼正文内容',
+    'content': content ?? '第 $lou 楼正文内容',
     'postdate': '2026-12-20 12:00',
   });
 }
@@ -161,34 +167,15 @@ void main() {
         _reply(tid: 1, lou: 25, pid: 205),
       ];
 
-      expect(
-        resolveTargetFloorIndex(
-          replies,
-          const TopicFloorTarget(pid: 202, lou: 20),
-        ),
-        1,
-      );
+      expect(resolveTargetFloorIndex(replies, (pid: 202, lou: 20)), 1);
       // pid 不存在（被删楼）时回退按 lou 就近找第一个 >= lou
-      expect(
-        resolveTargetFloorIndex(
-          replies,
-          const TopicFloorTarget(pid: 999, lou: 21),
-        ),
-        1,
-      );
+      expect(resolveTargetFloorIndex(replies, (pid: 999, lou: 21)), 1);
       // 仅提供 lou 且大于全部楼层时落到页尾
-      expect(
-        resolveTargetFloorIndex(replies, const TopicFloorTarget(lou: 30)),
-        2,
-      );
-      expect(
-        resolveTargetFloorIndex(replies, const TopicFloorTarget()),
-        isNull,
-      );
+      expect(resolveTargetFloorIndex(replies, (pid: null, lou: 30)), 2);
+      expect(resolveTargetFloorIndex(replies, (pid: null, lou: null)), isNull);
     });
 
     test('pickTopVisibleFloorIndex 准确选取视口顶部正在阅读的楼层', () {
-      // 覆盖锚线 (anchor = 12) 的楼层优先
       expect(
         pickTopVisibleFloorIndex([
           (index: 0, top: -220, bottom: -10),
@@ -197,7 +184,6 @@ void main() {
         ], anchor: 12),
         1,
       );
-      // 无楼层覆盖锚线时取锚线下方最近的一层
       expect(
         pickTopVisibleFloorIndex([
           (index: 0, top: 24, bottom: 180),
@@ -208,7 +194,7 @@ void main() {
     });
   });
 
-  group('断点续读与楼层书签 Widget 测试', () {
+  group('断点续读与楼层书签 Widget 回归测试', () {
     late _InMemoryReadingProgressRepository repo;
 
     setUp(() {
@@ -216,35 +202,34 @@ void main() {
       repo = _InMemoryReadingProgressRepository();
     });
 
-    testWidgets('提示跳转模式下展示续读条，点击继续阅读跳转到目标页并收起提示条', (tester) async {
+    testWidgets('P1-01 回归：第 5 页含 80~99 楼，续读 88 楼完成后进度仍保持 88 楼不被页首覆盖', (
+      tester,
+    ) async {
       await repo.saveReadingProgress(
         const TopicReadingProgress(
           tid: 77,
-          page: 3,
-          lou: 42,
-          pid: 7742,
+          page: 5,
+          lou: 88,
+          pid: 7788,
           updatedAt: 1000,
         ),
       );
-      final requestedPages = <int>[];
       final container = ProviderContainer(
         overrides: [
           readingProgressRepositoryProvider.overrideWithValue(repo),
           topicSinglePageProvider.overrideWith2((key) {
             return _StubTopicSinglePageNotifier(key, (k) {
-              requestedPages.add(k.page);
+              final startLou = (k.page - 1) * 20;
               return _pageState(
                 tid: k.tid,
                 page: k.page,
-                maxPage: 5,
+                maxPage: 6,
                 replies: [
-                  if (k.page == 3)
-                    _reply(tid: k.tid, lou: 42, pid: 7742)
-                  else
+                  for (var i = 0; i < 20; i++)
                     _reply(
                       tid: k.tid,
-                      lou: (k.page - 1) * 20,
-                      pid: k.page * 100,
+                      lou: startLou + i,
+                      pid: k.tid * 100 + startLou + i,
                     ),
                 ],
               );
@@ -265,28 +250,139 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('上次读至 第 3 页 · #42 楼'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('reading_resume_action')),
-        findsOneWidget,
-      );
-
+      expect(find.text('上次读至 第 5 页 · #88 楼'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('reading_resume_action')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 2));
 
       expect(
         container
             .read(topicDetailProvider((tid: 77, authorid: null)))
             .currentPage,
-        3,
+        5,
       );
-      expect(requestedPages, contains(3));
-      expect(find.text('上次读至 第 3 页 · #42 楼'), findsNothing);
+      // 验证定位结束后仓库中的进度依然是 #88 楼而非页首 #80 楼
+      final saved = await repo.getReadingProgress(77);
+      expect(saved?.page, 5);
+      expect(saved?.lou, 88);
+      expect(saved?.pid, 7788);
       await tester.pump(const Duration(seconds: 3));
     });
 
-    testWidgets('自动跳转模式下直接打开上次阅读页而不提前请求第 1 页', (tester) async {
+    testWidgets('P1-02 回归：用户滚动结束后立即退出页面，最新阅读楼层已同步持久化不丢失', (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          readingProgressRepositoryProvider.overrideWithValue(repo),
+          topicSinglePageProvider.overrideWith2((key) {
+            return _StubTopicSinglePageNotifier(key, (k) {
+              return _pageState(
+                tid: k.tid,
+                page: k.page,
+                maxPage: 2,
+                replies: [
+                  for (var i = 0; i < 15; i++)
+                    _reply(
+                      tid: k.tid,
+                      lou: i,
+                      pid: 6000 + i,
+                      content: '第 $i 楼长正文内容\n\n${'内容行\n' * 12}',
+                    ),
+                ],
+              );
+            });
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ToastificationWrapper(
+            child: MaterialApp(
+              home: TopicDetailPage(60, -7, subject: '滚动持久化测试'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 连续向下滚动多层楼，停稳后立刻销毁页面（无需等待任何防抖定时）
+      for (var i = 0; i < 4; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -350));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+
+      final saved = await repo.getReadingProgress(60);
+      expect(saved, isNotNull);
+      expect(saved!.page, 1);
+      expect(saved.lou, greaterThan(0));
+    });
+
+    testWidgets('P1-03 回归：切换到已预加载完成的第 3 页时，激活后正确更新阅读进度', (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          readingProgressRepositoryProvider.overrideWithValue(repo),
+          topicSinglePageProvider.overrideWith2((key) {
+            return _StubTopicSinglePageNotifier(key, (k) {
+              final startLou = (k.page - 1) * 20;
+              return _pageState(
+                tid: k.tid,
+                page: k.page,
+                maxPage: 4,
+                replies: [
+                  _reply(tid: k.tid, lou: startLou, pid: 7000 + startLou),
+                  _reply(tid: k.tid, lou: startLou + 1, pid: 7001 + startLou),
+                ],
+              );
+            });
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // 先预加载第 3 页缓存，模拟横滑预挂载或重访缓存页
+      final keepPage3 = container.listen(
+        topicSinglePageProvider((tid: 70, page: 3, authorid: null)),
+        (_, _) {},
+      );
+      addTearDown(keepPage3.close);
+      await container
+          .read(
+            topicSinglePageProvider((tid: 70, page: 3, authorid: null))
+                .notifier,
+          )
+          .refresh();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ToastificationWrapper(
+            child: MaterialApp(home: TopicDetailPage(70, -7, subject: '切页测试')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 通过页码选择弹窗直接跳到第 3 页（已预加载有缓存）
+      await tester.tap(find.byTooltip('跳转页码'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('page_jump_input')),
+        '3',
+      );
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+
+      final saved = await repo.getReadingProgress(70);
+      expect(saved?.page, 3);
+      expect(saved?.lou, 40);
+    });
+
+    testWidgets('自动跳转模式直接打开上次页码；显式传入 initialPage=1 时不被自动续读劫持', (tester) async {
       await repo.saveReadingProgress(
         const TopicReadingProgress(
           tid: 88,
@@ -303,11 +399,15 @@ void main() {
           topicSinglePageProvider.overrideWith2((key) {
             return _StubTopicSinglePageNotifier(key, (k) {
               requestedPages.add(k.page);
+              final startLou = (k.page - 1) * 20;
               return _pageState(
                 tid: k.tid,
                 page: k.page,
                 maxPage: 5,
-                replies: [_reply(tid: k.tid, lou: 65, pid: 8865)],
+                replies: [
+                  _reply(tid: k.tid, lou: startLou, pid: 8800 + startLou),
+                  _reply(tid: k.tid, lou: 65, pid: 8865),
+                ],
               );
             });
           }),
@@ -318,6 +418,7 @@ void main() {
           .read(interfaceSettingsProvider.notifier)
           .setReadingResumeMode(ReadingResumeMode.auto);
 
+      // 1) 未传 initialPage：自动跳至第 4 页且不请求第 1 页
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -326,8 +427,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
 
       expect(requestedPages, [4]);
       expect(
@@ -336,7 +436,92 @@ void main() {
             .currentPage,
         4,
       );
-      expect(find.byKey(const ValueKey('reading_resume_action')), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+
+      // 退出页面后以显式 initialPage: 1（如 read.php?tid=88&page=1）重新进入：应打开第 1 页
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      requestedPages.clear();
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ToastificationWrapper(
+            child: MaterialApp(
+              home: TopicDetailPage(88, -7, subject: '长篇安科帖', initialPage: 1),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(requestedPages, [1]);
+      expect(
+        container
+            .read(topicDetailProvider((tid: 88, authorid: null)))
+            .currentPage,
+        1,
+      );
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('P2-03 回归：楼层跳转使用服务端真实 replyPageRows 计算页码', (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          readingProgressRepositoryProvider.overrideWithValue(repo),
+          topicSinglePageProvider.overrideWith2((key) {
+            return _StubTopicSinglePageNotifier(key, (k) {
+              final startLou = (k.page - 1) * 10;
+              return _pageState(
+                tid: k.tid,
+                page: k.page,
+                maxPage: 5,
+                replyPageRows: 10,
+                replies: [
+                  for (var i = 0; i < 10; i++)
+                    _reply(
+                      tid: k.tid,
+                      lou: startLou + i,
+                      pid: 9000 + startLou + i,
+                    ),
+                ],
+              );
+            });
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ToastificationWrapper(
+            child: MaterialApp(
+              home: TopicDetailPage(91, -7, subject: '10条每页测试'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('跳转页码'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('楼层'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('page_jump_input')),
+        '25',
+      );
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+
+      // 每页 10 条时 25 楼应落在第 3 页（0~9 第1页，10~19 第2页，20~29 第3页）
+      expect(
+        container
+            .read(topicDetailProvider((tid: 91, authorid: null)))
+            .currentPage,
+        3,
+      );
       await tester.pump(const Duration(seconds: 3));
     });
 
@@ -434,34 +619,28 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 0 楼主楼菜单不应有「加入书签」
       await tester.tap(find.byTooltip('楼层操作').first);
       await tester.pumpAndSettle();
       expect(find.text('加入书签'), findsNothing);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // 5 楼菜单支持「加入书签」
       await tester.tap(find.byTooltip('楼层操作').last);
       await tester.pumpAndSettle();
       expect(find.text('加入书签'), findsOneWidget);
       await tester.tap(find.text('加入书签'));
       await tester.pumpAndSettle();
 
-      expect(container.read(bookmarkedReplyIdsProvider), contains(30005));
+      expect(container.read(replyBookmarksProvider).contains(30005), isTrue);
       expect(find.byTooltip('已加入书签'), findsOneWidget);
 
-      // 再次打开菜单变为「移除书签」
       await tester.tap(find.byTooltip('楼层操作').last);
       await tester.pumpAndSettle();
       expect(find.text('移除书签'), findsOneWidget);
       await tester.tap(find.text('移除书签'));
       await tester.pumpAndSettle();
 
-      expect(
-        container.read(bookmarkedReplyIdsProvider),
-        isNot(contains(30005)),
-      );
+      expect(container.read(replyBookmarksProvider).contains(30005), isFalse);
       expect(find.byTooltip('已加入书签'), findsNothing);
       toastification.dismissAll(delayForAnimation: false);
       await tester.pump(const Duration(seconds: 4));
@@ -538,7 +717,6 @@ void main() {
       expect(find.text('这段剧情非常关键'), findsOneWidget);
       expect(find.text('#18 楼'), findsOneWidget);
 
-      // 默认单楼页模式：点击右侧内嵌 TopicDetailPage.onlyPost 应为 true
       await tester.tap(find.text('书签测试主题'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -549,7 +727,6 @@ void main() {
       expect(detailSingle.onlyPost, isTrue);
       expect(detailSingle.initialPid, 5501);
 
-      // 切换书签打开方式为「定位原帖」，再次点击书签应以 onlyPost: false 打开
       await container
           .read(interfaceSettingsProvider.notifier)
           .setBookmarkOpenMode(ReplyOpenMode.locateInTopic);

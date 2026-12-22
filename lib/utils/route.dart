@@ -9,7 +9,6 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/ui/page/account_management/account_management_page.dart';
-import 'package:flutter_nga/ui/page/bookmark/reply_bookmark_list_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_list_page.dart';
 import 'package:flutter_nga/ui/page/conversation/message_block_list_page.dart';
@@ -65,7 +64,6 @@ class Routes {
   static const String CONVERSATION_DETAIL = "/conversation_detail";
   static const String SEND_MESSAGE = "/send_message";
   static const String FAVOURITE_TOPICS = "/favourite_topics";
-  static const String REPLY_BOOKMARKS = "/reply_bookmarks";
   static const String TOPIC_HISTORY = "/topic_history";
   static const String CONVERSATIONS = "/conversations";
   static const String MESSAGE_BLOCKLIST = "/conversations/blocklist";
@@ -382,11 +380,6 @@ List<GoRoute> buildRoutes() {
       path: Routes.FAVOURITE_TOPICS,
       name: Routes.FAVOURITE_TOPICS,
       builder: (context, state) => const FavouriteTopicListPage(),
-    ),
-    GoRoute(
-      path: Routes.REPLY_BOOKMARKS,
-      name: Routes.REPLY_BOOKMARKS,
-      builder: (context, state) => const ReplyBookmarkListPage(),
     ),
     GoRoute(
       path: Routes.TOPIC_HISTORY,
