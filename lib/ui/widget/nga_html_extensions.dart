@@ -137,10 +137,19 @@ class NgaHtml extends StatelessWidget {
         final border = '1px solid ${cssColor(colorScheme.outlineVariant)}';
         switch (element.localName) {
           case 'blockquote':
+            // 引用常常只有一行，圆角比其他卡片小一级；嵌套时内外层交替底色，
+            // 内层圆角再小一级，避免两层糊在一起。
+            final depth = _quoteDepth(element);
+            final radius = depth > 0 ? Dimen.radiusXS : Dimen.radiusS;
             return {
               'margin': '4px 0',
               'padding': '8px 12px',
-              'background-color': cssColor(colorScheme.surfaceContainerHigh),
+              'border-radius': '${radius}px',
+              'background-color': cssColor(
+                depth.isEven
+                    ? colorScheme.surfaceContainerHigh
+                    : colorScheme.surfaceContainerLow,
+              ),
             };
           case 'table':
             return {
@@ -225,6 +234,15 @@ class _BleedColumnMode extends RenderMode {
 /// `[table noborder]` 生成的表格。
 bool _isNoBorderTable(dom.Element? table) =>
     table != null && table.classes.contains('noborder');
+
+/// 外面还套着几层引用（`[quote]` 或回复引用卡），最外层为 0。
+int _quoteDepth(dom.Element element) {
+  var depth = 0;
+  for (var e = element.parent; e != null; e = e.parent) {
+    if (e.localName == 'blockquote' || e.localName == 'nga_quote') depth++;
+  }
+  return depth;
+}
 
 dom.Element? _closestTable(dom.Element element) {
   var current = element.parent;
