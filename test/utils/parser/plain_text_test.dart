@@ -49,6 +49,16 @@ void main() {
     );
   });
 
+  test('code blocks output only the code', () {
+    expect(
+      ngaContentToPlainText(
+        '前文[code=lua]<br/>if a &lt; b then<br/>  print("[b]")<br/>end<br/>'
+        '[/code]后文',
+      ),
+      '前文\nif a < b then\n  print("[b]")\nend\n后文',
+    );
+  });
+
   test('dice blocks output official ROLL format', () {
     expect(
       ngaContentToPlainText(

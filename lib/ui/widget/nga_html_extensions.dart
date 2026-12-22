@@ -7,7 +7,9 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/nga_album.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
+import 'package:flutter_nga/ui/widget/nga_code_block.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/stretched_table.dart';
@@ -56,6 +58,9 @@ class NgaHtml extends StatelessWidget {
 
   /// 用于在 [PageStorage] 中区分不同楼层/区块内折叠块状态的稳定作用域。
   final Object? storageScope;
+
+  /// iOS / macOS、Windows 没有名为 `monospace` 的字体，先列出系统自带的等宽字体。
+  static const _codeFontFamily = 'Menlo, Consolas, monospace';
 
   static final _tableTagPattern = RegExp(r'<table\b', caseSensitive: false);
 
@@ -111,18 +116,11 @@ class NgaHtml extends StatelessWidget {
           case 'pre':
             return {
               'margin': '8px 0',
-              'padding': '8px',
-              'background-color': cssColor(
-                isApple
-                    ? theme.dividerColor.withValues(alpha: 0.15)
-                    : colorScheme.surfaceContainerHighest,
-              ),
-              if (!isApple) 'border-radius': '${Dimen.radiusM}px',
-              'font-family': 'monospace',
+              'font-family': _codeFontFamily,
               'white-space': 'pre',
             };
           case 'code':
-            return {'font-family': 'monospace'};
+            return {'font-family': _codeFontFamily};
           case 'tr' when element.classes.contains('th'):
             // [tr th] 表头行
             return {'font-weight': 'bold'};
@@ -430,6 +428,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _albumOp;
   BuildOp? _collapseOp;
   BuildOp? _headlineOp;
+  BuildOp? _codeOp;
   BuildOp? _cryptOp;
   BuildOp? _audioOp;
   BuildOp? _videoOp;
@@ -437,6 +436,85 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _bleedMarkerOp;
 
   final _bleedContainerCache = Expando<bool>();
+
+  /// 各相册的图片地址。
+  final _albumImages = Expando<List<String>>();
+
+  /// 相册里不再按正文显示的节点：进入网格的图片，以及它们留下的多余换行。
+  final _albumHidden = Expando<bool>();
+
+  /// 相册内这些元素里的图片留在原处，不进入网格。
+  static const _albumOpaqueTags = {
+    'a',
+    'album',
+    'blockquote',
+    'collapse',
+    'nga_crypt',
+    'nga_headline',
+    'nga_quote',
+    'table',
+  };
+
+  /// 收集相册图片；不少于两张时图片改由网格显示，从正文里去掉。
+  void _prepareAlbum(dom.Element album) {
+    final images = <dom.Element>[];
+    final containers = <dom.Element>{album};
+    void collect(dom.Element parent) {
+      for (final child in parent.children) {
+        if (child.localName == 'img') {
+          if ((child.attributes['src'] ?? '').isEmpty) continue;
+          images.add(child);
+          containers.add(parent);
+        } else if (!_albumOpaqueTags.contains(child.localName)) {
+          collect(child);
+        }
+      }
+    }
+
+    collect(album);
+    _albumImages[album] = [for (final e in images) e.attributes['src']!];
+    if (images.length > 1) {
+      for (final image in images) {
+        _albumHidden[image] = true;
+      }
+    }
+    containers.forEach(_hideAlbumBreaks);
+  }
+
+  /// 去掉首尾的换行；图片移走后，两段文字之间只留一个换行。
+  void _hideAlbumBreaks(dom.Element container) {
+    var breaks = <dom.Element>[];
+    var hasContent = false;
+    var skippedImage = false;
+    void hide(Iterable<dom.Element> elements) {
+      for (final element in elements) {
+        _albumHidden[element] = true;
+      }
+    }
+
+    for (final node in container.nodes) {
+      if (node is dom.Text && node.text.trim().isEmpty) continue;
+      if (node is dom.Element) {
+        if (_albumHidden[node] == true) {
+          skippedImage = true;
+          continue;
+        }
+        if (node.localName == 'br') {
+          breaks.add(node);
+          continue;
+        }
+      }
+      if (!hasContent) {
+        hide(breaks);
+      } else if (skippedImage) {
+        hide(breaks.skip(1));
+      }
+      breaks = [];
+      hasContent = true;
+      skippedImage = false;
+    }
+    hide(breaks);
+  }
 
   static const _transparentContainers = {
     'html',
@@ -485,6 +563,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
 
   @override
   void parse(BuildTree tree) {
+    if (_albumHidden[tree.element] == true) return;
     if (horizontalPadding > 0 &&
         (_isTopLevelTable(tree.element) || _isBleedContainer(tree.element))) {
       tree.register(
@@ -534,12 +613,14 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           ),
         );
       case 'album':
+        _prepareAlbum(tree.element);
         tree.register(
           _albumOp ??= BuildOp(
             debugLabel: 'album',
-            onRenderBlock: (tree, placeholder) => _NgaAlbum(
+            onRenderBlock: (tree, placeholder) => NgaAlbum(
               title: tree.element.attributes['title'],
-              body: placeholder,
+              images: _albumImages[tree.element] ?? const [],
+              body: placeholder.isEmpty ? null : placeholder,
             ),
           ),
         );
@@ -564,6 +645,21 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
             ),
           ),
         );
+      case 'pre':
+        tree.register(
+          _codeOp ??= BuildOp(
+            debugLabel: 'pre',
+            defaultStyles: (_) => const {'display': 'block'},
+            onRenderBlock: (tree, placeholder) => NgaCodeBlock(
+              code: tree.element.text,
+              language: tree.element.attributes['data-lang'],
+              scrollStorageKey: _scopedStorageKey('nga_hscroll', tree.element),
+              child: placeholder,
+            ),
+          ),
+        );
+        // 不走 fwfh 自带的 `<pre>`：它会把标题栏也放进横向滚动区域。
+        return;
       case 'nga_headline':
         tree.register(
           _headlineOp ??= BuildOp(
@@ -698,7 +794,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     );
   }
 
-  /// 横向滚动容器（宽表格、`<pre>` 代码块等）显式使用独立 [ClampingScrollPhysics]，
+  /// 宽表格的横向滚动容器显式使用独立 [ClampingScrollPhysics]，
   /// 避免经由祖先 `ScrollConfiguration` 继承外层 `EasyRefresh` 注入的 `_ERScrollPhysics`，
   /// 导致横向左拉/右拉触边时误触发纵向刷新或加载更多；同时通过 [PageStorageKey]
   /// 记住横向滚动位置，列表项回收滚回后不重置到最左端。
@@ -1126,45 +1222,6 @@ class _NgaPreviewableImage extends StatelessWidget {
           onTap: () => Routes.openPhotoPreview(context, url),
           child: child,
         ),
-      ),
-    );
-  }
-}
-
-class _NgaAlbum extends StatelessWidget {
-  const _NgaAlbum({required this.title, required this.body});
-
-  final String? title;
-  final Widget body;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isApple = context.isAppleStyle;
-    final text = (title ?? '').trim();
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
-        border: Border.all(
-          color: isApple
-              ? theme.dividerColor.withValues(alpha: 0.8)
-              : theme.colorScheme.outlineVariant,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            text.isEmpty ? '相册' : text,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          body,
-        ],
       ),
     );
   }

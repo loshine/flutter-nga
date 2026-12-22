@@ -78,6 +78,9 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 
 - `NgaHtmlContentWidget` / `NgaHtmlCommentWidget` 通过 `NgaHtml`（`nga_html_extensions.dart`）用 flutter_widget_from_html_core 渲染解析结果；显式使用 `MaterialThemeMode.materialUi`，样式写在 `customStylesBuilder`，颜色取 material_ui 主题，链接经 `onTapUrl` 交给 `Routes.onLinkTap()`。
 - 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `_blockTags`。
+- `[code]` 由 `nga_code_block.dart` 渲染（解析器把语言名放进 `<pre data-lang>`），自带标题栏、复制和横向滚动，不走 fwfh 的 `<pre>`；标题栏不参与正文选择。
+- `[album]` 由 `nga_album.dart` 渲染：两张及以上的图片在 `_prepareAlbum` 中从正文移到网格，其余内容留在网格上方；点开后经 `Routes.openAlbumPreview` 在大图页内连续翻看。
+- 表格单元格会用无限宽度测量内容：要占满整行的块级组件外面包一层 `FiniteWidth`，也不要在里面用 `LayoutBuilder` / `GridView`。
 - 为与旧版 flutter_html 外观一致：块元素后紧跟的第一个 `<br>` 不占行，`buildAsync` 关闭。
 - 表格宽度对齐网页电脑版：默认占满一行，`[table 60]` / `[td20]` 按百分比（解析器输出 `data-width` / `width`），由 `stretched_table.dart` 按内容比例分配列宽；内容放不下时忽略列宽并横向滚动，嵌套表格按内容收缩。
 

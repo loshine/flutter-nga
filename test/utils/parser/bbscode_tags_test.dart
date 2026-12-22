@@ -87,9 +87,49 @@ void main() {
     expect(parsed, 'x<sup>2</sup> H<sub>2</sub>O');
   });
 
-  test('code with language renders as a code block', () {
-    final parsed = NgaContentParser.parse('[code=js]var a = 1;[/code]');
-    expect(parsed, '<pre><code>var a = 1;</code></pre>');
+  group('code', () {
+    String code(String source) => NgaContentParser.parse(source);
+
+    test('keeps the language as an attribute of the block', () {
+      expect(
+        code('[code=js]var a = 1;[/code]'),
+        "<pre data-lang='js'><code>var a = 1;</code></pre>",
+      );
+      expect(
+        code('[code=C++]int a;[/code]'),
+        "<pre data-lang='c++'><code>int a;</code></pre>",
+      );
+    });
+
+    test('has no language when it is missing or not a plain name', () {
+      for (final open in [
+        '[code]',
+        '[code=]',
+        "[code=' onclick='x]",
+        '[code=&lt;b&gt;]',
+        '[code=${'a' * 21}]',
+      ]) {
+        expect(
+          code('${open}x[/code]'),
+          '<pre><code>x</code></pre>',
+          reason: open,
+        );
+      }
+    });
+
+    test('drops only the line breaks next to the tags', () {
+      expect(
+        code('[code]<br/><br/>  a<br/><br/>b<br/>[/code]'),
+        '<pre><code>\n  a\n\nb</code></pre>',
+      );
+    });
+
+    test('restores the em spaces used for indentation', () {
+      expect(
+        code('[code]\u2003\u2003a\u2003b[/code]'),
+        '<pre><code>    a\u2003b</code></pre>',
+      );
+    });
   });
 
   test('media behaves like flash, attachments use the attachment host', () {

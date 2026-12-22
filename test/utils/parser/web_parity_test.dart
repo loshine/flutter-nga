@@ -41,7 +41,8 @@ void main() {
     test('tags around a code block still work', () {
       expect(
         parse('[b]粗[/b][quote][code=js][i]x[/i][/code][/quote]'),
-        '<b>粗</b><blockquote><pre><code>[i]x[/i]</code></pre></blockquote>',
+        "<b>粗</b><blockquote><pre data-lang='js'><code>[i]x[/i]</code></pre>"
+        '</blockquote>',
       );
     });
 

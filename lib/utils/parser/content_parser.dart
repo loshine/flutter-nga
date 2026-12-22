@@ -284,11 +284,14 @@ abstract class Parser {
 /// `[code]`：对齐网页版 `codeTag.parse`，先于其他标签取出代码并换成占位符，
 /// 全部解析完再放回，代码里的 UBB、`===`、`------` 都按原文显示。
 class _CodeBlocks {
-  /// `[code=js]` 等带语言的写法按普通代码块显示。
   static final _codeRegex = RegExp(
-    r'\[code(?:=[^\]]*)?\]([\s\S]*?)\[/code\]',
+    r'\[code(?:=([^\]]*))?\]([\s\S]*?)\[/code\]',
     caseSensitive: false,
   );
+
+  /// `[code=js]` 的语言名，不像语言名的参数忽略。
+  static final _languageRegex = RegExp(r'^[\w+#.\-]{1,20}$');
+  static final _edgeBreakRegex = RegExp(r'^\n|\n$');
   static final _placeholderRegex = RegExp(r'\uE000NGA_CODE_(\d{1,6})\uE001');
 
   final _blocks = <String>[];
@@ -296,8 +299,18 @@ class _CodeBlocks {
   String extract(String text) {
     if (!text.contains('[/')) return text;
     return text.replaceAllMapped(_codeRegex, (m) {
-      final code = m.group(1)!.replaceAll(_htmlBreak, '\n');
-      _blocks.add('<pre><code>${_escapeHtmlText(code)}</code></pre>');
+      final language = (m.group(1) ?? '').trim().toLowerCase();
+      final attribute = _languageRegex.hasMatch(language)
+          ? " data-lang='$language'"
+          : '';
+      final code = m
+          .group(2)!
+          .replaceAll(_htmlBreak, '\n')
+          // 紧贴标签的换行只是书写习惯，不算代码内容。
+          .replaceAll(_edgeBreakRegex, '')
+          // 与网页版一致，两个 EM 空格（U+2003）还原成四个普通空格的缩进。
+          .replaceAll('\u2003\u2003', '    ');
+      _blocks.add('<pre$attribute><code>${_escapeHtmlText(code)}</code></pre>');
       return '\uE000NGA_CODE_${_blocks.length - 1}\uE001';
     });
   }

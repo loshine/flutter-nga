@@ -4,10 +4,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/page/photo_preview/photo_preview_page.dart';
+import 'package:flutter_nga/utils/route.dart';
 
 /// 1x1 透明 PNG，供离线图片预览交互测试使用。
 final _tinyPngBytes = base64Decode(
@@ -52,7 +54,7 @@ void main() {
         child: MaterialApp(
           home: PhotoPreviewPage(
             url: 'https://example.com/a.png',
-            imageProvider: _SyncImageProvider(image),
+            imageProviderBuilder: (_) => _SyncImageProvider(image),
           ),
         ),
       ),
@@ -73,7 +75,7 @@ void main() {
         child: MaterialApp(
           home: PhotoPreviewPage(
             url: 'https://example.com/a.png',
-            imageProvider: _SyncImageProvider(image),
+            imageProviderBuilder: (_) => _SyncImageProvider(image),
           ),
         ),
       ),
@@ -137,7 +139,7 @@ void main() {
           child: MaterialApp(
             home: PhotoPreviewPage(
               url: 'https://example.com/test.png',
-              imageProvider: _SyncImageProvider(image),
+              imageProviderBuilder: (_) => _SyncImageProvider(image),
             ),
           ),
         ),
@@ -194,6 +196,184 @@ void main() {
       expect(controller.value.getMaxScaleOnAxis(), greaterThan(2.5));
     });
   }
+
+  group('相册翻看', () {
+    const urls = [
+      'https://example.com/1.png.thumb.jpg',
+      'https://example.com/2.png',
+      'https://example.com/3.png',
+    ];
+
+    /// 打开相册第 [index] 张，返回各页请求过的图片地址。
+    Future<List<String>> pumpAlbum(WidgetTester tester, {int index = 0}) async {
+      final image = await decodeTestImage(tester);
+      final requested = <String>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: PhotoPreviewPage(
+              url: urls[index],
+              urls: urls,
+              initialIndex: index,
+              imageProviderBuilder: (url) {
+                requested.add(url);
+                return _SyncImageProvider(image);
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return requested;
+    }
+
+    final viewer = find.byType(InteractiveViewer);
+
+    Future<void> doubleTap(WidgetTester tester) async {
+      final center = tester.getCenter(viewer);
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(center);
+      await tester.pumpAndSettle();
+    }
+
+    double scale(WidgetTester tester) => tester
+        .widget<InteractiveViewer>(viewer)
+        .transformationController!
+        .value
+        .getMaxScaleOnAxis();
+
+    testWidgets('从点开的那张开始，每张占满屏幕且不露出相邻图片', (tester) async {
+      final requested = await pumpAlbum(tester, index: 1);
+
+      expect(find.text('2 / 3'), findsOneWidget);
+      expect(find.text('查看图片'), findsNothing);
+      expect(requested, ['https://example.com/2.png']);
+      expect(viewer, findsOneWidget);
+      expect(tester.getRect(viewer), Offset.zero & const Size(800, 600));
+    });
+
+    testWidgets('左右滑动翻页，到头后停住', (tester) async {
+      final requested = await pumpAlbum(tester);
+
+      await tester.fling(viewer, const Offset(-300, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 3'), findsOneWidget);
+      expect(tester.getRect(viewer), Offset.zero & const Size(800, 600));
+
+      await tester.fling(viewer, const Offset(300, 0), 1200);
+      await tester.pumpAndSettle();
+      await tester.fling(viewer, const Offset(300, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 3'), findsOneWidget);
+      // 缩略图地址换成原图。
+      expect(requested.first, 'https://example.com/1.png');
+    });
+
+    testWidgets('放大后拖动只移动图片，还原后可以继续翻页', (tester) async {
+      await pumpAlbum(tester);
+
+      await doubleTap(tester);
+      expect(scale(tester), closeTo(2.5, 0.01));
+      await tester.fling(viewer, const Offset(-300, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 3'), findsOneWidget);
+      expect(scale(tester), closeTo(2.5, 0.01));
+
+      await doubleTap(tester);
+      await tester.fling(viewer, const Offset(-300, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 3'), findsOneWidget);
+    });
+
+    testWidgets('双指放大不会被当成翻页', (tester) async {
+      await pumpAlbum(tester);
+
+      final center = tester.getCenter(viewer);
+      final left = await tester.startGesture(center - const Offset(30, 0));
+      final right = await tester.startGesture(
+        center + const Offset(30, 0),
+        pointer: 2,
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      for (var i = 0; i < 6; i++) {
+        await left.moveBy(const Offset(-20, 0));
+        await right.moveBy(const Offset(20, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await left.up();
+      await right.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 / 3'), findsOneWidget);
+      expect(scale(tester), greaterThan(1.5));
+      expect(tester.getRect(viewer).left, 0);
+    });
+
+    testWidgets('左右方向键翻页，翻回来的图片恢复原始大小', (tester) async {
+      await pumpAlbum(tester);
+      await doubleTap(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 3'), findsOneWidget);
+      expect(scale(tester), closeTo(1, 0.01));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 3'), findsOneWidget);
+      expect(scale(tester), closeTo(1, 0.01));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 3'), findsOneWidget);
+    });
+
+    testWidgets('序号越界时退回到有效图片', (tester) async {
+      final image = await decodeTestImage(tester);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: PhotoPreviewPage(
+              url: urls[2],
+              urls: urls,
+              initialIndex: 9,
+              imageProviderBuilder: (_) => _SyncImageProvider(image),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3 / 3'), findsOneWidget);
+    });
+  });
+
+  testWidgets('路由把整组图片和序号交给预览页', (tester) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, state) => Scaffold(
+            body: TextButton(
+              onPressed: () =>
+                  Routes.openAlbumPreview(context, ['a', 'b', 'c'], 2),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+        ...buildRoutes().where((route) => route.path == Routes.PHOTO_PREVIEW),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(child: MaterialApp.router(routerConfig: router)),
+    );
+
+    await tester.tap(find.text('打开'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('3 / 3'), findsOneWidget);
+  });
 
   testWidgets('空图片链接展示失败提示且不展示保存按钮', (tester) async {
     await tester.pumpWidget(

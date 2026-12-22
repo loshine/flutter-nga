@@ -122,6 +122,21 @@ class Routes {
     return navigateToWithParams(context, PHOTO_PREVIEW, {'url': url});
   }
 
+  /// 打开图片预览页，从 [urls] 的第 [index] 张开始，可在整组图片内翻看。
+  ///
+  /// 整组地址经 `extra` 传递；`extra` 丢失时（如 Web 刷新）仍能凭查询参数显示
+  /// 当前这一张。
+  static Future openAlbumPreview(
+    BuildContext context,
+    List<String> urls,
+    int index,
+  ) {
+    return navigateToWithParams(context, PHOTO_PREVIEW, {
+      'url': urls[index],
+      'index': '$index',
+    }, extra: urls);
+  }
+
   /// 简单的页面跳转（无参数）
   static Future push(BuildContext context, String path, {Object? extra}) {
     return context.push(path, extra: extra);
@@ -341,8 +356,15 @@ List<GoRoute> buildRoutes() {
     GoRoute(
       path: Routes.PHOTO_PREVIEW,
       name: Routes.PHOTO_PREVIEW,
-      builder: (context, state) =>
-          PhotoPreviewPage(url: state.uri.queryParameters["url"] ?? ""),
+      builder: (context, state) => PhotoPreviewPage(
+        url: state.uri.queryParameters["url"] ?? "",
+        urls: switch (state.extra) {
+          final List<Object?> urls => urls.whereType<String>().toList(),
+          _ => const [],
+        },
+        initialIndex:
+            int.tryParse(state.uri.queryParameters["index"] ?? "") ?? 0,
+      ),
     ),
     GoRoute(
       path: Routes.CONVERSATION_DETAIL,
