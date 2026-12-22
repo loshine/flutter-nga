@@ -30,6 +30,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
+import 'package:flutter_nga/ui/widget/favourite_folder_picker.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
@@ -114,6 +115,7 @@ class _MountedPagesWindow extends ChangeNotifier {
 
 /// 帖子详情 AppBar 溢出菜单
 enum TopicDetailMenuAction {
+  pickFavouriteFolder('选择收藏夹'),
   toggleTheme('切换外观'),
   copyLink('复制帖子链接'),
   openInBrowser('在浏览器中打开');
@@ -935,10 +937,12 @@ class _TopicDetailBody extends HookConsumerWidget {
       isDark: isDark,
       isApple: isApple,
       copyLabel: '复制帖子链接',
+      showFavouriteFolder: true,
       onSelected: (action) => _handleTopicMenuAction(
         context,
         ref,
         action,
+        tid: tid,
         isDark: isDark,
         url: topicWebUrl(tid),
         copySuccessMessage: '已复制帖子链接',
@@ -1183,11 +1187,14 @@ void _handleTopicMenuAction(
   BuildContext context,
   WidgetRef ref,
   TopicDetailMenuAction action, {
+  required int? tid,
   required bool isDark,
   required String url,
   required String copySuccessMessage,
 }) {
   switch (action) {
+    case TopicDetailMenuAction.pickFavouriteFolder:
+      if (tid != null) _pickFavouriteFolder(context, ref, tid);
     case TopicDetailMenuAction.toggleTheme:
       ref
           .read(themeProvider.notifier)
@@ -1269,11 +1276,18 @@ Widget _buildTopicMoreMenuButton(
   required bool isDark,
   required bool isApple,
   required String copyLabel,
+  bool showFavouriteFolder = false,
   required ValueChanged<TopicDetailMenuAction> onSelected,
 }) {
   return AppMoreMenuButton<TopicDetailMenuAction>(
     tooltip: '更多',
     actions: [
+      if (showFavouriteFolder)
+        AppMenuAction(
+          value: TopicDetailMenuAction.pickFavouriteFolder,
+          label: TopicDetailMenuAction.pickFavouriteFolder.label,
+          icon: AppIcons.moveToFolder(context),
+        ),
       AppMenuAction(
         value: TopicDetailMenuAction.toggleTheme,
         label: isDark ? '切换到日间模式' : '切换到夜间模式',
@@ -1465,6 +1479,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
         context,
         ref,
         action,
+        tid: resolvedTid,
         isDark: isDark,
         url: replyWebUrl(tid: resolvedTid, pid: pid),
         copySuccessMessage: '已复制回复链接',
@@ -1790,7 +1805,33 @@ class _ReadingResumeBanner extends StatelessWidget {
   }
 }
 
+/// 选择收藏夹后收藏帖子，已收藏时移动过去。
+Future<void> _pickFavouriteFolder(
+  BuildContext context,
+  WidgetRef ref,
+  int tid,
+) async {
+  final provider = topicFavouriteProvider(tid);
+  final currentId = ref.read(provider).folderId;
+  final choice = await showFavouriteFolderPicker(
+    context,
+    moving: currentId != null,
+    currentId: currentId,
+  );
+  if (choice == null || !context.mounted) return;
+  try {
+    final message = await ref
+        .read(provider.notifier)
+        .favouriteTo(choice.folder);
+    AppHaptics.selectionChanged();
+    if (message != null) AppToast.success(message);
+  } catch (err) {
+    AppToast.error(err);
+  }
+}
+
 /// 独立订阅 [topicFavouriteProvider] 的收藏按钮，避免点击收藏触发整页重建。
+/// 点按收藏到默认收藏夹或取消收藏，长按选择收藏夹。
 class _TopicFavouriteButton extends ConsumerWidget {
   const _TopicFavouriteButton({required this.tid, required this.isMacDesktop});
 
@@ -1816,6 +1857,8 @@ class _TopicFavouriteButton extends ConsumerWidget {
           });
     }
 
+    void onLongPress() => _pickFavouriteFolder(context, ref, tid);
+
     if (isMacDesktop) {
       return IconButton(
         tooltip: favourited ? '取消收藏' : '收藏',
@@ -1824,6 +1867,7 @@ class _TopicFavouriteButton extends ConsumerWidget {
           color: favourited ? primaryColor : null,
         ),
         onPressed: favouriteState.favouriteBusy ? null : onPressed,
+        onLongPress: onLongPress,
       );
     }
 
@@ -1836,6 +1880,7 @@ class _TopicFavouriteButton extends ConsumerWidget {
         color: primaryColor,
       ),
       onPressed: favouriteState.favouriteBusy ? null : onPressed,
+      onLongPress: onLongPress,
     );
   }
 }

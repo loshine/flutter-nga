@@ -41,6 +41,10 @@ abstract final class AppIcons {
       ? CupertinoIcons.rectangle_stack_badge_plus
       : Icons.create_new_folder_outlined;
 
+  static IconData moveToFolder(BuildContext context) => context.isAppleStyle
+      ? CupertinoIcons.folder
+      : Icons.drive_file_move_outlined;
+
   static IconData tag(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.number : Icons.tag;
 

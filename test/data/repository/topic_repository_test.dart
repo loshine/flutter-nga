@@ -5,6 +5,7 @@ import 'package:enough_convert/gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
 
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
@@ -538,9 +539,9 @@ void main() {
         ),
       );
       final folders = await repo.getFavouriteFolders();
-      expect(folders.map((f) => (f.id, f.name, f.isDefault)), [
-        (22, '攻略', false),
-        (11, '默认夹', true),
+      expect(folders.map((f) => (f.id, f.name, f.isDefault, f.isPublic)), [
+        (22, '攻略', false, true),
+        (11, '默认夹', true, false),
       ]);
 
       final request = adapter.requests.single;
@@ -606,7 +607,36 @@ void main() {
       expect(add.contentType, Headers.formUrlEncodedContentType);
       expect(add.data, {'folder': 11, 'tid': 9, 'pid': 0});
       expect(del.uri.queryParameters['__act'], 'del');
-      expect(del.data, {'folder': 22, 'tidarray': 9});
+      expect(del.data, {'folder': 22, 'tidarray': '9'});
+    });
+
+    test('收藏的单条回复按 tid_pid 移除', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => wrap('{"data":{"0":"操作成功"},"time":1}'),
+      );
+      await repo.addFavouriteTopic(9, 11, pid: 88);
+      await repo.deleteFavouriteTopic(9, 22, pid: 88);
+
+      final [add, del] = adapter.requests;
+      expect(add.data, {'folder': 11, 'tid': 9, 'pid': 88});
+      expect(del.data, {'folder': 22, 'tidarray': '9_88'});
+    });
+
+    test('设为默认时保留名称与公开状态', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => wrap('{"data":{"0":"操作成功"},"time":1}'),
+      );
+      await repo.setDefaultFavouriteFolder(
+        const FavouriteFolder(id: 11, name: '私密'),
+      );
+      await repo.setDefaultFavouriteFolder(
+        const FavouriteFolder(id: 22, name: '公开', isPublic: true),
+      );
+
+      final [private, public] = adapter.requests;
+      expect(private.uri.queryParameters['__act'], 'modify_folder');
+      expect(private.data, {'folder': 11, 'name': '', 'opt': 2});
+      expect(public.data, {'folder': 22, 'name': '', 'opt': 3});
     });
 
     test('收藏夹不存在时抛出服务端提示', () async {

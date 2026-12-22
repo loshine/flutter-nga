@@ -6,6 +6,7 @@ class FavouriteFolder {
     required this.id,
     required this.name,
     this.isDefault = false,
+    this.isPublic = false,
   });
 
   /// 添加收藏时代替收藏夹 id，让服务端新建一个收藏夹（与网页版「新建收藏夹」一致）。
@@ -14,6 +15,9 @@ class FavouriteFolder {
   final int id;
   final String name;
   final bool isDefault;
+
+  /// 其他用户是否可以查看该收藏夹。
+  final bool isPublic;
 
   /// 缺少 id 时返回 null，由调用方跳过该条目。
   static FavouriteFolder? tryFromJson(Map<String, dynamic> json) {
@@ -25,6 +29,7 @@ class FavouriteFolder {
       name: name.isEmpty ? '收藏夹 $id' : name,
       // 仅默认收藏夹带 default 字段
       isDefault: (asJsonInt(json['default']) ?? 0) != 0,
+      isPublic: (asJsonInt(json['type']) ?? 0) & 1 != 0,
     );
   }
 
@@ -32,5 +37,6 @@ class FavouriteFolder {
     'id': id,
     'name': name,
     if (isDefault) 'default': 1,
+    'type': (isPublic ? 1 : 0) | (isDefault ? 2 : 0),
   };
 }
