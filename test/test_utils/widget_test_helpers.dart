@@ -37,6 +37,30 @@ final imagePreviewTargets = find.byWidgetPredicate(
   (w) => w is Semantics && w.properties.hint == '查看大图',
 );
 
+/// 正文中可点开注释的词条。
+final dictionaryTermTargets = find.byWidgetPredicate(
+  (w) => w is Semantics && w.properties.hint == '查看词条注释',
+);
+
+/// 在可滚动页面中渲染正文组件 [child]；给出 [width] 时与楼层正文一致，强制为该宽度。
+Future<void> pumpContent(
+  WidgetTester tester,
+  Widget child, {
+  ThemeData? theme,
+  double? width,
+}) => tester.pumpWidget(
+  ProviderScope(
+    child: MaterialApp(
+      theme: theme,
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: SizedBox(width: width, child: child),
+        ),
+      ),
+    ),
+  ),
+);
+
 /// 渲染 [html]，返回最近一次打开图片预览页时的路由状态（未打开则为 null）。
 Future<GoRouterState? Function()> pumpHtmlWithPreviewRoute(
   WidgetTester tester,

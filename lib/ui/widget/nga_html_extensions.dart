@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
@@ -136,10 +137,19 @@ class NgaHtml extends StatelessWidget {
         final border = '1px solid ${cssColor(colorScheme.outlineVariant)}';
         switch (element.localName) {
           case 'blockquote':
+            // 引用常常只有一行，圆角比其他卡片小一级；嵌套时内外层交替底色，
+            // 内层圆角再小一级，避免两层糊在一起。
+            final depth = _quoteDepth(element);
+            final radius = depth > 0 ? Dimen.radiusXS : Dimen.radiusS;
             return {
               'margin': '4px 0',
               'padding': '8px 12px',
-              'background-color': cssColor(colorScheme.surfaceContainerHigh),
+              'border-radius': '${radius}px',
+              'background-color': cssColor(
+                depth.isEven
+                    ? colorScheme.surfaceContainerHigh
+                    : colorScheme.surfaceContainerLow,
+              ),
             };
           case 'table':
             return {
@@ -224,6 +234,15 @@ class _BleedColumnMode extends RenderMode {
 /// `[table noborder]` 生成的表格。
 bool _isNoBorderTable(dom.Element? table) =>
     table != null && table.classes.contains('noborder');
+
+/// 外面还套着几层引用（`[quote]` 或回复引用卡），最外层为 0。
+int _quoteDepth(dom.Element element) {
+  var depth = 0;
+  for (var e = element.parent; e != null; e = e.parent) {
+    if (e.localName == 'blockquote' || e.localName == 'nga_quote') depth++;
+  }
+  return depth;
+}
 
 dom.Element? _closestTable(dom.Element element) {
   var current = element.parent;
@@ -764,6 +783,39 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         );
     }
     super.parse(tree);
+  }
+
+  /// 让单独成段的行内组件按自身尺寸靠行首显示。
+  ///
+  /// 整段只有一个行内组件时，fwfh 不经过文字排版而直接返回该组件，父级的满宽
+  /// 约束会原样传进去，使表情居中、小图被放大、按钮和点击区域占满整行。此时
+  /// `super` 返回的正是那个 [WidgetSpan]，在它外面放宽约束即可；与文字混排时
+  /// 返回 [TextSpan]，不受影响。
+  @override
+  InlineSpan? buildTextSpan({
+    List<InlineSpan>? children,
+    GestureRecognizer? recognizer,
+    TextStyle? style,
+    String? text,
+  }) {
+    final span = super.buildTextSpan(
+      children: children,
+      recognizer: recognizer,
+      style: style,
+      text: text,
+    );
+    if (span is! WidgetSpan) return span;
+    return WidgetSpan(
+      alignment: span.alignment,
+      baseline: span.baseline,
+      style: span.style,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: span.child,
+      ),
+    );
   }
 
   @override
