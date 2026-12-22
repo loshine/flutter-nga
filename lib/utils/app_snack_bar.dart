@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -36,9 +37,11 @@ abstract final class AppSnackBar {
     messenger.hideCurrentSnackBar();
 
     var settled = false;
+    Timer? fallback;
     void settle({required bool undone}) {
       if (settled) return;
       settled = true;
+      fallback?.cancel();
       if (undone) {
         onUndo();
       } else {
@@ -55,12 +58,18 @@ abstract final class AppSnackBar {
         persist: false,
         behavior: SnackBarBehavior.floating,
         width: width,
-        action: SnackBarAction(label: '撤销', onPressed: () {}),
+        action: SnackBarAction(
+          label: '撤销',
+          // 立即结算：closed 要等退场动画结束，期间页面卸载会误当作未撤销而提交。
+          onPressed: () => settle(undone: true),
+        ),
       ),
     );
 
-    controller.closed.then((reason) {
-      settle(undone: reason == SnackBarClosedReason.action);
+    controller.closed.then((_) => settle(undone: false));
+    // 双栏缩为单栏时列表栏的 messenger 会被销毁，closed 不再完成，到时间后直接提交。
+    fallback = Timer(duration, () {
+      if (!messenger.mounted) settle(undone: false);
     });
 
     return UndoSnackBarHandle._(() {

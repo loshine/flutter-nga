@@ -20,6 +20,7 @@ import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
@@ -29,6 +30,8 @@ import 'package:flutter_nga/ui/page/mine/mine_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+
+import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakeHeaderNotifier extends HomeDrawerHeaderNotifier {
   _FakeHeaderNotifier(this._user);
@@ -84,7 +87,7 @@ class _FakeFavouriteForumListNotifier extends FavouriteForumListNotifier {
 }
 
 class _FakeFavouriteTopicListNotifier extends FavouriteTopicListNotifier {
-  _FakeFavouriteTopicListNotifier([this._topics = const []]);
+  _FakeFavouriteTopicListNotifier(super.folderId, this._topics);
 
   final List<Topic> _topics;
 
@@ -162,8 +165,12 @@ Future<void> _pumpHome(
         favouriteForumListProvider.overrideWith(
           () => _FakeFavouriteForumListNotifier(favouriteForums),
         ),
-        favouriteTopicListProvider.overrideWith(
-          () => _FakeFavouriteTopicListNotifier(favouriteTopics),
+        favouriteTopicListProvider.overrideWith2(
+          (folderId) =>
+              _FakeFavouriteTopicListNotifier(folderId, favouriteTopics),
+        ),
+        favouriteFolderListProvider.overrideWith(
+          FixedFavouriteFolderListNotifier.new,
         ),
         forumCategoryListProvider.overrideWith(
           _FakeForumCategoryListNotifier.new,

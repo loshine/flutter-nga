@@ -388,11 +388,11 @@ void main() {
         final forumRepo = ForumDataRepository(db, falseDio, () async => null);
 
         await expectLater(
-          () => topicRepo.addFavouriteTopic(1),
+          () => topicRepo.addFavouriteTopic(1, 11),
           throwsFormatException,
         );
         await expectLater(
-          () => topicRepo.deleteFavouriteTopic(1, 1),
+          () => topicRepo.deleteFavouriteTopic(1, 11),
           throwsFormatException,
         );
         await expectLater(
@@ -438,7 +438,7 @@ void main() {
           throwsFormatException,
         );
         await expectLater(
-          () => blankTopicRepo.addFavouriteTopic(1),
+          () => blankTopicRepo.addFavouriteTopic(1, 11),
           throwsFormatException,
         );
         await expectLater(

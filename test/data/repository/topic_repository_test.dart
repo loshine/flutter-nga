@@ -13,6 +13,26 @@ import 'package:flutter_nga/data/repository/topic_repository.dart';
 
 import '../../test_utils/recording_http_client_adapter.dart';
 
+/// 创建以 GBK 返回 [respond] 内容的仓库，并记录全部请求。
+Future<({TopicDataRepository repo, RecordingHttpClientAdapter adapter})>
+_createRepo(
+  String Function(RequestOptions options) respond, {
+  int statusCode = 200,
+}) async {
+  final database = await databaseFactoryMemory.openDatabase(
+    'topic-repo-${DateTime.now().microsecondsSinceEpoch}.db',
+  );
+  addTearDown(database.close);
+  final adapter = RecordingHttpClientAdapter(
+    (options) =>
+        ResponseBody.fromBytes(gbk.encode(respond(options)), statusCode),
+  );
+  final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+    ..httpClientAdapter = adapter;
+  NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
+  return (repo: TopicDataRepository(database, dio), adapter: adapter);
+}
+
 void main() {
   group('TopicDataRepository.parsePostResultHtml', () {
     test('解析新版成功页的 msginfostart / msginfoend 文案', () {
@@ -436,25 +456,9 @@ void main() {
   });
 
   group('TopicDataRepository.getTopicList', () {
-    Future<({TopicDataRepository repo, RecordingHttpClientAdapter adapter})>
-    createListRepo(String body, {int statusCode = 200}) async {
-      final database = await databaseFactoryMemory.openDatabase(
-        'topic-list-test-${DateTime.now().microsecondsSinceEpoch}.db',
-      );
-      addTearDown(database.close);
-
-      final adapter = RecordingHttpClientAdapter(
-        (_) => ResponseBody.fromBytes(gbk.encode(body), statusCode),
-      );
-      final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
-        ..httpClientAdapter = adapter;
-      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
-      return (repo: TopicDataRepository(database, dio), adapter: adapter);
-    }
-
     test('普通版块与合集版块的最新/精华请求参数分别对齐 NGA 网页版', () async {
-      final (:repo, :adapter) = await createListRepo(
-        '{"data":{"__F":{"fid":784},"__ROWS":1,"__T__ROWS":1,"__T__ROWS_PAGE":35,"__T":{"0":{"tid":39579365,"fid":784,"subject":"精华帖"}}}}',
+      final (:repo, :adapter) = await _createRepo(
+        (_) => '{"data":{"__F":{"fid":784},"__ROWS":1,"__T__ROWS":1,"__T__ROWS_PAGE":35,"__T":{"0":{"tid":39579365,"fid":784,"subject":"精华帖"}}}}',
       );
 
       await repo.getTopicList(fid: 784, page: 1, recommend: false, type: 0);
@@ -487,8 +491,8 @@ void main() {
     });
 
     test('合集精华区无结果返回 HTTP 410 与 2048 提示时视为空列表', () async {
-      final (:repo, adapter: _) = await createListRepo(
-        '{"data":{"__MESSAGE":{"0":2048,"1":"没有符合条件的结果","2":"","3":410}},"error":{"0":"2048:没有符合条件的结果"}}',
+      final (:repo, adapter: _) = await _createRepo(
+        (_) => '{"data":{"__MESSAGE":{"0":2048,"1":"没有符合条件的结果","2":"","3":410}},"error":{"0":"2048:没有符合条件的结果"}}',
         statusCode: 410,
       );
 
@@ -506,8 +510,8 @@ void main() {
     });
 
     test('合集精华区遇到未登录等非空结果 2048 错误时仍继续抛出异常', () async {
-      final (:repo, adapter: _) = await createListRepo(
-        '{"data":{"__MESSAGE":{"0":2048,"1":"你没有登录","2":"","3":403}}}',
+      final (:repo, adapter: _) = await _createRepo(
+        (_) => '{"data":{"__MESSAGE":{"0":2048,"1":"你没有登录","2":"","3":403}}}',
         statusCode: 403,
       );
 
@@ -517,6 +521,121 @@ void main() {
         throwsA(
           isA<NgaDioException>().having((e) => e.error, 'error', '你没有登录'),
         ),
+      );
+    });
+  });
+
+  group('TopicDataRepository 收藏夹', () {
+    String wrap(String json) =>
+        "<html><head><meta http-equiv='Content-Type' content='text/html; charset=GBK'></head>"
+        '<body><script>window.script_muti_get_var_store=$json</script></body></html>';
+
+    test('解析 Map 形式的收藏夹并识别默认夹', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => wrap(
+          '{"data":{"0":{"0":{"id":22,"type":1,"name":"攻略","bytes":0,"length":0},'
+          '"1":{"id":11,"type":2,"name":"默认夹","bytes":800,"length":50,"default":1}},"1":0},"time":1}',
+        ),
+      );
+      final folders = await repo.getFavouriteFolders();
+      expect(folders.map((f) => (f.id, f.name, f.isDefault)), [
+        (22, '攻略', false),
+        (11, '默认夹', true),
+      ]);
+
+      final request = adapter.requests.single;
+      expect(request.method, 'POST');
+      expect(
+        request.uri.toString(),
+        'https://bbs.nga.cn/nuke.php?__lib=topic_favor_v2&__act=list_folder&__output=3',
+      );
+      expect(request.data, {'page': 1});
+    });
+
+    test('兼容数组与字符串字段，并按标记继续翻页', () async {
+      final (:repo, :adapter) = await _createRepo((options) {
+        final page = (options.data as Map)['page'];
+        return page == 1
+            ? '{"data":[[{"id":"1001","name":"A","length":"3","default":"1"}],1]}'
+            : '{"data":[[{"id":"1002","name":""}],0]}';
+      });
+      final folders = await repo.getFavouriteFolders();
+      expect(folders.map((f) => (f.id, f.name, f.isDefault)), [
+        (1001, 'A', true),
+        (1002, '收藏夹 1002', false),
+      ]);
+      expect(adapter.requests, hasLength(2));
+    });
+
+    test('服务端重复返回同一页时停止翻页', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => '{"data":{"0":{"0":{"id":1,"name":"A"}},"1":1}}',
+      );
+      expect(await repo.getFavouriteFolders(), hasLength(1));
+      expect(adapter.requests, hasLength(2));
+    });
+
+    test('空收藏夹列表区分未登录与没有收藏夹', () async {
+      const emptyFolders = '{"data":{"0":{},"1":0}}';
+      final (repo: guest, adapter: _) = await _createRepo(
+        (options) => options.path.startsWith('nuke.php') ? emptyFolders : '{"error":{"0":"2048:尚未登录"},"data":{"__MESSAGE":{"0":2048,"1":"尚未登录","3":200}}}',
+      );
+      await expectLater(
+        guest.getFavouriteFolders(),
+        throwsA(isA<NgaDioException>().having((e) => e.error, 'e', '尚未登录')),
+      );
+
+      final (repo: member, adapter: _) = await _createRepo(
+        (options) => options.path.startsWith('nuke.php')
+            ? emptyFolders
+            : '{"data":{"__MESSAGE":{"0":2048,"1":"没有找到收藏夹","3":200}}}',
+      );
+      expect(await member.getFavouriteFolders(), isEmpty);
+    });
+
+    test('收藏与取消收藏使用指定收藏夹 id', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => wrap('{"data":{"0":"操作成功"},"time":1}'),
+      );
+      expect(await repo.addFavouriteTopic(9, 11), '操作成功');
+      expect(await repo.deleteFavouriteTopic(9, 22), '操作成功');
+
+      final [add, del] = adapter.requests;
+      expect(add.uri.queryParameters['__lib'], 'topic_favor_v2');
+      expect(add.uri.queryParameters['__act'], 'add');
+      expect(add.contentType, Headers.formUrlEncodedContentType);
+      expect(add.data, {'folder': 11, 'tid': 9, 'pid': 0});
+      expect(del.uri.queryParameters['__act'], 'del');
+      expect(del.data, {'folder': 22, 'tidarray': 9});
+    });
+
+    test('收藏夹不存在时抛出服务端提示', () async {
+      final (:repo, adapter: _) = await _createRepo(
+        (_) => wrap('{"error":{"0":"未找到指定的收藏夹"},"time":1}'),
+      );
+      await expectLater(
+        repo.addFavouriteTopic(9, 1),
+        throwsA(
+          isA<NgaDioException>().having((e) => e.error, 'e', '未找到指定的收藏夹'),
+        ),
+      );
+    });
+
+    test('按收藏夹读取帖子，翻页越界视为没有更多', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => '{"data":{"__MESSAGE":{"0":2048,"1":"无此页","3":200}}}',
+      );
+      final result = await repo.getFavouriteTopicList(22, 3);
+      expect(result.topicList, isEmpty);
+      expect(result.maxPage, 1);
+      final query = adapter.requests.single.uri.queryParameters;
+      expect(query['favor'], '22');
+      expect(query['page'], '3');
+
+      // 首页报同样的错误不属于翻页越界，仍需抛出
+      await expectLater(
+        repo.getFavouriteTopicList(22, 1),
+        throwsA(isA<NgaDioException>()),
       );
     });
   });

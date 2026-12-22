@@ -5,13 +5,18 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 
+import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/route.dart';
 
+import '../../test_utils/widget_test_helpers.dart';
+
 class _FlakyFavouriteNotifier extends FavouriteTopicListNotifier {
+  _FlakyFavouriteNotifier() : super(11);
+
   int refreshCalls = 0;
 
   @override
@@ -149,7 +154,12 @@ void main() {
     await tester.pumpWidget(
       ToastificationWrapper(
         child: ProviderScope(
-          overrides: [favouriteTopicListProvider.overrideWith(() => notifier)],
+          overrides: [
+            favouriteFolderListProvider.overrideWith(
+              FixedFavouriteFolderListNotifier.new,
+            ),
+            favouriteTopicListProvider(11).overrideWith(() => notifier),
+          ],
           child: const MaterialApp(home: FavouriteTopicListPage()),
         ),
       ),

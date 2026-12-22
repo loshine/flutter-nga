@@ -226,7 +226,9 @@ List<GoRoute> buildRoutes() {
         initialPage: int.tryParse(state.uri.queryParameters["page"] ?? ""),
         initialPid: int.tryParse(state.uri.queryParameters["pid"] ?? ""),
         onlyPost: state.uri.queryParameters["onlyPost"] == "1",
-        initiallyFavourited: state.uri.queryParameters["favourited"] == "1",
+        favouriteFolderId: int.tryParse(
+          state.uri.queryParameters["favfolder"] ?? "",
+        ),
       ),
     ),
     GoRoute(

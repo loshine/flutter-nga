@@ -2,8 +2,11 @@ import 'package:collection/collection.dart' show IterableExtension;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
+import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
@@ -16,23 +19,23 @@ enum FavouriteStatus { unknown, favourited, notFavourited }
 class TopicFavouriteState {
   final FavouriteStatus favourite;
 
+  /// 已收藏时帖子所在的收藏夹；未知时为 null。
+  final int? folderId;
+
   /// 收藏 / 取消收藏请求进行中
   final bool favouriteBusy;
 
   const TopicFavouriteState({
     this.favourite = FavouriteStatus.unknown,
+    this.folderId,
     this.favouriteBusy = false,
   });
 
-  TopicFavouriteState copyWith({
-    FavouriteStatus? favourite,
-    bool? favouriteBusy,
-  }) {
-    return TopicFavouriteState(
-      favourite: favourite ?? this.favourite,
-      favouriteBusy: favouriteBusy ?? this.favouriteBusy,
-    );
-  }
+  TopicFavouriteState withBusy(bool busy) => TopicFavouriteState(
+    favourite: favourite,
+    folderId: folderId,
+    favouriteBusy: busy,
+  );
 }
 
 /// 按 `tid` 共享的帖子收藏状态，确保全帖与「只看他」视图实时同步。
@@ -42,41 +45,68 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
   final int tid;
 
   @override
-  TopicFavouriteState build() => const TopicFavouriteState();
+  TopicFavouriteState build() {
+    // 收藏状态与收藏夹 id 属于当前账号，切换账号后回到未知状态。
+    ref.watch(accountSessionVersionProvider);
+    return const TopicFavouriteState();
+  }
 
-  /// 从收藏列表等已知来源进入时，将初始未知状态标记为已收藏（不覆盖本页手动取消后的状态）。
-  void markKnownFavourited() {
+  /// 从收藏夹 [folderId] 的列表进入时，将初始未知状态标记为已收藏（不覆盖本页手动取消后的状态）。
+  void markKnownFavourited(int folderId) {
     if (state.favourite == FavouriteStatus.unknown) {
-      state = state.copyWith(favourite: FavouriteStatus.favourited);
+      state = TopicFavouriteState(
+        favourite: FavouriteStatus.favourited,
+        folderId: folderId,
+      );
     }
   }
 
-  /// 已收藏时取消收藏，否则（含状态未知）加入收藏，返回服务端提示。
+  /// 已收藏时从所在收藏夹移除，否则（含状态未知）加入默认收藏夹，返回服务端提示。
   ///
   /// 请求进行中再次调用返回 null，不重复提交。
   Future<String?> toggleFavourite() async {
     if (state.favouriteBusy) return null;
+    final session = ref.read(accountSessionVersionProvider);
+    bool isCurrent() =>
+        ref.mounted && ref.read(accountSessionVersionProvider) == session;
+
+    final repository = ref.read(topicRepositoryProvider);
+    final folderNotifier = ref.read(favouriteFolderListProvider.notifier);
     final remove = state.favourite == FavouriteStatus.favourited;
-    state = state.copyWith(favouriteBusy: true);
+    state = state.withBusy(true);
     try {
-      final repository = ref.read(topicRepositoryProvider);
-      // 网页版删除收藏也带列表页码（默认 1），详情页没有页码，按 1 提交。
-      final message = remove
-          ? await repository.deleteFavouriteTopic(tid, 1)
-          : await repository.addFavouriteTopic(tid);
-      if (!ref.mounted) return message;
-      state = state.copyWith(
-        favourite: remove
-            ? FavouriteStatus.notFavourited
-            : FavouriteStatus.favourited,
-        favouriteBusy: false,
-      );
-      if (remove && ref.read(favouriteTopicListProvider.exists)) {
-        ref.read(favouriteTopicListProvider.notifier).removeConfirmedByTid(tid);
+      // 收藏夹未知时取默认夹（排在首位）；它可能已在网页端改变，所以总是重新加载。
+      final folderId =
+          state.folderId ?? (await folderNotifier.refresh()).firstOrNull?.id;
+
+      if (!remove) {
+        final message = await repository.addFavouriteTopic(
+          tid,
+          folderId ?? FavouriteFolder.createNewId,
+        );
+        if (isCurrent()) {
+          state = TopicFavouriteState(
+            favourite: FavouriteStatus.favourited,
+            folderId: folderId,
+          );
+        }
+        return message;
+      }
+
+      if (folderId == null) throw '没有找到帖子所在的收藏夹';
+      final message = await repository.deleteFavouriteTopic(tid, folderId);
+      if (isCurrent()) {
+        state = const TopicFavouriteState(
+          favourite: FavouriteStatus.notFavourited,
+        );
+        final listProvider = favouriteTopicListProvider(folderId);
+        if (ref.read(listProvider.exists)) {
+          ref.read(listProvider.notifier).removeConfirmedByTid(tid);
+        }
       }
       return message;
-    } catch (err) {
-      if (ref.mounted) state = state.copyWith(favouriteBusy: false);
+    } catch (_) {
+      if (isCurrent()) state = state.withBusy(false);
       rethrow;
     }
   }
