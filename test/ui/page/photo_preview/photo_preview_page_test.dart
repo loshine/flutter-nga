@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -66,6 +67,59 @@ void main() {
     expect(scaffold.extendBodyBehindAppBar, isTrue);
     expect(find.byTooltip('保存图片'), findsOneWidget);
     expect(find.byIcon(Icons.download_outlined), findsOneWidget);
+  });
+
+  testWidgets('透明图片下方垫灰底，四周仍为黑色', (tester) async {
+    // 2:1 的全透明图片：表情等透明底的黑色线稿直接放在黑底上看不见。
+    final image = await tester.runAsync(() {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder);
+      return recorder.endRecording().toImage(20, 10);
+    });
+    addTearDown(() => image!.dispose());
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: RepaintBoundary(
+            child: PhotoPreviewPage(
+              url: 'https://example.com/a.png',
+              imageProviderBuilder: (_) => _SyncImageProvider(image!),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find
+          .ancestor(
+            of: find.byType(PhotoPreviewPage),
+            matching: find.byType(RepaintBoundary),
+          )
+          .first,
+    );
+    final data = await tester.runAsync(() async {
+      final shot = await boundary.toImage();
+      final bytes = await shot.toByteData();
+      shot.dispose();
+      return bytes!;
+    });
+    Color pixel(int x, int y) {
+      final i = (y * 800 + x) * 4;
+      return Color.fromARGB(
+        data!.getUint8(i + 3),
+        data.getUint8(i),
+        data.getUint8(i + 1),
+        data.getUint8(i + 2),
+      );
+    }
+
+    // 图片在 800x600 的屏幕上占 800x400，上下各留 100。
+    expect(pixel(400, 300), const Color(0xFF888888));
+    expect(pixel(400, 110), const Color(0xFF888888));
+    expect(pixel(400, 90), const Color(0xFF000000));
+    expect(pixel(400, 510), const Color(0xFF000000));
   });
 
   testWidgets('单击图片可切换顶部工具栏显隐，双击图片可缩放并还原', (tester) async {

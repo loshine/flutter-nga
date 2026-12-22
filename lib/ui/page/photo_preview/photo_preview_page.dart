@@ -393,7 +393,21 @@ class _ZoomablePhoto extends StatelessWidget {
               viewport: viewport,
               fitted: fitted,
               onZoomChanged: onZoomChanged,
-              child: Semantics(image: true, child: child),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 透明图片直接放在黑底上会看不见（如黑色线稿的表情），垫上与
+                  // 网页版相册页相同的灰底；略小于图片，避免不透明图片露出灰边。
+                  Center(
+                    child: SizedBox(
+                      width: math.max(0, fitted.width - 1),
+                      height: math.max(0, fitted.height - 1),
+                      child: const ColoredBox(color: Color(0xFF888888)),
+                    ),
+                  ),
+                  Semantics(image: true, child: child),
+                ],
+              ),
             );
           },
         );
