@@ -39,6 +39,22 @@ class _SyncImageProvider extends ImageProvider<_SyncImageProvider> {
   }
 }
 
+final _viewer = find.byType(InteractiveViewer);
+
+Future<void> _doubleTap(WidgetTester tester) async {
+  final center = tester.getCenter(_viewer);
+  await tester.tapAt(center);
+  await tester.pump(const Duration(milliseconds: 60));
+  await tester.tapAt(center);
+  await tester.pumpAndSettle();
+}
+
+double _scale(WidgetTester tester) => tester
+    .widget<InteractiveViewer>(_viewer)
+    .transformationController!
+    .value
+    .getMaxScaleOnAxis();
+
 void main() {
   Future<ui.Image> decodeTestImage(WidgetTester tester) async {
     final image = await tester.runAsync(
@@ -54,7 +70,7 @@ void main() {
       ProviderScope(
         child: MaterialApp(
           home: PhotoPreviewPage(
-            url: 'https://example.com/a.png',
+            urls: const ['https://example.com/a.png'],
             imageProviderBuilder: (_) => _SyncImageProvider(image),
           ),
         ),
@@ -82,7 +98,7 @@ void main() {
         child: MaterialApp(
           home: RepaintBoundary(
             child: PhotoPreviewPage(
-              url: 'https://example.com/a.png',
+              urls: const ['https://example.com/a.png'],
               imageProviderBuilder: (_) => _SyncImageProvider(image!),
             ),
           ),
@@ -128,7 +144,7 @@ void main() {
       ProviderScope(
         child: MaterialApp(
           home: PhotoPreviewPage(
-            url: 'https://example.com/a.png',
+            urls: const ['https://example.com/a.png'],
             imageProviderBuilder: (_) => _SyncImageProvider(image),
           ),
         ),
@@ -138,14 +154,12 @@ void main() {
 
     AnimatedOpacity chromeOpacity() =>
         tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity));
-    InteractiveViewer viewer() =>
-        tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
 
     expect(chromeOpacity().opacity, 1.0);
-    expect(viewer().transformationController!.value.getMaxScaleOnAxis(), 1.0);
+    expect(_scale(tester), 1.0);
 
     // 单击隐藏工具栏
-    final center = tester.getCenter(find.byType(InteractiveViewer));
+    final center = tester.getCenter(_viewer);
     await tester.tapAt(center);
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
@@ -158,24 +172,12 @@ void main() {
     expect(chromeOpacity().opacity, 1.0);
 
     // 双击放大
-    await tester.tapAt(center);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tapAt(center);
-    await tester.pumpAndSettle();
-    expect(
-      viewer().transformationController!.value.getMaxScaleOnAxis(),
-      closeTo(2.5, 0.01),
-    );
+    await _doubleTap(tester);
+    expect(_scale(tester), closeTo(2.5, 0.01));
 
     // 再次双击还原
-    await tester.tapAt(center);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tapAt(center);
-    await tester.pumpAndSettle();
-    expect(
-      viewer().transformationController!.value.getMaxScaleOnAxis(),
-      closeTo(1.0, 0.01),
-    );
+    await _doubleTap(tester);
+    expect(_scale(tester), closeTo(1.0, 0.01));
   });
 
   for (final tall in [true, false]) {
@@ -192,17 +194,16 @@ void main() {
         ProviderScope(
           child: MaterialApp(
             home: PhotoPreviewPage(
-              url: 'https://example.com/test.png',
+              urls: const ['https://example.com/test.png'],
               imageProviderBuilder: (_) => _SyncImageProvider(image),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      final finder = find.byType(InteractiveViewer);
-      final viewer = tester.widget<InteractiveViewer>(finder);
+      final viewer = tester.widget<InteractiveViewer>(_viewer);
       final controller = viewer.transformationController!;
-      final viewport = tester.getSize(finder);
+      final viewport = tester.getSize(_viewer);
       final fitted = applyBoxFit(
         BoxFit.contain,
         Size(image.width.toDouble(), image.height.toDouble()),
@@ -217,14 +218,11 @@ void main() {
         greaterThanOrEqualTo(viewport.height),
       );
 
-      final center = tester.getCenter(finder);
-      await tester.tapAt(center);
-      await tester.pump(const Duration(milliseconds: 80));
-      await tester.tapAt(center);
-      await tester.pumpAndSettle();
+      final center = tester.getCenter(_viewer);
+      await _doubleTap(tester);
       expect(controller.value.getMaxScaleOnAxis(), closeTo(2.5, 0.01));
       await tester.drag(
-        finder,
+        _viewer,
         tall ? Offset(viewport.width * .9, 0) : Offset(0, viewport.height * .9),
       );
       await tester.pumpAndSettle();
@@ -266,7 +264,6 @@ void main() {
         ProviderScope(
           child: MaterialApp(
             home: PhotoPreviewPage(
-              url: urls[index],
               urls: urls,
               initialIndex: index,
               imageProviderBuilder: (url) {
@@ -281,43 +278,27 @@ void main() {
       return requested;
     }
 
-    final viewer = find.byType(InteractiveViewer);
-
-    Future<void> doubleTap(WidgetTester tester) async {
-      final center = tester.getCenter(viewer);
-      await tester.tapAt(center);
-      await tester.pump(const Duration(milliseconds: 60));
-      await tester.tapAt(center);
-      await tester.pumpAndSettle();
-    }
-
-    double scale(WidgetTester tester) => tester
-        .widget<InteractiveViewer>(viewer)
-        .transformationController!
-        .value
-        .getMaxScaleOnAxis();
-
     testWidgets('从点开的那张开始，每张占满屏幕且不露出相邻图片', (tester) async {
       final requested = await pumpAlbum(tester, index: 1);
 
       expect(find.text('2 / 3'), findsOneWidget);
       expect(find.text('查看图片'), findsNothing);
       expect(requested, ['https://example.com/2.png']);
-      expect(viewer, findsOneWidget);
-      expect(tester.getRect(viewer), Offset.zero & const Size(800, 600));
+      expect(_viewer, findsOneWidget);
+      expect(tester.getRect(_viewer), Offset.zero & const Size(800, 600));
     });
 
     testWidgets('左右滑动翻页，到头后停住', (tester) async {
       final requested = await pumpAlbum(tester);
 
-      await tester.fling(viewer, const Offset(-300, 0), 1200);
+      await tester.fling(_viewer, const Offset(-300, 0), 1200);
       await tester.pumpAndSettle();
       expect(find.text('2 / 3'), findsOneWidget);
-      expect(tester.getRect(viewer), Offset.zero & const Size(800, 600));
+      expect(tester.getRect(_viewer), Offset.zero & const Size(800, 600));
 
-      await tester.fling(viewer, const Offset(300, 0), 1200);
+      await tester.fling(_viewer, const Offset(300, 0), 1200);
       await tester.pumpAndSettle();
-      await tester.fling(viewer, const Offset(300, 0), 1200);
+      await tester.fling(_viewer, const Offset(300, 0), 1200);
       await tester.pumpAndSettle();
       expect(find.text('1 / 3'), findsOneWidget);
       // 缩略图地址换成原图。
@@ -327,15 +308,15 @@ void main() {
     testWidgets('放大后拖动只移动图片，还原后可以继续翻页', (tester) async {
       await pumpAlbum(tester);
 
-      await doubleTap(tester);
-      expect(scale(tester), closeTo(2.5, 0.01));
-      await tester.fling(viewer, const Offset(-300, 0), 1200);
+      await _doubleTap(tester);
+      expect(_scale(tester), closeTo(2.5, 0.01));
+      await tester.fling(_viewer, const Offset(-300, 0), 1200);
       await tester.pumpAndSettle();
       expect(find.text('1 / 3'), findsOneWidget);
-      expect(scale(tester), closeTo(2.5, 0.01));
+      expect(_scale(tester), closeTo(2.5, 0.01));
 
-      await doubleTap(tester);
-      await tester.fling(viewer, const Offset(-300, 0), 1200);
+      await _doubleTap(tester);
+      await tester.fling(_viewer, const Offset(-300, 0), 1200);
       await tester.pumpAndSettle();
       expect(find.text('2 / 3'), findsOneWidget);
     });
@@ -343,7 +324,7 @@ void main() {
     testWidgets('双指放大不会被当成翻页', (tester) async {
       await pumpAlbum(tester);
 
-      final center = tester.getCenter(viewer);
+      final center = tester.getCenter(_viewer);
       final left = await tester.startGesture(center - const Offset(30, 0));
       final right = await tester.startGesture(
         center + const Offset(30, 0),
@@ -360,43 +341,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('1 / 3'), findsOneWidget);
-      expect(scale(tester), greaterThan(1.5));
-      expect(tester.getRect(viewer).left, 0);
+      expect(_scale(tester), greaterThan(1.5));
+      expect(tester.getRect(_viewer).left, 0);
     });
 
     testWidgets('左右方向键翻页，翻回来的图片恢复原始大小', (tester) async {
       await pumpAlbum(tester);
-      await doubleTap(tester);
+      await _doubleTap(tester);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(find.text('2 / 3'), findsOneWidget);
-      expect(scale(tester), closeTo(1, 0.01));
+      expect(_scale(tester), closeTo(1, 0.01));
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
       expect(find.text('1 / 3'), findsOneWidget);
-      expect(scale(tester), closeTo(1, 0.01));
+      expect(_scale(tester), closeTo(1, 0.01));
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
       expect(find.text('1 / 3'), findsOneWidget);
     });
 
     testWidgets('序号越界时退回到有效图片', (tester) async {
-      final image = await decodeTestImage(tester);
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: PhotoPreviewPage(
-              url: urls[2],
-              urls: urls,
-              initialIndex: 9,
-              imageProviderBuilder: (_) => _SyncImageProvider(image),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await pumpAlbum(tester, index: 9);
       expect(find.text('3 / 3'), findsOneWidget);
     });
   });
@@ -432,7 +400,7 @@ void main() {
   testWidgets('空图片链接展示失败提示且不展示保存按钮', (tester) async {
     await tester.pumpWidget(
       const ProviderScope(
-        child: MaterialApp(home: PhotoPreviewPage(url: '')),
+        child: MaterialApp(home: PhotoPreviewPage(urls: [''])),
       ),
     );
     await tester.pump();
@@ -450,7 +418,7 @@ void main() {
               body: TextButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => const PhotoPreviewPage(url: ''),
+                    builder: (_) => const PhotoPreviewPage(urls: ['']),
                   ),
                 ),
                 child: const Text('打开'),

@@ -357,10 +357,11 @@ List<GoRoute> buildRoutes() {
       path: Routes.PHOTO_PREVIEW,
       name: Routes.PHOTO_PREVIEW,
       builder: (context, state) => PhotoPreviewPage(
-        url: state.uri.queryParameters["url"] ?? "",
         urls: switch (state.extra) {
-          final List<Object?> urls => urls.whereType<String>().toList(),
-          _ => const [],
+          // Web 从浏览历史恢复时元素类型会丢失，不能直接匹配 List<String>。
+          final List<Object?> urls when urls.whereType<String>().isNotEmpty =>
+            urls.whereType<String>().toList(),
+          _ => [state.uri.queryParameters["url"] ?? ""],
         },
         initialIndex:
             int.tryParse(state.uri.queryParameters["index"] ?? "") ?? 0,

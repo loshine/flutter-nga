@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
-import 'package:flutter_nga/ui/widget/finite_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
@@ -84,50 +83,48 @@ class _NgaCodeBlockState extends State<NgaCodeBlock> {
     final colorScheme = theme.colorScheme;
     final isApple = context.isAppleStyle;
     final storageKey = widget.scrollStorageKey;
-    return FiniteWidth(
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: isApple
-              ? theme.dividerColor.withValues(alpha: 0.15)
-              : colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(
-            isApple ? Dimen.radiusS : Dimen.radiusM,
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: isApple
+            ? theme.dividerColor.withValues(alpha: 0.15)
+            : colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(
+          isApple ? Dimen.radiusS : Dimen.radiusM,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 标题栏不参与正文选择，全选、划词引用时只得到代码。
+          SelectionContainer.disabled(child: _buildHeader(context)),
+          Divider(
+            height: 1,
+            thickness: isApple ? 0.5 : 1,
+            color: isApple ? theme.dividerColor : colorScheme.outlineVariant,
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 标题栏不参与正文选择，全选、划词引用时只得到代码。
-            SelectionContainer.disabled(child: _buildHeader(context)),
-            Divider(
-              height: 1,
-              thickness: isApple ? 0.5 : 1,
-              color: isApple ? theme.dividerColor : colorScheme.outlineVariant,
-            ),
-            RawScrollbar(
+          RawScrollbar(
+            controller: _scrollController,
+            thumbVisibility: true,
+            thickness: 3,
+            radius: const Radius.circular(2),
+            crossAxisMargin: 4,
+            mainAxisMargin: 12,
+            padding: EdgeInsets.zero,
+            thumbColor: colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
+            child: SingleChildScrollView(
+              key: storageKey == null
+                  ? null
+                  : PageStorageKey<Object>(storageKey),
               controller: _scrollController,
-              thumbVisibility: true,
-              thickness: 3,
-              radius: const Radius.circular(2),
-              crossAxisMargin: 4,
-              mainAxisMargin: 12,
-              padding: EdgeInsets.zero,
-              thumbColor: colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-              child: SingleChildScrollView(
-                key: storageKey == null
-                    ? null
-                    : PageStorageKey<Object>(storageKey),
-                controller: _scrollController,
-                scrollDirection: Axis.horizontal,
-                // 不继承外层 EasyRefresh 的滚动物理，避免横滑触边误触发刷新。
-                physics: const ClampingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                child: widget.child,
-              ),
+              scrollDirection: Axis.horizontal,
+              // 不继承外层 EasyRefresh 的滚动物理，避免横滑触边误触发刷新。
+              physics: const ClampingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: widget.child,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

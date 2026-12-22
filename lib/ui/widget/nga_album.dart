@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
-import 'package:flutter_nga/ui/widget/finite_width.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
@@ -39,64 +38,62 @@ class NgaAlbum extends StatelessWidget {
     final isApple = context.isAppleStyle;
     final text = (title ?? '').trim();
     final body = this.body;
-    return FiniteWidth(
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(
-            isApple ? Dimen.radiusS : Dimen.radiusM,
-          ),
-          border: Border.all(
-            color: isApple
-                ? theme.dividerColor.withValues(alpha: 0.8)
-                : colorScheme.outlineVariant,
-          ),
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(
+          isApple ? Dimen.radiusS : Dimen.radiusM,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [
-            Row(
-              spacing: 8,
-              children: [
-                Icon(
-                  AppIcons.resolve(context, Icons.image_outlined),
-                  size: 16,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                Expanded(
-                  child: Text(
-                    text.isEmpty ? '相册' : text,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+        border: Border.all(
+          color: isApple
+              ? theme.dividerColor.withValues(alpha: 0.8)
+              : colorScheme.outlineVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Icon(
+                AppIcons.resolve(context, Icons.image_outlined),
+                size: 16,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              Expanded(
+                child: Text(
+                  text.isEmpty ? '相册' : text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
-                ),
-                if (images.isNotEmpty)
-                  SelectionContainer.disabled(
-                    child: Text(
-                      '${images.length} 张',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            if (body != null)
-              Align(alignment: AlignmentDirectional.centerStart, child: body),
-            if (images.length > 1)
-              SelectionContainer.disabled(
-                child: _AlbumGrid(
-                  children: [
-                    for (var i = 0; i < math.min(images.length, maxTiles); i++)
-                      _AlbumTile(images: images, index: i),
-                  ],
                 ),
               ),
-          ],
-        ),
+              if (images.isNotEmpty)
+                SelectionContainer.disabled(
+                  child: Text(
+                    '${images.length} 张',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (body != null)
+            Align(alignment: AlignmentDirectional.centerStart, child: body),
+          if (images.length > 1)
+            SelectionContainer.disabled(
+              child: _AlbumGrid(
+                children: [
+                  for (var i = 0; i < math.min(images.length, maxTiles); i++)
+                    _AlbumTile(images: images, index: i),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -280,11 +277,8 @@ class _RenderAlbumGrid extends RenderBox
   double _heightFor(double width) {
     final (:columns, :extent) = _metrics(width);
     final rows = (childCount / columns).ceil();
-    return rows == 0 ? 0 : rows * (extent + _gap) - _gap;
+    return rows * (extent + _gap) - _gap;
   }
-
-  double _widthFor(BoxConstraints constraints) =>
-      constraints.hasBoundedWidth ? constraints.maxWidth : _widthOf(_maxExtent);
 
   @override
   void setupParentData(RenderBox child) {
@@ -309,7 +303,8 @@ class _RenderAlbumGrid extends RenderBox
 
   @override
   Size computeDryLayout(BoxConstraints constraints) {
-    final width = _widthFor(constraints);
+    // 相册外层有 FiniteWidth，这里的宽度总是有限的。
+    final width = constraints.maxWidth;
     return constraints.constrain(Size(width, _heightFor(width)));
   }
 

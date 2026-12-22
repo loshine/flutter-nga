@@ -1387,9 +1387,7 @@ void main() {
             theme: theme,
           );
           await tester.tap(find.text('标题'));
-          for (var i = 0; i < 10; i++) {
-            await tester.pump(const Duration(milliseconds: 100));
-          }
+          await settleFrames(tester, frames: 10);
 
           expect(tester.takeException(), isNull);
           expect(_richText(content), findsWidgets);

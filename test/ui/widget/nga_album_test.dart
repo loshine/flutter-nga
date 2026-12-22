@@ -1,13 +1,12 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
-import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+
+import '../../test_utils/widget_test_helpers.dart';
 
 String _url(int index) => 'https://example.com/$index.jpg';
 
@@ -16,11 +15,6 @@ String _album(int count, {String title = '旅行'}) =>
     '[album=$title]<br/>'
     '${[for (var i = 1; i <= count; i++) '${_url(i)}<br/>'].join()}[/album]';
 
-/// 相册缩略图与正文图片都以「查看大图」提示可点击。
-final _tiles = find.byWidgetPredicate(
-  (w) => w is Semantics && w.properties.hint == '查看大图',
-);
-
 /// 渲染 [ubb]，返回最近一次打开大图页的路由状态。
 Future<GoRouterState? Function()> _pumpUbb(
   WidgetTester tester,
@@ -28,47 +22,16 @@ Future<GoRouterState? Function()> _pumpUbb(
   double width = 360,
   double textScale = 1,
   ThemeData? theme,
-}) async {
+}) {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 2000);
   addTearDown(tester.view.reset);
-  GoRouterState? preview;
-  final router = GoRouter(
-    routes: [
-      GoRoute(
-        path: '/',
-        builder: (context, state) => Scaffold(
-          body: SingleChildScrollView(
-            child: NgaHtml(NgaContentParser.parse(ubb)),
-          ),
-        ),
-      ),
-      GoRoute(
-        path: Routes.PHOTO_PREVIEW,
-        builder: (context, state) {
-          preview = state;
-          return const SizedBox.shrink();
-        },
-      ),
-    ],
+  return pumpHtmlWithPreviewRoute(
+    tester,
+    NgaContentParser.parse(ubb),
+    textScale: textScale,
+    theme: theme ?? ThemeBuilder.buildLightTheme(Colors.brown),
   );
-  addTearDown(router.dispose);
-  await tester.pumpWidget(
-    ProviderScope(
-      child: MaterialApp.router(
-        key: UniqueKey(),
-        theme: theme ?? ThemeBuilder.buildLightTheme(Colors.brown),
-        builder: (context, child) => MediaQuery.withClampedTextScaling(
-          minScaleFactor: textScale,
-          maxScaleFactor: textScale,
-          child: child!,
-        ),
-        routerConfig: router,
-      ),
-    ),
-  );
-  await tester.pump();
-  return () => preview;
 }
 
 void main() {
@@ -77,8 +40,10 @@ void main() {
 
     expect(find.text('旅行'), findsOneWidget);
     expect(find.text('5 张'), findsOneWidget);
-    expect(_tiles, findsNWidgets(5));
-    final rects = [for (var i = 0; i < 5; i++) tester.getRect(_tiles.at(i))];
+    expect(imagePreviewTargets, findsNWidgets(5));
+    final rects = [
+      for (var i = 0; i < 5; i++) tester.getRect(imagePreviewTargets.at(i)),
+    ];
     for (final rect in rects) {
       expect(rect.width, closeTo(rect.height, 0.01));
       expect(rect.width, closeTo(rects.first.width, 0.01));
@@ -94,7 +59,10 @@ void main() {
   testWidgets('fits more columns on wide screens', (tester) async {
     await _pumpUbb(tester, _album(5), width: 840);
 
-    expect(tester.getRect(_tiles.at(4)).top, tester.getRect(_tiles.at(0)).top);
+    expect(
+      tester.getRect(imagePreviewTargets.at(4)).top,
+      tester.getRect(imagePreviewTargets.at(0)).top,
+    );
   });
 
   testWidgets('collapses images after the ninth into the last tile', (
@@ -103,10 +71,10 @@ void main() {
     final preview = await _pumpUbb(tester, _album(12));
 
     expect(find.text('12 张'), findsOneWidget);
-    expect(_tiles, findsNWidgets(9));
+    expect(imagePreviewTargets, findsNWidgets(9));
     expect(find.text('+4'), findsOneWidget);
 
-    await tester.tap(_tiles.last);
+    await tester.tap(imagePreviewTargets.last);
     await tester.pumpAndSettle();
     expect(preview()?.uri.queryParameters['url'], _url(9));
   });
@@ -114,7 +82,7 @@ void main() {
   testWidgets('nine images need no overflow tile', (tester) async {
     await _pumpUbb(tester, _album(9));
 
-    expect(_tiles, findsNWidgets(9));
+    expect(imagePreviewTargets, findsNWidgets(9));
     expect(find.textContaining('+'), findsNothing);
   });
 
@@ -123,7 +91,7 @@ void main() {
   ) async {
     final preview = await _pumpUbb(tester, _album(3));
 
-    await tester.tap(_tiles.at(1));
+    await tester.tap(imagePreviewTargets.at(1));
     await tester.pumpAndSettle();
 
     expect(preview()?.uri.queryParameters, {'url': _url(2), 'index': '1'});
@@ -162,7 +130,7 @@ void main() {
       isNot(isA<CachedNetworkImage>()),
     );
 
-    await tester.tap(_tiles.first);
+    await tester.tap(imagePreviewTargets.first);
     await tester.pumpAndSettle();
     expect(preview()?.extra, [first, second]);
   });
@@ -171,7 +139,7 @@ void main() {
     final preview = await _pumpUbb(tester, _album(1));
 
     expect(find.text('1 张'), findsOneWidget);
-    await tester.tap(_tiles);
+    await tester.tap(imagePreviewTargets);
     await tester.pumpAndSettle();
     expect(preview()?.uri.queryParameters, {'url': _url(1)});
   });
@@ -184,8 +152,8 @@ void main() {
     );
 
     expect(find.text('相册'), findsOneWidget);
-    expect(_tiles, findsNWidgets(2));
-    final gridTop = tester.getRect(_tiles.first).top;
+    expect(imagePreviewTargets, findsNWidgets(2));
+    final gridTop = tester.getRect(imagePreviewTargets.first).top;
     for (final text in ['第一天', '第二天']) {
       final finder = find.textContaining(text, findRichText: true);
       expect(finder, findsOneWidget);
@@ -204,7 +172,7 @@ void main() {
     );
 
     expect(find.text('2 张'), findsOneWidget);
-    expect(_tiles, findsNWidgets(2));
+    expect(imagePreviewTargets, findsNWidgets(2));
     expect(find.text('显示图片'), findsOneWidget);
   });
 
@@ -223,7 +191,10 @@ void main() {
       tester.getRect(find.textContaining('后文', findRichText: true)),
       withBreaks,
     );
-    expect(withBreaks.top - tester.getRect(_tiles.last).bottom, lessThan(24));
+    expect(
+      withBreaks.top - tester.getRect(imagePreviewTargets.last).bottom,
+      lessThan(24),
+    );
   });
 
   for (final (name, theme) in [
@@ -244,7 +215,7 @@ void main() {
       ]) {
         await _pumpUbb(tester, ubb, theme: theme, textScale: 2, width: 320);
         expect(tester.takeException(), isNull, reason: ubb);
-        expect(_tiles, findsNWidgets(9), reason: ubb);
+        expect(imagePreviewTargets, findsNWidgets(9), reason: ubb);
       }
 
       await _pumpUbb(
@@ -260,7 +231,7 @@ void main() {
         EnginePhase.sendSemanticsUpdate,
         const Duration(seconds: 5),
       );
-      expect(_tiles, findsNWidgets(9));
+      expect(imagePreviewTargets, findsNWidgets(9));
       expect(tester.takeException(), isNull);
     });
   }

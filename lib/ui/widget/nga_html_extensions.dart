@@ -426,7 +426,6 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
 
   BuildOp? _quoteOp;
   BuildOp? _diceOp;
-  BuildOp? _albumOp;
   BuildOp? _collapseOp;
   BuildOp? _headlineOp;
   BuildOp? _codeOp;
@@ -437,9 +436,6 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _bleedMarkerOp;
 
   final _bleedContainerCache = Expando<bool>();
-
-  /// 各相册的图片地址。
-  final _albumImages = Expando<List<String>>();
 
   /// 相册里不再按正文显示的节点：进入网格的图片，以及它们留下的多余换行。
   final _albumHidden = Expando<bool>();
@@ -456,8 +452,8 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     'table',
   };
 
-  /// 收集相册图片；不少于两张时图片改由网格显示，从正文里去掉。
-  void _prepareAlbum(dom.Element album) {
+  /// 返回相册里的图片地址；不少于两张时图片改由网格显示，从正文里去掉。
+  List<String> _prepareAlbum(dom.Element album) {
     final images = <dom.Element>[];
     final containers = <dom.Element>{album};
     void collect(dom.Element parent) {
@@ -473,13 +469,13 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     }
 
     collect(album);
-    _albumImages[album] = [for (final e in images) e.attributes['src']!];
     if (images.length > 1) {
       for (final image in images) {
         _albumHidden[image] = true;
       }
     }
     containers.forEach(_hideAlbumBreaks);
+    return [for (final e in images) e.attributes['src']!];
   }
 
   /// 去掉首尾的换行；图片移走后，两段文字之间只留一个换行。
@@ -562,6 +558,18 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     return true;
   }
 
+  /// 占满整行的块级标签：统一包一层 [FiniteWidth]，放进表格单元格时才能测量。
+  static BuildOp _fullWidthBlock(
+    String debugLabel,
+    Widget Function(BuildTree tree, WidgetPlaceholder placeholder) build, {
+    DefaultStyles? defaultStyles,
+  }) => BuildOp(
+    debugLabel: debugLabel,
+    defaultStyles: defaultStyles,
+    onRenderBlock: (tree, placeholder) =>
+        FiniteWidth(child: build(tree, placeholder)),
+  );
+
   @override
   void parse(BuildTree tree) {
     if (_albumHidden[tree.element] == true) return;
@@ -591,13 +599,11 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         }
       case 'nga_quote':
         tree.register(
-          _quoteOp ??= BuildOp(
-            debugLabel: 'nga_quote',
-            onRenderBlock: (tree, placeholder) => FiniteWidth(
-              child: _NgaQuoteBar(
-                attributes: _attributesOf(tree),
-                body: placeholder.isEmpty ? null : placeholder,
-              ),
+          _quoteOp ??= _fullWidthBlock(
+            'nga_quote',
+            (tree, placeholder) => _NgaQuoteBar(
+              attributes: _attributesOf(tree),
+              body: placeholder.isEmpty ? null : placeholder,
             ),
           ),
         );
@@ -616,13 +622,13 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           ),
         );
       case 'album':
-        _prepareAlbum(tree.element);
+        final images = _prepareAlbum(tree.element);
         tree.register(
-          _albumOp ??= BuildOp(
-            debugLabel: 'album',
-            onRenderBlock: (tree, placeholder) => NgaAlbum(
+          _fullWidthBlock(
+            'album',
+            (tree, placeholder) => NgaAlbum(
               title: tree.element.attributes['title'],
-              images: _albumImages[tree.element] ?? const [],
+              images: images,
               body: placeholder.isEmpty ? null : placeholder,
             ),
           ),
@@ -632,30 +638,28 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           _assignSlotIndex('nga_collapse', tree.element);
         }
         tree.register(
-          _collapseOp ??= BuildOp(
-            debugLabel: 'collapse',
-            onRenderBlock: (tree, placeholder) => FiniteWidth(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: CollapseWidget.fromNodes(
-                  title: tree.element.attributes['title'],
-                  storageKey: _scopedStorageKey(
-                    'nga_collapse',
-                    tree.element,
-                    assignIfMissing: false,
-                  ),
-                  child: placeholder,
+          _collapseOp ??= _fullWidthBlock(
+            'collapse',
+            (tree, placeholder) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: CollapseWidget.fromNodes(
+                title: tree.element.attributes['title'],
+                storageKey: _scopedStorageKey(
+                  'nga_collapse',
+                  tree.element,
+                  assignIfMissing: false,
                 ),
+                child: placeholder,
               ),
             ),
           ),
         );
       case 'pre':
         tree.register(
-          _codeOp ??= BuildOp(
-            debugLabel: 'pre',
+          _codeOp ??= _fullWidthBlock(
+            'pre',
             defaultStyles: (_) => const {'display': 'block'},
-            onRenderBlock: (tree, placeholder) => NgaCodeBlock(
+            (tree, placeholder) => NgaCodeBlock(
               code: tree.element.text,
               language: tree.element.attributes['data-lang'],
               scrollStorageKey: _scopedStorageKey('nga_hscroll', tree.element),
@@ -663,14 +667,13 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
             ),
           ),
         );
-        // 不走 fwfh 自带的 `<pre>`：它会把标题栏也放进横向滚动区域。
+        // 不走 fwfh 自带的 `<pre>`：横向滚动由 [NgaCodeBlock] 处理，标题栏不跟着滚动。
         return;
       case 'nga_headline':
         tree.register(
-          _headlineOp ??= BuildOp(
-            debugLabel: 'nga_headline',
-            onRenderBlock: (tree, placeholder) =>
-                FiniteWidth(child: _NgaHeadline(body: placeholder)),
+          _headlineOp ??= _fullWidthBlock(
+            'nga_headline',
+            (tree, placeholder) => _NgaHeadline(body: placeholder),
           ),
         );
       case 'nga_crypt':
@@ -679,32 +682,27 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           _assignSlotIndex('nga_crypt_decrypted', tree.element);
         }
         tree.register(
-          _cryptOp ??= BuildOp(
-            debugLabel: 'nga_crypt',
-            onRenderBlock: (tree, _) {
-              final resolvers = tree.inheritanceResolvers;
-              final attributes = tree.element.attributes;
-              int? intAttr(String key) => int.tryParse(attributes[key] ?? '');
-              final cipher = NgaCrypt.fromHex(attributes['data'] ?? '');
-              final storageKey = _scopedStorageKey(
-                'nga_crypt_decrypted',
-                tree.element,
-                assignIfMissing: false,
-                extra: _cipherDigest(cipher),
-              );
-              return FiniteWidth(
-                child: NgaCryptBlock(
-                  cipher: cipher,
-                  authorId: intAttr('author'),
-                  tid: intAttr('tid'),
-                  pid: intAttr('pid'),
-                  storageKey: storageKey,
-                  textStyleOf: (context) =>
-                      _unscaledTextStyle(resolvers.resolve(context)),
-                ),
-              );
-            },
-          ),
+          _cryptOp ??= _fullWidthBlock('nga_crypt', (tree, _) {
+            final resolvers = tree.inheritanceResolvers;
+            final attributes = tree.element.attributes;
+            int? intAttr(String key) => int.tryParse(attributes[key] ?? '');
+            final cipher = NgaCrypt.fromHex(attributes['data'] ?? '');
+            final storageKey = _scopedStorageKey(
+              'nga_crypt_decrypted',
+              tree.element,
+              assignIfMissing: false,
+              extra: _cipherDigest(cipher),
+            );
+            return NgaCryptBlock(
+              cipher: cipher,
+              authorId: intAttr('author'),
+              tid: intAttr('tid'),
+              pid: intAttr('pid'),
+              storageKey: storageKey,
+              textStyleOf: (context) =>
+                  _unscaledTextStyle(resolvers.resolve(context)),
+            );
+          }),
         );
       case 'nga_audio':
         tree.register(

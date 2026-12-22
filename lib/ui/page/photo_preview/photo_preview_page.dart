@@ -14,20 +14,16 @@ import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 
-/// 图片预览页。传入 [urls] 时可左右翻看整组图片，每页占满屏幕。
+/// 图片预览页，[urls] 多于一张时可左右翻看，每页占满屏幕。
 class PhotoPreviewPage extends HookConsumerWidget {
   const PhotoPreviewPage({
     super.key,
-    this.url,
-    this.urls = const [],
+    required this.urls,
     this.initialIndex = 0,
     @visibleForTesting this.imageProviderBuilder,
   });
 
-  /// 单张图片的地址；[urls] 不为空时忽略。
-  final String? url;
-
-  /// 可连续翻看的整组图片（如相册），从 [initialIndex] 开始。
+  /// 要显示的图片，至少一张，从 [initialIndex] 开始。
   final List<String> urls;
   final int initialIndex;
 
@@ -38,13 +34,9 @@ class PhotoPreviewPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final showChrome = useValueNotifier(true);
     final saving = useValueNotifier(false);
-    final rawUrl = url?.trim() ?? '';
     final photos = useMemoized(
-      () => [
-        for (final photo in urls.isEmpty ? [rawUrl] : urls)
-          picture_utils.getOriginalUrl(photo.trim()),
-      ],
-      [urls, rawUrl],
+      () => [for (final url in urls) picture_utils.getOriginalUrl(url.trim())],
+      [urls],
     );
     final isGallery = photos.length > 1;
     final startIndex = initialIndex.clamp(0, photos.length - 1);
@@ -302,12 +294,10 @@ class _PhotoPage extends HookWidget {
       key: ValueKey(reloadTick.value),
       imageProvider: imageProvider,
       onZoomChanged: onZoomChanged,
-      errorBuilder: (_) => _PhotoErrorView(
-        onRetry: () {
-          imageProvider.evict();
-          reloadTick.value++;
-        },
-      ),
+      onRetry: () {
+        imageProvider.evict();
+        reloadTick.value++;
+      },
     );
   }
 }
@@ -358,12 +348,12 @@ class _ZoomablePhoto extends StatelessWidget {
     super.key,
     required this.imageProvider,
     required this.onZoomChanged,
-    required this.errorBuilder,
+    required this.onRetry,
   });
 
   final ImageProvider imageProvider;
   final ValueChanged<bool> onZoomChanged;
-  final WidgetBuilder errorBuilder;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -412,7 +402,7 @@ class _ZoomablePhoto extends StatelessWidget {
           },
         );
       },
-      errorBuilder: (context, _, _) => errorBuilder(context),
+      errorBuilder: (_, _, _) => _PhotoErrorView(onRetry: onRetry),
     );
   }
 }
