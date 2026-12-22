@@ -9,11 +9,28 @@ import 'package:flutter_nga/utils/time_display.dart';
 final _htmlUnescape = HtmlUnescape();
 final _dateTimeFormat = DateFormat('yyyy-MM-dd HH:mm:ss');
 
-/// 解码 html 特殊字符
+/// 服务端会把 emoji 等字符二次转义成 `&amp;#55357;&amp;#56832;`（UTF-16 代理对）。
+final _charReferenceRegex = RegExp(r'&#(\d{3,7});');
+
+/// 不成对的代理项（如引用摘要截断了半个 emoji），直接交给 Flutter 渲染会抛异常。
+final _loneSurrogateRegex = RegExp(
+  r'[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]',
+);
+
+/// 解码 html 特殊字符，二次转义的非 ASCII 字符一并还原
 String unescapeHtml(String? data) {
   if (isStringEmpty(data)) return "";
   if (!data!.contains('&')) return data;
-  return _htmlUnescape.convert(data);
+  var text = _htmlUnescape.convert(data);
+  if (text.contains('&#')) {
+    text = text.replaceAllMapped(_charReferenceRegex, (m) {
+      final code = int.parse(m.group(1)!);
+      return code > 127 && code <= 0x10FFFF
+          ? String.fromCharCode(code)
+          : m.group(0)!;
+    });
+  }
+  return text.replaceAll(_loneSurrogateRegex, '\uFFFD');
 }
 
 /// 判断字符串是否为空

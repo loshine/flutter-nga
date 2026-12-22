@@ -380,7 +380,7 @@ void main() {
       );
       expect(
         NgaContentParser.parse(
-          '[size=120%][size=abc]a[/size][size=0]b[/size][size=-10%]c[/size]尾[/size]',
+          '[size=120%][size=abc]a[/size][size=0px]b[/size][size=-10%]c[/size]尾[/size]',
         ),
         "<span style='font-size:120%;'>abc尾</span>",
       );

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
+import 'package:flutter_nga/utils/code_utils.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 
 /// 与网页版 js_bbscode_core.js 行为对照的用例，期望值取自网页版规则。
@@ -257,5 +258,61 @@ void main() {
   test('text that looks like a code placeholder does not throw', () {
     const text = '\uE000NGA_CODE_99999999999999999999\uE001';
     expect(parse('$text[code]x[/code]'), '$text<pre><code>x</code></pre>');
+  });
+
+  testWidgets('size=0 hides the text', (tester) async {
+    Future<double> widthOf(String ubb) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: NgaHtml(parse(ubb)),
+            ),
+          ),
+        ),
+      );
+      final text = find.byType(RichText);
+      return tester
+          .renderObject<RenderBox>(text)
+          .getMaxIntrinsicWidth(double.infinity);
+    }
+
+    // 字号为 0 时仍留有主题的字距（每字 0.25px）。
+    final hidden = closeTo(await widthOf('前后'), 2);
+    expect(await widthOf('前[size=0]原神Logo[/size]后'), hidden);
+    expect(await widthOf('前[size=0%][b]原神Logo[/b][/size]后'), hidden);
+  });
+
+  test('double-escaped character references are decoded', () {
+    expect(parse('&amp;#55357;&amp;#56832;尾'), '😀尾');
+    expect(parse('&amp;#128512;'), '😀');
+    expect(parse('A&amp;#8205;B'), 'A\u200DB');
+    // ASCII 不还原，避免凭空产生 HTML 标签。
+    expect(parse('&amp;#60;b&amp;#62;'), '&#60;b&#62;');
+  });
+
+  test('a url address cannot contain brackets', () {
+    // 版规里常用嵌套标签展示语法，不能吞掉后面的真链接。
+    expect(
+      parse('[url=[size=100%]网址][/size]说明 [url=https://a.com]真链接[/url]'),
+      endsWith("说明 <a href='https://a.com'>真链接</a>"),
+    );
+  });
+
+  testWidgets('half of a surrogate pair does not break rendering', (
+    tester,
+  ) async {
+    for (final half in ['&amp;#55357;', '&amp;#56832;', '&#55357;']) {
+      final text = unescapeHtml('前$half后');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(children: [NgaHtml(parse('前$half后')), Text(text)]),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull, reason: half);
+    }
   });
 }

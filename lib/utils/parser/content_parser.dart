@@ -1137,7 +1137,7 @@ class _ContentParser implements Parser {
   static final _atRegex = RegExp(r'\[@([^\]\r\n]{2,20})\]');
   static final _atUidRegex = RegExp(r'^UID(\d+)$', caseSensitive: false);
   static final _urlWithTitleRegex = RegExp(
-    r'\[url=([\s\S]*?)\]([\s\S]*?)\[/url\]',
+    r'\[url=([^\[\]]*)\]([\s\S]*?)\[/url\]',
     caseSensitive: false,
   );
   static final _urlRegex = RegExp(
@@ -1901,7 +1901,7 @@ class _ContentParser implements Parser {
     return output.toString();
   }
 
-  /// 网页版只有百分比，`[size=20]` 等同 `[size=20%]`。
+  /// 网页版只有百分比，`[size=20]` 等同 `[size=20%]`；`[size=0]` 用来隐藏文字。
   static String? _normalizeFontSize(String raw) {
     if (raw.isEmpty) return null;
     if (raw.endsWith('px')) {
@@ -1911,8 +1911,8 @@ class _ContentParser implements Parser {
     }
     final value = raw.endsWith('%') ? raw.substring(0, raw.length - 1) : raw;
     final number = int.tryParse(value.trim());
-    if (number == null || number <= 0) return null;
-    return '${number.clamp(1, 400)}%';
+    if (number == null || number < 0) return null;
+    return '${number.clamp(0, 400)}%';
   }
 
   static String _resolveFontFamily(String raw) {
