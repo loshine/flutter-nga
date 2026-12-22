@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -127,6 +128,43 @@ void main() {
 
     expect(preview()?.uri.queryParameters, {'url': _url(2), 'index': '1'});
     expect(preview()?.extra, [_url(1), _url(2), _url(3)]);
+  });
+
+  testWidgets('thumbnails load the small version, the preview the original', (
+    tester,
+  ) async {
+    const base = 'https://img.nga.cn/attachments/mon_202109/21';
+    const first = '$base/-10yuu8Qj7t-6vtlK1sT3cSj6-8w.jpg';
+    const second = '$base/-7Q5-1fz0XjZ5cT1kS5g-2y.gif';
+    final preview = await _pumpUbb(
+      tester,
+      '[album][img]$first[/img][img]$second[/img][/album]',
+    );
+
+    final images = find.byType(CachedNetworkImage);
+    CachedNetworkImage image(int i) => tester.widget(images.at(i));
+    expect(image(0).imageUrl, '$first.thumb.jpg');
+    expect(image(1).imageUrl, '$second.thumb.jpg');
+
+    // 服务器没有这张缩略图时改用原图，原图也失败才显示破损图标。
+    final fallback = image(0)
+        .errorWidget!(tester.element(images.at(0)), image(0).imageUrl, 'error');
+    expect(
+      fallback,
+      isA<CachedNetworkImage>().having((w) => w.imageUrl, 'imageUrl', first),
+    );
+    expect(
+      (fallback as CachedNetworkImage).errorWidget!(
+        tester.element(images.at(0)),
+        first,
+        'error',
+      ),
+      isNot(isA<CachedNetworkImage>()),
+    );
+
+    await tester.tap(_tiles.first);
+    await tester.pumpAndSettle();
+    expect(preview()?.extra, [first, second]);
   });
 
   testWidgets('a single image keeps the ordinary image layout', (tester) async {

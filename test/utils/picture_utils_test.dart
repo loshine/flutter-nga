@@ -22,6 +22,45 @@ void main() {
     });
   });
 
+  group('resolveNgaThumbUrl', () {
+    const base = 'https://img.nga.cn/attachments/mon_202109/21';
+
+    test('uses the 320px thumbnail of attachments like the web album', () {
+      for (final original in [
+        '$base/-10yuu8Qj7t-6vtlK1sT3cSj6-8w.jpg',
+        '$base/-7Q5-1fz0XjZ5cT1kS5g-2y.gif',
+        // 文件名里没有档位信息时也先尝试缩略图。
+        '$base/-47218_5052bc587c6f9.png',
+      ]) {
+        expect(resolveNgaThumbUrl(original), '$original.thumb.jpg');
+        expect(
+          resolveNgaThumbUrl('$original.medium.jpg'),
+          '$original.thumb.jpg',
+        );
+        expect(
+          resolveNgaThumbUrl('$original.thumb.jpg'),
+          '$original.thumb.jpg',
+        );
+      }
+    });
+
+    test('keeps attachments known to have no 320px thumbnail', () {
+      // T8 只有 60px 一档，说明原图本身就很小。
+      const small = '$base/abQ5-1fz0K2T8S2s-2s.png';
+      expect(resolveNgaThumbUrl(small), small);
+    });
+
+    test('keeps images hosted elsewhere', () {
+      for (final url in [
+        'https://example.com/a.jpg',
+        'https://img4.nga.cn/ngabbs/post/smile/ac0.png',
+        'https://example.com/a.jpg.medium.jpg',
+      ]) {
+        expect(resolveNgaThumbUrl(url), url);
+      }
+    });
+  });
+
   group('parseNgaAttachmentMeta', () {
     test('parses size, thumb bitmask, dimensions and thumbKind', () {
       final meta = parseNgaAttachmentMeta(

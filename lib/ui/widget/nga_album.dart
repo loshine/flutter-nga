@@ -128,20 +128,10 @@ class _AlbumTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            CachedNetworkImage(
-              imageUrl: url,
-              fit: BoxFit.cover,
-              memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-                240,
-                MediaQuery.devicePixelRatioOf(context),
-                url: url,
-              ),
-              placeholder: (_, _) => _TilePlaceholder(
-                icon: collapsed ? null : Icons.image_outlined,
-              ),
-              errorWidget: (_, _, _) => _TilePlaceholder(
-                icon: collapsed ? null : Icons.broken_image_outlined,
-              ),
+            _TileImage(
+              url: picture_utils.resolveNgaThumbUrl(url),
+              fallbackUrl: picture_utils.getOriginalUrl(url),
+              showIcon: !collapsed,
             ),
             if (collapsed)
               ColoredBox(
@@ -170,6 +160,48 @@ class _AlbumTile extends StatelessWidget {
 
   void _open(BuildContext context) =>
       Routes.openAlbumPreview(context, images, index);
+}
+
+/// 格子里的图片：先加载缩略图 [url]，服务器没有时改用原图 [fallbackUrl]。
+class _TileImage extends StatelessWidget {
+  const _TileImage({
+    required this.url,
+    required this.fallbackUrl,
+    required this.showIcon,
+  });
+
+  final String url;
+  final String fallbackUrl;
+
+  /// 加载中和失败时是否显示占位图标。
+  final bool showIcon;
+
+  @override
+  Widget build(BuildContext context) =>
+      _buildImage(context, url, canFallBack: url != fallbackUrl);
+
+  Widget _buildImage(
+    BuildContext context,
+    String url, {
+    bool canFallBack = false,
+  }) {
+    return CachedNetworkImage(
+      imageUrl: url,
+      fit: BoxFit.cover,
+      memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+        240,
+        MediaQuery.devicePixelRatioOf(context),
+        url: url,
+      ),
+      placeholder: (_, _) =>
+          _TilePlaceholder(icon: showIcon ? Icons.image_outlined : null),
+      errorWidget: (context, _, _) => canFallBack
+          ? _buildImage(context, fallbackUrl)
+          : _TilePlaceholder(
+              icon: showIcon ? Icons.broken_image_outlined : null,
+            ),
+    );
+  }
 }
 
 class _TilePlaceholder extends StatelessWidget {
