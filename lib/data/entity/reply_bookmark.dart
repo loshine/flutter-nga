@@ -1,4 +1,3 @@
-import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/json_cast.dart';
 
 /// 本地楼层书签（按 `pid > 0` 唯一存储，点击可直达单楼页或定位原帖）。
@@ -26,36 +25,6 @@ class ReplyBookmark {
 
   /// 收藏时间戳（毫秒）。
   final int createdAt;
-
-  static final RegExp _quoteBlockPattern = RegExp(
-    r'\[quote\][\s\S]*?\[/quote\]',
-    caseSensitive: false,
-  );
-  static final RegExp _replyToPattern = RegExp(
-    r'\[b\]Reply to[\s\S]*?\[/b\]',
-    caseSensitive: false,
-  );
-  static final RegExp _mediaTagPattern = RegExp(
-    r'\[(img|attach|audio|video|flash)\][\s\S]*?\[/\1\]',
-    caseSensitive: false,
-  );
-  static final RegExp _ubbTagPattern = RegExp(r'\[/?[a-zA-Z0-9_:*=,#./ -]+\]');
-  static final RegExp _htmlTagPattern = RegExp(r'<[^>]+>');
-  static final RegExp _whitespacePattern = RegExp(r'\s+');
-
-  /// 从原始 UBB/HTML 回复正文提取单行可读纯文本摘要。
-  static String buildExcerpt(String? rawContent, {int maxLength = 90}) {
-    if (rawContent == null || rawContent.isEmpty) return '';
-    var text = code_utils.unescapeHtml(rawContent);
-    text = text.replaceAll(_quoteBlockPattern, ' ');
-    text = text.replaceAll(_replyToPattern, ' ');
-    text = text.replaceAll(_mediaTagPattern, ' ');
-    text = text.replaceAll(_htmlTagPattern, ' ');
-    text = text.replaceAll(_ubbTagPattern, '');
-    text = text.replaceAll(_whitespacePattern, ' ').trim();
-    if (text.length <= maxLength) return text;
-    return '${text.substring(0, maxLength)}…';
-  }
 
   Map<String, dynamic> toJson() {
     return {

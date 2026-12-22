@@ -35,23 +35,6 @@ class TopicReadingProgress {
     return '第 $page 页';
   }
 
-  TopicReadingProgress copyWith({
-    int? page,
-    int? lou,
-    bool clearLou = false,
-    int? pid,
-    bool clearPid = false,
-    int? updatedAt,
-  }) {
-    return TopicReadingProgress(
-      tid: tid,
-      page: page ?? this.page,
-      lou: clearLou ? null : (lou ?? this.lou),
-      pid: clearPid ? null : (pid ?? this.pid),
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
-
   Map<String, dynamic> toJson() {
     return {
       'tid': tid,

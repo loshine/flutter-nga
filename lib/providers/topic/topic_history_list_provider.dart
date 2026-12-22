@@ -250,10 +250,10 @@ class TopicHistoryListNotifier extends Notifier<TopicHistoryListState> {
       final count = await ref
           .read(topicRepositoryProvider)
           .deleteAllTopicHistory();
+      await ref.read(readingProgressProvider.notifier).clearAll();
       if (ref.mounted) {
         state = TopicHistoryListState.initial();
         ref.read(readTopicIdsProvider.notifier).reload();
-        await ref.read(readingProgressProvider.notifier).clearAll();
       }
       return count;
     } finally {

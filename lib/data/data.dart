@@ -35,6 +35,9 @@ class Data {
 
   Database get database => _requireDatabase();
 
+  /// 是否已完成 [init] 并装配好全部仓储（供可选本地缓存层安全降级，避免吞掉其他异常）。
+  bool get isInitialized => _repositories != null;
+
   EmoticonRepository get emoticonRepository =>
       _requireRepositories().emoticonRepository;
 

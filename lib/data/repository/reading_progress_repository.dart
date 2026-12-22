@@ -15,9 +15,7 @@ abstract class ReadingProgressRepository {
 
   Future<int> clearAllReadingProgress();
 
-  Future<Set<int>> getBookmarkedReplyIds();
-
-  Future<List<ReplyBookmark>> getReplyBookmarks(int limit, int offset);
+  Future<List<ReplyBookmark>> getAllReplyBookmarks();
 
   Future<void> saveReplyBookmark(ReplyBookmark bookmark);
 
@@ -81,56 +79,23 @@ class ReadingProgressDataRepository implements ReadingProgressRepository {
       final totalCount = await _progressStore.count(txn);
       if (totalCount > maxProgressCount) {
         final overflow = totalCount - maxProgressCount;
-        if (overflow == 1) {
-          final oldestKey = await _findOldestProgressKey(txn);
-          if (oldestKey != null && oldestKey != progress.tid) {
-            await _progressStore.record(oldestKey).delete(txn);
-          }
-        } else {
-          final oldestKeys = await _progressStore.findKeys(
-            txn,
-            finder: Finder(
-              sortOrders: [
-                SortOrder('updatedAt', true),
-                SortOrder(Field.key, true),
-              ],
-              limit: overflow,
-            ),
-          );
-          final toDelete = [
-            for (final key in oldestKeys)
-              if (key != progress.tid) key,
-          ];
-          if (toDelete.isNotEmpty) {
-            await _progressStore.records(toDelete).delete(txn);
-          }
+        // 过滤当前保存的 tid，确保即使系统时间回拨或毫秒相同也严格维持上限。
+        final oldestKeys = await _progressStore.findKeys(
+          txn,
+          finder: Finder(
+            filter: Filter.notEquals(Field.key, progress.tid),
+            sortOrders: [
+              SortOrder('updatedAt', true),
+              SortOrder(Field.key, true),
+            ],
+            limit: overflow,
+          ),
+        );
+        if (oldestKeys.isNotEmpty) {
+          await _progressStore.records(oldestKeys).delete(txn);
         }
       }
     });
-  }
-
-  Future<int?> _findOldestProgressKey(Transaction txn) async {
-    final records = await _progressStore.find(txn);
-    int? oldestKey;
-    num? oldestTime;
-    for (final record in records) {
-      final rawTime = record.value is Map ? record.value['updatedAt'] : null;
-      final time = rawTime is num ? rawTime : null;
-      if (oldestKey == null ||
-          _isOlderRecord(time, record.key, oldestTime, oldestKey)) {
-        oldestKey = record.key;
-        oldestTime = time;
-      }
-    }
-    return oldestKey;
-  }
-
-  static bool _isOlderRecord(num? timeA, int keyA, num? timeB, int keyB) {
-    if (timeA == null && timeB == null) return keyA < keyB;
-    if (timeA == null) return true;
-    if (timeB == null) return false;
-    if (timeA != timeB) return timeA < timeB;
-    return keyA < keyB;
   }
 
   @override
@@ -139,21 +104,10 @@ class ReadingProgressDataRepository implements ReadingProgressRepository {
   }
 
   @override
-  Future<Set<int>> getBookmarkedReplyIds() async {
-    final keys = await _bookmarkStore.findKeys(database);
-    return {
-      for (final key in keys)
-        if (key > 0) key,
-    };
-  }
-
-  @override
-  Future<List<ReplyBookmark>> getReplyBookmarks(int limit, int offset) async {
+  Future<List<ReplyBookmark>> getAllReplyBookmarks() async {
     final records = await _bookmarkStore.find(
       database,
       finder: Finder(
-        limit: limit,
-        offset: offset,
         sortOrders: [
           SortOrder('createdAt', false),
           SortOrder(Field.key, false),

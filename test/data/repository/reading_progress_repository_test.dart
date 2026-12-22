@@ -4,6 +4,7 @@ import 'package:sembast/sembast_memory.dart';
 import 'package:flutter_nga/data/entity/reply_bookmark.dart';
 import 'package:flutter_nga/data/entity/topic_reading_progress.dart';
 import 'package:flutter_nga/data/repository/reading_progress_repository.dart';
+import 'package:flutter_nga/utils/parser/plain_text.dart';
 
 void main() {
   group('TopicReadingProgress', () {
@@ -34,18 +35,20 @@ void main() {
     });
   });
 
-  group('ReplyBookmark.buildExcerpt', () {
-    test('移除引用、图片与 UBB/HTML 标签并压缩空白与截断', () {
-      final raw =
-          '[quote][pid=1]Post by A[/pid]\n旧引用[/quote]'
-          '[img]./mon_2026/a.jpg[/img] [b]重要&amp;剧情[/b]<br/>'
-          '${'内容' * 60}';
-      final excerpt = ReplyBookmark.buildExcerpt(raw, maxLength: 30);
-      expect(excerpt, startsWith('重要&剧情 '));
+  group('ngaContentToExcerpt', () {
+    test('跳过引用块、不泄露加密块密文并按字素簇安全截断 emoji', () {
+      const raw =
+          '[quote][pid=2,1,1]Reply[/pid] [b]Post by [uid=3]别人[/uid] (2026-01-01 12:00):[/b]\n\n旧引用内容[/quote]'
+          '[crypt]deadbeef0123456789[/crypt]'
+          '[b]重要&amp;剧情[/b]👨‍👩‍👧‍👦🎉🚀🌟✨🔥';
+      final excerpt = ngaContentToExcerpt(raw, maxLength: 14);
       expect(excerpt, isNot(contains('旧引用')));
-      expect(excerpt, isNot(contains('mon_2026')));
+      expect(excerpt, isNot(contains('deadbeef')));
+      expect(excerpt, contains('[加密内容]'));
+      expect(excerpt, contains('重要&剧情'));
       expect(excerpt.endsWith('…'), isTrue);
-      expect(excerpt.length, 31);
+      // 使用 String.runes 完整解码不应出现 U+FFFD 替换字符（无孤立代理码元）
+      expect(String.fromCharCodes(excerpt.runes), isNot(contains('\uFFFD')));
     });
   });
 
@@ -120,7 +123,28 @@ void main() {
       expect(await repo.getReadingProgress(200), isNull);
     });
 
-    test('楼层书签支持同帖多书签、按时间倒序分页且不受清空阅读进度影响', () async {
+    test('系统时间戳回拨或毫秒相同时仍严格保持容量上限并保留当前写入记录', () async {
+      await repo.saveReadingProgress(
+        const TopicReadingProgress(tid: 1, page: 2, updatedAt: 100),
+      );
+      await repo.saveReadingProgress(
+        const TopicReadingProgress(tid: 2, page: 2, updatedAt: 200),
+      );
+      await repo.saveReadingProgress(
+        const TopicReadingProgress(tid: 3, page: 2, updatedAt: 300),
+      );
+      // 新记录时间戳比已有全部记录都小（模拟系统时间回拨）
+      await repo.saveReadingProgress(
+        const TopicReadingProgress(tid: 4, page: 5, updatedAt: 50),
+      );
+
+      final map = await repo.getReadingProgressMap([1, 2, 3, 4]);
+      expect(map.length, 3);
+      expect(map.containsKey(4), isTrue);
+      expect(map.containsKey(1), isFalse);
+    });
+
+    test('楼层书签支持同帖多书签、按时间倒序全量读取且不受清空阅读进度影响', () async {
       await repo.saveReadingProgress(
         const TopicReadingProgress(tid: 10, page: 5, lou: 88, updatedAt: 100),
       );
@@ -156,7 +180,7 @@ void main() {
           lou: 3,
           subject: '另一个帖',
           excerpt: '第三段书签',
-          createdAt: 3000,
+          createdAt: 2000,
         ),
       );
       // 非法 pid <= 0 应被忽略
@@ -167,18 +191,19 @@ void main() {
       await repo.clearAllReadingProgress();
       expect(await repo.getReadingProgress(10), isNull);
 
-      expect(await repo.getBookmarkedReplyIds(), {501, 502, 601});
-      final page1 = await repo.getReplyBookmarks(2, 0);
-      final page2 = await repo.getReplyBookmarks(2, 2);
-      expect(page1.map((b) => b.pid).toList(), [601, 502]);
-      expect(page2.map((b) => b.pid).toList(), [501]);
+      final all = await repo.getAllReplyBookmarks();
+      // 同 createdAt 按 pid 降序
+      expect(all.map((b) => b.pid).toList(), [601, 502, 501]);
 
       await repo.deleteReplyBookmark(502);
-      expect(await repo.getBookmarkedReplyIds(), {501, 601});
+      expect((await repo.getAllReplyBookmarks()).map((b) => b.pid).toList(), [
+        601,
+        501,
+      ]);
 
       final cleared = await repo.deleteAllReplyBookmarks();
       expect(cleared, 2);
-      expect(await repo.getReplyBookmarks(20, 0), isEmpty);
+      expect(await repo.getAllReplyBookmarks(), isEmpty);
     });
   });
 }

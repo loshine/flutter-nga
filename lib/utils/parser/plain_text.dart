@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
@@ -26,6 +27,29 @@ String ngaContentToPlainText(
     postDateTimestamp: postDateTimestamp,
   );
   return htmlToPlainText(html);
+}
+
+/// 从楼层 UBB 正文提取单行可读摘要（复用 [ngaContentToPlainText] 并按字素簇安全截断）。
+String ngaContentToExcerpt(
+  String? content, {
+  int maxLength = 90,
+  int? authorId,
+  int? tid,
+  int? pid,
+  int? postDateTimestamp,
+}) {
+  final plain = ngaContentToPlainText(
+    content,
+    authorId: authorId,
+    tid: tid,
+    pid: pid,
+    postDateTimestamp: postDateTimestamp,
+  );
+  if (plain.isEmpty) return '';
+  final singleLine = plain.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final chars = singleLine.characters;
+  if (chars.length <= maxLength) return singleLine;
+  return '${chars.take(maxLength)}…';
 }
 
 /// 把 [NgaContentParser] 输出的 HTML 转成纯文本，规则见 [ngaContentToPlainText]。
