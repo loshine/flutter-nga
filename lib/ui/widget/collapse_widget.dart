@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -102,6 +103,21 @@ class _CollapseState extends State<CollapseWidget> {
         _titleHeight;
     final firstLineHeight = max(_CollapseBadge._size, titleLineHeight);
 
+    // 收起时卸载子树而非使用 Offstage，避免隐藏文本仍注册在 SelectionArea
+    // 中劫持下方折叠块的长按选词与全选，并同时释放离屏布局与媒体开销。
+    final body = _expanded
+        ? Align(
+            alignment: AlignmentDirectional.topStart,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 12),
+              child: widget.child,
+            ),
+          )
+        : const SizedBox.shrink();
+    // 表格每次布局会用两种宽度排版单元格，AnimatedSize 会把它当成尺寸变化而
+    // 不断重启动画，所以表格内直接切换。
+    final inTable = context.findAncestorWidgetOfExactType<HtmlTable>() != null;
+
     // 对齐 NGA 网页端「上细线 + 标题行 + 裸正文 + 下细线」结构，不做容器卡、不挤压内容宽度；
     // 无行级水波纹，将按压/悬停触控反馈收敛到左侧 22dp 有实物的 +/− 形变徽章上。
     return AnimatedContainer(
@@ -161,22 +177,15 @@ class _CollapseState extends State<CollapseWidget> {
               ),
             ),
           ),
-          AnimatedSize(
-            duration: sizeDuration,
-            curve: sizeMotion.curve,
-            alignment: Alignment.topCenter,
-            // 收起时卸载子树而非使用 Offstage，避免隐藏文本仍注册在 SelectionArea
-            // 中劫持下方折叠块的长按选词与全选，并同时释放离屏布局与媒体开销。
-            child: _expanded
-                ? Align(
-                    alignment: AlignmentDirectional.topStart,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 4, bottom: 12),
-                      child: widget.child,
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
+          if (inTable)
+            body
+          else
+            AnimatedSize(
+              duration: sizeDuration,
+              curve: sizeMotion.curve,
+              alignment: Alignment.topCenter,
+              child: body,
+            ),
         ],
       ),
     );

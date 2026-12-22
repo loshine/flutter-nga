@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
@@ -916,24 +917,27 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final radius = context.isAppleStyle ? 16.0 : 12.0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final boxSize = resolveNgaVideoBoxSize(
-            maxWidth: constraints.maxWidth,
-            aspectRatio: _aspectRatio,
-          );
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(radius),
-              child: SizedBox(
-                width: boxSize.width,
-                height: boxSize.height,
-                child: child,
+      child: _VideoIntrinsicSize(
+        aspectRatio: _aspectRatio,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final boxSize = resolveNgaVideoBoxSize(
+              maxWidth: constraints.maxWidth,
+              aspectRatio: _aspectRatio,
+            );
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius),
+                child: SizedBox(
+                  width: boxSize.width,
+                  height: boxSize.height,
+                  child: child,
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -1634,4 +1638,51 @@ class _VideoBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 给 [LayoutBuilder] 补上自然尺寸：它自身不支持固有尺寸查询，放进表格里的
+/// 折叠块、引用等容器时，测量列宽会抛异常。
+class _VideoIntrinsicSize extends SingleChildRenderObjectWidget {
+  const _VideoIntrinsicSize({required this.aspectRatio, super.child});
+
+  final double? aspectRatio;
+
+  @override
+  _RenderVideoIntrinsicSize createRenderObject(BuildContext context) =>
+      _RenderVideoIntrinsicSize(aspectRatio);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderVideoIntrinsicSize renderObject,
+  ) {
+    renderObject.aspectRatio = aspectRatio;
+  }
+}
+
+class _RenderVideoIntrinsicSize extends RenderProxyBox {
+  _RenderVideoIntrinsicSize(this._aspectRatio);
+
+  double? _aspectRatio;
+  set aspectRatio(double? value) {
+    if (_aspectRatio == value) return;
+    _aspectRatio = value;
+    markNeedsLayout();
+  }
+
+  Size _sizeFor(double maxWidth) =>
+      resolveNgaVideoBoxSize(maxWidth: maxWidth, aspectRatio: _aspectRatio);
+
+  @override
+  double computeMinIntrinsicWidth(double height) => 160;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _sizeFor(double.infinity).width;
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _sizeFor(width).height;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _sizeFor(width).height;
 }

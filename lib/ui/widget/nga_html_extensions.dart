@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
+import 'package:flutter_nga/ui/widget/finite_width.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_album.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
@@ -592,9 +593,11 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         tree.register(
           _quoteOp ??= BuildOp(
             debugLabel: 'nga_quote',
-            onRenderBlock: (tree, placeholder) => _NgaQuoteBar(
-              attributes: _attributesOf(tree),
-              body: placeholder.isEmpty ? null : placeholder,
+            onRenderBlock: (tree, placeholder) => FiniteWidth(
+              child: _NgaQuoteBar(
+                attributes: _attributesOf(tree),
+                body: placeholder.isEmpty ? null : placeholder,
+              ),
             ),
           ),
         );
@@ -631,16 +634,18 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         tree.register(
           _collapseOp ??= BuildOp(
             debugLabel: 'collapse',
-            onRenderBlock: (tree, placeholder) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: CollapseWidget.fromNodes(
-                title: tree.element.attributes['title'],
-                storageKey: _scopedStorageKey(
-                  'nga_collapse',
-                  tree.element,
-                  assignIfMissing: false,
+            onRenderBlock: (tree, placeholder) => FiniteWidth(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: CollapseWidget.fromNodes(
+                  title: tree.element.attributes['title'],
+                  storageKey: _scopedStorageKey(
+                    'nga_collapse',
+                    tree.element,
+                    assignIfMissing: false,
+                  ),
+                  child: placeholder,
                 ),
-                child: placeholder,
               ),
             ),
           ),
@@ -665,7 +670,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           _headlineOp ??= BuildOp(
             debugLabel: 'nga_headline',
             onRenderBlock: (tree, placeholder) =>
-                _NgaHeadline(body: placeholder),
+                FiniteWidth(child: _NgaHeadline(body: placeholder)),
           ),
         );
       case 'nga_crypt':
@@ -687,14 +692,16 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
                 assignIfMissing: false,
                 extra: _cipherDigest(cipher),
               );
-              return NgaCryptBlock(
-                cipher: cipher,
-                authorId: intAttr('author'),
-                tid: intAttr('tid'),
-                pid: intAttr('pid'),
-                storageKey: storageKey,
-                textStyleOf: (context) =>
-                    _unscaledTextStyle(resolvers.resolve(context)),
+              return FiniteWidth(
+                child: NgaCryptBlock(
+                  cipher: cipher,
+                  authorId: intAttr('author'),
+                  tid: intAttr('tid'),
+                  pid: intAttr('pid'),
+                  storageKey: storageKey,
+                  textStyleOf: (context) =>
+                      _unscaledTextStyle(resolvers.resolve(context)),
+                ),
               );
             },
           ),
