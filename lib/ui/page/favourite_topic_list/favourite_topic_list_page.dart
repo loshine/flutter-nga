@@ -15,6 +15,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/favourite_folder_picker.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
@@ -46,14 +47,8 @@ class FavouriteTopicListPage extends HookConsumerWidget {
     final pickedFolderId = useState<int?>(null);
     final selectedTopic = useState<SelectedTopic?>(null);
 
-    Future<void> loadFolders() async {
-      try {
-        await ref.read(favouriteFolderListProvider.notifier).refresh();
-      } catch (err) {
-        // 首次加载失败由页面展示错误；已有收藏夹时继续使用，列表请求会自行报错。
-        debugPrint('加载收藏夹失败: $err');
-      }
-    }
+    Future<void> loadFolders() =>
+        ref.read(favouriteFolderListProvider.notifier).reload();
 
     usePostFrameEffect(loadFolders, [accountSession]);
 
@@ -66,16 +61,19 @@ class FavouriteTopicListPage extends HookConsumerWidget {
     final listKey = useMemoized(GlobalKey.new, [folderId]);
 
     final current = selectedTopic.value;
-    final activeSelected =
-        folderId != null &&
-            current != null &&
-            ref.watch(
-              favouriteTopicListProvider(folderId).select(
-                (state) => state.list.any((topic) => topic.tid == current.tid),
-              ),
-            )
-        ? current
-        : null;
+    final (:listed, :favourited) = folderId == null || current == null
+        ? (listed: false, favourited: false)
+        : ref.watch(
+            favouriteTopicListProvider(folderId).select((state) {
+              final items = state.list.where((t) => t.tid == current.tid);
+              return (
+                listed: items.isNotEmpty,
+                // 只收藏了单条回复时，帖子本身并未收藏，详情页不能显示为已收藏。
+                favourited: items.any((t) => t.favouriteKey.pid == null),
+              );
+            }),
+          );
+    final activeSelected = listed ? current : null;
 
     void selectTopic(Topic topic) {
       final tid = topic.tid;
@@ -96,7 +94,7 @@ class FavouriteTopicListPage extends HookConsumerWidget {
         'tid': '$tid',
         if (topic.fid != null) 'fid': '${topic.fid}',
         if (subject != null && subject.isNotEmpty) 'subject': subject,
-        'favfolder': '$folderId',
+        if (topic.favouriteKey.pid == null) 'favfolder': '$folderId',
       });
     }
 
@@ -158,13 +156,15 @@ class FavouriteTopicListPage extends HookConsumerWidget {
       ),
       detailBuilder: (context) => TopicDetailPane(
         selected: activeSelected,
-        favouriteFolderId: folderId,
+        favouriteFolderId: favourited ? folderId : null,
         emptySubtitle: '从左侧收藏列表选择一篇帖子查看详情',
         onClose: () => selectedTopic.value = null,
       ),
     );
   }
 }
+
+enum _FavouriteMenuAction { move, remove }
 
 /// 收藏夹切换栏，放不下时横向滚动。
 class _FavouriteFolderBar extends StatelessWidget {
@@ -284,9 +284,27 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
       showUndo(
         context,
         message: '已取消收藏',
-        onUndo: () => notifier.undoDeletion(tid),
-        onCommit: () => notifier.commitDeletion(tid),
+        onUndo: () => notifier.undoDeletion(topic),
+        onCommit: () => notifier.commitDeletion(topic),
       );
+    }
+
+    Future<void> move(Topic topic) async {
+      final tid = topic.tid;
+      if (tid == null) return;
+      final choice = await showFavouriteFolderPicker(
+        context,
+        moving: true,
+        currentId: folderId,
+      );
+      if (choice == null || !context.mounted) return;
+      onTopicRemoved(tid);
+      try {
+        final folder = await notifier.moveTopic(topic, choice.folder);
+        AppToast.success(favouriteSavedMessage(folder, moved: true));
+      } catch (err) {
+        AppToast.error(err);
+      }
     }
 
     return EasyRefresh(
@@ -305,13 +323,21 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
             itemCount: state.list.length,
             itemBuilder: (context, index) {
               final topic = state.list[index];
-              return AppMoreMenuAnchor<String>(
-                key: ValueKey(topic.tid),
+              return AppMoreMenuAnchor<_FavouriteMenuAction>(
+                key: ValueKey(topic.favouriteKey),
                 titleBuilder: () => topic.unescapedSubject,
-                onSelected: (_) => remove(topic),
+                onSelected: (action) => switch (action) {
+                  _FavouriteMenuAction.move => move(topic),
+                  _FavouriteMenuAction.remove => remove(topic),
+                },
                 actions: [
                   AppMenuAction(
-                    value: 'remove',
+                    value: _FavouriteMenuAction.move,
+                    label: '移动到收藏夹',
+                    icon: AppIcons.moveToFolder(context),
+                  ),
+                  AppMenuAction(
+                    value: _FavouriteMenuAction.remove,
                     label: '取消收藏',
                     icon: AppIcons.delete(context),
                     destructive: true,

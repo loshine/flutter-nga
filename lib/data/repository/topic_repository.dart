@@ -50,11 +50,20 @@ abstract class TopicRepository {
   Future<TopicListData> getFavouriteTopicList(int folderId, int page);
 
   /// 收藏到 [folderId]；传 [FavouriteFolder.createNewId] 时由服务端新建收藏夹。
-  Future<String?> addFavouriteTopic(int tid, int folderId);
+  /// 收藏单条回复时传入 [pid]。
+  Future<String?> addFavouriteTopic(int tid, int folderId, {int? pid});
 
   /// 从 [folderId] 移除。帖子不在该收藏夹时服务端同样返回「操作成功」，
-  /// 调用方需确保 [folderId] 是帖子实际所在的收藏夹。
-  Future<String?> deleteFavouriteTopic(int tid, int folderId);
+  /// 调用方需确保 [folderId] 是帖子实际所在的收藏夹；收藏的是单条回复时必须传入
+  /// [pid]，否则同样提示成功而没有移除。
+  Future<String?> deleteFavouriteTopic(
+    int tid,
+    int folderId, {
+    required int? pid,
+  });
+
+  /// 将 [folder] 设为默认收藏夹，保持其名称与公开状态不变。
+  Future<void> setDefaultFavouriteFolder(FavouriteFolder folder);
 
   Future<List<TopicTag>> getTopicTagList(int fid);
 
@@ -341,22 +350,37 @@ class TopicDataRepository implements TopicRepository {
   }
 
   @override
-  Future<String?> addFavouriteTopic(int tid, int folderId) async {
+  Future<String?> addFavouriteTopic(int tid, int folderId, {int? pid}) async {
     final response = await _postTopicFavor('add', {
       'folder': folderId,
       'tid': tid,
-      'pid': 0,
+      'pid': pid ?? 0,
     });
     return _requireWriteResponseText(response.data, '收藏帖子');
   }
 
   @override
-  Future<String?> deleteFavouriteTopic(int tid, int folderId) async {
+  Future<String?> deleteFavouriteTopic(
+    int tid,
+    int folderId, {
+    required int? pid,
+  }) async {
     final response = await _postTopicFavor('del', {
       'folder': folderId,
-      'tidarray': tid,
+      'tidarray': pid == null ? '$tid' : '${tid}_$pid',
     });
     return _requireWriteResponseText(response.data, '取消收藏帖子');
+  }
+
+  @override
+  Future<void> setDefaultFavouriteFolder(FavouriteFolder folder) async {
+    final response = await _postTopicFavor('modify_folder', {
+      'folder': folder.id,
+      // 留空表示不改名；opt 是会整体覆盖的位掩码：1 公开，2 默认。
+      'name': '',
+      'opt': 2 | (folder.isPublic ? 1 : 0),
+    });
+    _requireWriteResponseText(response.data, '设置默认收藏夹');
   }
 
   @override

@@ -94,20 +94,63 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
       }
 
       if (folderId == null) throw '没有找到帖子所在的收藏夹';
-      final message = await repository.deleteFavouriteTopic(tid, folderId);
+      final message = await repository.deleteFavouriteTopic(
+        tid,
+        folderId,
+        pid: null,
+      );
       if (isCurrent()) {
         state = const TopicFavouriteState(
           favourite: FavouriteStatus.notFavourited,
         );
-        final listProvider = favouriteTopicListProvider(folderId);
-        if (ref.read(listProvider.exists)) {
-          ref.read(listProvider.notifier).removeConfirmedByTid(tid);
-        }
+        _removeFromList(folderId);
       }
       return message;
     } catch (_) {
       if (isCurrent()) state = state.withBusy(false);
       rethrow;
+    }
+  }
+
+  /// 收藏到 [target]，为 null 时新建收藏夹；已知帖子在其他收藏夹时改为移动。
+  /// 返回提示文案。
+  ///
+  /// 请求进行中再次调用，或 [target] 就是当前所在收藏夹时返回 null，不提交。
+  Future<String?> favouriteTo(FavouriteFolder? target) async {
+    final sourceId = state.folderId;
+    if (state.favouriteBusy || (target != null && target.id == sourceId)) {
+      return null;
+    }
+    final session = ref.read(accountSessionVersionProvider);
+    bool isCurrent() =>
+        ref.mounted && ref.read(accountSessionVersionProvider) == session;
+
+    state = state.withBusy(true);
+    try {
+      final folder = await ref
+          .read(favouriteFolderListProvider.notifier)
+          .saveTopic(tid, target: target, sourceId: sourceId);
+      if (isCurrent()) {
+        // 没查到新建的收藏夹时回到未知状态，否则取消收藏会误删默认夹里的帖子。
+        state = folder == null
+            ? const TopicFavouriteState()
+            : TopicFavouriteState(
+                favourite: FavouriteStatus.favourited,
+                folderId: folder.id,
+              );
+        if (sourceId != null) _removeFromList(sourceId);
+      }
+      return favouriteSavedMessage(folder, moved: sourceId != null);
+    } catch (_) {
+      if (isCurrent()) state = state.withBusy(false);
+      rethrow;
+    }
+  }
+
+  void _removeFromList(int folderId) {
+    final listProvider = favouriteTopicListProvider(folderId);
+    if (ref.read(listProvider.exists)) {
+      ref.read(listProvider.notifier).removeConfirmedByTid(tid);
     }
   }
 }

@@ -392,7 +392,7 @@ void main() {
           throwsFormatException,
         );
         await expectLater(
-          () => topicRepo.deleteFavouriteTopic(1, 11),
+          () => topicRepo.deleteFavouriteTopic(1, 11, pid: null),
           throwsFormatException,
         );
         await expectLater(

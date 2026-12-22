@@ -13,12 +13,13 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
+import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_snack_bar.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
-Topic _topic(int tid, {int page = 1}) => Topic(
+Topic _topic(int tid, {int page = 1, int? pid}) => Topic(
   tid: tid,
   fid: 10,
   author: '作者',
@@ -27,12 +28,13 @@ Topic _topic(int tid, {int page = 1}) => Topic(
   replies: 0,
   type: 0,
   page: page,
+  reply: pid == null ? null : TopicReply(tid, pid, 1, 0, 0, '', '回复$pid'),
 );
 
 TopicListData _data(List<Topic> topics, {int rows = 3}) => TopicListData(
   forum: const ForumInfo(),
   rows: rows,
-  topicList: {for (final t in topics) '${t.tid}': t},
+  topicList: {for (final (i, t) in topics.indexed) '$i': t},
   currentRows: topics.length,
   topicRows: 35,
   rRows: 35,
@@ -55,6 +57,7 @@ class _FakeRepository implements TopicRepository {
   int folderRequests = 0;
   final otherFolderTopics = <Topic>[_topic(7)];
 
+  final adds = <String>[];
   final deletes = <String>[];
   final pages = <int, List<Topic>>{
     1: [_topic(1), _topic(2), _topic(3)],
@@ -84,11 +87,21 @@ class _FakeRepository implements TopicRepository {
   }
 
   @override
-  Future<String?> deleteFavouriteTopic(int tid, int folderId) async {
+  Future<String?> addFavouriteTopic(int tid, int folderId, {int? pid}) async {
+    adds.add('${pid == null ? tid : '${tid}_$pid'}@$folderId');
+    return '操作成功';
+  }
+
+  @override
+  Future<String?> deleteFavouriteTopic(
+    int tid,
+    int folderId, {
+    int? pid,
+  }) async {
     events.add('delete start $tid');
     await deleteGate?.future;
     if (failDelete) throw Exception('删除失败');
-    deletes.add('$tid@$folderId');
+    deletes.add('${pid == null ? tid : '${tid}_$pid'}@$folderId');
     events.add('delete done $tid');
     return '操作成功';
   }
@@ -127,15 +140,15 @@ void main() {
     test('undo puts the topic back at its position without a request', () {
       notifier.removeLocally(_topic(2));
       expect(_tids(container), [1, 3]);
-      notifier.undoDeletion(2);
+      notifier.undoDeletion(_topic(2));
       expect(_tids(container), [1, 2, 3]);
       expect(repository.deletes, isEmpty);
     });
 
     test('commit sends the delete with the folder id once', () async {
       notifier.removeLocally(_topic(2, page: 1));
-      await notifier.commitDeletion(2);
-      await notifier.commitDeletion(2);
+      await notifier.commitDeletion(_topic(2));
+      await notifier.commitDeletion(_topic(2));
       expect(repository.deletes, ['2@11']);
       expect(_tids(container), [1, 3]);
     });
@@ -143,7 +156,7 @@ void main() {
     test('failed commit restores the topic and rethrows', () async {
       repository.failDelete = true;
       notifier.removeLocally(_topic(1));
-      await expectLater(notifier.commitDeletion(1), throwsException);
+      await expectLater(notifier.commitDeletion(_topic(1)), throwsException);
       expect(_tids(container), [1, 2, 3]);
     });
 
@@ -158,7 +171,7 @@ void main() {
     test('refresh waits for a deletion already in flight', () async {
       repository.deleteGate = Completer<void>();
       notifier.removeLocally(_topic(2));
-      final commit = notifier.commitDeletion(2);
+      final commit = notifier.commitDeletion(_topic(2));
       repository.pages[1] = [_topic(1), _topic(3)];
       repository.events.clear();
 
@@ -171,6 +184,29 @@ void main() {
       await refresh;
       expect(repository.events, ['delete done 2', 'list 1']);
       expect(_tids(container), [1, 3]);
+    });
+
+    test('a favourited reply is told apart from its topic', () async {
+      repository.pages[1] = [_topic(1, pid: 88), _topic(1), _topic(2)];
+      await notifier.refresh();
+      final [reply, topic, _] = container.read(_listProvider).list;
+
+      notifier.removeLocally(topic);
+      expect(container.read(_listProvider).list.first, same(reply));
+      notifier.undoDeletion(_topic(1));
+
+      await notifier.moveTopic(reply, _otherFolder);
+      expect(repository.adds, ['1_88@22']);
+      expect(repository.deletes, ['1_88@11']);
+      expect(container.read(_listProvider).list.first, same(topic));
+    });
+
+    test('failed move restores the topic', () async {
+      repository.failDelete = true;
+      final move = notifier.moveTopic(_topic(2), _otherFolder);
+      expect(_tids(container), [1, 3]);
+      await expectLater(move, throwsA(contains('未能从原收藏夹移除')));
+      expect(_tids(container), [1, 2, 3]);
     });
 
     test('load more skips topics already in the list', () async {
@@ -297,6 +333,33 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await settleFrames(tester);
       expect(repository.deletes, ['1@11', '7@22']);
+    });
+
+    testWidgets('menu moves the topic to the picked folder', (tester) async {
+      final repository = await pump(
+        tester,
+        repo: _FakeRepository()..folders = const [_defaultFolder, _otherFolder],
+      );
+      await tester.tap(find.byTooltip('更多操作').at(1));
+      await settleFrames(tester);
+      await tester.tap(find.text('移动到收藏夹'));
+      await settleFrames(tester);
+      expect(find.text('新建收藏夹'), findsOneWidget);
+
+      // 当前所在的收藏夹不可选
+      final sheet = find.byType(M3SelectionSheet);
+      await tester.tap(find.descendant(of: sheet, matching: find.text('默认夹')));
+      await settleFrames(tester);
+      expect(sheet, findsOneWidget);
+
+      await tester.tap(find.descendant(of: sheet, matching: find.text('攻略')));
+      await settleFrames(tester);
+      expect(sheet, findsNothing);
+      expect(repository.adds, ['2@22']);
+      expect(repository.deletes, ['2@11']);
+      expect(find.text('收藏2'), findsNothing);
+      expect(find.text('已移动到「攻略」'), findsOneWidget);
+      await settleFrames(tester, frames: 60);
     });
 
     testWidgets('undo wins when switching folders right after it', (

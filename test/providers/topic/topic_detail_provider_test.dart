@@ -72,23 +72,51 @@ class _FakeFavouriteRepository implements TopicRepository {
   ];
   Completer<void>? folderGate;
 
+  /// 新建收藏夹（`add -1`）后服务端返回的列表。
+  List<FavouriteFolder>? foldersAfterCreate;
+  Object? deleteError;
+
+  /// 新建收藏夹后查询列表时抛出的错误。
+  Object? lookupErrorAfterCreate;
+
   @override
   Future<List<FavouriteFolder>> getFavouriteFolders() async {
     final result = folders;
     await folderGate?.future;
+    if (lookupErrorAfterCreate case final error?
+        when calls.contains('add 9 -1')) {
+      throw error;
+    }
     return result;
   }
 
   @override
-  Future<String?> addFavouriteTopic(int tid, int folderId) async {
+  Future<String?> addFavouriteTopic(int tid, int folderId, {int? pid}) async {
     calls.add('add $tid $folderId');
+    if (folderId == FavouriteFolder.createNewId) {
+      folders = foldersAfterCreate ?? folders;
+    }
     return '收藏成功';
   }
 
   @override
-  Future<String?> deleteFavouriteTopic(int tid, int folderId) async {
+  Future<String?> deleteFavouriteTopic(
+    int tid,
+    int folderId, {
+    int? pid,
+  }) async {
     calls.add('del $tid $folderId');
+    if (deleteError case final error?) throw error;
     return '删除成功';
+  }
+
+  @override
+  Future<void> setDefaultFavouriteFolder(FavouriteFolder folder) async {
+    calls.add('default ${folder.id}');
+    folders = [
+      for (final f in folders)
+        FavouriteFolder(id: f.id, name: f.name, isDefault: f.id == folder.id),
+    ];
   }
 
   @override
@@ -241,6 +269,91 @@ void main() {
     expect(await notifier.toggleFavourite(), isNull);
     await first;
     expect(repository.calls, ['add 9 11']);
+  });
+
+  group('favouriteTo', () {
+    late _FakeFavouriteRepository repository;
+    late ProviderContainer container;
+    final provider = topicFavouriteProvider(9);
+
+    setUp(() {
+      repository = _FakeFavouriteRepository();
+      container = ProviderContainer(
+        overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+      );
+      container.listen(provider, (_, _) {});
+    });
+    tearDown(() => container.dispose());
+
+    test('adds to the picked folder and moves on the next pick', () async {
+      final notifier = container.read(provider.notifier);
+      final [other, defaultFolder] = repository.folders;
+      expect(await notifier.favouriteTo(other), '已收藏到「攻略」');
+      expect(container.read(provider).folderId, 22);
+
+      // 选中当前所在的收藏夹不提交
+      expect(await notifier.favouriteTo(other), isNull);
+      expect(await notifier.favouriteTo(defaultFolder), '已移动到「默认夹」');
+      expect(container.read(provider).folderId, 11);
+      expect(repository.calls, ['add 9 22', 'add 9 11', 'del 9 22']);
+
+      await notifier.toggleFavourite();
+      expect(repository.calls.last, 'del 9 11');
+    });
+
+    test('creates a folder and keeps the original default', () async {
+      repository.foldersAfterCreate = const [
+        FavouriteFolder(id: 33, name: '新夹', isDefault: true),
+        FavouriteFolder(id: 22, name: '攻略'),
+        FavouriteFolder(id: 11, name: '默认夹'),
+      ];
+      expect(
+        await container.read(provider.notifier).favouriteTo(null),
+        '已收藏到「新夹」',
+      );
+      expect(repository.calls, ['add 9 -1', 'default 11']);
+      expect(container.read(provider).folderId, 33);
+      expect(
+        container.read(favouriteFolderListProvider).folders!.map((f) => f.id),
+        [11, 33, 22],
+      );
+    });
+
+    test('does not touch the default when it is unchanged', () async {
+      repository.foldersAfterCreate = [
+        const FavouriteFolder(id: 33, name: '新夹'),
+        ...repository.folders,
+      ];
+      await container.read(provider.notifier).favouriteTo(null);
+      expect(repository.calls, ['add 9 -1']);
+    });
+
+    test(
+      'never deletes from the default when the new folder is unknown',
+      () async {
+        repository.lookupErrorAfterCreate = '网络异常';
+        final notifier = container.read(provider.notifier);
+        expect(await notifier.favouriteTo(null), '已收藏到新收藏夹');
+        expect(container.read(provider).favourite, FavouriteStatus.unknown);
+
+        repository.lookupErrorAfterCreate = null;
+        await notifier.toggleFavourite();
+        expect(repository.calls, ['add 9 -1', 'add 9 11']);
+      },
+    );
+
+    test('a half-finished move keeps the topic in its folder', () async {
+      final notifier = container.read(provider.notifier);
+      final [other, defaultFolder] = repository.folders;
+      await notifier.favouriteTo(other);
+      repository.deleteError = '网络异常';
+      await expectLater(
+        notifier.favouriteTo(defaultFolder),
+        throwsA('已加入目标收藏夹，但未能从原收藏夹移除：网络异常'),
+      );
+      expect(container.read(provider).folderId, 22);
+      expect(container.read(provider).favouriteBusy, isFalse);
+    });
   });
 
   test('different topics keep independent detail state', () {

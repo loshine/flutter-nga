@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
+import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
@@ -362,6 +363,71 @@ void main() {
     expect(find.text('切换到夜间模式'), findsOneWidget);
     expect(find.text('复制帖子链接'), findsOneWidget);
     expect(find.text('在浏览器中打开'), findsOneWidget);
+  });
+
+  testWidgets('long press and menu both open the folder picker', (
+    tester,
+  ) async {
+    final harness = _TopicRequestHarness();
+    final repository = _PickFolderRepository();
+    final container = ProviderContainer(
+      overrides: [
+        topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        topicRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      ToastificationWrapper(
+        child: UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      ),
+    );
+
+    await tester.longPress(find.byTooltip('收藏'));
+    await settleFrames(tester);
+    expect(find.text('收藏到'), findsOneWidget);
+    await tester.tap(find.text('攻略'));
+    await settleFrames(tester);
+    expect(repository.calls, ['add 2 22']);
+
+    await tester.tap(find.byTooltip('更多'));
+    await settleFrames(tester);
+    await tester.tap(find.text('选择收藏夹'));
+    await settleFrames(tester);
+    expect(find.text('移动到收藏夹'), findsOneWidget);
+    await tester.tap(find.text('默认夹'));
+    await settleFrames(tester);
+    expect(repository.calls, ['add 2 22', 'add 2 11', 'del 2 22']);
+    await settleFrames(tester, frames: 60);
+  });
+
+  testWidgets('folder picker offers retry when loading fails', (tester) async {
+    final harness = _TopicRequestHarness();
+    final repository = _PickFolderRepository()..folderError = '连接超时';
+    final container = ProviderContainer(
+      overrides: [
+        topicSinglePageProvider.overrideWith2(harness.createNotifier),
+        topicRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: TopicDetailPage(2, 10)),
+      ),
+    );
+
+    await tester.longPress(find.byTooltip('收藏'));
+    await settleFrames(tester);
+    expect(find.text('连接超时'), findsOneWidget);
+    repository.folderError = null;
+    await tester.tap(find.text('重试'));
+    await settleFrames(tester);
+    expect(find.text('攻略'), findsOneWidget);
   });
 
   testWidgets('dark theme offers switching to light', (tester) async {
@@ -2473,6 +2539,39 @@ void main() {
       },
     );
   });
+}
+
+class _PickFolderRepository implements TopicRepository {
+  final calls = <String>[];
+  Object? folderError;
+
+  @override
+  Future<List<FavouriteFolder>> getFavouriteFolders() async {
+    if (folderError case final error?) throw error;
+    return const [
+      FavouriteFolder(id: 22, name: '攻略'),
+      FavouriteFolder(id: 11, name: '默认夹', isDefault: true),
+    ];
+  }
+
+  @override
+  Future<String?> addFavouriteTopic(int tid, int folderId, {int? pid}) async {
+    calls.add('add $tid $folderId');
+    return '操作成功';
+  }
+
+  @override
+  Future<String?> deleteFavouriteTopic(
+    int tid,
+    int folderId, {
+    int? pid,
+  }) async {
+    calls.add('del $tid $folderId');
+    return '操作成功';
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _LocateTopicRepository implements TopicRepository {
