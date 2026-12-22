@@ -360,6 +360,30 @@ void main() {
       expect(repository.deletes, ['1@11']);
     });
 
+    testWidgets('narrowing to a single pane still commits the deletion', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(tester.view.reset);
+      final repository = await pump(tester);
+      expect(find.byType(VerticalDivider), findsOneWidget);
+      await tester.tap(find.byTooltip('更多操作').first);
+      await settleFrames(tester);
+      await tester.tap(find.text('取消收藏'));
+      await settleFrames(tester);
+      expect(find.text('已取消收藏'), findsOneWidget);
+
+      tester.view.physicalSize = const Size(500, 800);
+      await settleFrames(tester, frames: 5);
+      expect(find.byType(VerticalDivider), findsNothing);
+      expect(repository.deletes, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+      await settleFrames(tester);
+      expect(repository.deletes, ['1@11']);
+      expect(repository.events.where((e) => e.startsWith('list')), ['list 1']);
+    });
+
     testWidgets('folder load failure offers retry without listing topics', (
       tester,
     ) async {
