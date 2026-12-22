@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +11,20 @@ void main() {
   setUp(NgaContentParser.clearCache);
 
   group('table', () {
+    test('table width option is kept for the renderer', () {
+      String openTag(String options) => RegExp(r'<table[^>]*>')
+          .stringMatch(NgaContentParser.parse('[table$options][td]A[/table]'))!;
+
+      expect(openTag(''), '<table>');
+      expect(openTag(' 60'), "<table data-width='60'>");
+      expect(openTag(' width=auto'), "<table data-width='auto'>");
+      expect(openTag(' width=20em'), "<table data-width='auto'>");
+      expect(
+        openTag(' noborder width=50'),
+        "<table class='noborder' data-width='50'>",
+      );
+    });
+
     test('options on table / tr / td are parsed', () {
       final parsed = NgaContentParser.parse(
         '[table noborder][tr th][td colspan2 width50]表头[/td][/tr]'
@@ -33,14 +46,11 @@ void main() {
       expect(
         parsed,
         "<div><table><tbody><tr><td>A</td><td>B</td></tr>"
-        '</tbody></table><br/><br/></div>后文',
+        '</tbody></table></div>后文',
       );
 
       final unclosed = NgaContentParser.parse('[table][tr][td]A');
-      expect(
-        unclosed,
-        endsWith('<td>A</td></tr></tbody></table><br/><br/></div>'),
-      );
+      expect(unclosed, endsWith('<td>A</td></tr></tbody></table></div>'));
     });
 
     test('tr / td outside a table and look-alike tags are left alone', () {
@@ -53,7 +63,7 @@ void main() {
       final parsed = NgaContentParser.parse(
         '[table][tr][td]A[/td][/tr][/table]<br/>后文',
       );
-      expect(parsed, contains('</table><br/><br/></div>'));
+      expect(parsed, contains('</table></div>'));
     });
   });
 
@@ -309,7 +319,7 @@ void main() {
         );
         expect(
           NgaContentParser.parse('[size= 16 ]a[SIZE=150%]b[/size][/SIZE]'),
-          "<span style='font-size:16px;'>a"
+          "<span style='font-size:16%;'>a"
           "<span style='font-size:150%;'>b</span></span>",
         );
         expect(
@@ -381,7 +391,7 @@ void main() {
       );
       expect(
         NgaContentParser.parse(
-          '[size=120%][size=abc]a[/size][size=0]b[/size][size=-10%]c[/size]尾[/size]',
+          '[size=120%][size=abc]a[/size][size=0px]b[/size][size=-10%]c[/size]尾[/size]',
         ),
         "<span style='font-size:120%;'>abc尾</span>",
       );
@@ -582,23 +592,21 @@ void main() {
   });
 
   group('second batch', () {
-    test('---title--- becomes h5, existing === / ------ / ====== kept', () {
+    test('---title--- becomes h5, ===title=== becomes h3', () {
       expect(NgaContentParser.parse('---小标题---<br/>正文'), '<h5>小标题</h5><br/>正文');
       expect(
         NgaContentParser.parse('前文<br/>----- 标题 -----<br/>后文'),
         '前文<br/><h5>标题</h5><br/>后文',
       );
-      // 标题为空即细分隔，与原先 6 个以上 - 的输出相同
+      // 标题为空即细分隔
       expect(
         NgaContentParser.parse('a<br/>------<br/>b'),
         'a<br/><h5></h5><br/>b',
       );
-      expect(NgaContentParser.parse('a ------ b'), 'a <h5></h5> b');
       // 不独占一行、不能跨行的不处理
       expect(NgaContentParser.parse('a ---x--- b'), 'a ---x--- b');
       expect(NgaContentParser.parse('---a<br/>b---'), '---a<br/>b---');
       expect(NgaContentParser.parse('===标题==='), '<h3>标题</h3>');
-      expect(NgaContentParser.parse('a======b'), 'a<br/><hr/>b');
     });
 
     test('img with parameter aligns with NGA web imgGen semantics', () {
@@ -664,10 +672,9 @@ void main() {
           authorId: 1,
           tid: 2,
           pid: 3,
-          postDateTimestamp: 1763337600,
         ),
         "<nga_crypt data='${NgaCrypt.toHex(cipher)}' author='1' tid='2' "
-        "pid='3' date='1763337600'></nga_crypt>",
+        "pid='3'></nga_crypt>",
       );
       expect(
         NgaContentParser.parse('[crypt]<b>[/crypt]'),
@@ -819,40 +826,6 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
   });
 
-  testWidgets('decrypted content keeps the post date for noimg', (
-    tester,
-  ) async {
-    final cipher = NgaCrypt.encrypt('pw', '[noimg]abc.jpg[/noimg]');
-    // 2025-11-17 08:00（北京时间）
-    final parsed = NgaContentParser.parse(
-      '[crypt]$cipher[/crypt]',
-      postDateTimestamp: 1763337600,
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: SingleChildScrollView(child: NgaHtml(parsed))),
-      ),
-    );
-
-    await tester.enterText(find.byType(TextField), 'pw');
-    await tester.tap(find.text('确认'));
-    await tester.pump();
-
-    final images = tester.widgetList<Image>(find.byType(Image));
-    expect(
-      images.map((image) {
-        final provider = image.image;
-        final inner = provider is ResizeImage
-            ? provider.imageProvider
-            : provider;
-        return inner is CachedNetworkImageProvider
-            ? inner.url
-            : inner.toString();
-      }),
-      contains(contains('attachments/mon_202511/17/abc.jpg')),
-    );
-  });
-
   testWidgets('lessernuke renders as collapse', (tester) async {
     final parsed = NgaContentParser.parse('[lessernuke]违规内容[/lessernuke]');
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: NgaHtml(parsed))));
@@ -921,27 +894,17 @@ void main() {
     expect(find.textContaining('内层正文', findRichText: true), findsOneWidget);
   });
 
-  test(
-    'noImg mode renders image and video tags as links with isolated cache',
-    () {
-      NgaContentParser.clearCache();
-      const raw =
-          '正文[img]./mon_202612/15/demo.jpg[/img][noimg]abc.mp4[/noimg]结束';
-      final withImages = NgaContentParser.parse(
-        raw,
-        postDateTimestamp: 1763337600,
-      );
-      final withoutImages = NgaContentParser.parse(
-        raw,
-        postDateTimestamp: 1763337600,
-        noImg: true,
-      );
-      expect(withImages, contains("<img src='"));
-      expect(withImages, contains("<nga_video src='"));
-      expect(withoutImages, isNot(contains('<img')));
-      expect(withoutImages, isNot(contains('<nga_video')));
-      expect(withoutImages, contains('>[图片]</a>'));
-      expect(withoutImages, contains('>[视频]</a>'));
-    },
-  );
+  test('noImg mode renders image and video tags as links with isolated cache', () {
+    NgaContentParser.clearCache();
+    const raw =
+        '正文[img]./mon_202612/15/demo.jpg[/img][img]./mon_202612/15/abc.mp4[/img]结束';
+    final withImages = NgaContentParser.parse(raw);
+    final withoutImages = NgaContentParser.parse(raw, noImg: true);
+    expect(withImages, contains("<img src='"));
+    expect(withImages, contains("<nga_video src='"));
+    expect(withoutImages, isNot(contains('<img')));
+    expect(withoutImages, isNot(contains('<nga_video')));
+    expect(withoutImages, contains('>[图片]</a>'));
+    expect(withoutImages, contains('>[视频]</a>'));
+  });
 }

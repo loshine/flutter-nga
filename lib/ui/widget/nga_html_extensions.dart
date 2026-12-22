@@ -10,6 +10,7 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
+import 'package:flutter_nga/ui/widget/stretched_table.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -500,10 +501,13 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       case 'td':
       case 'th':
         // NGA 的 [td20] 会输出 width:20%，fwfh 会把它作用在单元格内容上，
-        // 导致文字被挤成竖排；样式解析前去掉，列宽交给表格自适应。
-        final style = tree.element.attributes['style'];
-        if (style != null && style.contains('width')) {
-          tree.element.attributes['style'] = style.replaceAll(_widthDecl, '');
+        // 导致文字被挤成竖排；样式解析前挪到属性里，由 [StretchedTable] 分配列宽。
+        final attributes = tree.element.attributes;
+        final style = attributes['style'];
+        final width = style == null ? null : _widthDecl.firstMatch(style);
+        if (width != null) {
+          attributes[_widthAttribute] = width.group(1)!;
+          attributes['style'] = style!.replaceAll(_widthDecl, '');
         }
       case 'nga_quote':
         tree.register(
@@ -592,7 +596,6 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
                 authorId: intAttr('author'),
                 tid: intAttr('tid'),
                 pid: intAttr('pid'),
-                postDateTimestamp: intAttr('date'),
                 storageKey: storageKey,
                 textStyleOf: (context) =>
                     _unscaledTextStyle(resolvers.resolve(context)),
@@ -705,6 +708,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         ? EdgeInsets.symmetric(horizontal: horizontalPadding)
         : null;
     final key = _scopedStorageKey('nga_hscroll', tree.element);
+    if (tree.element.localName == 'table') {
+      child = _stretchTable(tree.element, child, padding?.horizontal ?? 0);
+    }
     return SingleChildScrollView(
       key: key != null ? PageStorageKey<Object>(key) : null,
       scrollDirection: Axis.horizontal,
@@ -714,7 +720,48 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     );
   }
 
-  static final _widthDecl = RegExp(r'(?<![-\w])width\s*:[^;]*;?');
+  /// 让表格占满可用宽度（或 `[table 60]` 指定的比例），并扣除滚动区域的
+  /// [horizontalPadding]。嵌套表格仍按内容收缩，否则会把外层的其他列挤窄。
+  Widget _stretchTable(
+    dom.Element element,
+    Widget child,
+    double horizontalPadding,
+  ) {
+    if (child case CssSizingHint(
+      :final maxWidth?,
+      :final minWidth,
+      child: ValignBaselineContainer(child: final HtmlTable table),
+    )) {
+      final available = maxWidth - horizontalPadding;
+      final option = element.attributes[_widthAttribute];
+      final percent = option == null ? 100.0 : double.tryParse(option);
+      return CssSizingHint(
+        maxWidth: available,
+        minWidth: minWidth,
+        child: ValignBaselineContainer(
+          child: percent == null || _closestTable(element) != null
+              ? table
+              : StretchedTable(
+                  table: table,
+                  width: available * percent / 100,
+                  cellPercents: [
+                    for (final body in element.children)
+                      for (final row in body.children)
+                        for (final cell in row.children)
+                          double.tryParse(
+                            cell.attributes[_widthAttribute] ?? '',
+                          ),
+                  ],
+                ),
+        ),
+      );
+    }
+    return child;
+  }
+
+  /// 表格与单元格的宽度百分比；表格还可以是 `auto`。
+  static const _widthAttribute = 'data-width';
+  static final _widthDecl = RegExp(r'(?<![-\w])width\s*:\s*([\d.]*)[^;]*;?');
 
   static const _blockTags = {
     'address',
@@ -1180,7 +1227,6 @@ class NgaCryptBlock extends StatefulWidget {
     this.authorId,
     this.tid,
     this.pid,
-    this.postDateTimestamp,
     this.storageKey,
     this.textStyleOf,
   });
@@ -1192,7 +1238,6 @@ class NgaCryptBlock extends StatefulWidget {
   final int? authorId;
   final int? tid;
   final int? pid;
-  final int? postDateTimestamp;
 
   /// 可选的 [PageStorage] 持久化标识，列表回收再滚回时保留已解密内容。
   final Object? storageKey;
@@ -1249,7 +1294,6 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
       authorId: widget.authorId,
       tid: widget.tid,
       pid: widget.pid,
-      postDateTimestamp: widget.postDateTimestamp,
     );
     setState(() => _html = decrypted);
     _decryptedSlot.write(context, decrypted);

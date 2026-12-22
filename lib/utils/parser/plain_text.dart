@@ -16,7 +16,6 @@ String ngaContentToPlainText(
   int? authorId,
   int? tid,
   int? pid,
-  int? postDateTimestamp,
 }) {
   if (content == null || content.isEmpty) return '';
   final html = NgaContentParser.parse(
@@ -24,7 +23,6 @@ String ngaContentToPlainText(
     authorId: authorId,
     tid: tid,
     pid: pid,
-    postDateTimestamp: postDateTimestamp,
   );
   return htmlToPlainText(html);
 }
@@ -36,14 +34,12 @@ String ngaContentToExcerpt(
   int? authorId,
   int? tid,
   int? pid,
-  int? postDateTimestamp,
 }) {
   final plain = ngaContentToPlainText(
     content,
     authorId: authorId,
     tid: tid,
     pid: pid,
-    postDateTimestamp: postDateTimestamp,
   );
   if (plain.isEmpty) return '';
   final singleLine = plain.replaceAll(RegExp(r'\s+'), ' ').trim();

@@ -12,6 +12,7 @@ import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/picture_utils.dart';
 
 final _htmlBreak = RegExp(r'<br\s*/?>', caseSensitive: false);
+final _leadingBreaksRegex = RegExp(r'^(?:\s|<br\s*/?>)*', caseSensitive: false);
 final _collapseTokenRegex = RegExp(
   r'\[collapse(?:=([^\]]{1,50}))?\]|\[/collapse\]',
   caseSensitive: false,
@@ -23,7 +24,6 @@ typedef _ParseCacheKey = ({
   int? authorId,
   int? tid,
   int? pid,
-  int? postDateTimestamp,
   bool noImg,
   String? quotedSnippet,
 });
@@ -38,6 +38,8 @@ class NgaContentParser {
   static final Parser _headlineParser = _HeadlineParser();
   static final Parser _emoticonParser = _EmoticonParser();
   static final Parser _dictionaryParser = _DictionaryParser();
+  static final Parser _contentParser = _ContentParser();
+  static final Parser _noImgContentParser = _ContentParser(noImg: true);
   static final Parser _fallbackParser = _UnsupportedTagFallbackParser();
 
   // 真 LRU 缓存（Dart Map 默认为 LinkedHashMap，命中时移到队尾，超限淘汰队首）
@@ -60,14 +62,19 @@ class NgaContentParser {
     caseSensitive: false,
   );
 
+  /// 原地解析各段；[head] 为引用 / 贴条头解析器。
   static void _parseSections(
     List<String> sections, {
+    required Parser head,
     int? authorId,
     int? tid,
     int? pid,
-    int? postDateTimestamp,
     bool noImg = false,
   }) {
+    final codeBlocks = _CodeBlocks();
+    for (var i = 0; i < sections.length; i++) {
+      sections[i] = head.parse(codeBlocks.extract(sections[i]));
+    }
     if (authorId != null && tid != null && pid != null) {
       _DiceParser.parseSections(
         sections,
@@ -75,7 +82,6 @@ class NgaContentParser {
       );
     }
     _CryptParser? cryptParser;
-    _ContentParser? contentParser;
     for (var i = 0; i < sections.length; i++) {
       var section = sections[i];
       if (section.isEmpty) continue;
@@ -95,12 +101,7 @@ class NgaContentParser {
 
       if (hasBracket) {
         apply(
-          cryptParser ??= _CryptParser(
-            authorId: authorId,
-            tid: tid,
-            pid: pid,
-            postDateTimestamp: postDateTimestamp,
-          ),
+          cryptParser ??= _CryptParser(authorId: authorId, tid: tid, pid: pid),
         );
         if (hasBracket) apply(_randomBlockParser);
         if (hasBracket) apply(_albumParser);
@@ -108,18 +109,16 @@ class NgaContentParser {
         if (hasBracket) apply(_headlineParser);
       }
 
-      apply(
-        contentParser ??= _ContentParser(
-          postDateTimestamp: postDateTimestamp,
-          noImg: noImg,
-        ),
-      );
+      apply(noImg ? _noImgContentParser : _contentParser);
 
       if (hasBracket) apply(_emoticonParser);
       if (hasBracket) apply(_dictionaryParser);
       if (hasBracket) apply(_fallbackParser);
 
       sections[i] = section;
+    }
+    for (var i = 0; i < sections.length; i++) {
+      sections[i] = codeBlocks.restore(sections[i]);
     }
   }
 
@@ -178,7 +177,6 @@ class NgaContentParser {
     int? authorId,
     int? tid,
     int? pid,
-    int? postDateTimestamp,
     Map<int, String>? quoteBodyByPid,
     bool noImg = false,
   }) {
@@ -191,8 +189,7 @@ class NgaContentParser {
     ) = _ReplyParser.resolveCachedReplyForKey(
       content,
       quoteBodyByPid,
-      preprocess: (raw) =>
-          _lesserNukeParser.parse(code_utils.unescapeHtml(raw)),
+      preprocess: (raw) => _lesserNukeParser.parse(_decodeContent(raw)),
     );
     final cacheKey = (
       isComment: false,
@@ -200,7 +197,6 @@ class NgaContentParser {
       authorId: authorId,
       tid: authorId != null ? tid : null,
       pid: authorId != null ? pid : null,
-      postDateTimestamp: postDateTimestamp,
       noImg: noImg,
       quotedSnippet: snippet,
     );
@@ -210,8 +206,7 @@ class NgaContentParser {
     }
 
     final text =
-        preprocessedText ??
-        _lesserNukeParser.parse(code_utils.unescapeHtml(content));
+        preprocessedText ?? _lesserNukeParser.parse(_decodeContent(content));
     final resolvedQuote = preprocessedText != null
         ? quote
         : _ReplyParser.cachedReply(text, quoteBodyByPid);
@@ -219,22 +214,21 @@ class NgaContentParser {
     final reply = resolvedQuote == null
         ? text
         : text.substring(resolvedQuote.header.match.end);
-    final sections = [
-      if (resolvedQuote != null) _replyParser.parse(resolvedQuote.body),
-      _replyParser.parse(reply),
-    ];
+    final sections = [if (resolvedQuote != null) resolvedQuote.body, reply];
     _parseSections(
       sections,
+      head: _replyParser,
       authorId: authorId,
       tid: tid,
       pid: pid,
-      postDateTimestamp: postDateTimestamp,
       noImg: noImg,
     );
-    final parseContent = resolvedQuote == null
-        ? sections.single
-        : _ReplyParser.renderQuote(resolvedQuote.header, sections.first) +
-              sections.last;
+    final parseContent = _restoreMarks(
+      resolvedQuote == null
+          ? sections.single
+          : _ReplyParser.renderQuote(resolvedQuote.header, sections.first) +
+                sections.last,
+    );
 
     _writeCache(cacheKey, parseContent);
     return parseContent;
@@ -245,7 +239,6 @@ class NgaContentParser {
     int? authorId,
     int? tid,
     int? pid,
-    int? postDateTimestamp,
   }) {
     if (content == null || content.isEmpty) return '';
 
@@ -255,7 +248,6 @@ class NgaContentParser {
       authorId: authorId,
       tid: authorId != null ? tid : null,
       pid: authorId != null ? pid : null,
-      postDateTimestamp: postDateTimestamp,
       noImg: false,
       quotedSnippet: null,
     );
@@ -264,16 +256,16 @@ class NgaContentParser {
       return cached;
     }
 
-    final text = _lesserNukeParser.parse(code_utils.unescapeHtml(content));
-    final sections = [_commentParser.parse(text)];
+    final text = _lesserNukeParser.parse(_decodeContent(content));
+    final sections = [text];
     _parseSections(
       sections,
+      head: _commentParser,
       authorId: authorId,
       tid: tid,
       pid: pid,
-      postDateTimestamp: postDateTimestamp,
     );
-    final parseContent = sections.single;
+    final parseContent = _restoreMarks(sections.single);
 
     _writeCache(cacheKey, parseContent);
     return parseContent;
@@ -289,9 +281,50 @@ abstract class Parser {
   String parse(String? content);
 }
 
+/// `[code]`：对齐网页版 `codeTag.parse`，先于其他标签取出代码并换成占位符，
+/// 全部解析完再放回，代码里的 UBB、`===`、`------` 都按原文显示。
+class _CodeBlocks {
+  /// `[code=js]` 等带语言的写法按普通代码块显示。
+  static final _codeRegex = RegExp(
+    r'\[code(?:=[^\]]*)?\]([\s\S]*?)\[/code\]',
+    caseSensitive: false,
+  );
+  static final _placeholderRegex = RegExp(r'\uE000NGA_CODE_(\d{1,6})\uE001');
+
+  final _blocks = <String>[];
+
+  String extract(String text) {
+    if (!text.contains('[/')) return text;
+    return text.replaceAllMapped(_codeRegex, (m) {
+      final code = m.group(1)!.replaceAll(_htmlBreak, '\n');
+      _blocks.add('<pre><code>${_escapeHtmlText(code)}</code></pre>');
+      return '\uE000NGA_CODE_${_blocks.length - 1}\uE001';
+    });
+  }
+
+  String restore(String html) {
+    if (_blocks.isEmpty) return html;
+    return html.replaceAllMapped(_placeholderRegex, (m) {
+      final index = int.parse(m.group(1)!);
+      return index < _blocks.length ? _blocks[index] : m.group(0)!;
+    });
+  }
+}
+
+/// `[randomblock]`：随机保留一段，与网页版一样显示在第一段的位置，
+/// 标签两侧的换行一并去掉。
 class _RandomBlockParser implements Parser {
   static final _randomBlockRegex = RegExp(
-    r'\[randomblock\]([\s\S]*?)\[/randomblock\]',
+    r'((?:<br\s*/?>\s*){0,2})\[randomblock\]([\s\S]*?)\[/randomblock\]'
+    r'((?:\s*<br\s*/?>){0,2})',
+    caseSensitive: false,
+  );
+  static final _firstBreakRegex = RegExp(r'^<br\s*/?>', caseSensitive: false);
+  static final _lastBreakRegex = RegExp(r'<br\s*/?>$', caseSensitive: false);
+
+  /// 列表项、表格行列外面不能套 `<div>`。
+  static final _itemTagRegex = RegExp(
+    r'\[(?:\*\]|/?t[rd])',
     caseSensitive: false,
   );
   static final _random = Random();
@@ -304,21 +337,17 @@ class _RandomBlockParser implements Parser {
     final matches = _randomBlockRegex.allMatches(content).toList();
     if (matches.isEmpty) return content;
 
-    final selectedIndex = matches.length == 1
-        ? 0
-        : _random.nextInt(matches.length);
-    final result = StringBuffer();
-    var cursor = 0;
-    for (var index = 0; index < matches.length; index++) {
-      final match = matches[index];
-      result.write(content.substring(cursor, match.start));
-      if (index == selectedIndex) {
-        result.write(match.group(1) ?? '');
-      }
-      cursor = match.end;
-    }
-    result.write(content.substring(cursor));
-    return result.toString();
+    // 首尾换行在这里去掉，写进正则会让未闭合的标签触发灾难性回溯。
+    final body = matches[_random.nextInt(matches.length)]
+        .group(2)!
+        .trim()
+        .replaceFirst(_firstBreakRegex, '')
+        .replaceFirst(_lastBreakRegex, '');
+    final hasItems = _itemTagRegex.hasMatch(body);
+    return content.replaceAllMapped(_randomBlockRegex, (m) {
+      if (m.start != matches.first.start) return '';
+      return hasItems ? '${m.group(1)}$body${m.group(3)}' : '<div>$body</div>';
+    });
   }
 }
 
@@ -361,16 +390,15 @@ class _LesserNukeParser implements Parser {
 /// 这里输出 `<nga_crypt data='…'>`，由渲染层提供密码输入框；密文按十六进制
 /// 存放，避免后续 Parser（如 `===`、`------`）误改。
 ///
-/// 明文要按所在楼层的参数重新解析（`[noimg]` 补日期目录、`[dice]` 掷骰），
-/// 所以把楼层参数一并写进属性（`author` / `tid` / `pid` / `date`），
-/// 渲染层原样传回 [NgaContentParser.parse]。这些参数都已在解析缓存的 key 里。
+/// 明文要按所在楼层的参数重新解析（`[dice]` 掷骰），所以把楼层参数一并写进
+/// 属性（`author` / `tid` / `pid`），渲染层原样传回 [NgaContentParser.parse]。
+/// 这些参数都已在解析缓存的 key 里。
 class _CryptParser implements Parser {
-  _CryptParser({this.authorId, this.tid, this.pid, this.postDateTimestamp});
+  _CryptParser({this.authorId, this.tid, this.pid});
 
   final int? authorId;
   final int? tid;
   final int? pid;
-  final int? postDateTimestamp;
 
   static final _cryptRegex = RegExp(
     r'\[crypt\]([\s\S]*?)\[/crypt\]',
@@ -394,7 +422,6 @@ class _CryptParser implements Parser {
       writeAttr('author', authorId);
       writeAttr('tid', tid);
       writeAttr('pid', pid);
-      writeAttr('date', postDateTimestamp);
       buffer.write('></nga_crypt>');
       return buffer.toString();
     });
@@ -444,14 +471,23 @@ class _HeadlineParser implements Parser {
   }
 }
 
-// 优化 1: 预编译正则
+/// `[album=标题]`：图片可以用 `[img]` / `[url]` 包裹，也可以像网页版说明那样
+/// 每行直接写一个 `http(s)://` 或 `./` 地址。
 class _AlbumParser implements Parser {
   static final _albumRegex = RegExp(
     r'\[album(?:=([^\]]{0,50}))?\]([\s\S]*?)\[/album\]',
     caseSensitive: false,
   );
   static final _urlRegex = RegExp(
-    r'\[url\]([\s\S]*?)?\[/url\]',
+    r'\[url\]([\s\S]*?)\[/url\]',
+    caseSensitive: false,
+  );
+  static final _imageTagRegex = RegExp(
+    r'\[(?:img-?\d{0,3}|url)\]',
+    caseSensitive: false,
+  );
+  static final _plainUrlRegex = RegExp(
+    r'(?<![\w\-+=.$;/?:@&#%])(?:https?://|\./)[\w\-+=.$;/?:@&#%]+',
     caseSensitive: false,
   );
 
@@ -462,19 +498,28 @@ class _AlbumParser implements Parser {
     return content.replaceAllMapped(_albumRegex, (match) {
       final title = (match.group(1) ?? '').trim();
       final safeTitle = title.isEmpty ? '相册' : title;
-      final value = (match.group(2) ?? '').replaceAllMapped(
-        _urlRegex,
-        (m) => "[img]${m.group(1) ?? ''}[/img]<br/>",
-      );
-      return "<album title='${_escapeHtmlAttribute(safeTitle)}'>$value</album>";
+      final body = _wrapImages(match.group(2) ?? '');
+      return "<album title='${_escapeHtmlAttribute(safeTitle)}'>$body</album>";
     });
+  }
+
+  static String _wrapImages(String body) {
+    String wrap(String url) => '[img]$url[/img]<br/>';
+    if (_imageTagRegex.hasMatch(body)) {
+      return body.replaceAllMapped(_urlRegex, (m) => wrap(m.group(1)!));
+    }
+    final images = _plainUrlRegex
+        .allMatches(body)
+        .map((m) => wrap(m.group(0)!));
+    return images.isEmpty ? body : images.join();
   }
 }
 
 /// 表格：对齐网页版 `parseTable`。
 ///
 /// - 标签可带选项：`[table noborder]`、`[tr th]`（表头行）、
-///   `[td20]` / `[td width50]`（列宽）、`[td colspan2 rowspan=3]`（`=` 可省略）。
+///   `[td20]` / `[td width50]`（列宽）、`[td colspan2 rowspan=3]`（`=` 可省略）、
+///   `[td top]`（顶端对齐）。
 /// - 按栈配对：`[td]` 前缺 `[tr]` 时补开一行，`[/tr]`、`[/table]` 会先关掉未闭合的
 ///   单元格 / 行；没有对应开标签的闭标签丢弃，表格外的 `[tr]`、`[td]` 原样保留，
 ///   保证输出的 HTML 始终配对。
@@ -487,6 +532,10 @@ class _TableParser implements Parser {
   static final _leadingWidthRegex = RegExp(r'^\s*(\d{1,3})(?!\d)');
   static final _namedWidthRegex = RegExp(
     r'(?:^|\s)width\s*=?\s*(\d{1,3})(?!\d)',
+    caseSensitive: false,
+  );
+  static final _tableWidthRegex = RegExp(
+    r'(?:^|\s)width\s*=?\s*(auto|\d{1,3})(em)?',
     caseSensitive: false,
   );
   static final _tdSpanAttrRegex = RegExp(
@@ -546,9 +595,8 @@ class _TableParser implements Parser {
           stack.add(_TableState());
           final noBorder = _hasOption(options, 'noborder');
           output.write(
-            noBorder
-                ? "<div><table class='noborder'><tbody>"
-                : '<div><table><tbody>',
+            "<div><table${noBorder ? " class='noborder'" : ''}"
+            '${_tableWidthAttribute(options)}><tbody>',
           );
         case ('table', true):
           if (stack.isNotEmpty) closeTable();
@@ -580,13 +628,26 @@ class _TableParser implements Parser {
     return output
         .toString()
         .replaceAllMapped(_tagBrRegex, (match) => '<${match.group(1)}>')
-        .replaceAllMapped(_brTagRegex, (match) => '<${match.group(1)}>')
-        .replaceAll('</table>', '</table><br/><br/>');
+        .replaceAllMapped(_brTagRegex, (match) => '<${match.group(1)}>');
   }
 
   static bool _hasOption(String options, String name) => _optionWordRegex
       .allMatches(options)
       .any((m) => m.group(0)!.toLowerCase() == name);
+
+  /// 表格默认占满一行；指定了比例时输出 `data-width='60'`，`auto`、`20em` 或
+  /// 超过 100 的数字输出 `data-width='auto'`，按内容收缩。
+  static String _tableWidthAttribute(String options) {
+    final leading = _leadingWidthRegex.firstMatch(options);
+    final named = _tableWidthRegex.firstMatch(options);
+    final value = leading?.group(1) ?? named?.group(1);
+    final percent = int.tryParse(value ?? '');
+    if (named?.group(2) != null || named?.group(1)?.toLowerCase() == 'auto') {
+      return " data-width='auto'";
+    }
+    if (percent == null || percent == 0 || percent == 100) return '';
+    return " data-width='${percent > 100 ? 'auto' : value}'";
+  }
 
   static String _buildCellTag(String options) {
     final raw = options.trim();
@@ -605,10 +666,12 @@ class _TableParser implements Parser {
     }
 
     final buffer = StringBuffer('<td');
-    if (widthPercent != null && widthPercent > 0) {
-      final clamped = widthPercent.clamp(1, 100);
-      buffer.write(" style='width:$clamped%;'");
-    }
+    final style = [
+      if (widthPercent != null && widthPercent > 0)
+        'width:${widthPercent.clamp(1, 100)}%;',
+      if (_hasOption(options, 'top')) 'vertical-align:top;',
+    ].join();
+    if (style.isNotEmpty) buffer.write(" style='$style'");
     if (attrs.containsKey('rowspan')) {
       buffer.write(" rowspan='${attrs['rowspan']}'");
     }
@@ -628,9 +691,6 @@ class _TableState {
 class _ReplyParser implements Parser {
   /// 单遍栈式扫描 `[quote]` / `[/quote]`，避免负向前瞻在长帖中的回溯开销。
   static final _quoteTokenRegex = RegExp(r'\[quote\]|\[/quote\]');
-
-  /// 引用块开头可能的空白 / <br>
-  static final _leadingBreaksRegex = RegExp(r'^(?:\s|<br\s*/?>)*');
 
   // 引用头：匹配「引用」类（带原文 body，通常包在 [quote] 内）
   static final _topicRegex = RegExp(
@@ -669,7 +729,7 @@ class _ReplyParser implements Parser {
     return int.tryParse(text.substring(start, end));
   }
 
-  /// 判断原文是否可能在 `unescapeHtml + _LesserNukeParser` 后以 `[_cachedReplyPrefix]` 开头：
+  /// 判断原文是否可能在 `_decodeContent + _LesserNukeParser` 后以 `[_cachedReplyPrefix]` 开头：
   /// 仅放行首字符为 `&`（实体转义 `[`）或 `[b]` / `[&` / `[/lessernuke` 等极少数前缀，
   /// 避免含普通 HTML 实体（如 `&amp;`、`&quot;`）的正文在命中缓存前触发整串解码。
   static bool _mightStartWithCachedReply(String content) {
@@ -733,7 +793,10 @@ class _ReplyParser implements Parser {
     if (pid == null) return null;
     final body = cache[pid];
     if (body == null || body.isEmpty) return null;
-    return (header: header, body: body.replaceFirst(_leadingBreaksRegex, ''));
+    return (
+      header: header,
+      body: _decodeContent(body).replaceFirst(_leadingBreaksRegex, ''),
+    );
   }
 
   @override
@@ -1052,12 +1115,15 @@ class _CommentParser implements Parser {
 
 class _ContentParser implements Parser {
   static const _ngaAttachmentBase = ngaAttachmentBase;
-  final int? postDateTimestamp;
   final bool noImg;
 
-  _ContentParser({this.postDateTimestamp, this.noImg = false});
+  _ContentParser({this.noImg = false});
 
-  static final _stripBrRegex = RegExp(r'\[stripbr\]', caseSensitive: false);
+  /// `[stripbr]`：只在 `[fixsize]` 排版里生效，去掉标签及其后的换行。
+  static final _stripBrRegex = RegExp(
+    r'\[stripbr\](?:\s|<br\s*/?>)*',
+    caseSensitive: false,
+  );
 
   // 复杂标签的预编译正则（需要捕获内容的）
   /// `[img]`、`[img0]`（点击展开按钮）、`[img1]`～`[img100]`（百分比宽度），
@@ -1065,10 +1131,6 @@ class _ContentParser implements Parser {
   /// 引用摘要可能截断图片标签，地址不能跨过 `</nga_quote>` 或换行。
   static final _imgRegex = RegExp(
     r'\[img(-?\d{0,3})\]([^<>\r\n]*?)\[/img\]',
-    caseSensitive: false,
-  );
-  static final _noImgRegex = RegExp(
-    r'\[noimg\]([^<>\r\n]*?)\[/noimg\]',
     caseSensitive: false,
   );
   static final _uidWithIdRegex = RegExp(
@@ -1079,12 +1141,12 @@ class _ContentParser implements Parser {
     r'\[uid\]([\s\S]*?)\[/uid\]',
     caseSensitive: false,
   );
-  static final _pidRegex = RegExp(
-    r'\[pid=(\d+)?(?:,(\d+)?)?(?:,(\d+)?)?\]([\s\S]*?)\[/pid\]',
-    caseSensitive: false,
-  );
-  static final _tidRegex = RegExp(
-    r'\[tid=(\d+)?\]([\s\S]*?)\[/tid\]',
+  static final _anonymousNameRegex = RegExp(r'^#anony_[a-f0-9]{32}$');
+
+  /// `[pid=回复,主题,页码]` / `[tid=主题]`；不带参数时内容即 ID，文字按网页版补
+  /// 「回复」「主题」。
+  static final _postLinkRegex = RegExp(
+    r'\[(pid|tid)(?:=([\d,]*))?\]([\s\S]*?)\[/\1\]',
     caseSensitive: false,
   );
 
@@ -1096,8 +1158,9 @@ class _ContentParser implements Parser {
   );
   static final _signedIdRegex = RegExp(r'^-?\d+$');
   static final _atRegex = RegExp(r'\[@([^\]\r\n]{2,20})\]');
+  static final _atUidRegex = RegExp(r'^UID(\d+)$', caseSensitive: false);
   static final _urlWithTitleRegex = RegExp(
-    r'\[url=([\s\S]*?)\]([\s\S]*?)\[/url\]',
+    r'\[url=([^\[\]]*)\]([\s\S]*?)\[/url\]',
     caseSensitive: false,
   );
   static final _urlRegex = RegExp(
@@ -1120,11 +1183,19 @@ class _ContentParser implements Parser {
     r'\[iframe(?:=[\d,]*)?\]([\s\S]*?)\[/iframe\]',
     caseSensitive: false,
   );
+  static final _bareHostRegex = RegExp(
+    r'^[^\s/?#:@.]+(?:\.[^\s/?#:@.]+)+(?::\d+)?(?:[/?#]|$)',
+  );
+  static final _relativePageRegex = RegExp(r'^\w+\.php\b');
   static final _httpUrlRegex = RegExp(r'^https?://\S+$', caseSensitive: false);
 
-  /// `[code=js]` 等带语言的写法按普通代码块显示。
-  static final _codeRegex = RegExp(
-    r'\[code(?:=[^\]]*)?\]([\s\S]*?)\[/code\]',
+  /// 引用、折叠内容首尾各去掉一个换行，否则标签独占一行时会多出空行。
+  static final _blockOpenBreakRegex = RegExp(
+    r'(\[(?:quote|collapse(?:=[^\]]*)?)\])\s*<br\s*/?>',
+    caseSensitive: false,
+  );
+  static final _blockCloseBreakRegex = RegExp(
+    r'<br\s*/?>\s*(\[/(?:quote|collapse)\])',
     caseSensitive: false,
   );
 
@@ -1134,6 +1205,9 @@ class _ContentParser implements Parser {
     r'\[(/?)(color|align|size|font|b|i|u|del|sup|sub|upup|quote)([=\s][^\[\]]*)?\]',
     caseSensitive: false,
   );
+
+  /// 网页版参数可用 `=` 或空格分隔：`[size=120%]`、`[size 120%]`。
+  static final _argSeparatorRegex = RegExp(r'^[=\s]+');
   static const _droppedFormatTag = (openTag: null, closeTag: null);
   static const _simpleFormatTags =
       <String, ({String? openTag, String? closeTag})>{
@@ -1165,14 +1239,18 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _hRegex = RegExp(r'\[h\]([\s\S]*?)\[/h\]', caseSensitive: false);
-  static final _h2Regex = RegExp(r'===([^\n]*?)===');
 
-  /// `---小标题---`（网页版 `parseTitle`）：须独占一行，即前面是行首 / 标签，
-  /// 后面是行尾 / 标签；标题不能跨行，为空时是一条细分隔（同 `------`）。
-  static final _dashTitleRegex = RegExp(
-    r'(^|>|\]|\n)[ \t]*---((?:(?!<br\s*/?>)[^\n]){0,100}?)-{3,}[ \t]*(?=<|\[|\n|$)',
+  /// `===标题===`、`---小标题---`（网页版 `parseTitle`）：须独占一行，即前面是
+  /// 行首 / 标签，后面是行尾 / 标签（`\uE000`、`\uE001` 为 [_CodeBlocks] 占位符的
+  /// 首尾）；标题不能跨行，为空时是一条分隔线。
+  static final _titleRegex = RegExp(
+    r'(^|[>\]\n\uE001])\s*'
+    r'(?:===((?:(?!<br\s*/?>)[^\n]){0,100}?)={3,}'
+    r'|---((?:(?!<br\s*/?>)[^\n]){0,100}?)-{3,})'
+    r'\s*(?=[<\[\n\uE000]|$)',
     caseSensitive: false,
   );
+  static final _equalTrimRegex = RegExp(r'^=+|=+$');
   static final _dashTrimRegex = RegExp(r'^-+|-+$');
 
   /// 网页版 `[color=bgxxx]` 可用的底色（文字为白色的色块）。
@@ -1191,10 +1269,10 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _listTokenRegex = RegExp(
-    r'\[list(?:=[^\]]*)?\]|\[/list\]|\[\*\]',
+    r'\[list(?:=([^\]]*))?\]|\[/list\]|\[\*\]',
     caseSensitive: false,
   );
-  static final _dashRegex = RegExp(r'[-]{6,}');
+  static const _orderedListTypes = {'1', 'a', 'A', 'i', 'I'};
 
   @override
   String parse(String? content) {
@@ -1202,22 +1280,18 @@ class _ContentParser implements Parser {
 
     var result = content;
 
-    if (result.contains('======')) {
-      result = result.replaceAll('======', '<br/><hr/>');
-    }
-
     if (result.contains('[')) {
-      result = result.replaceAll(_stripBrRegex, '<br/>');
+      if (result.contains('[fixsize')) {
+        result = result.replaceAll(_stripBrRegex, '');
+      }
       result = _rewriteListSyntax(result);
 
       if (result.contains('[/')) {
         result = result
-            .replaceAllMapped(_noImgRegex, _noImgReplacer)
             .replaceAllMapped(_imgRegex, _imgReplacer)
             .replaceAllMapped(_uidWithIdRegex, _uidWithIdReplacer)
             .replaceAllMapped(_uidTextRegex, _uidTextReplacer)
-            .replaceAllMapped(_pidRegex, _pidReplacer)
-            .replaceAllMapped(_tidRegex, _tidReplacer)
+            .replaceAllMapped(_postLinkRegex, _postLinkReplacer)
             .replaceAllMapped(_forumLinkRegex, _forumLinkReplacer);
       }
       if (result.contains('[@')) {
@@ -1230,25 +1304,23 @@ class _ContentParser implements Parser {
             .replaceAllMapped(_attachRegex, _attachReplacer)
             .replaceAllMapped(_flashRegex, _flashReplacer)
             .replaceAllMapped(_iframeRegex, _iframeReplacer)
-            .replaceAllMapped(_codeRegex, _codeReplacer);
+            .replaceAllMapped(_blockOpenBreakRegex, (m) => m.group(1)!)
+            .replaceAllMapped(_blockCloseBreakRegex, (m) => m.group(1)!);
         result = _rewriteCollapseSyntax(result);
       }
-      if (result.contains('[')) {
-        result = _rewriteFormatSyntax(result);
-      }
+    }
+
+    // 与网页版顺序一致：在链接、图片之后，文字样式之前处理。
+    if (result.contains('===') || result.contains('---')) {
+      result = result.replaceAllMapped(_titleRegex, _titleReplacer);
+    }
+
+    if (result.contains('[')) {
+      result = _rewriteFormatSyntax(result);
       if (result.contains('[/')) {
         result = _rewriteLrSyntax(result);
         result = result.replaceAllMapped(_hRegex, _hReplacer);
       }
-    }
-
-    if (result.contains('===')) {
-      result = result.replaceAllMapped(_h2Regex, _h2Replacer);
-    }
-    if (result.contains('---')) {
-      result = result
-          .replaceAllMapped(_dashTitleRegex, _dashTitleReplacer)
-          .replaceAllMapped(_dashRegex, _dashReplacer);
     }
 
     return result;
@@ -1258,12 +1330,7 @@ class _ContentParser implements Parser {
     final rawOpt = m.group(1) ?? '';
     final mediaUrl = _normalizeAttachmentUrl(m.group(2) ?? '');
     final opt = rawOpt.isEmpty ? null : int.tryParse(rawOpt);
-    return _buildMediaElement(mediaUrl, imgOpt: opt);
-  }
-
-  String _noImgReplacer(Match m) {
-    final mediaUrl = _normalizeNoImgUrl(m.group(1) ?? '');
-    return _buildMediaElement(mediaUrl);
+    return _buildMediaElement(mediaUrl, opt);
   }
 
   static String _uidWithIdReplacer(Match m) {
@@ -1281,25 +1348,37 @@ class _ContentParser implements Parser {
   static String _uidTextReplacer(Match m) {
     final value = (m.group(1) ?? '').trim();
     if (value.isEmpty) return '';
+    if (_anonymousNameRegex.hasMatch(value)) return getShowName(value);
     return _buildUserLink(value, value);
   }
 
-  static String _pidReplacer(Match m) {
-    final pid = (m.group(1) ?? '').trim();
-    if (pid.isEmpty) return m.group(0) ?? '';
-    final text = (m.group(4) ?? '').trim();
-    final title = text.isEmpty ? 'Reply' : text;
-    final href = _resolveInternalUrl('/read.php?searchpost=1&pid=$pid');
-    return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(title)}</a>";
+  static String _postLinkReplacer(Match m) {
+    final isPid = m.group(1)!.toLowerCase() == 'pid';
+    final arg = m.group(2) ?? '';
+    final text = m.group(3)!.trim();
+    final ids = (arg.isEmpty ? text : arg).split(',');
+    if (!ids.every((id) => id.isEmpty || _isDigits(id))) return m.group(0)!;
+    final first = int.tryParse(ids.first);
+    if (first == null) return m.group(0)!;
+    // 同时给出主题和回复 ID 时，与网页版一样取较大的作为回复 ID。
+    final second = ids.length > 1 ? int.tryParse(ids[1]) ?? 0 : 0;
+    final isReply = isPid || second > 0;
+    return _idLink(
+      isReply
+          ? '/read.php?searchpost=1&pid=${max(first, second)}'
+          : '/read.php?tid=$first',
+      title: arg.isEmpty ? '${isReply ? '回复' : '主题'}$text' : text,
+      emptyTitle: isPid ? 'Reply' : 'Topic',
+    );
   }
 
-  static String _tidReplacer(Match m) {
-    final tid = (m.group(1) ?? '').trim();
-    if (tid.isEmpty) return m.group(0) ?? '';
-    final text = (m.group(2) ?? '').trim();
-    final title = text.isEmpty ? 'Topic' : text;
-    final href = _resolveInternalUrl('/read.php?tid=$tid');
-    return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(title)}</a>";
+  static String _idLink(
+    String path, {
+    required String title,
+    required String emptyTitle,
+  }) {
+    final href = _resolveInternalUrl(path);
+    return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(title.isEmpty ? emptyTitle : title)}</a>";
   }
 
   static String _atReplacer(Match m) {
@@ -1307,20 +1386,21 @@ class _ContentParser implements Parser {
     // 服务端用 HTML 换行，保留跨行的提及原文，避免把换行编码进用户链接。
     if (_htmlBreak.hasMatch(user)) return m.group(0)!;
     if (user.isEmpty) return '';
-    return _buildUserLink(user, '@$user');
+    final uid = _atUidRegex.firstMatch(user)?.group(1);
+    return _buildUserLink(uid ?? user, '@$user');
   }
 
   static String _urlWithTitleReplacer(Match m) {
     final href = m.group(1)!;
     final text = m.group(2) ?? '';
-    final normalized = _normalizeGeneralUrl(href);
+    final normalized = _normalizeLinkUrl(href);
     if (normalized.isEmpty) return text;
     return "<a href='${_escapeHtmlAttribute(normalized)}'>$text</a>";
   }
 
   static String _urlReplacer(Match m) {
     final raw = m.group(1)!;
-    final url = _normalizeGeneralUrl(raw);
+    final url = _normalizeLinkUrl(raw);
     if (url.isEmpty) return raw;
     return raw.startsWith('/')
         ? "<a href='${_escapeHtmlAttribute(url)}'>[站内链接]</a>"
@@ -1335,7 +1415,7 @@ class _ContentParser implements Parser {
       checkQueryFilename: false,
     );
     final label = fileName.isNotEmpty ? '[$fileName]' : '[附件]';
-    return " <a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>${_escapeHtmlText(label)}</a> ";
+    return " <a class='nga-attach' href='${_escapeHtmlAttribute(url)}'>${_escapeUbbText(label)}</a> ";
   }
 
   static String _forumLinkReplacer(Match m) {
@@ -1344,11 +1424,13 @@ class _ContentParser implements Parser {
     final text = (m.group(3) ?? '').trim();
     final id = (arg != null && arg.isNotEmpty) ? arg : text;
     if (!_signedIdRegex.hasMatch(id)) return m.group(0)!;
-    final title = arg != null && arg.isNotEmpty
-        ? (text.isEmpty ? id : text)
-        : '${tag == 'stid' ? '合集' : '版面'}$text';
-    final href = _resolveInternalUrl('/thread.php?$tag=$id');
-    return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(title)}</a>";
+    return _idLink(
+      '/thread.php?$tag=$id',
+      title: arg != null && arg.isNotEmpty
+          ? text
+          : '${tag == 'stid' ? '合集' : '版面'}$text',
+      emptyTitle: id,
+    );
   }
 
   /// `[flash]` / `[media]`：站内附件（`./mon_…`）按附件地址拼接，其余视为站外链接。
@@ -1388,16 +1470,23 @@ class _ContentParser implements Parser {
     return "<a href='${_escapeHtmlAttribute(url)}'>[网页] ${_escapeHtmlText(raw)}</a>";
   }
 
-  static String _codeReplacer(Match m) {
-    final raw = (m.group(1) ?? '').replaceAll('<br/>', '\n');
-    return '<pre><code>${_escapeHtmlText(raw)}</code></pre>';
-  }
-
   static String _resolveInternalUrl(String path) {
     final baseUrl = Data().baseUrl.endsWith('/')
         ? Data().baseUrl.substring(0, Data().baseUrl.length - 1)
         : Data().baseUrl;
     return '$baseUrl$path';
+  }
+
+  /// `[url]` 的地址：缺协议时补 `https://`，站外链接保留 `http://`。
+  static String _normalizeLinkUrl(String raw) {
+    final value = raw.trim();
+    if (value.startsWith('//')) return 'https:$value';
+    final host = value.startsWith('http://') ? Uri.tryParse(value)?.host : null;
+    if (host != null && !isNgaHost(host)) return value;
+    if (_bareHostRegex.hasMatch(value) && !_relativePageRegex.hasMatch(value)) {
+      return 'https://$value';
+    }
+    return _normalizeGeneralUrl(value);
   }
 
   static String _normalizeGeneralUrl(String raw) {
@@ -1415,34 +1504,6 @@ class _ContentParser implements Parser {
     return value;
   }
 
-  String _normalizeNoImgUrl(String raw) {
-    final value = raw.trim();
-    if (value.isEmpty) return '';
-    if (value.startsWith('./mon_') ||
-        value.startsWith('mon_') ||
-        value.contains('/')) {
-      return _normalizeAttachmentUrl(value);
-    }
-    final datePrefix = _buildNoImgDatePrefix(postDateTimestamp);
-    if (datePrefix == null) {
-      return _normalizeAttachmentUrl(value);
-    }
-    return '$_ngaAttachmentBase/$datePrefix$value';
-  }
-
-  static String? _buildNoImgDatePrefix(int? postDateTimestamp) {
-    if (postDateTimestamp == null || postDateTimestamp <= 0) return null;
-    final millis = postDateTimestamp > 1000000000000
-        ? postDateTimestamp
-        : postDateTimestamp * 1000;
-    final utcDate = DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
-    final cstDate = utcDate.add(const Duration(hours: 8));
-    final year = cstDate.year.toString().padLeft(4, '0');
-    final month = cstDate.month.toString().padLeft(2, '0');
-    final day = cstDate.day.toString().padLeft(2, '0');
-    return 'mon_$year$month/$day/';
-  }
-
   static String _normalizeAttachmentUrl(String raw) {
     final value = normalizeNgaImageUrl(raw.trim());
     if (value.isEmpty) return '';
@@ -1452,22 +1513,23 @@ class _ContentParser implements Parser {
     if (value.startsWith('https://')) {
       return value;
     }
-    if (value.startsWith('./mon_')) {
-      return '$_ngaAttachmentBase${value.substring(1)}';
-    }
     if (value.startsWith('mon_')) {
       return '$_ngaAttachmentBase/$value';
     }
     if (value.startsWith('/attachments/')) {
       return '$ngaImageOrigin$value';
     }
+    if (value.startsWith('./')) {
+      return '$_ngaAttachmentBase${value.substring(1)}';
+    }
+    if (value.startsWith('//')) return 'https:$value';
     if (value.startsWith('/')) {
       return _resolveInternalUrl(value);
     }
-    return '$_ngaAttachmentBase/$value';
+    return 'https://$value';
   }
 
-  String _buildMediaElement(String mediaUrl, {int? imgOpt}) {
+  String _buildMediaElement(String mediaUrl, int? imgOpt) {
     if (mediaUrl.isEmpty) return '';
     final isVideo = _isVideoUrl(mediaUrl);
     final resolvedUrl = isVideo ? stripNgaVideoThumbSuffix(mediaUrl) : mediaUrl;
@@ -1554,7 +1616,7 @@ class _ContentParser implements Parser {
       final href = _resolveInternalUrl('/nuke.php?func=ucp&uid=$identity');
       return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(displayText)}</a>";
     }
-    final username = Uri.encodeQueryComponent(identity);
+    final username = Uri.encodeQueryComponent(_unmark(identity));
     final href = _resolveInternalUrl('/nuke.php?func=ucp&username=$username');
     return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(displayText)}</a>";
   }
@@ -1614,17 +1676,44 @@ class _ContentParser implements Parser {
     return output.toString();
   }
 
+  /// 没有闭合的 `[B 站]`、`[size M]` 等的位置。网页版也当作标签，文字会消失且
+  /// 样式一直延续到末尾；正文里这种写法很常见，这里按原文显示。
+  static Set<int> _unclosedLooseTags(List<RegExpMatch> matches) {
+    final loose = <String, List<int>>{};
+    final strictCount = <String, int>{};
+    for (final match in matches) {
+      final tag = match.group(2)!.toLowerCase();
+      final suffix = match.group(3);
+      if (match.group(1)!.isNotEmpty) {
+        if (suffix != null) continue;
+        final strict = strictCount[tag] ?? 0;
+        if (strict > 0) {
+          strictCount[tag] = strict - 1;
+        } else if (loose[tag] case final open? when open.isNotEmpty) {
+          open.removeLast();
+        }
+      } else if (suffix != null &&
+          (_simpleFormatTags.containsKey(tag) || !suffix.startsWith('='))) {
+        (loose[tag] ??= []).add(match.start);
+      } else {
+        strictCount[tag] = (strictCount[tag] ?? 0) + 1;
+      }
+    }
+    return {for (final open in loose.values) ...open};
+  }
+
   static String _rewriteFormatSyntax(String input) {
     if (!input.contains('[')) return input;
-    final iter = _formatTokenRegex.allMatches(input).iterator;
-    if (!iter.moveNext()) return input;
+    final matches = _formatTokenRegex.allMatches(input).toList();
+    if (matches.isEmpty) return input;
 
+    final plainText = _unclosedLooseTags(matches);
     final output = StringBuffer();
     final stack = <({String tag, String? closeTag})>[];
     var cursor = 0;
 
-    do {
-      final match = iter.current;
+    for (final match in matches) {
+      if (plainText.contains(match.start)) continue;
       final isClose = match.group(1)!.isNotEmpty;
       final tag = match.group(2)!.toLowerCase();
       final suffix = match.group(3);
@@ -1652,7 +1741,7 @@ class _ContentParser implements Parser {
       }
 
       cursor = match.end;
-    } while (iter.moveNext());
+    }
 
     if (cursor == 0) return input;
     output.write(input.substring(cursor));
@@ -1669,14 +1758,14 @@ class _ContentParser implements Parser {
     String tag,
     String? suffix,
   ) {
-    if (tag == 'upup') return _simpleFormatTags['upup'];
+    if (suffix?.length == 1) return null;
     final simple = _simpleFormatTags[tag];
-    if (simple != null) return suffix == null ? simple : null;
-
-    if (suffix == null || !suffix.startsWith('=') || suffix.length == 1) {
-      return null;
+    if (simple != null) {
+      return tag == 'quote' && suffix != null ? null : simple;
     }
-    final rawArg = suffix.substring(1);
+
+    if (suffix == null) return null;
+    final rawArg = suffix.replaceFirst(_argSeparatorRegex, '');
     switch (tag) {
       case 'color':
         final openTag = _colorOpenTag(rawArg);
@@ -1803,93 +1892,107 @@ class _ContentParser implements Parser {
     return frames.single.segments.join();
   }
 
-  static String _hReplacer(Match m) => '<h3>${m.group(1)}</h3>';
-
-  static String _h2Replacer(Match m) => '<h3>${m.group(1)}</h3>';
-
-  static String _dashTitleReplacer(Match m) {
-    final title = (m.group(2) ?? '').replaceAll(_dashTrimRegex, '').trim();
-    return '${m.group(1)}<h5>$title</h5>';
+  static String _hReplacer(Match m) {
+    final title = m.group(1)!;
+    return title.isEmpty ? '<hr/>' : '<h3>$title</h3>';
   }
 
-  static String _dashReplacer(Match m) => '<h5></h5>';
+  static String _titleReplacer(Match m) {
+    final isEqual = m.group(2) != null;
+    final title = (m.group(2) ?? m.group(3)!)
+        .replaceAll(isEqual ? _equalTrimRegex : _dashTrimRegex, '')
+        .trim();
+    final html = switch ((isEqual, title.isEmpty)) {
+      (true, true) => '<hr/>',
+      (true, false) => '<h3>$title</h3>',
+      (false, _) => '<h5>$title</h5>',
+    };
+    return '${m.group(1)}$html';
+  }
 
+  /// 与网页版 `parseList` 一致：条目前的换行去掉，空条目不输出；`[list=1]`
+  /// 等带单个字符参数的是有序列表。
   static String _rewriteListSyntax(String input) {
     final matches = _listTokenRegex.allMatches(input).toList();
     if (matches.isEmpty) return input;
 
     final output = StringBuffer();
-    final listStack = <bool>[];
+    final listStack = <_ListState>[];
     var cursor = 0;
 
+    void openItem() {
+      if (listStack.isEmpty || listStack.last.itemOpen) return;
+      output.write('<li>');
+      listStack.last.itemOpen = true;
+    }
+
+    void closeItem() {
+      if (!listStack.last.itemOpen) return;
+      output.write('</li>');
+      listStack.last.itemOpen = false;
+    }
+
+    void closeList() {
+      closeItem();
+      output.write(listStack.removeLast().ordered ? '</ol>' : '</ul>');
+    }
+
     void writeSegment(String segment) {
-      if (segment.isEmpty) return;
-      if (listStack.isNotEmpty &&
-          !listStack.last &&
-          segment.trim().isNotEmpty) {
-        output.write('<li>');
-        listStack[listStack.length - 1] = true;
+      if (listStack.isNotEmpty && !listStack.last.itemOpen) {
+        segment = segment.replaceFirst(_leadingBreaksRegex, '');
+        if (segment.isEmpty) return;
+        openItem();
       }
       output.write(segment);
     }
 
     for (final match in matches) {
       writeSegment(input.substring(cursor, match.start));
-      final token = (match.group(0) ?? '').toLowerCase();
+      cursor = match.end;
+      final token = match.group(0)!.toLowerCase();
 
       if (token.startsWith('[list')) {
-        if (listStack.isNotEmpty && !listStack.last) {
-          output.write('<li>');
-          listStack[listStack.length - 1] = true;
-        }
-        output.write('<ul>');
-        listStack.add(false);
+        openItem();
+        final type = match.group(1) ?? '';
+        final ordered = type.length == 1;
+        output.write(
+          !ordered
+              ? '<ul>'
+              : _orderedListTypes.contains(type)
+              ? "<ol type='$type'>"
+              : '<ol>',
+        );
+        listStack.add(_ListState(ordered: ordered));
+      } else if (listStack.isEmpty) {
+        output.write(token);
       } else if (token == '[*]') {
-        if (listStack.isEmpty) {
-          output.write('[*]');
-        } else {
-          if (listStack.last) output.write('</li>');
-          output.write('<li>');
-          listStack[listStack.length - 1] = true;
-        }
+        closeItem();
       } else {
-        if (listStack.isEmpty) {
-          output.write('[/list]');
-        } else {
-          if (listStack.last) output.write('</li>');
-          output.write('</ul>');
-          listStack.removeLast();
-        }
+        closeList();
       }
-      cursor = match.end;
     }
 
     writeSegment(input.substring(cursor));
 
     while (listStack.isNotEmpty) {
-      if (listStack.last) output.write('</li>');
-      output.write('</ul>');
-      listStack.removeLast();
+      closeList();
     }
 
     return output.toString();
   }
 
+  /// 网页版只有百分比，`[size=20]` 等同 `[size=20%]`；`[size=0]` 用来隐藏文字。
   static String? _normalizeFontSize(String raw) {
     if (raw.isEmpty) return null;
-    if (raw.endsWith('%')) {
-      final number = int.tryParse(raw.substring(0, raw.length - 1).trim());
-      if (number == null || number <= 0) return null;
-      return '${number.clamp(1, 400)}%';
-    }
     if (raw.endsWith('px')) {
       final number = int.tryParse(raw.substring(0, raw.length - 2).trim());
       if (number == null || number <= 0) return null;
       return '${number.clamp(8, 64)}px';
     }
-    final number = int.tryParse(raw);
-    if (number == null || number <= 0) return null;
-    return '${number.clamp(8, 64)}px';
+    final value = raw.endsWith('%') ? raw.substring(0, raw.length - 1) : raw;
+    final number = int.tryParse(value.trim());
+    if (number == null || number < 0) return null;
+    return '${number.clamp(0, 400)}%';
   }
 
   static String _resolveFontFamily(String raw) {
@@ -1921,6 +2024,15 @@ class _ContentParser implements Parser {
 }
 
 enum _FlashMediaType { audio, video }
+
+class _ListState {
+  _ListState({required this.ordered});
+
+  final bool ordered;
+
+  /// `<li>` 是否已打开；遇到实际内容才打开，避免多出空条目。
+  bool itemOpen = false;
+}
 
 class _LrFrame {
   _LrFrame({this.tag, this.rawOpenToken = ''});
@@ -1972,12 +2084,8 @@ abstract final class _DiceParser {
     caseSensitive: false,
   );
   static final _diceCheckRegex = RegExp(r'\[dice\]', caseSensitive: false);
-  static final _codeBlockRegex = RegExp(
-    r'\[code(?:=[^\]]*)?\][\s\S]*?\[/code\]',
-    caseSensitive: false,
-  );
 
-  /// 同一楼层共用骰子序列和折叠块编号，但 code、collapse 只能在本段内配对。
+  /// 同一楼层共用骰子序列和折叠块编号，但 collapse 只能在本段内配对。
   static void parseSections(List<String> sections, DiceContext context) {
     if (!sections.any((s) => s.contains('[') && _diceCheckRegex.hasMatch(s))) {
       return;
@@ -2056,28 +2164,6 @@ abstract final class _DiceParser {
   }
 
   static String _replaceDice(String input, DiceContext context) {
-    final codeMatches = _codeBlockRegex.allMatches(input).toList();
-    if (codeMatches.isEmpty) {
-      return _replaceDiceInText(input, context);
-    }
-    final buffer = StringBuffer();
-    var cursor = 0;
-    for (final match in codeMatches) {
-      if (match.start > cursor) {
-        buffer.write(
-          _replaceDiceInText(input.substring(cursor, match.start), context),
-        );
-      }
-      buffer.write(match.group(0));
-      cursor = match.end;
-    }
-    if (cursor < input.length) {
-      buffer.write(_replaceDiceInText(input.substring(cursor), context));
-    }
-    return buffer.toString();
-  }
-
-  static String _replaceDiceInText(String input, DiceContext context) {
     return input.replaceAllMapped(_diceRegex, (m) {
       final expr = m.group(1) ?? '';
       final result = DiceRoller.roll(expr, context);
@@ -2183,7 +2269,7 @@ class _DictionaryParser implements Parser {
       if (definition == null) return _escapeHtmlText(term);
 
       return "<nga_dict term='${_escapeHtmlAttribute(term)}' "
-          "definition='${_escapeDictionaryDefinition(definition)}'>"
+          "definition='${_escapeUbbText(definition)}'>"
           "${_escapeHtmlText(term)}</nga_dict>";
     });
   }
@@ -2218,7 +2304,6 @@ class _UnsupportedTagFallbackParser implements Parser {
     'lessernuke',
     'list',
     'media',
-    'noimg',
     'pid',
     'quote',
     'r',
@@ -2256,6 +2341,48 @@ class _UnsupportedTagFallbackParser implements Parser {
   }
 }
 
+/// 用户输入的 `<` / `>`（服务端转义为 `&lt;` / `&gt;`）在解析期间的占位符，
+/// 避免解码后与 `<br/>` 等真正的 HTML 标签混淆，最后由 [_restoreMarks] 还原。
+const _ltMark = '\uE002';
+const _gtMark = '\uE003';
+
+/// 解码后仍形如 `&lt;` 的内容是用户写的文字，用占位符代替其中的 `&`，
+/// 避免渲染时被当成 HTML 实体再解码一次。
+const _ampMark = '\uE004';
+final _escapedAngleRegex = RegExp(
+  r'&(?:(lt|#0*60|#x0*3c)|gt|#0*62|#x0*3e);',
+  caseSensitive: false,
+);
+
+final _literalEntityRegex = RegExp(
+  r'&(?=(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);)',
+  caseSensitive: false,
+);
+
+String _decodeContent(String content) {
+  if (!content.contains('&')) return content;
+  return code_utils
+      .unescapeHtml(
+        content.replaceAllMapped(
+          _escapedAngleRegex,
+          (m) => m.group(1) != null ? _ltMark : _gtMark,
+        ),
+      )
+      .replaceAll(_literalEntityRegex, _ampMark);
+}
+
+/// 把占位符还原为转义后的 HTML 文字。
+String _restoreMarks(String html) => html
+    .replaceAll(_ltMark, '&lt;')
+    .replaceAll(_gtMark, '&gt;')
+    .replaceAll(_ampMark, '&amp;');
+
+/// 把占位符换回用户输入的真实字符，用于拼 URL 等不经过 HTML 的场合。
+String _unmark(String text) => text
+    .replaceAll(_ltMark, '<')
+    .replaceAll(_gtMark, '>')
+    .replaceAll(_ampMark, '&');
+
 String _escapeHtmlText(String text) {
   return text
       .replaceAll('&', '&amp;')
@@ -2267,7 +2394,8 @@ String _escapeHtmlText(String text) {
 
 String _escapeHtmlAttribute(String text) => _escapeHtmlText(text);
 
-String _escapeDictionaryDefinition(String text) {
+/// 方括号一并转义，避免被后续解析器当成 UBB 标签。
+String _escapeUbbText(String text) {
   return _escapeHtmlAttribute(text)
       .replaceAll('[', '&#91;')
       .replaceAll(']', '&#93;');

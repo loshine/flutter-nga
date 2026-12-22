@@ -84,15 +84,12 @@ void main() {
 
   test('P0 parser: media tags', () {
     final parsed = NgaContentParser.parse(
-      '[noimg]test-image.jpg[/noimg] [attach]./mon_202402/17/abc.png[/attach] '
+      '[attach]./mon_202402/17/abc.png[/attach] '
       '[flash=audio]/audio/test.mp3[/flash] [code]a<br/>b[/code]',
-      postDateTimestamp: 1708128000,
     );
     final parsedVideo = NgaContentParser.parse(
-      '[noimg]test-video.mp4[/noimg]',
-      postDateTimestamp: 1708128000,
+      '[img]./mon_202402/17/test-video.mp4[/img]',
     );
-    expect(parsed.contains('mon_202402/17/test-image.jpg'), true);
     expect(parsed.contains("class='nga-attach'"), true);
     expect(parsed.contains("<nga_audio src='"), true);
     expect(parsed.contains("/audio/test.mp3' external='1'></nga_audio>"), true);
@@ -184,7 +181,7 @@ void main() {
     );
     expect(parsed.contains("style='color:#FF00AA;'"), true);
     expect(parsed.contains("style='font-size:120%;'"), true);
-    expect(parsed.contains("style='font-size:16px;'"), true);
+    expect(parsed.contains("style='font-size:16%;'"), true);
     expect(parsed.contains('Times New Roman, SimSun, serif'), true);
   });
 
