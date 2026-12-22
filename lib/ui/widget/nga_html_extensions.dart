@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
@@ -764,6 +765,39 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         );
     }
     super.parse(tree);
+  }
+
+  /// 让单独成段的行内组件按自身尺寸靠行首显示。
+  ///
+  /// 整段只有一个行内组件时，fwfh 不经过文字排版而直接返回该组件，父级的满宽
+  /// 约束会原样传进去，使表情居中、小图被放大、按钮和点击区域占满整行。此时
+  /// `super` 返回的正是那个 [WidgetSpan]，在它外面放宽约束即可；与文字混排时
+  /// 返回 [TextSpan]，不受影响。
+  @override
+  InlineSpan? buildTextSpan({
+    List<InlineSpan>? children,
+    GestureRecognizer? recognizer,
+    TextStyle? style,
+    String? text,
+  }) {
+    final span = super.buildTextSpan(
+      children: children,
+      recognizer: recognizer,
+      style: style,
+      text: text,
+    );
+    if (span is! WidgetSpan) return span;
+    return WidgetSpan(
+      alignment: span.alignment,
+      baseline: span.baseline,
+      style: span.style,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1,
+        heightFactor: 1,
+        child: span.child,
+      ),
+    );
   }
 
   @override

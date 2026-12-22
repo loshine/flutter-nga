@@ -24,14 +24,7 @@ Future<void> _pumpHtml(
   String html, {
   ThemeData? theme,
 }) async {
-  await tester.pumpWidget(
-    ProviderScope(
-      child: MaterialApp(
-        theme: theme ?? _theme,
-        home: Scaffold(body: SingleChildScrollView(child: NgaHtml(html))),
-      ),
-    ),
-  );
+  await pumpContent(tester, NgaHtml(html), theme: theme ?? _theme);
   await tester.pump();
 }
 
@@ -56,10 +49,6 @@ TextStyle? _styleOf(WidgetTester tester, String text) {
 
 Finder _richText(String text, {bool skipOffstage = true}) =>
     find.textContaining(text, findRichText: true, skipOffstage: skipOffstage);
-
-final _dictButton = find.byWidgetPredicate(
-  (w) => w is Semantics && w.properties.hint == '查看词条注释',
-);
 
 void main() {
   group('nga_quote', () {
@@ -716,8 +705,11 @@ void main() {
       // 继承外层 [size] 的字号
       final outer = _styleOf(tester, '前')!.fontSize!;
       expect(style!.fontSize, closeTo(outer * 1.5, 0.01));
-      expect(_dictButton, findsOneWidget);
-      expect(tester.widget<Semantics>(_dictButton).properties.label, 'SCP-087');
+      expect(dictionaryTermTargets, findsOneWidget);
+      expect(
+        tester.widget<Semantics>(dictionaryTermTargets).properties.label,
+        'SCP-087',
+      );
     });
 
     testWidgets('tapping term shows definition dialog', (tester) async {
@@ -742,7 +734,7 @@ void main() {
       await _pumpHtml(tester, "<nga_dict term='词' definition=''>词</nga_dict>");
 
       expect(_richText('词'), findsOneWidget);
-      expect(_dictButton, findsNothing);
+      expect(dictionaryTermTargets, findsNothing);
     });
   });
 
