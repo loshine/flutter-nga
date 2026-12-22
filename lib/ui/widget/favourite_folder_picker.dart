@@ -33,14 +33,8 @@ class _FavouriteFolderPicker extends HookConsumerWidget {
     final state = ref.watch(favouriteFolderListProvider);
     final folders = state.folders;
 
-    Future<void> load() async {
-      try {
-        await ref.read(favouriteFolderListProvider.notifier).refresh();
-      } catch (err) {
-        // 首次加载失败由面板展示错误；已有收藏夹时继续使用。
-        debugPrint('加载收藏夹失败: $err');
-      }
-    }
+    Future<void> load() =>
+        ref.read(favouriteFolderListProvider.notifier).reload();
 
     usePostFrameEffect(load, const []);
 

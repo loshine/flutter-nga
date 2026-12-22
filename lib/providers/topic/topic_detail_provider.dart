@@ -94,7 +94,11 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
       }
 
       if (folderId == null) throw '没有找到帖子所在的收藏夹';
-      final message = await repository.deleteFavouriteTopic(tid, folderId);
+      final message = await repository.deleteFavouriteTopic(
+        tid,
+        folderId,
+        pid: null,
+      );
       if (isCurrent()) {
         state = const TopicFavouriteState(
           favourite: FavouriteStatus.notFavourited,
@@ -127,10 +131,13 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
           .read(favouriteFolderListProvider.notifier)
           .saveTopic(tid, target: target, sourceId: sourceId);
       if (isCurrent()) {
-        state = TopicFavouriteState(
-          favourite: FavouriteStatus.favourited,
-          folderId: folder?.id,
-        );
+        // 没查到新建的收藏夹时回到未知状态，否则取消收藏会误删默认夹里的帖子。
+        state = folder == null
+            ? const TopicFavouriteState()
+            : TopicFavouriteState(
+                favourite: FavouriteStatus.favourited,
+                folderId: folder.id,
+              );
         if (sourceId != null) _removeFromList(sourceId);
       }
       return favouriteSavedMessage(folder, moved: sourceId != null);

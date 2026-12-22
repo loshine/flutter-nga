@@ -599,7 +599,7 @@ void main() {
         (_) => wrap('{"data":{"0":"操作成功"},"time":1}'),
       );
       expect(await repo.addFavouriteTopic(9, 11), '操作成功');
-      expect(await repo.deleteFavouriteTopic(9, 22), '操作成功');
+      expect(await repo.deleteFavouriteTopic(9, 22, pid: null), '操作成功');
 
       final [add, del] = adapter.requests;
       expect(add.uri.queryParameters['__lib'], 'topic_favor_v2');

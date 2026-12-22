@@ -1187,7 +1187,7 @@ void _handleTopicMenuAction(
   BuildContext context,
   WidgetRef ref,
   TopicDetailMenuAction action, {
-  required int? tid,
+  int? tid,
   required bool isDark,
   required String url,
   required String copySuccessMessage,
@@ -1479,7 +1479,6 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
         context,
         ref,
         action,
-        tid: resolvedTid,
         isDark: isDark,
         url: replyWebUrl(tid: resolvedTid, pid: pid),
         copySuccessMessage: '已复制回复链接',

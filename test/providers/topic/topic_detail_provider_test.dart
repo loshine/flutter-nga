@@ -76,10 +76,17 @@ class _FakeFavouriteRepository implements TopicRepository {
   List<FavouriteFolder>? foldersAfterCreate;
   Object? deleteError;
 
+  /// 新建收藏夹后查询列表时抛出的错误。
+  Object? lookupErrorAfterCreate;
+
   @override
   Future<List<FavouriteFolder>> getFavouriteFolders() async {
     final result = folders;
     await folderGate?.future;
+    if (lookupErrorAfterCreate case final error?
+        when calls.contains('add 9 -1')) {
+      throw error;
+    }
     return result;
   }
 
@@ -320,6 +327,20 @@ void main() {
       await container.read(provider.notifier).favouriteTo(null);
       expect(repository.calls, ['add 9 -1']);
     });
+
+    test(
+      'never deletes from the default when the new folder is unknown',
+      () async {
+        repository.lookupErrorAfterCreate = '网络异常';
+        final notifier = container.read(provider.notifier);
+        expect(await notifier.favouriteTo(null), '已收藏到新收藏夹');
+        expect(container.read(provider).favourite, FavouriteStatus.unknown);
+
+        repository.lookupErrorAfterCreate = null;
+        await notifier.toggleFavourite();
+        expect(repository.calls, ['add 9 -1', 'add 9 11']);
+      },
+    );
 
     test('a half-finished move keeps the topic in its folder', () async {
       final notifier = container.read(provider.notifier);

@@ -47,14 +47,8 @@ class FavouriteTopicListPage extends HookConsumerWidget {
     final pickedFolderId = useState<int?>(null);
     final selectedTopic = useState<SelectedTopic?>(null);
 
-    Future<void> loadFolders() async {
-      try {
-        await ref.read(favouriteFolderListProvider.notifier).refresh();
-      } catch (err) {
-        // 首次加载失败由页面展示错误；已有收藏夹时继续使用，列表请求会自行报错。
-        debugPrint('加载收藏夹失败: $err');
-      }
-    }
+    Future<void> loadFolders() =>
+        ref.read(favouriteFolderListProvider.notifier).reload();
 
     usePostFrameEffect(loadFolders, [accountSession]);
 
@@ -67,29 +61,19 @@ class FavouriteTopicListPage extends HookConsumerWidget {
     final listKey = useMemoized(GlobalKey.new, [folderId]);
 
     final current = selectedTopic.value;
-    final activeSelected =
-        folderId != null &&
-            current != null &&
-            ref.watch(
-              favouriteTopicListProvider(folderId).select(
-                (state) => state.list.any((topic) => topic.tid == current.tid),
-              ),
-            )
-        ? current
-        : null;
-
-    // 只收藏了单条回复时，帖子本身并未收藏，详情页不能显示为已收藏。
-    final selectedFavourited =
-        folderId != null &&
-        activeSelected != null &&
-        ref.watch(
-          favouriteTopicListProvider(folderId).select(
-            (state) => state.list.any(
-              (topic) =>
-                  topic.favouriteKey == (tid: activeSelected.tid, pid: null),
-            ),
-          ),
-        );
+    final (:listed, :favourited) = folderId == null || current == null
+        ? (listed: false, favourited: false)
+        : ref.watch(
+            favouriteTopicListProvider(folderId).select((state) {
+              final items = state.list.where((t) => t.tid == current.tid);
+              return (
+                listed: items.isNotEmpty,
+                // 只收藏了单条回复时，帖子本身并未收藏，详情页不能显示为已收藏。
+                favourited: items.any((t) => t.favouriteKey.pid == null),
+              );
+            }),
+          );
+    final activeSelected = listed ? current : null;
 
     void selectTopic(Topic topic) {
       final tid = topic.tid;
@@ -172,7 +156,7 @@ class FavouriteTopicListPage extends HookConsumerWidget {
       ),
       detailBuilder: (context) => TopicDetailPane(
         selected: activeSelected,
-        favouriteFolderId: selectedFavourited ? folderId : null,
+        favouriteFolderId: favourited ? folderId : null,
         emptySubtitle: '从左侧收藏列表选择一篇帖子查看详情',
         onClose: () => selectedTopic.value = null,
       ),
@@ -295,14 +279,13 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
     void remove(Topic topic) {
       final tid = topic.tid;
       if (tid == null) return;
-      final pid = topic.favouriteKey.pid;
       onTopicRemoved(tid);
       notifier.removeLocally(topic);
       showUndo(
         context,
         message: '已取消收藏',
-        onUndo: () => notifier.undoDeletion(tid, pid: pid),
-        onCommit: () => notifier.commitDeletion(tid, pid: pid),
+        onUndo: () => notifier.undoDeletion(topic),
+        onCommit: () => notifier.commitDeletion(topic),
       );
     }
 

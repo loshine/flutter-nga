@@ -56,7 +56,11 @@ abstract class TopicRepository {
   /// 从 [folderId] 移除。帖子不在该收藏夹时服务端同样返回「操作成功」，
   /// 调用方需确保 [folderId] 是帖子实际所在的收藏夹；收藏的是单条回复时必须传入
   /// [pid]，否则同样提示成功而没有移除。
-  Future<String?> deleteFavouriteTopic(int tid, int folderId, {int? pid});
+  Future<String?> deleteFavouriteTopic(
+    int tid,
+    int folderId, {
+    required int? pid,
+  });
 
   /// 将 [folder] 设为默认收藏夹，保持其名称与公开状态不变。
   Future<void> setDefaultFavouriteFolder(FavouriteFolder folder);
@@ -359,7 +363,7 @@ class TopicDataRepository implements TopicRepository {
   Future<String?> deleteFavouriteTopic(
     int tid,
     int folderId, {
-    int? pid,
+    required int? pid,
   }) async {
     final response = await _postTopicFavor('del', {
       'folder': folderId,

@@ -43,11 +43,18 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
     return _inFlight = request;
   }
 
+  /// 同 [refresh]，但不抛出错误：首次加载失败由 [FavouriteFolderListState.error]
+  /// 展示，已有收藏夹时继续使用。
+  Future<void> reload() async {
+    try {
+      await refresh();
+    } catch (err) {
+      debugPrint('加载收藏夹失败: $err');
+    }
+  }
+
   Future<List<FavouriteFolder>> _load() async {
     final session = ref.read(accountSessionVersionProvider);
-    bool isCurrent() =>
-        ref.mounted && ref.read(accountSessionVersionProvider) == session;
-
     if (state.error != null) state = const FavouriteFolderListState();
     try {
       final fetched = await ref
@@ -58,11 +65,11 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
         ...fetched.where((folder) => !folder.isDefault),
       ];
       // 旧账号的收藏夹不能返回给调用方，否则会用新账号的登录状态写入。
-      if (!isCurrent()) throw '账号已切换，请重试';
+      _ensureSession(session);
       state = FavouriteFolderListState(folders: folders);
       return folders;
     } catch (err) {
-      if (isCurrent() && state.folders == null) {
+      if (_isCurrent(session) && state.folders == null) {
         state = FavouriteFolderListState(error: err);
       }
       rethrow;
@@ -127,18 +134,15 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
     } catch (err) {
       debugPrint('新建收藏夹后同步失败: $err');
     }
-    try {
-      await refresh();
-    } catch (err) {
-      debugPrint('加载收藏夹失败: $err');
-    }
+    await reload();
     return created;
   }
 
+  bool _isCurrent(int session) =>
+      ref.mounted && ref.read(accountSessionVersionProvider) == session;
+
   void _ensureSession(int session) {
-    if (!ref.mounted || ref.read(accountSessionVersionProvider) != session) {
-      throw '账号已切换，请重试';
-    }
+    if (!_isCurrent(session)) throw '账号已切换，请重试';
   }
 }
 

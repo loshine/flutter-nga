@@ -140,15 +140,15 @@ void main() {
     test('undo puts the topic back at its position without a request', () {
       notifier.removeLocally(_topic(2));
       expect(_tids(container), [1, 3]);
-      notifier.undoDeletion(2);
+      notifier.undoDeletion(_topic(2));
       expect(_tids(container), [1, 2, 3]);
       expect(repository.deletes, isEmpty);
     });
 
     test('commit sends the delete with the folder id once', () async {
       notifier.removeLocally(_topic(2, page: 1));
-      await notifier.commitDeletion(2);
-      await notifier.commitDeletion(2);
+      await notifier.commitDeletion(_topic(2));
+      await notifier.commitDeletion(_topic(2));
       expect(repository.deletes, ['2@11']);
       expect(_tids(container), [1, 3]);
     });
@@ -156,7 +156,7 @@ void main() {
     test('failed commit restores the topic and rethrows', () async {
       repository.failDelete = true;
       notifier.removeLocally(_topic(1));
-      await expectLater(notifier.commitDeletion(1), throwsException);
+      await expectLater(notifier.commitDeletion(_topic(1)), throwsException);
       expect(_tids(container), [1, 2, 3]);
     });
 
@@ -171,7 +171,7 @@ void main() {
     test('refresh waits for a deletion already in flight', () async {
       repository.deleteGate = Completer<void>();
       notifier.removeLocally(_topic(2));
-      final commit = notifier.commitDeletion(2);
+      final commit = notifier.commitDeletion(_topic(2));
       repository.pages[1] = [_topic(1), _topic(3)];
       repository.events.clear();
 
@@ -193,7 +193,7 @@ void main() {
 
       notifier.removeLocally(topic);
       expect(container.read(_listProvider).list.first, same(reply));
-      notifier.undoDeletion(1);
+      notifier.undoDeletion(_topic(1));
 
       await notifier.moveTopic(reply, _otherFolder);
       expect(repository.adds, ['1_88@22']);

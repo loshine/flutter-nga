@@ -91,25 +91,25 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
 
   /// 先从本地列表移除，等待 [commitDeletion] 或 [undoDeletion]。
   void removeLocally(Topic topic) {
-    final key = topic.favouriteKey;
-    final index = _indexOf(key);
-    if (key.tid == null || index < 0) return;
-    _pending[key] = (topic: topic, index: index);
+    if (topic.tid == null) return;
+    final removed = _take(topic.favouriteKey);
+    if (removed == null) return;
+    _pending[topic.favouriteKey] = removed;
     _syncKeepAlive();
-    state = state.copyWith(list: [...state.list]..removeAt(index));
   }
 
   /// 撤销删除：按原位置插回。
-  void undoDeletion(int tid, {int? pid}) {
-    final pending = _pending.remove((tid: tid, pid: pid));
+  void undoDeletion(Topic topic) {
+    final pending = _pending.remove(topic.favouriteKey);
     _syncKeepAlive();
     if (pending != null) _restore(pending);
   }
 
   /// 提交删除到服务端；失败时插回列表并抛出错误。已提交或已撤销时返回 null。
-  Future<String?> commitDeletion(int tid, {int? pid}) async {
-    final pending = _pending.remove((tid: tid, pid: pid));
-    if (pending == null) return null;
+  Future<String?> commitDeletion(Topic topic) async {
+    final (:tid, :pid) = topic.favouriteKey;
+    final pending = _pending.remove(topic.favouriteKey);
+    if (tid == null || pending == null) return null;
     return _trackRemoval(
       pending,
       ref
@@ -124,20 +124,14 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
     Topic topic,
     FavouriteFolder? target,
   ) async {
-    final tid = topic.tid;
-    final index = _indexOf(topic.favouriteKey);
-    if (tid == null || index < 0) throw '帖子已不在当前收藏夹';
-    state = state.copyWith(list: [...state.list]..removeAt(index));
+    final (:tid, :pid) = topic.favouriteKey;
+    final removed = _take(topic.favouriteKey);
+    if (tid == null || removed == null) throw '帖子已不在当前收藏夹';
     return _trackRemoval(
-      (topic: topic, index: index),
+      removed,
       ref
           .read(favouriteFolderListProvider.notifier)
-          .saveTopic(
-            tid,
-            pid: topic.reply?.validPid,
-            target: target,
-            sourceId: folderId,
-          ),
+          .saveTopic(tid, pid: pid, target: target, sourceId: folderId),
     );
   }
 
@@ -165,9 +159,9 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
   Future<Object?> commitAllDeletions() async {
     if (_pending.isEmpty && _inFlight.isEmpty) return null;
     Object? firstError;
-    for (final key in [..._pending.keys]) {
+    for (final pending in [..._pending.values]) {
       try {
-        await commitDeletion(key.tid!, pid: key.pid);
+        await commitDeletion(pending.topic);
       } catch (err) {
         firstError ??= err;
       }
@@ -178,6 +172,15 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
 
   int _indexOf(FavouriteItemKey key) =>
       state.list.indexWhere((t) => t.favouriteKey == key);
+
+  /// 从本地列表取出条目，不在列表中时返回 null；[_restore] 可将其插回原位。
+  _PendingDeletion? _take(FavouriteItemKey key) {
+    final index = _indexOf(key);
+    if (index < 0) return null;
+    final topic = state.list[index];
+    state = state.copyWith(list: [...state.list]..removeAt(index));
+    return (topic: topic, index: index);
+  }
 
   void _restore(_PendingDeletion pending) {
     if (_indexOf(pending.topic.favouriteKey) >= 0) return;
@@ -197,9 +200,7 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
     final key = (tid: tid, pid: null);
     _pending.remove(key);
     _syncKeepAlive();
-    final index = _indexOf(key);
-    if (index < 0) return;
-    state = state.copyWith(list: [...state.list]..removeAt(index));
+    _take(key);
   }
 
   Future<FavouriteTopicListState> refresh() async {
