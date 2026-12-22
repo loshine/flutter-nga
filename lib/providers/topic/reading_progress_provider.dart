@@ -9,7 +9,7 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 /// 主题阅读进度内存缓存与持久化协调器（按 `tid` 分桶）。
 ///
 /// - 使用版本令牌与清空代次防止在途异步读取覆盖新进度或复活已清空进度；
-/// - 仅对真正落库成功的位置去重，写库失败后允许再次重试落库；
+/// - 按内存中的最新位置去重，写库失败时回滚内存态，允许再次重试落库；
 /// - 内存缓存与数据库维持相同上限，避免长会话无界增长与状态漂移。
 class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
   static const int maxCacheEntries =
@@ -17,7 +17,6 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
 
   int _clearEpoch = 0;
   final Map<int, int> _tidVersion = {};
-  final Map<int, TopicReadingProgress> _persisted = {};
 
   @override
   Map<int, TopicReadingProgress> build() => const {};
@@ -41,7 +40,6 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
       if (_clearEpoch != startEpoch) return state[tid];
       if ((_tidVersion[tid] ?? 0) != startVersion) return state[tid];
       if (progress != null) {
-        _persisted[tid] = progress;
         state = _putWithCap(state, tid, progress);
       }
       return progress;
@@ -75,7 +73,6 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
         if (next.containsKey(tid)) continue;
         if ((_tidVersion[tid] ?? 0) != startVersions[tid]) continue;
         next[tid] = entry.value;
-        _persisted[tid] = entry.value;
         changed = true;
       }
       if (!changed) return;
@@ -85,7 +82,7 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
     }
   }
 
-  /// 保存最新阅读进度（仅当与已落库位置一致时去重；写库失败不锁定去重状态）。
+  /// 保存最新阅读进度（与内存中的最新位置一致时去重；写库失败会回滚，不锁定去重）。
   ///
   /// [keepDeeperPage] 为 `true` 时，若已有进度的页码大于 [page] 则放弃本次写入，
   /// 用于用户重新进帖、尚未续读或翻页时保护原进度。
@@ -107,18 +104,17 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
     final normalizedLou = lou != null && lou >= 0 ? lou : null;
     final normalizedPid = pid != null && pid > 0 ? pid : null;
 
-    final persisted = _persisted[tid];
-    if (persisted != null &&
-        persisted.page == page &&
-        persisted.lou == normalizedLou &&
-        persisted.pid == normalizedPid) {
+    final previousInMemory = state[tid];
+    if (previousInMemory != null &&
+        previousInMemory.page == page &&
+        previousInMemory.lou == normalizedLou &&
+        previousInMemory.pid == normalizedPid) {
       return;
     }
 
     final opVersion = (_tidVersion[tid] ?? 0) + 1;
     _tidVersion[tid] = opVersion;
     final startEpoch = _clearEpoch;
-    final previousInMemory = state[tid];
 
     final next = TopicReadingProgress(
       tid: tid,
@@ -130,20 +126,12 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
     state = _putWithCap(state, tid, next);
 
     final repo = _repoOrNull;
-    if (repo == null) {
-      _persisted[tid] = next;
-      return;
-    }
+    if (repo == null) return;
     try {
       await repo.saveReadingProgress(next);
-      if (ref.mounted &&
-          _clearEpoch == startEpoch &&
-          _tidVersion[tid] == opVersion) {
-        _persisted[tid] = next;
-      }
     } catch (err) {
       debugPrint('保存主题阅读进度失败: $err');
-      // 仅当期间无更新操作时回滚内存态，且不更新 _persisted，确保后续同位置可重试落库。
+      // 仅当期间无更新操作时回滚内存态，确保后续同位置可重试落库。
       if (ref.mounted &&
           _clearEpoch == startEpoch &&
           _tidVersion[tid] == opVersion) {
@@ -166,7 +154,6 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
     }
     _clearEpoch++;
     _tidVersion.clear();
-    _persisted.clear();
     if (ref.mounted) {
       state = const {};
     }
@@ -198,7 +185,6 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
       if (overflow <= 0) break;
       if (entry.key == protectedTid) continue;
       map.remove(entry.key);
-      _persisted.remove(entry.key);
       overflow--;
     }
     return map;

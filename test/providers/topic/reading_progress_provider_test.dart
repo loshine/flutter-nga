@@ -155,6 +155,24 @@ void main() {
       expect((await baseRepo.getReadingProgress(33))?.lou, 88);
     });
 
+    test('新位置尚未写完就回到已落库位置，最终以最后上报的位置为准', () async {
+      final container = createContainer();
+      final notifier = container.read(readingProgressProvider.notifier);
+
+      await notifier.saveProgress(tid: 34, page: 2, lou: 20);
+      await Future.wait([
+        notifier.saveProgress(tid: 34, page: 3, lou: 40),
+        notifier.saveProgress(tid: 34, page: 2, lou: 20),
+      ]);
+
+      expect(container.read(readingProgressProvider)[34]?.lou, 20);
+      expect((await baseRepo.getReadingProgress(34))?.lou, 20);
+
+      // 位置未变化时仍然去重，不重复写库
+      await notifier.saveProgress(tid: 34, page: 2, lou: 20);
+      expect(repo.saveProgressCalls, 3);
+    });
+
     test('keepDeeperPage 查库确认后保留更深页进度，同页或无进度时正常写入', () async {
       const deep = TopicReadingProgress(
         tid: 44,
