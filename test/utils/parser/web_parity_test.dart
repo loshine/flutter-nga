@@ -291,8 +291,8 @@ void main() {
     expect(parse('&amp;#55357;&amp;#56832;尾'), '😀尾');
     expect(parse('&amp;#128512;'), '😀');
     expect(parse('A&amp;#8205;B'), 'A\u200DB');
-    // ASCII 不还原，避免凭空产生 HTML 标签。
-    expect(parse('&amp;#60;b&amp;#62;'), '&#60;b&#62;');
+    // ASCII 不还原，按用户写的编码原文显示。
+    expect(htmlToPlainText(parse('&amp;#60;b&amp;#62;')), '&#60;b&#62;');
   });
 
   test('a url address cannot contain brackets', () {
@@ -437,6 +437,31 @@ void main() {
         tester.getBottomLeft(find.byType(HtmlTable)).dy;
     // 只剩表格自身 8px 的下边距。
     expect(gap, lessThan(10));
+  });
+
+  group('entities typed by the user are not decoded twice', () {
+    for (final (source, shown) in [
+      ('&amp;lt;b&amp;gt;y&amp;lt;/b&amp;gt;', '&lt;b&gt;y&lt;/b&gt;'),
+      ('&amp;amp;lt;', '&amp;lt;'),
+      ('A&amp;nbsp;B &amp;quot;', 'A&nbsp;B &quot;'),
+      ('[quote]&amp;#x3c;[/quote]', '&#x3c;'),
+      ('[code]&amp;lt;b&amp;gt;[/code]', '&lt;b&gt;'),
+      ('[foo&amp;lt;]', '[foo&lt;]'),
+      ('AT&amp;T; a &amp; b', 'AT&T; a & b'),
+    ]) {
+      test(source, () {
+        expect(htmlToPlainText(parse(source)), shown);
+        expect(htmlToPlainText(NgaContentParser.parseComment(source)), shown);
+      });
+    }
+
+    test('in links and mentions keep the real address', () {
+      expect(
+        parse('[url]https://a.com/?x=1&amp;lt;=2[/url]'),
+        startsWith("<a href='https://a.com/?x=1&amp;lt;=2'>"),
+      );
+      expect(parse('[@A&amp;lt;]'), contains('username=A%26lt%3B'));
+    });
   });
 
   group('escaped angle brackets stay as text', () {

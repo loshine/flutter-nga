@@ -223,7 +223,7 @@ class NgaContentParser {
       pid: pid,
       noImg: noImg,
     );
-    final parseContent = _restoreAngles(
+    final parseContent = _restoreMarks(
       resolvedQuote == null
           ? sections.single
           : _ReplyParser.renderQuote(resolvedQuote.header, sections.first) +
@@ -265,7 +265,7 @@ class NgaContentParser {
       tid: tid,
       pid: pid,
     );
-    final parseContent = _restoreAngles(sections.single);
+    final parseContent = _restoreMarks(sections.single);
 
     _writeCache(cacheKey, parseContent);
     return parseContent;
@@ -1599,9 +1599,7 @@ class _ContentParser implements Parser {
       final href = _resolveInternalUrl('/nuke.php?func=ucp&uid=$identity');
       return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(displayText)}</a>";
     }
-    final username = Uri.encodeQueryComponent(
-      identity.replaceAll(_ltMark, '<').replaceAll(_gtMark, '>'),
-    );
+    final username = Uri.encodeQueryComponent(_unmark(identity));
     final href = _resolveInternalUrl('/nuke.php?func=ucp&username=$username');
     return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(displayText)}</a>";
   }
@@ -2327,26 +2325,46 @@ class _UnsupportedTagFallbackParser implements Parser {
 }
 
 /// 用户输入的 `<` / `>`（服务端转义为 `&lt;` / `&gt;`）在解析期间的占位符，
-/// 避免解码后与 `<br/>` 等真正的 HTML 标签混淆，最后由 [_restoreAngles] 还原。
+/// 避免解码后与 `<br/>` 等真正的 HTML 标签混淆，最后由 [_restoreMarks] 还原。
 const _ltMark = '\uE002';
 const _gtMark = '\uE003';
+
+/// 解码后仍形如 `&lt;` 的内容是用户写的文字，用占位符代替其中的 `&`，
+/// 避免渲染时被当成 HTML 实体再解码一次。
+const _ampMark = '\uE004';
 final _escapedAngleRegex = RegExp(
   r'&(?:(lt|#0*60|#x0*3c)|gt|#0*62|#x0*3e);',
   caseSensitive: false,
 );
 
+final _literalEntityRegex = RegExp(
+  r'&(?=(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);)',
+  caseSensitive: false,
+);
+
 String _decodeContent(String content) {
   if (!content.contains('&')) return content;
-  return code_utils.unescapeHtml(
-    content.replaceAllMapped(
-      _escapedAngleRegex,
-      (m) => m.group(1) != null ? _ltMark : _gtMark,
-    ),
-  );
+  return code_utils
+      .unescapeHtml(
+        content.replaceAllMapped(
+          _escapedAngleRegex,
+          (m) => m.group(1) != null ? _ltMark : _gtMark,
+        ),
+      )
+      .replaceAll(_literalEntityRegex, _ampMark);
 }
 
-String _restoreAngles(String html) =>
-    html.replaceAll(_ltMark, '&lt;').replaceAll(_gtMark, '&gt;');
+/// 把占位符还原为转义后的 HTML 文字。
+String _restoreMarks(String html) => html
+    .replaceAll(_ltMark, '&lt;')
+    .replaceAll(_gtMark, '&gt;')
+    .replaceAll(_ampMark, '&amp;');
+
+/// 把占位符换回用户输入的真实字符，用于拼 URL 等不经过 HTML 的场合。
+String _unmark(String text) => text
+    .replaceAll(_ltMark, '<')
+    .replaceAll(_gtMark, '>')
+    .replaceAll(_ampMark, '&');
 
 String _escapeHtmlText(String text) {
   return text
