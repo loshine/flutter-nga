@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -53,6 +55,8 @@ class _CollapseState extends State<CollapseWidget> {
     super.dispose();
   }
 
+  static const _titleHeight = 1.4;
+
   void _toggle() {
     setState(() {
       _expanded = !_expanded;
@@ -90,8 +94,13 @@ class _CollapseState extends State<CollapseWidget> {
               color: trimmedTitle.isEmpty
                   ? colorScheme.onSurfaceVariant
                   : colorScheme.onSurface,
-              height: 1.4,
+              height: _titleHeight,
             );
+    // 徽章与标题首行取同一行高，单行时整体居中，标题换行时徽章仍对齐首行。
+    final titleLineHeight =
+        MediaQuery.textScalerOf(context).scale(titleStyle?.fontSize ?? 14) *
+        _titleHeight;
+    final firstLineHeight = max(_CollapseBadge._size, titleLineHeight);
 
     // 对齐 NGA 网页端「上细线 + 标题行 + 裸正文 + 下细线」结构，不做容器卡、不挤压内容宽度；
     // 无行级水波纹，将按压/悬停触控反馈收敛到左侧 22dp 有实物的 +/− 形变徽章上。
@@ -115,8 +124,9 @@ class _CollapseState extends State<CollapseWidget> {
                 statesController: _statesController,
                 splashFactory: NoSplash.splashFactory,
                 overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-                child: ConstrainedBox(
+                child: Container(
                   constraints: const BoxConstraints(minHeight: 44),
+                  alignment: AlignmentDirectional.centerStart,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 2,
@@ -125,16 +135,25 @@ class _CollapseState extends State<CollapseWidget> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: _CollapseBadge(
-                            expanded: _expanded,
-                            statesController: _statesController,
-                            isApple: isApple,
+                        SizedBox(
+                          height: firstLineHeight,
+                          child: Center(
+                            child: _CollapseBadge(
+                              expanded: _expanded,
+                              statesController: _statesController,
+                              isApple: isApple,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
-                        Expanded(child: Text(displayTitle, style: titleStyle)),
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              top: (firstLineHeight - titleLineHeight) / 2,
+                            ),
+                            child: Text(displayTitle, style: titleStyle),
+                          ),
+                        ),
                       ],
                     ),
                   ),
