@@ -438,4 +438,50 @@ void main() {
     // 只剩表格自身 8px 的下边距。
     expect(gap, lessThan(10));
   });
+
+  group('escaped angle brackets stay as text', () {
+    for (final (source, shown) in [
+      ('List&lt;String&gt; 尾', 'List<String> 尾'),
+      ('&lt;b&gt;x&lt;/b&gt;', '<b>x</b>'),
+      ('&#60;b&#62;x', '<b>x'),
+      ('&lt;br/&gt;同一行', '<br/>同一行'),
+      ('[b]Map&lt;K, V&gt;[/b]', 'Map<K, V>'),
+      ('[quote]a&lt;b&gt;c[/quote]', 'a<b>c'),
+      ('[code]List&lt;String&gt; a;[/code]', 'List<String> a;'),
+      ('[url=https://a.com]&lt;i&gt;x[/url]', '<i>x'),
+      ('[table][tr][td]&lt;td&gt;[/td][/tr][/table]', '<td>'),
+      ('[foo&lt;b&gt;]', '[foo<b>]'),
+    ]) {
+      test(source, () {
+        expect(htmlToPlainText(parse(source)), shown);
+        expect(htmlToPlainText(NgaContentParser.parseComment(source)), shown);
+      });
+    }
+
+    test('cannot inject elements', () {
+      final parsed = parse(
+        '&lt;img src=x&gt;[collapse=&lt;img src=x&gt;]a[/collapse]',
+      );
+      expect(parsed, isNot(contains('<img')));
+      expect(parsed, contains("<collapse title='&lt;img src=x&gt;'>"));
+    });
+
+    test('in a mention use the real character', () {
+      final parsed = parse('[@A&lt;b]');
+      expect(parsed, contains('username=A%3Cb'));
+      expect(htmlToPlainText(parsed), '@A<b');
+    });
+
+    test('in the quoted post of a reply', () {
+      final cache = NgaContentParser.buildQuoteBodyCache([
+        (pid: 1, content: '甲&lt;i&gt;乙[code]a&lt;b&gt;c[/code]'),
+      ]);
+      final parsed = NgaContentParser.parse(
+        '[b]Reply to [pid=1,2,1]Reply[/pid] Post by [uid=3]丙[/uid] '
+        '(2026-01-01 00:00)[/b]<br/>答',
+        quoteBodyByPid: cache,
+      );
+      expect(parsed, contains('甲&lt;i&gt;乙<pre><code>a&lt;b&gt;c</code>'));
+    });
+  });
 }

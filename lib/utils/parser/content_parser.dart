@@ -189,8 +189,7 @@ class NgaContentParser {
     ) = _ReplyParser.resolveCachedReplyForKey(
       content,
       quoteBodyByPid,
-      preprocess: (raw) =>
-          _lesserNukeParser.parse(code_utils.unescapeHtml(raw)),
+      preprocess: (raw) => _lesserNukeParser.parse(_decodeContent(raw)),
     );
     final cacheKey = (
       isComment: false,
@@ -207,8 +206,7 @@ class NgaContentParser {
     }
 
     final text =
-        preprocessedText ??
-        _lesserNukeParser.parse(code_utils.unescapeHtml(content));
+        preprocessedText ?? _lesserNukeParser.parse(_decodeContent(content));
     final resolvedQuote = preprocessedText != null
         ? quote
         : _ReplyParser.cachedReply(text, quoteBodyByPid);
@@ -225,10 +223,12 @@ class NgaContentParser {
       pid: pid,
       noImg: noImg,
     );
-    final parseContent = resolvedQuote == null
-        ? sections.single
-        : _ReplyParser.renderQuote(resolvedQuote.header, sections.first) +
-              sections.last;
+    final parseContent = _restoreAngles(
+      resolvedQuote == null
+          ? sections.single
+          : _ReplyParser.renderQuote(resolvedQuote.header, sections.first) +
+                sections.last,
+    );
 
     _writeCache(cacheKey, parseContent);
     return parseContent;
@@ -256,7 +256,7 @@ class NgaContentParser {
       return cached;
     }
 
-    final text = _lesserNukeParser.parse(code_utils.unescapeHtml(content));
+    final text = _lesserNukeParser.parse(_decodeContent(content));
     final sections = [text];
     _parseSections(
       sections,
@@ -265,7 +265,7 @@ class NgaContentParser {
       tid: tid,
       pid: pid,
     );
-    final parseContent = sections.single;
+    final parseContent = _restoreAngles(sections.single);
 
     _writeCache(cacheKey, parseContent);
     return parseContent;
@@ -700,7 +700,7 @@ class _ReplyParser implements Parser {
     return int.tryParse(text.substring(start, end));
   }
 
-  /// 判断原文是否可能在 `unescapeHtml + _LesserNukeParser` 后以 `[_cachedReplyPrefix]` 开头：
+  /// 判断原文是否可能在 `_decodeContent + _LesserNukeParser` 后以 `[_cachedReplyPrefix]` 开头：
   /// 仅放行首字符为 `&`（实体转义 `[`）或 `[b]` / `[&` / `[/lessernuke` 等极少数前缀，
   /// 避免含普通 HTML 实体（如 `&amp;`、`&quot;`）的正文在命中缓存前触发整串解码。
   static bool _mightStartWithCachedReply(String content) {
@@ -764,7 +764,10 @@ class _ReplyParser implements Parser {
     if (pid == null) return null;
     final body = cache[pid];
     if (body == null || body.isEmpty) return null;
-    return (header: header, body: body.replaceFirst(_leadingBreaksRegex, ''));
+    return (
+      header: header,
+      body: _decodeContent(body).replaceFirst(_leadingBreaksRegex, ''),
+    );
   }
 
   @override
@@ -1588,7 +1591,9 @@ class _ContentParser implements Parser {
       final href = _resolveInternalUrl('/nuke.php?func=ucp&uid=$identity');
       return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(displayText)}</a>";
     }
-    final username = Uri.encodeQueryComponent(identity);
+    final username = Uri.encodeQueryComponent(
+      identity.replaceAll(_ltMark, '<').replaceAll(_gtMark, '>'),
+    );
     final href = _resolveInternalUrl('/nuke.php?func=ucp&username=$username');
     return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(displayText)}</a>";
   }
@@ -2285,6 +2290,28 @@ class _UnsupportedTagFallbackParser implements Parser {
     });
   }
 }
+
+/// 用户输入的 `<` / `>`（服务端转义为 `&lt;` / `&gt;`）在解析期间的占位符，
+/// 避免解码后与 `<br/>` 等真正的 HTML 标签混淆，最后由 [_restoreAngles] 还原。
+const _ltMark = '\uE002';
+const _gtMark = '\uE003';
+final _escapedAngleRegex = RegExp(
+  r'&(?:(lt|#0*60|#x0*3c)|gt|#0*62|#x0*3e);',
+  caseSensitive: false,
+);
+
+String _decodeContent(String content) {
+  if (!content.contains('&')) return content;
+  return code_utils.unescapeHtml(
+    content.replaceAllMapped(
+      _escapedAngleRegex,
+      (m) => m.group(1) != null ? _ltMark : _gtMark,
+    ),
+  );
+}
+
+String _restoreAngles(String html) =>
+    html.replaceAll(_ltMark, '&lt;').replaceAll(_gtMark, '&gt;');
 
 String _escapeHtmlText(String text) {
   return text

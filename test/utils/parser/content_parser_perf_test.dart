@@ -10,7 +10,7 @@ void main() {
       () {
         const plain = '这是一段普通中文回复 12345，没有任何标签或分隔线。';
         expect(NgaContentParser.parse(plain), plain);
-        expect(NgaContentParser.parse('a &lt; b &amp; c'), 'a < b & c');
+        expect(NgaContentParser.parse('a &lt; b &amp; c'), 'a &lt; b & c');
       },
     );
 
