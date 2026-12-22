@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter_nga/data/core/nga_domains.dart';
+
 const _THUMB_SUFFIX = ".thumb.jpg";
 const _THUMB_S_SUFFIX = ".thumb_s.jpg";
 const _THUMB_SS_SUFFIX = ".thumb_ss.jpg";
@@ -291,6 +293,19 @@ String getOriginalUrl(String url) {
   } else {
     return url;
   }
+}
+
+/// 站内附件图片的 320px 宽缩略图地址，其他图片原样返回。
+///
+/// 对齐网页版相册封面：附件一律使用 `.thumb.jpg`（GIF 也显示为静态图）。文件名里
+/// 的位掩码表明没有这一档时返回原图；没有位掩码的旧附件不保证存在，调用方需要在
+/// 加载失败时退回原图。
+String resolveNgaThumbUrl(String url) {
+  if (!url.startsWith('$ngaAttachmentBase/')) return url;
+  final original = getOriginalUrl(url);
+  final thumb = parseNgaAttachmentMeta(original)?.thumb ?? 0;
+  if (thumb != 0 && (thumb & 32) == 0) return original;
+  return '$original$_THUMB_SUFFIX';
 }
 
 /// 判断图片 URL 是否指向 GIF 动图（忽略查询参数与锚点）。

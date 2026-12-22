@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
@@ -13,35 +14,40 @@ import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 
+/// 图片预览页，[urls] 多于一张时可左右翻看，每页占满屏幕。
 class PhotoPreviewPage extends HookConsumerWidget {
   const PhotoPreviewPage({
     super.key,
-    this.url,
-    @visibleForTesting this.imageProvider,
+    required this.urls,
+    this.initialIndex = 0,
+    @visibleForTesting this.imageProviderBuilder,
   });
 
-  final String? url;
+  /// 要显示的图片，至少一张，从 [initialIndex] 开始。
+  final List<String> urls;
+  final int initialIndex;
 
   /// 仅用于测试注入本地图片，避免发起真实网络请求。
-  final ImageProvider? imageProvider;
+  final ImageProvider Function(String url)? imageProviderBuilder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final showChrome = useValueNotifier(true);
     final saving = useValueNotifier(false);
-    final reloadTick = useState(0);
-    final rawUrl = url?.trim() ?? '';
-    final hasUrl = rawUrl.isNotEmpty;
-    final originalUrl = useMemoized(
-      () => hasUrl ? picture_utils.getOriginalUrl(rawUrl) : '',
-      [hasUrl, rawUrl],
+    final photos = useMemoized(
+      () => [for (final url in urls) picture_utils.getOriginalUrl(url.trim())],
+      [urls],
     );
-    final effectiveImageProvider = useMemoized<ImageProvider?>(
-      () => hasUrl
-          ? (imageProvider ?? CachedNetworkImageProvider(originalUrl))
-          : null,
-      [hasUrl, imageProvider, originalUrl],
-    );
+    final isGallery = photos.length > 1;
+    final startIndex = initialIndex.clamp(0, photos.length - 1);
+    final index = useState(startIndex);
+    final pageController = usePageController(initialPage: startIndex);
+    final currentUrl = photos[index.value];
+    final hasUrl = currentUrl.isNotEmpty;
+    // 图片放大或双指操作期间锁定翻页，拖动只作用于图片。
+    final zoomed = useValueNotifier(false);
+    final pinching = useValueNotifier(false);
+    final pointerCount = useRef(0);
 
     final mediaPadding = MediaQuery.paddingOf(context);
     final isApple = context.isAppleStyle;
@@ -55,7 +61,7 @@ class PhotoPreviewPage extends HookConsumerWidget {
       if (!hasUrl || saving.value) return;
       saving.value = true;
       try {
-        await Data().resourceRepository.saveImageToGallery(originalUrl);
+        await Data().resourceRepository.saveImageToGallery(currentUrl);
         AppToast.success("保存到相册成功");
       } catch (e) {
         AppToast.error(e);
@@ -66,47 +72,31 @@ class PhotoPreviewPage extends HookConsumerWidget {
       }
     }
 
-    Widget buildErrorView({bool allowRetry = true}) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                AppIcons.resolve(context, Icons.broken_image_outlined),
-                size: 40,
-                color: Colors.white70,
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                '图片加载失败',
-                style: TextStyle(color: Colors.white70, fontSize: 15),
-              ),
-              if (allowRetry) ...[
-                const SizedBox(height: 12),
-                if (isApple)
-                  TextButton(
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                    onPressed: () {
-                      effectiveImageProvider?.evict();
-                      reloadTick.value++;
-                    },
-                    child: const Text('重试'),
-                  )
-                else
-                  FilledButton.tonal(
-                    onPressed: () {
-                      effectiveImageProvider?.evict();
-                      reloadTick.value++;
-                    },
-                    child: const Text('重试'),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      );
+    void turnPage(int delta) {
+      final target = index.value + delta;
+      if (target < 0 || target >= photos.length) return;
+      final duration = Motion.resolveDuration(context, Motion.durationMedium2);
+      if (duration == Duration.zero) {
+        pageController.jumpToPage(target);
+      } else {
+        pageController.animateToPage(
+          target,
+          duration: duration,
+          curve: Motion.emphasized,
+        );
+      }
+    }
+
+    void trackPointers(int delta) {
+      pointerCount.value = math.max(0, pointerCount.value + delta);
+      if (pointerCount.value < 2) {
+        // 等手指全部抬起再解锁，避免松开一指后剩下的一指误翻页。
+        if (pointerCount.value == 0) pinching.value = false;
+        return;
+      }
+      // 已经翻到一半时不锁定，否则页面会停在两张图片之间。
+      final page = pageController.page ?? 0;
+      if ((page - page.round()).abs() < 0.001) pinching.value = true;
     }
 
     final materialActionStyle = isApple
@@ -148,7 +138,7 @@ class PhotoPreviewPage extends HookConsumerWidget {
               if (!isApple) const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '查看图片',
+                  isGallery ? '${index.value + 1} / ${photos.length}' : '查看图片',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: isApple
@@ -188,6 +178,12 @@ class PhotoPreviewPage extends HookConsumerWidget {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
             Navigator.of(context).maybePop(),
+        if (isGallery) ...{
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+              turnPage(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+              turnPage(1),
+        },
       },
       child: Focus(
         autofocus: true,
@@ -206,13 +202,40 @@ class PhotoPreviewPage extends HookConsumerWidget {
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: toggleChrome,
-                  child: !hasUrl
-                      ? buildErrorView(allowRetry: false)
-                      : _ZoomablePhoto(
-                          key: ValueKey('$originalUrl-${reloadTick.value}'),
-                          imageProvider: effectiveImageProvider!,
-                          errorBuilder: (_) => buildErrorView(),
+                  child: Listener(
+                    onPointerDown: (_) => trackPointers(1),
+                    onPointerUp: (_) => trackPointers(-1),
+                    onPointerCancel: (_) => trackPointers(-1),
+                    child: ScrollConfiguration(
+                      // 桌面端也可以用鼠标拖动翻页。
+                      behavior: ScrollConfiguration.of(context).copyWith(
+                        scrollbars: false,
+                        dragDevices: PointerDeviceKind.values.toSet(),
+                      ),
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([zoomed, pinching]),
+                        builder: (context, _) => PageView.builder(
+                          controller: pageController,
+                          physics: !isGallery || zoomed.value || pinching.value
+                              ? const NeverScrollableScrollPhysics()
+                              : const PageScrollPhysics(),
+                          itemCount: photos.length,
+                          onPageChanged: (page) {
+                            index.value = page;
+                            zoomed.value = false;
+                          },
+                          itemBuilder: (context, page) => _PhotoPage(
+                            key: ValueKey(page),
+                            url: photos[page],
+                            imageProviderBuilder: imageProviderBuilder,
+                            onZoomChanged: (value) {
+                              if (page == index.value) zoomed.value = value;
+                            },
+                          ),
                         ),
+                      ),
+                    ),
+                  ),
                 ),
                 Positioned(
                   top: 0,
@@ -244,15 +267,93 @@ class PhotoPreviewPage extends HookConsumerWidget {
   }
 }
 
+/// 预览页中的一张图片，加载失败时可单独重试。
+class _PhotoPage extends HookWidget {
+  const _PhotoPage({
+    super.key,
+    required this.url,
+    required this.onZoomChanged,
+    this.imageProviderBuilder,
+  });
+
+  final String url;
+  final ValueChanged<bool> onZoomChanged;
+  final ImageProvider Function(String url)? imageProviderBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final reloadTick = useState(0);
+    final imageProvider = useMemoized<ImageProvider?>(
+      () => url.isEmpty
+          ? null
+          : imageProviderBuilder?.call(url) ?? CachedNetworkImageProvider(url),
+      [url],
+    );
+    if (imageProvider == null) return const _PhotoErrorView();
+    return _ZoomablePhoto(
+      key: ValueKey(reloadTick.value),
+      imageProvider: imageProvider,
+      onZoomChanged: onZoomChanged,
+      onRetry: () {
+        imageProvider.evict();
+        reloadTick.value++;
+      },
+    );
+  }
+}
+
+class _PhotoErrorView extends StatelessWidget {
+  const _PhotoErrorView({this.onRetry});
+
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              AppIcons.resolve(context, Icons.broken_image_outlined),
+              size: 40,
+              color: Colors.white70,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              '图片加载失败',
+              style: TextStyle(color: Colors.white70, fontSize: 15),
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              if (context.isAppleStyle)
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  onPressed: onRetry,
+                  child: const Text('重试'),
+                )
+              else
+                FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ZoomablePhoto extends StatelessWidget {
   const _ZoomablePhoto({
     super.key,
     required this.imageProvider,
-    required this.errorBuilder,
+    required this.onZoomChanged,
+    required this.onRetry,
   });
 
   final ImageProvider imageProvider;
-  final WidgetBuilder errorBuilder;
+  final ValueChanged<bool> onZoomChanged;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -281,12 +382,27 @@ class _ZoomablePhoto extends StatelessWidget {
               key: ValueKey((viewport, fitted)),
               viewport: viewport,
               fitted: fitted,
-              child: Semantics(image: true, child: child),
+              onZoomChanged: onZoomChanged,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 透明图片直接放在黑底上会看不见（如黑色线稿的表情），垫上与
+                  // 网页版相册页相同的灰底；略小于图片，避免不透明图片露出灰边。
+                  Center(
+                    child: SizedBox(
+                      width: math.max(0, fitted.width - 1),
+                      height: math.max(0, fitted.height - 1),
+                      child: const ColoredBox(color: Color(0xFF888888)),
+                    ),
+                  ),
+                  Semantics(image: true, child: child),
+                ],
+              ),
             );
           },
         );
       },
-      errorBuilder: (context, _, _) => errorBuilder(context),
+      errorBuilder: (_, _, _) => _PhotoErrorView(onRetry: onRetry),
     );
   }
 }
@@ -322,11 +438,13 @@ class _PhotoViewer extends StatefulWidget {
     super.key,
     required this.viewport,
     required this.fitted,
+    required this.onZoomChanged,
     required this.child,
   });
 
   final Size viewport;
   final Size fitted;
+  final ValueChanged<bool> onZoomChanged;
   final Widget child;
 
   @override
@@ -356,7 +474,17 @@ class _PhotoViewerState extends State<_PhotoViewer>
       parent: _zoomController,
       curve: Motion.emphasized,
     );
+    _transformationController.addListener(_reportZoom);
+    // 屏幕旋转等重新布局会还原缩放，同步给外层以恢复翻页。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reportZoom();
+    });
   }
+
+  bool get _isZoomed =>
+      _transformationController.value.getMaxScaleOnAxis() > _minScale + 0.05;
+
+  void _reportZoom() => widget.onZoomChanged(_isZoomed);
 
   @override
   void dispose() {
@@ -379,9 +507,8 @@ class _PhotoViewerState extends State<_PhotoViewer>
   }
 
   void _handleDoubleTap() {
-    final currentScale = _transformationController.value.getMaxScaleOnAxis();
     final Matrix4 target;
-    if (currentScale > _minScale + 0.05) {
+    if (_isZoomed) {
       target = Matrix4.identity();
     } else {
       final focal =

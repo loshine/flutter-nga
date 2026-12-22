@@ -19,11 +19,15 @@ import '../../test_utils/widget_test_helpers.dart';
 
 final _theme = ThemeBuilder.buildLightTheme(Colors.brown);
 
-Future<void> _pumpHtml(WidgetTester tester, String html) async {
+Future<void> _pumpHtml(
+  WidgetTester tester,
+  String html, {
+  ThemeData? theme,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       child: MaterialApp(
-        theme: _theme,
+        theme: theme ?? _theme,
         home: Scaffold(body: SingleChildScrollView(child: NgaHtml(html))),
       ),
     ),
@@ -1309,6 +1313,101 @@ void main() {
       expect(gifProvider, isA<CachedNetworkImageProvider>());
       expect(factory.imageProviderFromNetwork(''), isNull);
     });
+  });
+
+  group('blocks inside table cells', () {
+    for (final (name, theme) in [
+      ('Material', _theme),
+      ('Apple', _theme.copyWith(platform: TargetPlatform.iOS)),
+    ]) {
+      for (final (tag, block, content) in [
+        ('collapse', "<collapse title='标题'>内容</collapse>", '标题'),
+        (
+          'nested collapse',
+          "<collapse title='标题'><collapse title='内层'>内容</collapse></collapse>",
+          '标题',
+        ),
+        ('nga_headline', '<nga_headline>内容</nga_headline>', '内容'),
+        ('nga_crypt', "<nga_crypt data='00ff'></nga_crypt>", '输入正确的密码'),
+        (
+          'nga_quote',
+          "<nga_quote pid='1' author='作者' date='2026-07-20 00:43'>内容</nga_quote>",
+          '内容',
+        ),
+        (
+          'nga_dice',
+          "<nga_dice original='2d1' expanded='d1(1)+d1(1)' total='2'></nga_dice>",
+          'ROLL',
+        ),
+        ('blockquote', '<blockquote>内容</blockquote>', '内容'),
+        (
+          'nga_audio',
+          "<nga_audio src='https://a.com/a.mp3' external='1'></nga_audio>",
+          '左',
+        ),
+        (
+          'nga_video',
+          "<nga_video src='https://a.com/a.mp4' external='1' mode='click'></nga_video>",
+          '左',
+        ),
+      ]) {
+        testWidgets('$tag lays out in $name', (tester) async {
+          // 手机宽度，单元格只有一百多像素。
+          tester.view.physicalSize = const Size(360, 800);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await _pumpHtml(
+            tester,
+            '<table><tr><td>左</td><td>$block</td></tr></table>',
+            theme: theme,
+          );
+
+          expect(tester.takeException(), isNull);
+          // 静止时不应有停不下来的动画。
+          await tester.pump(const Duration(seconds: 1));
+          expect(tester.binding.hasScheduledFrame, isFalse);
+          expect(_richText(content), findsWidgets);
+        });
+      }
+
+      for (final (inner, content) in [
+        (
+          "<nga_video src='https://a.com/a.mp4' external='1' mode='click'></nga_video>",
+          '左',
+        ),
+        ('<table><tr><td>内层表格</td></tr></table>', '内层表格'),
+        ("<pre data-lang='lua'><code>print(1)</code></pre>", 'print(1)'),
+        ("<img src='https://a.com/a.jpg' />", '左'),
+      ]) {
+        testWidgets('collapse with $inner expands in $name', (tester) async {
+          await _pumpHtml(
+            tester,
+            "<table><tr><td>左</td><td><collapse title='标题'>$inner</collapse>"
+            '</td></tr></table>',
+            theme: theme,
+          );
+          await tester.tap(find.text('标题'));
+          await settleFrames(tester, frames: 10);
+
+          expect(tester.takeException(), isNull);
+          expect(_richText(content), findsWidgets);
+        });
+      }
+
+      testWidgets('collapse expands in a cell in $name', (tester) async {
+        await _pumpHtml(
+          tester,
+          "<table><tr><td>左</td><td><collapse title='标题'>内容</collapse></td>"
+          '</tr></table>',
+          theme: theme,
+        );
+        await tester.tap(find.text('标题'));
+        await tester.pumpAndSettle();
+
+        expect(_richText('内容'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }
 

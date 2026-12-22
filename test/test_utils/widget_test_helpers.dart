@@ -1,10 +1,14 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
+import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/topic_misc.dart';
 
 /// 固定返回初始状态的 [InterfaceSettingsNotifier] 测试替身，避免依赖本地偏好存储。
@@ -26,6 +30,54 @@ Future<void> settleFrames(
   for (var i = 0; i < frames; i++) {
     await tester.pump(step);
   }
+}
+
+/// 正文图片与相册缩略图中可点开大图的部分。
+final imagePreviewTargets = find.byWidgetPredicate(
+  (w) => w is Semantics && w.properties.hint == '查看大图',
+);
+
+/// 渲染 [html]，返回最近一次打开图片预览页时的路由状态（未打开则为 null）。
+Future<GoRouterState? Function()> pumpHtmlWithPreviewRoute(
+  WidgetTester tester,
+  String html, {
+  ThemeData? theme,
+  double textScale = 1,
+}) async {
+  GoRouterState? preview;
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, state) =>
+            Scaffold(body: SingleChildScrollView(child: NgaHtml(html))),
+      ),
+      GoRoute(
+        path: Routes.PHOTO_PREVIEW,
+        builder: (context, state) {
+          preview = state;
+          return const SizedBox.shrink();
+        },
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp.router(
+        key: UniqueKey(),
+        theme: theme,
+        builder: (context, child) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: textScale,
+          maxScaleFactor: textScale,
+          child: child!,
+        ),
+        routerConfig: router,
+      ),
+    ),
+  );
+  await tester.pump();
+  return () => preview;
 }
 
 /// 将多段 5 字节 `(type, value)` 编码为 NGA `topic_misc` Base64 字符串。
