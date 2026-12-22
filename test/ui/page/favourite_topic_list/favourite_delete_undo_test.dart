@@ -299,6 +299,67 @@ void main() {
       expect(repository.deletes, ['1@11', '7@22']);
     });
 
+    testWidgets('undo wins when switching folders right after it', (
+      tester,
+    ) async {
+      final repository = await pump(
+        tester,
+        repo: _FakeRepository()..folders = const [_defaultFolder, _otherFolder],
+      );
+      await tester.tap(find.byTooltip('更多操作').first);
+      await settleFrames(tester);
+      await tester.tap(find.text('取消收藏'));
+      await settleFrames(tester);
+
+      // 提示条退场动画未结束就切换收藏夹
+      await tester.tap(find.text('撤销'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('攻略'));
+      await settleFrames(tester, frames: 60);
+      expect(repository.deletes, isEmpty);
+    });
+
+    testWidgets('switching folders keeps snack bars of other pages', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        repo: _FakeRepository()..folders = const [_defaultFolder, _otherFolder],
+      );
+      ScaffoldMessenger.of(tester.element(find.text('攻略')))
+          .showSnackBar(const SnackBar(content: Text('其他页面的提示')));
+      await settleFrames(tester, frames: 5);
+
+      await tester.tap(find.text('攻略'));
+      await settleFrames(tester);
+      expect(find.text('其他页面的提示'), findsOneWidget);
+      await settleFrames(tester, frames: 60);
+    });
+
+    testWidgets('crossing the two-pane breakpoint keeps list and undo state', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(500, 800);
+      addTearDown(tester.view.reset);
+      final repository = await pump(tester);
+      await tester.tap(find.byTooltip('更多操作').first);
+      await settleFrames(tester);
+      await tester.tap(find.text('取消收藏'));
+      await settleFrames(tester);
+
+      tester.view.physicalSize = const Size(1280, 800);
+      await settleFrames(tester, frames: 5);
+      expect(find.byType(VerticalDivider), findsOneWidget);
+      expect(repository.events, ['list 1']);
+      expect(repository.deletes, isEmpty);
+
+      await tester.pump(const Duration(seconds: 5));
+      await settleFrames(tester);
+      expect(repository.events.where((e) => e.startsWith('list')), ['list 1']);
+      expect(repository.deletes, ['1@11']);
+    });
+
     testWidgets('folder load failure offers retry without listing topics', (
       tester,
     ) async {

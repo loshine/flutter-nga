@@ -55,13 +55,15 @@ abstract final class AppSnackBar {
         persist: false,
         behavior: SnackBarBehavior.floating,
         width: width,
-        action: SnackBarAction(label: '撤销', onPressed: () {}),
+        action: SnackBarAction(
+          label: '撤销',
+          // 立即结算：closed 要等退场动画结束，期间页面卸载会误当作未撤销而提交。
+          onPressed: () => settle(undone: true),
+        ),
       ),
     );
 
-    controller.closed.then((reason) {
-      settle(undone: reason == SnackBarClosedReason.action);
-    });
+    controller.closed.then((_) => settle(undone: false));
 
     return UndoSnackBarHandle._(() {
       if (settled) return;

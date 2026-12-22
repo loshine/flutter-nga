@@ -54,7 +54,9 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
         ...fetched.where((folder) => folder.isDefault),
         ...fetched.where((folder) => !folder.isDefault),
       ];
-      if (isCurrent()) state = FavouriteFolderListState(folders: folders);
+      // 旧账号的收藏夹不能返回给调用方，否则会用新账号的登录状态写入。
+      if (!isCurrent()) throw '账号已切换，请重试';
+      state = FavouriteFolderListState(folders: folders);
       return folders;
     } catch (err) {
       if (isCurrent() && state.folders == null) {

@@ -159,9 +159,10 @@ void main() {
 
     // 旧账号的请求在切换账号后才返回，不能写入新账号的状态
     repository.folderGate = Completer<void>();
-    final stale = container
-        .read(favouriteFolderListProvider.notifier)
-        .refresh();
+    final stale = expectLater(
+      container.read(favouriteFolderListProvider.notifier).refresh(),
+      throwsA('账号已切换，请重试'),
+    );
     container.read(accountSessionVersionProvider.notifier).bump();
     expect(container.read(favourite).favourite, FavouriteStatus.unknown);
     expect(container.read(favourite).folderId, isNull);
@@ -178,6 +179,49 @@ void main() {
       container.read(favouriteFolderListProvider).folders!.map((f) => f.id),
       [44],
     );
+  });
+
+  test('switching account while loading folders sends no write', () async {
+    final repository = _FakeFavouriteRepository()
+      ..folderGate = Completer<void>();
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+    );
+    final provider = topicFavouriteProvider(9);
+    final subscription = container.listen(provider, (_, _) {});
+    addTearDown(() {
+      subscription.close();
+      container.dispose();
+    });
+
+    final toggle = expectLater(
+      container.read(provider.notifier).toggleFavourite(),
+      throwsA('账号已切换，请重试'),
+    );
+    container.read(accountSessionVersionProvider.notifier).bump();
+    repository.folderGate!.complete();
+    await toggle;
+    expect(repository.calls, isEmpty);
+    expect(container.read(provider).favouriteBusy, isFalse);
+  });
+
+  test('leaving the page while loading folders still favourites', () async {
+    final repository = _FakeFavouriteRepository()
+      ..folderGate = Completer<void>();
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    final provider = topicFavouriteProvider(9);
+    final subscription = container.listen(provider, (_, _) {});
+
+    final toggle = container.read(provider.notifier).toggleFavourite();
+    subscription.close();
+    await container.pump();
+    expect(container.read(provider.exists), isFalse);
+    repository.folderGate!.complete();
+    await toggle;
+    expect(repository.calls, ['add 9 11']);
   });
 
   test('favourite ignores taps while a request is in flight', () async {

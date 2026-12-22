@@ -62,6 +62,9 @@ class FavouriteTopicListPage extends HookConsumerWidget {
     );
     final folderId = (pickedFolder ?? folders?.firstOrNull)?.id;
 
+    // 单双栏切换会改变列表所在的子树，用 GlobalKey 保留已加载的分页与撤销状态。
+    final listKey = useMemoized(GlobalKey.new, [folderId]);
+
     final current = selectedTopic.value;
     final activeSelected =
         folderId != null &&
@@ -97,15 +100,13 @@ class FavouriteTopicListPage extends HookConsumerWidget {
       });
     }
 
-    void pickFolder(BuildContext paneContext, int id) {
+    void pickFolder(int id) {
       if (id == folderId) return;
-      // 在列表卸载前关闭撤销提示并提交待删条目，避免卸载过程中改动提示条。
-      ScaffoldMessenger.of(paneContext).hideCurrentSnackBar();
       selectedTopic.value = null;
       pickedFolderId.value = id;
     }
 
-    Widget buildBody(BuildContext paneContext, bool isTwoPane) {
+    Widget buildBody(bool isTwoPane) {
       if (folders == null) {
         final error = folderState.error;
         if (error == null) return const Center(child: AppActivityIndicator());
@@ -129,11 +130,11 @@ class FavouriteTopicListPage extends HookConsumerWidget {
             _FavouriteFolderBar(
               folders: folders,
               selectedId: folderId,
-              onSelected: (id) => pickFolder(paneContext, id),
+              onSelected: pickFolder,
             ),
           Expanded(
             child: _FavouriteFolderTopicList(
-              key: ValueKey(folderId),
+              key: listKey,
               folderId: folderId,
               selectedTid: isTwoPane ? activeSelected?.tid : null,
               onTopicTap: isTwoPane ? selectTopic : openFavouritedTopic,
@@ -148,12 +149,12 @@ class FavouriteTopicListPage extends HookConsumerWidget {
     }
 
     return MasterDetailLayout(
-      masterBuilder: (paneContext, isTwoPane) => AppScaffold(
+      masterBuilder: (_, isTwoPane) => AppScaffold(
         embedded: embedded,
         showAppBar: showAppBar,
         leading: leading,
         title: const Text('帖子收藏'),
-        body: buildBody(paneContext, isTwoPane),
+        body: buildBody(isTwoPane),
       ),
       detailBuilder: (context) => TopicDetailPane(
         selected: activeSelected,
@@ -205,8 +206,8 @@ class _FavouriteFolderBar extends StatelessWidget {
   }
 }
 
-/// 单个收藏夹的帖子列表。以收藏夹 id 为 key，切换时整体重建，
-/// 刷新、分页与撤销状态互不影响。
+/// 单个收藏夹的帖子列表。切换收藏夹时整体重建，刷新、分页与撤销状态互不影响，
+/// 待删条目在卸载时提交。
 class _FavouriteFolderTopicList extends HookConsumerWidget {
   const _FavouriteFolderTopicList({
     super.key,
