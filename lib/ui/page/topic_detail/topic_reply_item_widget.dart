@@ -7,11 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/reply_bookmark.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_comment_item_widget.dart';
@@ -42,6 +44,7 @@ enum ReplyMenuAction {
   quote('引用'),
   reply('回复'),
   edit('编辑'),
+  bookmark('加入书签'),
   onlyAuthor('只看他'),
   copyContent('复制内容'),
   copyLink('复制楼层链接'),
@@ -78,9 +81,10 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
   /// 当前帖子详情页的作者筛选条件（非 null 表示正在「只看他」视图中）
   final int? filterAuthorId;
 
-  /// 帖子级 tid / fid 兜底（当楼层 `__R` 项未携带 tid / fid 时使用）
+  /// 帖子级 tid / fid / subject 兜底（当楼层 `__R` 项未携带 tid / fid 时使用）
   final int? topicTid;
   final int? topicFid;
+  final String? topicSubject;
 
   /// 单条回复页隐藏服务端占位的 `[0 楼]` 标记（`read.php?pid=...` 恒返回 `lou == 0`）。
   final bool hideFloorNumber;
@@ -90,6 +94,7 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
     required this.reply,
     this.topicTid,
     this.topicFid,
+    this.topicSubject,
     this.user,
     this.group,
     this.medalList,
@@ -159,12 +164,26 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         widget.reply.authorId == currentUid;
   }
 
+  /// 是否可加入楼层书签（需要有效 tid 与正整数 pid；0 楼主楼代表主题本身，直接走帖子收藏）。
+  bool get _canBookmark =>
+      _effectiveTid != null &&
+      _effectiveTid! > 0 &&
+      widget.reply.pid != null &&
+      widget.reply.pid! > 0;
+
+  bool get _isBookmarked {
+    final pid = widget.reply.pid;
+    if (pid == null || pid <= 0) return false;
+    return ref.read(replyBookmarksProvider).contains(pid);
+  }
+
   List<ReplyMenuAction> get _actions => [
     if (_effectiveTid != null && _hasExplicitPostTarget) ...[
       ReplyMenuAction.quote,
       ReplyMenuAction.reply,
     ],
     if (_canEdit) ReplyMenuAction.edit,
+    if (_canBookmark) ReplyMenuAction.bookmark,
     if (_effectiveTid != null &&
         widget.reply.authorId != null &&
         widget.reply.authorId != widget.filterAuthorId)
@@ -174,14 +193,24 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     if (!_isAnonymous) ...[ReplyMenuAction.viewUser, ReplyMenuAction.blockUser],
   ];
 
+  String _labelForAction(ReplyMenuAction a, {required bool isBookmarked}) {
+    if (a == ReplyMenuAction.bookmark) {
+      return isBookmarked ? '移除书签' : '加入书签';
+    }
+    return a.label;
+  }
+
   Future<void> _openAppleFloorMenu(
     BuildContext context, {
     Offset? globalPosition,
   }) async {
+    final isBookmarked = _isBookmarked;
     IconData iconFor(ReplyMenuAction a) => switch (a) {
       ReplyMenuAction.quote => CupertinoIcons.quote_bubble,
       ReplyMenuAction.reply => CupertinoIcons.reply,
       ReplyMenuAction.edit => CupertinoIcons.pencil,
+      ReplyMenuAction.bookmark =>
+        isBookmarked ? CupertinoIcons.bookmark_fill : CupertinoIcons.bookmark,
       ReplyMenuAction.onlyAuthor => CupertinoIcons.person_crop_circle,
       ReplyMenuAction.copyContent => CupertinoIcons.doc_on_doc,
       ReplyMenuAction.copyLink => CupertinoIcons.link,
@@ -196,7 +225,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         for (final action in _actions)
           AppMenuAction(
             value: action,
-            label: action.label,
+            label: _labelForAction(action, isBookmarked: isBookmarked),
             icon: iconFor(action),
             destructive: action == ReplyMenuAction.blockUser,
           ),
@@ -394,6 +423,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (widget.reply.pid != null && widget.reply.pid! > 0)
+                _ReplyBookmarkBadge(pid: widget.reply.pid!),
               // 评论楼层标识
               if (widget.commentSource != null) ...[
                 const SizedBox(width: 4),
@@ -595,29 +626,35 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         ),
       );
     }
-    IconData materialIconFor(ReplyMenuAction a) => switch (a) {
-      ReplyMenuAction.quote => Icons.format_quote_outlined,
-      ReplyMenuAction.reply => Icons.reply_outlined,
-      ReplyMenuAction.edit => Icons.edit_outlined,
-      ReplyMenuAction.onlyAuthor => Icons.person_search_outlined,
-      ReplyMenuAction.copyContent => Icons.content_copy_outlined,
-      ReplyMenuAction.copyLink => Icons.link_outlined,
-      ReplyMenuAction.viewUser => Icons.person_outline,
-      ReplyMenuAction.blockUser => Icons.block_outlined,
-    };
+    IconData materialIconFor(ReplyMenuAction a, {required bool isBookmarked}) =>
+        switch (a) {
+          ReplyMenuAction.quote => Icons.format_quote_outlined,
+          ReplyMenuAction.reply => Icons.reply_outlined,
+          ReplyMenuAction.edit => Icons.edit_outlined,
+          ReplyMenuAction.bookmark =>
+            isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+          ReplyMenuAction.onlyAuthor => Icons.person_search_outlined,
+          ReplyMenuAction.copyContent => Icons.content_copy_outlined,
+          ReplyMenuAction.copyLink => Icons.link_outlined,
+          ReplyMenuAction.viewUser => Icons.person_outline,
+          ReplyMenuAction.blockUser => Icons.block_outlined,
+        };
     return AppMoreMenuButton<ReplyMenuAction>(
       tooltip: '楼层操作',
       icon: materialIcon,
       onSelected: _onMenuSelected,
-      actionsBuilder: () => [
-        for (final action in _actions)
-          AppMenuAction(
-            value: action,
-            label: action.label,
-            icon: materialIconFor(action),
-            destructive: action == ReplyMenuAction.blockUser,
-          ),
-      ],
+      actionsBuilder: () {
+        final isBookmarked = _isBookmarked;
+        return [
+          for (final action in _actions)
+            AppMenuAction(
+              value: action,
+              label: _labelForAction(action, isBookmarked: isBookmarked),
+              icon: materialIconFor(action, isBookmarked: isBookmarked),
+              destructive: action == ReplyMenuAction.blockUser,
+            ),
+        ];
+      },
     );
   }
 
@@ -695,6 +732,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         _openPostEditor(PostAction.reply);
       case ReplyMenuAction.edit:
         _openPostEditor(PostAction.modify);
+      case ReplyMenuAction.bookmark:
+        _toggleBookmark();
       case ReplyMenuAction.onlyAuthor:
         final tid = _effectiveTid;
         final targetAuthorId = widget.reply.authorId;
@@ -725,6 +764,45 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         );
       case ReplyMenuAction.blockUser:
         _confirmBlockUser(name_utils.getShowName(widget.user!.username ?? ''));
+    }
+  }
+
+  Future<void> _toggleBookmark() async {
+    final tid = _effectiveTid;
+    final pid = widget.reply.pid;
+    if (tid == null || tid <= 0 || pid == null || pid <= 0) return;
+    final detailSubject = ref
+        .read(topicDetailProvider((tid: tid, authorid: widget.filterAuthorId)))
+        .displaySubject;
+    final rawSubject =
+        (widget.topicSubject != null && widget.topicSubject!.trim().isNotEmpty)
+        ? widget.topicSubject!
+        : (detailSubject ?? '');
+    final contentReply = widget.commentSource ?? widget.reply;
+    final bookmark = ReplyBookmark(
+      pid: pid,
+      tid: tid,
+      fid: _effectiveFid,
+      lou: widget.hideFloorNumber ? null : widget.reply.lou,
+      subject: rawSubject,
+      author: widget.user?.username,
+      excerpt: ngaContentToExcerpt(
+        contentReply.content,
+        authorId: contentReply.authorId,
+        tid: contentReply.tid,
+        pid: contentReply.pid,
+        postDateTimestamp: contentReply.postDateTimestamp,
+      ),
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    try {
+      final added = await ref
+          .read(replyBookmarksProvider.notifier)
+          .toggleBookmark(bookmark);
+      AppHaptics.selectionChanged();
+      AppToast.success(added ? '已加入书签' : '已移除书签');
+    } catch (err) {
+      AppToast.error(err);
     }
   }
 
@@ -1404,6 +1482,32 @@ class TopicAuthorBadge extends StatelessWidget {
           color: colorScheme.primary,
           fontSize: Dimen.labelSmall,
           height: 1.4,
+        ),
+      ),
+    );
+  }
+}
+
+/// 仅订阅当前楼层 [pid] 的书签状态，增删书签时不触发整层重建。
+class _ReplyBookmarkBadge extends ConsumerWidget {
+  const _ReplyBookmarkBadge({required this.pid});
+
+  final int pid;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bookmarked = ref.watch(
+      replyBookmarksProvider.select((s) => s.contains(pid)),
+    );
+    if (!bookmarked) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Tooltip(
+        message: '已加入书签',
+        child: Icon(
+          AppIcons.bookmark(context, filled: true),
+          size: 13,
+          color: Theme.of(context).colorScheme.primary,
         ),
       ),
     );

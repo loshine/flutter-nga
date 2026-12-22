@@ -29,6 +29,8 @@ abstract final class PrefsKeys {
   static const uiUsernameInitialBackgroundEnabled =
       'ui_usernameInitialBackgroundEnabled';
   static const uiReplyOpenMode = 'ui_replyOpenMode';
+  static const uiBookmarkOpenMode = 'ui_bookmarkOpenMode';
+  static const uiReadingResumeMode = 'ui_readingResumeMode';
   static const uiTimeDisplayMode = 'ui_timeDisplayMode';
   static const uiTimeDisplayPattern = 'ui_timeDisplayPattern';
   static const uiTimeShowCurrentYear = 'ui_timeShowCurrentYear';
@@ -56,6 +58,8 @@ abstract final class PrefsKeys {
     uiReplyBottomActionsEnabled,
     uiUsernameInitialBackgroundEnabled,
     uiReplyOpenMode,
+    uiBookmarkOpenMode,
+    uiReadingResumeMode,
     uiTimeDisplayMode,
     uiTimeDisplayPattern,
     uiTimeShowCurrentYear,

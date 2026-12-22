@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
@@ -48,6 +49,12 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
     final history = topicHistory!;
+    final progress = ref.watch(
+      readingProgressProvider.select((map) => map[history.tid]),
+    );
+    final progressLabel = (progress != null && progress.hasResumablePosition)
+        ? progress.summaryLabel
+        : null;
     final subjectText = code_utils.unescapeHtml(history.subject);
 
     if (context.isAppleStyle) {
@@ -56,6 +63,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
         ref,
         history: history,
         subjectText: subjectText,
+        progressLabel: progressLabel,
         titleSizeMultiple: titleSizeMultiple,
         lineHeight: lineHeight,
         colorScheme: colorScheme,
@@ -101,6 +109,17 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (progressLabel != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    progressLabel,
+                    style: effectiveTextTheme.bodySmall?.copyWith(
+                      color: effectiveColorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                  ),
+                ],
               ],
             ),
           ],
@@ -114,15 +133,13 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     WidgetRef ref, {
     required TopicHistory history,
     required String subjectText,
+    required String? progressLabel,
     required double titleSizeMultiple,
     required CustomLineHeight lineHeight,
     required ColorScheme colorScheme,
     required TextTheme textTheme,
   }) {
     final isMac = context.isMacDesktopAppleStyle;
-    final selectedBg = isMac
-        ? colorScheme.primary.withValues(alpha: 0.14)
-        : colorScheme.primary.withValues(alpha: 0.10);
     final metaStyle = textTheme.bodySmall?.copyWith(
       fontSize: isMac ? 11.5 : 12,
       color: colorScheme.onSurfaceVariant,
@@ -174,83 +191,41 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
           appleCompact: isMac,
         ),
         SizedBox(height: isMac ? 5 : 6),
-        Text(
-          name_utils.getShowName(history.author ?? ''),
-          style: metaStyle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
-    );
-
-    final rowBody = Padding(
-      padding: EdgeInsets.fromLTRB(
-        isMac ? 10 : 16,
-        isMac ? 9 : 12,
-        trailing == null ? (isMac ? 10 : 16) : 4,
-        isMac ? 9 : 12,
-      ),
-      child: trailing == null
-          ? content
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: content),
-                trailing!,
-              ],
-            ),
-    );
-
-    if (isMac) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: GestureDetector(
-              onSecondaryTapDown: (d) => showContextMenu(d.globalPosition),
-              child: Material(
-                color: selected ? selectedBg : Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => _handleTap(context, history, ref),
-                  onLongPress: onLongPress,
-                  child: rowBody,
-                ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                name_utils.getShowName(history.author ?? ''),
+                style: metaStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-          ),
-          if (!selected)
-            Divider(
-              height: 0.5,
-              thickness: 0.5,
-              indent: 18,
-              endIndent: 18,
-              color: colorScheme.outlineVariant,
-            ),
-        ],
-      );
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          color: selected ? selectedBg : Colors.transparent,
-          child: InkWell(
-            onTap: () => _handleTap(context, history, ref),
-            onLongPress: onLongPress,
-            child: rowBody,
-          ),
-        ),
-        Divider(
-          height: 0.5,
-          thickness: 0.5,
-          indent: 16,
-          color: colorScheme.outlineVariant,
+            if (progressLabel != null) ...[
+              const SizedBox(width: 8),
+              Text(
+                progressLabel,
+                style: metaStyle?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+              ),
+            ],
+          ],
         ),
       ],
+    );
+
+    return AppleSelectableTopicRow(
+      selected: selected,
+      onTap: () => _handleTap(context, history, ref),
+      onLongPress: onLongPress,
+      onSecondaryTapDown: isMac
+          ? (d) => showContextMenu(d.globalPosition)
+          : null,
+      trailing: trailing,
+      child: content,
     );
   }
 

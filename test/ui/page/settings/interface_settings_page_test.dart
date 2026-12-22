@@ -134,7 +134,12 @@ void main() {
     await tester.scrollUntilVisible(find.text('回复打开方式'), 200);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('单条回复'));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('setting_reply_open_mode')),
+        matching: find.text('单条回复'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(
@@ -148,6 +153,66 @@ void main() {
     expect(
       fresh.read(interfaceSettingsProvider).replyOpenMode,
       ReplyOpenMode.singleReply,
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('书签打开方式与断点续读策略默认正确并支持持久化恢复', (tester) async {
+    setUpTestPreferences();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await pumpSettingsPage(tester, container: container);
+
+    expect(
+      container.read(interfaceSettingsProvider).bookmarkOpenMode,
+      ReplyOpenMode.singleReply,
+    );
+    expect(
+      container.read(interfaceSettingsProvider).readingResumeMode,
+      ReadingResumeMode.prompt,
+    );
+
+    await tester.scrollUntilVisible(find.text('书签打开方式'), 200);
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('setting_bookmark_open_mode')),
+        matching: find.text('定位原帖'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.text('断点续读'), 200);
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('setting_reading_resume_mode')),
+        matching: find.text('自动跳转'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      container.read(interfaceSettingsProvider).bookmarkOpenMode,
+      ReplyOpenMode.locateInTopic,
+    );
+    expect(
+      container.read(interfaceSettingsProvider).readingResumeMode,
+      ReadingResumeMode.auto,
+    );
+
+    final fresh = ProviderContainer();
+    addTearDown(fresh.dispose);
+    await fresh.read(interfaceSettingsProvider.notifier).ensureInitialized();
+    expect(
+      fresh.read(interfaceSettingsProvider).bookmarkOpenMode,
+      ReplyOpenMode.locateInTopic,
+    );
+    expect(
+      fresh.read(interfaceSettingsProvider).readingResumeMode,
+      ReadingResumeMode.auto,
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 

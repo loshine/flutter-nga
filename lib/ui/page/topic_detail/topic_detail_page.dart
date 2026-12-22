@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:adaptive_theme/adaptive_theme.dart';
@@ -8,6 +9,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter_nga/data/entity/topic_detail.dart';
+import 'package:flutter_nga/data/entity/topic_reading_progress.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
@@ -15,8 +17,10 @@ import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart'
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
+import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_page_select_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
@@ -184,6 +188,68 @@ class TopicDetailPage extends HookConsumerWidget {
     final needsLocate =
         !isOnlyPostActive && normalizedPid != null && !hasExplicitPage;
 
+    final readingResumeMode = ref.watch(
+      interfaceSettingsProvider.select((s) => s.readingResumeMode),
+    );
+    final canResumeReading =
+        !isOnlyPostActive &&
+        authorid == null &&
+        !hasExplicitPage &&
+        normalizedPid == null &&
+        tid != null &&
+        tid! > 0;
+    final needsResumeSnapshot =
+        canResumeReading && readingResumeMode != ReadingResumeMode.off;
+
+    // 每个 tid 仅冻结一次初始续读快照，后续阅读过程中实时保存的新进度不会反向触发重新定位。
+    final resumeSnapshot =
+        useState<({int tid, bool loaded, TopicReadingProgress? progress})?>(
+          null,
+        );
+    final syncSnapshotRef =
+        useRef<({int tid, TopicReadingProgress? progress})?>(null);
+    if (needsResumeSnapshot &&
+        resumeSnapshot.value?.tid != tid &&
+        syncSnapshotRef.value?.tid != tid) {
+      final cached = ref.read(readingProgressProvider)[tid!];
+      if (cached != null) {
+        syncSnapshotRef.value = (tid: tid!, progress: cached);
+      }
+    } else if (!needsResumeSnapshot) {
+      syncSnapshotRef.value = null;
+    }
+
+    final hasSyncSnapshot =
+        needsResumeSnapshot && syncSnapshotRef.value?.tid == tid;
+    final hasAsyncSnapshot =
+        needsResumeSnapshot &&
+        resumeSnapshot.value?.tid == tid &&
+        resumeSnapshot.value!.loaded;
+
+    useEffect(() {
+      if (!needsResumeSnapshot || hasSyncSnapshot) return null;
+      var cancelled = false;
+      final targetTid = tid!;
+      ref.read(readingProgressProvider.notifier).loadProgress(targetTid).then((
+        progress,
+      ) {
+        if (!cancelled) {
+          resumeSnapshot.value = (
+            tid: targetTid,
+            loaded: true,
+            progress: progress,
+          );
+        }
+      });
+      return () {
+        cancelled = true;
+      };
+    }, [tid, needsResumeSnapshot, hasSyncSnapshot]);
+
+    final resolvedResumeProgress = hasSyncSnapshot
+        ? syncSnapshotRef.value!.progress
+        : (hasAsyncSnapshot ? resumeSnapshot.value!.progress : null);
+
     final retryTick = useState(0);
     final located = useState<({int tid, int page, int? targetPid})?>(null);
     final locating = useState(needsLocate);
@@ -279,14 +345,47 @@ class TopicDetailPage extends HookConsumerWidget {
           onRetry: null,
         );
       }
+      int? effectiveInitialPage = initialPage;
+      TopicFloorTarget? effectiveInitialTarget = normalizedPid != null
+          ? (pid: normalizedPid, lou: null)
+          : null;
+      var effectiveLocateSeq = 0;
+      var isResumeTarget = false;
+
+      if (canResumeReading && readingResumeMode == ReadingResumeMode.auto) {
+        if (!hasSyncSnapshot && !hasAsyncSnapshot) {
+          return _buildLocateStatusScaffold(
+            context,
+            body: const Center(child: AppActivityIndicator()),
+          );
+        }
+        final resolvedResume = resolvedResumeProgress;
+        if (resolvedResume != null && resolvedResume.hasResumablePosition) {
+          effectiveInitialPage = resolvedResume.page;
+          effectiveInitialTarget = (
+            pid: resolvedResume.pid,
+            lou: resolvedResume.lou,
+          );
+          effectiveLocateSeq = 1;
+          isResumeTarget = true;
+        }
+      }
+
       return _TopicDetailBody(
         tid: tid!,
         fid: fid,
         subject: subject,
         authorid: authorid,
-        initialPage: initialPage,
-        targetPid: normalizedPid,
-        locateSeq: 0,
+        initialPage: effectiveInitialPage,
+        initialTarget: effectiveInitialTarget,
+        reportInitialTarget: isResumeTarget,
+        locateSeq: effectiveLocateSeq,
+        enableResumePrompt:
+            canResumeReading && readingResumeMode == ReadingResumeMode.prompt,
+        initialResumeProgress:
+            canResumeReading && readingResumeMode == ReadingResumeMode.prompt
+            ? resolvedResumeProgress
+            : null,
         embedded: embedded,
         onClose: onClose,
         initiallyFavourited: initiallyFavourited,
@@ -318,8 +417,12 @@ class TopicDetailPage extends HookConsumerWidget {
       subject: subject,
       authorid: authorid,
       initialPage: resolved.page,
-      targetPid: resolved.targetPid,
+      initialTarget: resolved.targetPid != null
+          ? (pid: resolved.targetPid, lou: null)
+          : null,
       locateSeq: locateSeq.value,
+      enableResumePrompt: false,
+      initialResumeProgress: null,
       embedded: embedded,
       onClose: onClose,
       initiallyFavourited: initiallyFavourited,
@@ -391,8 +494,11 @@ class _TopicDetailBody extends HookConsumerWidget {
     this.subject,
     this.authorid,
     this.initialPage,
-    this.targetPid,
+    this.initialTarget,
+    this.reportInitialTarget = false,
     this.locateSeq = 0,
+    this.enableResumePrompt = false,
+    this.initialResumeProgress,
     this.embedded = false,
     this.onClose,
     this.initiallyFavourited = false,
@@ -403,8 +509,14 @@ class _TopicDetailBody extends HookConsumerWidget {
   final String? subject;
   final int? authorid;
   final int? initialPage;
-  final int? targetPid;
+  final TopicFloorTarget? initialTarget;
+
+  /// 定位到 [initialTarget] 后是否立即写入阅读进度：仅自动续读为 `true`；
+  /// 书签、回复链接等外部入口需等用户滚动或翻页后再记录，避免覆盖原进度。
+  final bool reportInitialTarget;
   final int locateSeq;
+  final bool enableResumePrompt;
+  final TopicReadingProgress? initialResumeProgress;
   final bool embedded;
   final VoidCallback? onClose;
   final bool initiallyFavourited;
@@ -432,23 +544,78 @@ class _TopicDetailBody extends HookConsumerWidget {
         ? requestedInitialPage
         : null;
 
-    final pendingTarget = useState<({int page, int pid})?>(
-      targetPid != null && targetPid! > 0
-          ? (page: requestedInitialPage ?? 1, pid: targetPid!)
-          : null,
-    );
+    final target = initialTarget;
+    final ({int page, TopicFloorTarget target, bool report})?
+    initialPendingTarget = target != null && target.isValid
+        ? (
+            page: requestedInitialPage ?? 1,
+            target: target,
+            report: reportInitialTarget,
+          )
+        : null;
+    final pendingTarget = useState(initialPendingTarget);
 
     useEffect(() {
-      if (targetPid != null && targetPid! > 0) {
-        pendingTarget.value = (
-          page: requestedInitialPage ?? 1,
-          pid: targetPid!,
-        );
-      } else {
-        pendingTarget.value = null;
-      }
+      pendingTarget.value = initialPendingTarget;
       return null;
-    }, [tid, targetPid, requestedInitialPage, locateSeq]);
+    }, [tid, initialTarget, requestedInitialPage, locateSeq]);
+
+    // 本次进帖后已续读或翻页离开过第 1 页的 tid；在此之前，第 1 页的滚动不覆盖已有深页进度。
+    final leftFirstPageTid = useRef<int?>(null);
+
+    final resumePromptDismissed = useState(false);
+    final resumeAutoHideTimer = useRef<Timer?>(null);
+
+    void dismissResumePrompt() {
+      resumeAutoHideTimer.value?.cancel();
+      resumeAutoHideTimer.value = null;
+      if (!resumePromptDismissed.value) {
+        resumePromptDismissed.value = true;
+      }
+    }
+
+    useEffect(() {
+      resumeAutoHideTimer.value?.cancel();
+      resumeAutoHideTimer.value = null;
+      resumePromptDismissed.value = false;
+      return () {
+        resumeAutoHideTimer.value?.cancel();
+        resumeAutoHideTimer.value = null;
+      };
+    }, [tid, enableResumePrompt, authorid]);
+
+    final visibleResumeProgress =
+        enableResumePrompt &&
+            authorid == null &&
+            !resumePromptDismissed.value &&
+            state.currentPage == 1 &&
+            initialResumeProgress != null &&
+            initialResumeProgress!.hasResumablePosition
+        ? initialResumeProgress
+        : null;
+
+    final firstPageHasData =
+        visibleResumeProgress != null &&
+        ref.watch(
+          topicSinglePageProvider((tid: tid, page: 1, authorid: authorid))
+              .select((s) => s.replyList.isNotEmpty),
+        );
+
+    // 仅在首屏正文可阅读后开始自动收起倒计时，避免弱网加载期间提示条已提前消失。
+    useEffect(() {
+      resumeAutoHideTimer.value?.cancel();
+      resumeAutoHideTimer.value = null;
+      if (visibleResumeProgress == null || !firstPageHasData) return null;
+      resumeAutoHideTimer.value = Timer(const Duration(seconds: 8), () {
+        if (context.mounted) {
+          resumePromptDismissed.value = true;
+        }
+      });
+      return () {
+        resumeAutoHideTimer.value?.cancel();
+        resumeAutoHideTimer.value = null;
+      };
+    }, [visibleResumeProgress, firstPageHasData]);
 
     usePostFrameEffect(() {
       if (initiallyFavourited) {
@@ -526,8 +693,12 @@ class _TopicDetailBody extends HookConsumerWidget {
       void listener() {
         if (tabController.indexIsChanging) return;
         final index = tabController.index;
+        final nextPage = index + 1;
         mountPage(index, pageLength: tabController.length);
-        notifier.setCurrentPage(index + 1);
+        notifier.setCurrentPage(nextPage);
+        if (nextPage > 1) {
+          dismissResumePrompt();
+        }
       }
 
       tabController.addListener(listener);
@@ -588,6 +759,9 @@ class _TopicDetailBody extends HookConsumerWidget {
       final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
       final safeMax = latestMax < 1 ? 1 : latestMax;
       if (target < 0 || target >= safeMax) return;
+      if (target > 0) {
+        dismissResumePrompt();
+      }
       final isTransitioning =
           target < tabController.length && tabController.index != target;
       mountPage(
@@ -603,14 +777,49 @@ class _TopicDetailBody extends HookConsumerWidget {
       }
     }
 
-    void jumpToFloor(int lou) {
-      if (lou <= 0) return;
-      final target = (lou / 20 - 1)
-          .ceil()
-          .clamp(0, tabController.length - 1)
-          .toInt();
-      goToPage(target);
+    void jumpToPageAndFloor(int targetPage, {int? pid, int? lou}) {
+      if (targetPage < 1) return;
+      dismissResumePrompt();
+      final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
+      final TopicFloorTarget floorTarget = (pid: pid, lou: lou);
+      if (floorTarget.isValid) {
+        pendingTarget.value = (
+          page: targetPage,
+          target: floorTarget,
+          report: true,
+        );
+      }
+      if (targetPage > latestMax) {
+        notifier.openInitialPage(targetPage);
+        mountPage(targetPage - 1, pageLength: targetPage);
+        return;
+      }
+      goToPage(targetPage - 1);
     }
+
+    void jumpToFloor(int lou) {
+      if (lou < 0) return;
+      final detail = ref.read(topicDetailProvider(providerKey));
+      final safeMax = detail.maxPage < 1 ? 1 : detail.maxPage;
+      final pageRows = detail.replyPageRows > 0 ? detail.replyPageRows : 20;
+      final targetPage = ((lou ~/ pageRows) + 1).clamp(1, safeMax);
+      jumpToPageAndFloor(targetPage, lou: lou);
+    }
+
+    final handleVisibleFloorChanged = authorid == null
+        ? (int reportedPage, int? lou, int? pid) {
+            if (reportedPage > 1) leftFirstPageTid.value = tid;
+            ref
+                .read(readingProgressProvider.notifier)
+                .saveProgress(
+                  tid: tid,
+                  page: reportedPage,
+                  lou: lou,
+                  pid: pid,
+                  keepDeeperPage: leftFirstPageTid.value != tid,
+                );
+          }
+        : null;
 
     final widgets = <Widget>[
       for (var i = 0; i < length; i++)
@@ -622,10 +831,11 @@ class _TopicDetailBody extends HookConsumerWidget {
             tid: tid,
             page: i + 1,
             authorid: authorid,
-            targetPid: pendingTarget.value?.page == i + 1
-                ? pendingTarget.value!.pid
+            targetFloor: pendingTarget.value?.page == i + 1
+                ? pendingTarget.value!.target
                 : null,
-            onTargetPidHandled: () {
+            reportTargetFloor: pendingTarget.value?.report ?? true,
+            onTargetFloorHandled: () {
               if (pendingTarget.value?.page == i + 1) {
                 pendingTarget.value = null;
               }
@@ -634,10 +844,61 @@ class _TopicDetailBody extends HookConsumerWidget {
             onJumpToPage: pullUpAutoNextPage
                 ? (targetPage) => goToPage(targetPage - 1)
                 : null,
+            onVisibleFloorChanged: handleVisibleFloorChanged,
+            onUserScrollStart:
+                enableResumePrompt && !resumePromptDismissed.value
+                ? dismissResumePrompt
+                : null,
           )
         else
           const SizedBox.shrink(),
     ];
+
+    Widget wrapWithResumeBanner(Widget content, {required double bottomInset}) {
+      final progress = visibleResumeProgress;
+      return Stack(
+        children: [
+          content,
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: bottomInset,
+            child: IgnorePointer(
+              ignoring: progress == null,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.25),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: progress == null
+                    ? const SizedBox.shrink(key: ValueKey('resume_empty'))
+                    : _ReadingResumeBanner(
+                        key: ValueKey(
+                          'resume_${progress.tid}_${progress.page}',
+                        ),
+                        progress: progress,
+                        onResume: () => jumpToPageAndFloor(
+                          progress.page,
+                          pid: progress.pid,
+                          lou: progress.lou,
+                        ),
+                        onDismiss: dismissResumePrompt,
+                      ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     final hasPrevious = effectiveCurrentPage > 1;
     final hasNext = effectiveCurrentPage < effectiveMaxPage;
@@ -777,10 +1038,13 @@ class _TopicDetailBody extends HookConsumerWidget {
                   onPressed: onClose,
                 ),
             ],
-            body: TabBarView(
-              physics: const NeverScrollableScrollPhysics(),
-              controller: tabController,
-              children: widgets,
+            body: wrapWithResumeBanner(
+              TabBarView(
+                physics: const NeverScrollableScrollPhysics(),
+                controller: tabController,
+                children: widgets,
+              ),
+              bottomInset: 16,
             ),
           ),
         ),
@@ -886,12 +1150,22 @@ class _TopicDetailBody extends HookConsumerWidget {
             onPressed: onClose,
           ),
       ],
-      body: TabBarView(
-        physics: swipeEnabled
-            ? const PageScrollPhysics()
-            : const NeverScrollableScrollPhysics(),
-        controller: tabController,
-        children: widgets,
+      body: Builder(
+        builder: (bodyContext) {
+          final bottomInset = isApple
+              ? 12.0
+              : MediaQuery.paddingOf(bodyContext).bottom + 12.0;
+          return wrapWithResumeBanner(
+            TabBarView(
+              physics: swipeEnabled
+                  ? const PageScrollPhysics()
+                  : const NeverScrollableScrollPhysics(),
+              controller: tabController,
+              children: widgets,
+            ),
+            bottomInset: bottomInset,
+          );
+        },
       ),
       bottomNavigationBar: _buildTopicBottomBar(
         context,
@@ -1381,6 +1655,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
                 reply: reply,
                 topicTid: resolvedTid,
                 topicFid: resolvedFid,
+                topicSubject: displaySubject,
                 user: user,
                 group: resolver.findGroup(user),
                 medalList: resolver.findMedals(user),
@@ -1413,6 +1688,101 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
       context,
       message: '未找到该楼层内容',
       onRetry: onRetry,
+    );
+  }
+}
+
+/// 断点续读轻量底部提示条（展示上次阅读位置并提供一键跳转与关闭按钮）。
+class _ReadingResumeBanner extends StatelessWidget {
+  const _ReadingResumeBanner({
+    super.key,
+    required this.progress,
+    required this.onResume,
+    required this.onDismiss,
+  });
+
+  final TopicReadingProgress progress;
+  final VoidCallback onResume;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+
+    final inner = Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isApple ? CupertinoIcons.book : Icons.menu_book_outlined,
+            size: 16,
+            color: colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              '上次读至 ${progress.summaryLabel}',
+              style: textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurface,
+                fontWeight: FontWeight.w500,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            key: const ValueKey('reading_resume_action'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 32),
+            ),
+            onPressed: onResume,
+            child: const Text('继续阅读'),
+          ),
+          IconButton(
+            key: const ValueKey('reading_resume_dismiss'),
+            tooltip: '关闭提示',
+            visualDensity: VisualDensity.compact,
+            iconSize: 16,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: Icon(
+              AppIcons.close(context),
+              color: colorScheme.onSurfaceVariant,
+            ),
+            onPressed: onDismiss,
+          ),
+        ],
+      ),
+    );
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: isApple
+            ? LiquidGlassSurface(
+                variant: LiquidGlassVariant.regular,
+                borderRadius: BorderRadius.circular(20),
+                child: inner,
+              )
+            : Material(
+                color: colorScheme.surfaceContainerHighest,
+                elevation: 3,
+                shadowColor: colorScheme.shadow.withValues(alpha: 0.25),
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+                    width: 0.5,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: inner,
+              ),
+      ),
     );
   }
 }

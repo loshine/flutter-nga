@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
@@ -377,6 +378,106 @@ class M3SelectableTopicRow extends StatelessWidget {
           ),
         ),
         if (!selected) const Divider(height: 1),
+      ],
+    );
+  }
+}
+
+/// Apple 风格下的可选中列表行容器（自动适配 macOS 紧凑圆角选中态与 iOS 通栏分隔线），
+/// 供浏览历史与楼层书签等列表项共用。
+class AppleSelectableTopicRow extends StatelessWidget {
+  const AppleSelectableTopicRow({
+    super.key,
+    required this.selected,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.onSecondaryTapDown,
+    this.trailing,
+  });
+
+  final bool selected;
+  final Widget child;
+  final VoidCallback? onTap;
+  final GestureLongPressCallback? onLongPress;
+  final GestureTapDownCallback? onSecondaryTapDown;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isMac = context.isMacDesktopAppleStyle;
+    final selectedBg = isMac
+        ? colorScheme.primary.withValues(alpha: 0.14)
+        : colorScheme.primary.withValues(alpha: 0.10);
+
+    final rowBody = Padding(
+      padding: EdgeInsets.fromLTRB(
+        isMac ? 10 : 16,
+        isMac ? 9 : 12,
+        trailing == null ? (isMac ? 10 : 16) : 4,
+        isMac ? 9 : 12,
+      ),
+      child: trailing == null
+          ? child
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: child),
+                trailing!,
+              ],
+            ),
+    );
+
+    if (isMac) {
+      Widget item = Material(
+        color: selected ? selectedBg : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(onTap: onTap, onLongPress: onLongPress, child: rowBody),
+      );
+      if (onSecondaryTapDown != null) {
+        item = GestureDetector(
+          onSecondaryTapDown: onSecondaryTapDown,
+          child: item,
+        );
+      }
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: item,
+          ),
+          if (!selected)
+            Divider(
+              height: 0.5,
+              thickness: 0.5,
+              indent: 18,
+              endIndent: 18,
+              color: colorScheme.outlineVariant,
+            ),
+        ],
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: selected ? selectedBg : Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: rowBody,
+          ),
+        ),
+        Divider(
+          height: 0.5,
+          thickness: 0.5,
+          indent: 16,
+          color: colorScheme.outlineVariant,
+        ),
       ],
     );
   }

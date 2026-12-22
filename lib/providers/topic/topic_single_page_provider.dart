@@ -13,6 +13,7 @@ class TopicSinglePageState {
   final int page;
   final int maxPage;
   final int maxFloor;
+  final int replyPageRows;
   final bool enablePullUp;
   final int syncedEditVersion;
   final Topic? topic;
@@ -26,6 +27,7 @@ class TopicSinglePageState {
     this.page = 1,
     this.maxPage = 1,
     this.maxFloor = 1,
+    this.replyPageRows = 20,
     this.enablePullUp = false,
     this.syncedEditVersion = 0,
     this.topic,
@@ -40,6 +42,7 @@ class TopicSinglePageState {
     page: 1,
     maxPage: 1,
     maxFloor: 1,
+    replyPageRows: 20,
     enablePullUp: false,
     syncedEditVersion: 0,
     topic: null,
@@ -54,6 +57,7 @@ class TopicSinglePageState {
     int? page,
     int? maxPage,
     int? maxFloor,
+    int? replyPageRows,
     bool? enablePullUp,
     int? syncedEditVersion,
     Topic? topic,
@@ -67,6 +71,7 @@ class TopicSinglePageState {
       page: page ?? this.page,
       maxPage: maxPage ?? this.maxPage,
       maxFloor: maxFloor ?? this.maxFloor,
+      replyPageRows: replyPageRows ?? this.replyPageRows,
       enablePullUp: enablePullUp ?? this.enablePullUp,
       syncedEditVersion: syncedEditVersion ?? this.syncedEditVersion,
       topic: topic ?? this.topic,
@@ -123,6 +128,7 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
         page: 1,
         maxPage: data.maxPage,
         maxFloor: data.rows,
+        replyPageRows: data.replyPageRows > 0 ? data.replyPageRows : 20,
         enablePullUp: 1 < data.maxPage,
         syncedEditVersion: editVersion,
         topic: data.topic,

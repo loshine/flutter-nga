@@ -180,7 +180,9 @@ class AppScaffold extends StatelessWidget {
   Widget? _buildMaterialFab(BuildContext context, AppPrimaryAction? action) {
     if (action == null) return null;
     final colorScheme = Theme.of(context).colorScheme;
-    final Widget? fab = action.visible
+    // 隐藏时必须保留零尺寸占位：child 为 null 时 AnimatedSwitcher 会撑满整个 Scaffold，
+    // 导致浮动 SnackBar 按「避让 FAB」规则被顶出屏幕顶部。
+    final Widget fab = action.visible
         ? FloatingActionButton(
             key: action.key,
             tooltip: action.tooltip,
@@ -193,7 +195,7 @@ class AppScaffold extends StatelessWidget {
                   )
                 : action.icon,
           )
-        : null;
+        : const SizedBox.shrink();
 
     return AnimatedSwitcher(
       duration: Motion.resolveDuration(

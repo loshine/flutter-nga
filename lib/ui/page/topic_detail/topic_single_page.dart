@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/foundation.dart'
     show ValueListenable, visibleForTesting;
-import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/rendering.dart' show RenderBox, ScrollDirection;
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +25,77 @@ import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+
+/// 单页内楼层滚动定位目标：优先按 `pid` 精确匹配，未命中或缺失时回退按 `lou` 匹配。
+typedef TopicFloorTarget = ({int? pid, int? lou});
+
+extension TopicFloorTargetX on TopicFloorTarget {
+  bool get isValid => (pid != null && pid! > 0) || (lou != null && lou! >= 0);
+}
+
+/// 在当前页 [replies] 中解析 [target] 对应的列表下标。
+///
+/// 优先按正整数 `pid` 精确匹配（抗删楼/吞楼）；若未命中且提供了 `lou`，
+/// 先精确查找 `lou`，否则就近落到第一个 `>= lou` 的楼层（若全小于则落到页尾）。
+@visibleForTesting
+int? resolveTargetFloorIndex(List<Reply> replies, TopicFloorTarget target) {
+  if (replies.isEmpty || !target.isValid) return null;
+  final pid = target.pid;
+  if (pid != null && pid > 0) {
+    final byPid = replies.indexWhere((r) => r.pid == pid);
+    if (byPid >= 0) return byPid;
+  }
+  final lou = target.lou;
+  if (lou != null && lou >= 0) {
+    final exact = replies.indexWhere((r) => r.lou == lou);
+    if (exact >= 0) return exact;
+    for (var i = 0; i < replies.length; i++) {
+      final floor = replies[i].lou;
+      if (floor != null && floor >= lou) return i;
+    }
+    return replies.length - 1;
+  }
+  return null;
+}
+
+/// 根据已挂载楼层相对视口顶部的 `[top, bottom]` 坐标，选出当前正在阅读的顶部楼层下标。
+@visibleForTesting
+int? pickTopVisibleFloorIndex(
+  List<({int index, double top, double bottom})> items, {
+  double anchor = 0,
+}) {
+  if (items.isEmpty) return null;
+  // 优先选覆盖视口锚线（top <= anchor < bottom）的楼层
+  ({int index, double top, double bottom})? spanning;
+  for (final item in items) {
+    if (item.top <= anchor && item.bottom > anchor) {
+      if (spanning == null || item.top > spanning.top) {
+        spanning = item;
+      }
+    }
+  }
+  if (spanning != null) return spanning.index;
+
+  // 若顶部有内边距导致尚无元素跨越锚线，取锚线下方离顶边最近的楼层
+  ({int index, double top, double bottom})? below;
+  for (final item in items) {
+    if (item.top >= anchor) {
+      if (below == null || item.top < below.top) {
+        below = item;
+      }
+    }
+  }
+  if (below != null) return below.index;
+
+  // 兜底：全部都在锚线上方时取最靠近锚线的一层
+  var nearest = items.first;
+  for (final item in items.skip(1)) {
+    if (item.bottom > nearest.bottom) {
+      nearest = item;
+    }
+  }
+  return nearest.index;
+}
 
 /// 目标楼层尚未挂载时，根据当前视口位置、已挂载楼层下标范围与总楼层数，
 /// 计算下一步 `jumpTo` 的估算滚动偏移量；返回 `null` 表示已到边界无需继续跳动。
@@ -70,21 +141,28 @@ class TopicSinglePage extends HookConsumerWidget {
     required this.tid,
     required this.page,
     this.authorid,
-    this.targetPid,
-    this.onTargetPidHandled,
+    this.targetFloor,
+    this.reportTargetFloor = true,
+    this.onTargetFloorHandled,
     this.onJumpToFloor,
     this.onJumpToPage,
+    this.onVisibleFloorChanged,
+    this.onUserScrollStart,
   });
 
   final int tid;
   final int page;
   final int? authorid;
 
-  /// 页面加载完成后需要滚动并高亮定位的楼层 pid。
-  final int? targetPid;
+  /// 页面加载完成后需要滚动（及可选高亮）定位的楼层目标（支持 pid 或 lou）。
+  final TopicFloorTarget? targetFloor;
+
+  /// 定位到 [targetFloor] 后是否立即上报阅读位置；为 `false` 时等用户滚动或翻页后再上报
+  /// （例如从书签、回复链接进入时不应覆盖原有续读进度）。
+  final bool reportTargetFloor;
 
   /// 目标楼层定位触发完成后的回调，用于清除一次性定位状态。
-  final VoidCallback? onTargetPidHandled;
+  final VoidCallback? onTargetFloorHandled;
 
   /// 跳转原楼层回调，参数为楼层号（lou）
   final ValueChanged<int>? onJumpToFloor;
@@ -93,23 +171,40 @@ class TopicSinglePage extends HookConsumerWidget {
   /// 为 `null` 时禁用上拉自动翻页，底部上拉仅刷新当前页）。
   final ValueChanged<int>? onJumpToPage;
 
+  /// 滚动停稳或翻页后上报当前视口顶部正在阅读的楼层 `(page, lou, pid)`。
+  /// 为 `null` 时不采集阅读进度（例如「只看某人」模式）。
+  final void Function(int page, int? lou, int? pid)? onVisibleFloorChanged;
+
+  /// 用户开始主动垂直滚动时通知外层（可用于自动收起续读提示条）。
+  final VoidCallback? onUserScrollStart;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
     final scrollController = useScrollController();
+    final viewportKey = useMemoized(GlobalKey.new);
     final loadStatus = useListLoadStatus();
     final replyWidgetCache = useRef(<String, Widget>{});
     final cachedReplyList = useRef<List<Reply>?>(null);
-    final activeLocatePid = useRef<int?>(null);
+    final activeLocateTarget = useRef<TopicFloorTarget?>(null);
     final locateSeq = useRef(0);
-    final highlightedPid = useValueNotifier<int?>(null);
+    final highlightedPosition = useValueNotifier<int?>(null);
     final floorContexts = useRef(<int, BuildContext>{});
-    final handledTargetPid = useRef<int?>(null);
+    final handledTarget = useRef<TopicFloorTarget?>(null);
     final highlightTimer = useRef<Timer?>(null);
     final recheckTimers = useRef<List<Timer>>([]);
+    final hasUserScrolled = useRef(false);
+    // 本次页激活是否由目标定位接管（防止目标定位清空 targetFloor 后回退覆盖为页首）。
+    final hadTargetOnActivation = useRef(false);
+    // 本次页激活是否已上报过位置（切离本页后重置，支持预加载/缓存页再次滑入时更新进度）。
+    final reportedForActivation = useRef(false);
     final detailProviderKey = (tid: tid, authorid: authorid);
     final providerKey = (tid: tid, page: page, authorid: authorid);
     final state = ref.watch(topicSinglePageProvider(providerKey));
+    final isCurrentPage = ref.watch(
+      topicDetailProvider(detailProviderKey)
+          .select((s) => s.currentPage == page),
+    );
     final jumpToPage = onJumpToPage;
     final turnNextOnPullUp =
         jumpToPage != null &&
@@ -123,8 +218,9 @@ class TopicSinglePage extends HookConsumerWidget {
     final isApple = context.isAppleStyle;
     final needsInitialLoad =
         state.replyList.isEmpty || state.syncedEditVersion < currentEditVersion;
-    // 带 targetPid 的首屏不走 EasyRefresh 下拉头回弹，避免回弹动画打断楼层滚动定位。
-    final needsSilentInitialLoad = targetPid != null && needsInitialLoad;
+    final hasValidTarget = targetFloor?.isValid ?? false;
+    // 带目标楼层的首屏不走 EasyRefresh 下拉头回弹，避免回弹动画打断楼层滚动定位。
+    final needsSilentInitialLoad = hasValidTarget && needsInitialLoad;
     final silentInitialLoadStarted = useRef(false);
     final quoteBodyByPid = useMemoized(() => _quoteBodyCacheFor(state), [
       state.replyList,
@@ -140,6 +236,35 @@ class TopicSinglePage extends HookConsumerWidget {
       [state.topic, state.userList, state.groupSet, state.medalSet],
     );
 
+    void reportCurrentVisibleFloor() {
+      final callback = onVisibleFloorChanged;
+      final replies = state.replyList;
+      if (callback == null || replies.isEmpty) return;
+      final viewportObject = viewportKey.currentContext?.findRenderObject();
+      if (viewportObject is! RenderBox || !viewportObject.attached) return;
+
+      final visibleItems = <({int index, double top, double bottom})>[];
+      for (final entry in floorContexts.value.entries) {
+        final index = entry.key;
+        final ctx = entry.value;
+        if (index < 0 || index >= replies.length || !ctx.mounted) continue;
+        final ro = ctx.findRenderObject();
+        if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+        final offset = ro.localToGlobal(Offset.zero, ancestor: viewportObject);
+        visibleItems.add((
+          index: index,
+          top: offset.dy,
+          bottom: offset.dy + ro.size.height,
+        ));
+      }
+      final topIndex = pickTopVisibleFloorIndex(visibleItems, anchor: 12);
+      if (topIndex == null || topIndex < 0 || topIndex >= replies.length) {
+        return;
+      }
+      final reply = replies[topIndex];
+      callback(page, reply.lou, reply.pid);
+    }
+
     void cancelRecheckTimers() {
       for (final timer in recheckTimers.value) {
         timer.cancel();
@@ -149,15 +274,15 @@ class TopicSinglePage extends HookConsumerWidget {
 
     void cancelActiveLocate() {
       locateSeq.value++;
-      activeLocatePid.value = null;
+      activeLocateTarget.value = null;
       cancelRecheckTimers();
     }
 
-    void startHighlight(int pid) {
-      highlightedPid.value = pid;
+    void startHighlight(int position) {
+      highlightedPosition.value = position;
       highlightTimer.value?.cancel();
       highlightTimer.value = Timer(const Duration(milliseconds: 2200), () {
-        if (context.mounted) highlightedPid.value = null;
+        if (context.mounted) highlightedPosition.value = null;
       });
     }
 
@@ -171,44 +296,85 @@ class TopicSinglePage extends HookConsumerWidget {
     }, const []);
 
     useEffect(() {
-      if (targetPid == null) {
-        handledTargetPid.value = null;
+      if (targetFloor == null) {
+        handledTarget.value = null;
+      } else if (targetFloor!.isValid) {
+        hadTargetOnActivation.value = true;
       }
       return null;
-    }, [targetPid]);
+    }, [targetFloor]);
+
+    useEffect(() {
+      if (!isCurrentPage) {
+        reportedForActivation.value = false;
+        hadTargetOnActivation.value = false;
+      }
+      return null;
+    }, [isCurrentPage]);
+
+    // 普通非首页成为当前激活页且已有楼层数据时，上报当前阅读位置；
+    // 若本页携带有楼层定位目标则由定位逻辑负责上报命中的精确楼层；
+    // 刻意不对第 1 页未滚动时做写入，避免未点「继续阅读」时覆盖已有深页进度。
+    usePostFrameEffect(() {
+      if (page <= 1 ||
+          !isCurrentPage ||
+          reportedForActivation.value ||
+          hadTargetOnActivation.value ||
+          hasValidTarget ||
+          state.replyList.isEmpty ||
+          onVisibleFloorChanged == null) {
+        return;
+      }
+      reportedForActivation.value = true;
+      if (hasUserScrolled.value) {
+        reportCurrentVisibleFloor();
+      } else {
+        final first = state.replyList.first;
+        onVisibleFloorChanged!(page, first.lou, first.pid);
+      }
+    }, [page, isCurrentPage, state.replyList, hasValidTarget]);
 
     usePostFrameEffect(() {
-      final pid = targetPid;
-      if (pid == null ||
+      final target = targetFloor;
+      if (target == null ||
+          !target.isValid ||
           state.replyList.isEmpty ||
-          handledTargetPid.value == pid) {
+          handledTarget.value == target) {
         return;
       }
-      final targetIndex = state.replyList.indexWhere((r) => r.pid == pid);
-      if (targetIndex < 0) {
-        handledTargetPid.value = pid;
-        activeLocatePid.value = null;
-        onTargetPidHandled?.call();
+      hadTargetOnActivation.value = true;
+      final targetIndex = resolveTargetFloorIndex(state.replyList, target);
+      if (targetIndex == null) {
+        handledTarget.value = target;
+        activeLocateTarget.value = null;
+        onTargetFloorHandled?.call();
         return;
       }
-      if (activeLocatePid.value == pid) {
+      if (activeLocateTarget.value == target) {
         return;
       }
 
-      activeLocatePid.value = pid;
+      activeLocateTarget.value = target;
       final currentSeq = ++locateSeq.value;
+
+      void reportLocatedFloor(Reply matchedReply) {
+        reportedForActivation.value = true;
+        if (!reportTargetFloor) return;
+        onVisibleFloorChanged?.call(page, matchedReply.lou, matchedReply.pid);
+      }
 
       void finishLocate() {
         if (!context.mounted) return;
-        if (activeLocatePid.value == pid && locateSeq.value == currentSeq) {
-          activeLocatePid.value = null;
+        if (activeLocateTarget.value == target &&
+            locateSeq.value == currentSeq) {
+          activeLocateTarget.value = null;
         }
       }
 
       bool isLocateStillActive() {
         return context.mounted &&
             locateSeq.value == currentSeq &&
-            activeLocatePid.value == pid &&
+            activeLocateTarget.value == target &&
             ref.read(topicDetailProvider(detailProviderKey)).currentPage ==
                 page;
       }
@@ -218,12 +384,23 @@ class TopicSinglePage extends HookConsumerWidget {
           finishLocate();
           return;
         }
-        final targetContext = floorContexts.value[pid];
+        final latestReplies = ref
+            .read(topicSinglePageProvider(providerKey))
+            .replyList;
+        final resolvedIndex = resolveTargetFloorIndex(latestReplies, target);
+        if (resolvedIndex == null) {
+          handledTarget.value = target;
+          finishLocate();
+          onTargetFloorHandled?.call();
+          return;
+        }
+        final targetContext = floorContexts.value[resolvedIndex];
         if (targetContext != null && targetContext.mounted) {
-          handledTargetPid.value = pid;
-          startHighlight(pid);
+          handledTarget.value = target;
+          startHighlight(resolvedIndex);
+          reportLocatedFloor(latestReplies[resolvedIndex]);
           cancelRecheckTimers();
-          onTargetPidHandled?.call();
+          onTargetFloorHandled?.call();
 
           unawaited(
             Scrollable.ensureVisible(
@@ -237,7 +414,7 @@ class TopicSinglePage extends HookConsumerWidget {
                 return;
               }
               // 上方楼层的网络图片异步解码完成后可能撑高列表并把目标楼层顶出视口，
-              // 在短窗口内做两次轻量二次校准；一旦用户手动滚动或切离本页则立刻取消。
+              // 在短窗口内做两次轻量二次校准；每次均基于最新回复列表重新解析下标。
               const delays = [
                 Duration(milliseconds: 450),
                 Duration(milliseconds: 1100),
@@ -251,7 +428,16 @@ class TopicSinglePage extends HookConsumerWidget {
                       finishLocate();
                       return;
                     }
-                    final ctx = floorContexts.value[pid];
+                    final currentReplies = ref
+                        .read(topicSinglePageProvider(providerKey))
+                        .replyList;
+                    final recheckIndex = resolveTargetFloorIndex(
+                      currentReplies,
+                      target,
+                    );
+                    final ctx = recheckIndex == null
+                        ? null
+                        : floorContexts.value[recheckIndex];
                     if (ctx == null || !ctx.mounted) {
                       if (isLast) finishLocate();
                       return;
@@ -293,17 +479,19 @@ class TopicSinglePage extends HookConsumerWidget {
           final position = scrollController.position;
           int? minMountedIndex;
           int? maxMountedIndex;
-          for (var i = 0; i < state.replyList.length; i++) {
-            final itemPid = state.replyList[i].pid;
-            if (itemPid == null) continue;
-            final ctx = floorContexts.value[itemPid];
-            if (ctx == null || !ctx.mounted) continue;
-            minMountedIndex ??= i;
-            maxMountedIndex = i;
+          for (final entry in floorContexts.value.entries) {
+            if (!entry.value.mounted) continue;
+            final idx = entry.key;
+            if (minMountedIndex == null || idx < minMountedIndex) {
+              minMountedIndex = idx;
+            }
+            if (maxMountedIndex == null || idx > maxMountedIndex) {
+              maxMountedIndex = idx;
+            }
           }
           final nextOffset = computeLocateApproachOffset(
-            targetIndex: targetIndex,
-            itemCount: state.replyList.length,
+            targetIndex: resolvedIndex,
+            itemCount: latestReplies.length,
             currentPixels: position.pixels,
             maxScrollExtent: position.maxScrollExtent,
             viewportDimension: position.viewportDimension,
@@ -319,17 +507,22 @@ class TopicSinglePage extends HookConsumerWidget {
           }
         }
 
-        handledTargetPid.value = pid;
+        handledTarget.value = target;
         finishLocate();
-        startHighlight(pid);
-        onTargetPidHandled?.call();
+        startHighlight(resolvedIndex);
+        reportLocatedFloor(latestReplies[resolvedIndex]);
+        onTargetFloorHandled?.call();
       }
 
       runLocateAttempt(0);
-    }, [targetPid, state.replyList]);
+    }, [targetFloor, state.replyList]);
 
-    // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget。
+    // 绑定缓存到当前 replyList 实例，避免刷新在途发生重建（如键盘收起）回填旧楼层 Widget，
+    // 同时取消针对旧列表实例的延迟二次校准，防止下标错位。
     if (!identical(cachedReplyList.value, state.replyList)) {
+      if (cachedReplyList.value != null && activeLocateTarget.value != null) {
+        cancelActiveLocate();
+      }
       replyWidgetCache.value.clear();
       cachedReplyList.value = state.replyList;
     }
@@ -441,17 +634,27 @@ class TopicSinglePage extends HookConsumerWidget {
       return const Center(child: AppActivityIndicator());
     }
 
-    return NotificationListener<UserScrollNotification>(
+    return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
-        if (notification.direction != ScrollDirection.idle) {
+        if (notification.depth != 0) return false;
+        if (notification is UserScrollNotification &&
+            notification.direction != ScrollDirection.idle) {
           cancelActiveLocate();
+          hasUserScrolled.value = true;
+          onUserScrollStart?.call();
+        } else if (notification is ScrollEndNotification &&
+            hasUserScrolled.value &&
+            activeLocateTarget.value == null &&
+            isCurrentPage) {
+          // 视图仍有效时立即采集并保存（Provider 内置按位置去重），避免退出页面时卸载失步丢进度。
+          reportCurrentVisibleFloor();
         }
         return false;
       },
       child: EasyRefresh(
         controller: refreshController,
         triggerAxis: Axis.vertical,
-        refreshOnStart: targetPid == null && needsInitialLoad,
+        refreshOnStart: !hasValidTarget && needsInitialLoad,
         // 关闭 infiniteOffset，避免滑到底部时自动翻页或循环刷新；仅在主动上拉松手时触发。
         footer: isApple
             ? const CupertinoFooter(infiniteOffset: null)
@@ -476,6 +679,7 @@ class TopicSinglePage extends HookConsumerWidget {
           onRetry: refreshController.callRefreshImmediately,
           child: ReadableListPadding(
             builder: (context, padding) => ListView.builder(
+              key: viewportKey,
               controller: scrollController,
               padding: padding,
               itemCount: state.replyList.length,
@@ -487,7 +691,7 @@ class TopicSinglePage extends HookConsumerWidget {
                 quoteBodyByPid,
                 metadataResolver,
                 replyWidgetCache.value,
-                highlightedPid: highlightedPid,
+                highlightedPosition: highlightedPosition,
                 floorContexts: floorContexts.value,
               ),
             ),
@@ -505,7 +709,7 @@ class TopicSinglePage extends HookConsumerWidget {
     Map<int, String> quoteBodyByPid,
     ReplyMetadataResolver resolver,
     Map<String, Widget> replyWidgetCache, {
-    required ValueListenable<int?> highlightedPid,
+    required ValueListenable<int?> highlightedPosition,
     required Map<int, BuildContext> floorContexts,
   }) {
     final reply = state.replyList[position];
@@ -523,8 +727,8 @@ class TopicSinglePage extends HookConsumerWidget {
               .toList()
         : const <Reply>[];
     final replyWidget = _TopicFloorSlot(
-      pid: reply.pid,
-      highlightedPid: highlightedPid,
+      position: position,
+      highlightedPosition: highlightedPosition,
       floorContexts: floorContexts,
       child: _buildReplyWidget(
         position,
@@ -609,6 +813,7 @@ class TopicSinglePage extends HookConsumerWidget {
       reply: reply,
       topicTid: tid,
       topicFid: state.topic?.fid,
+      topicSubject: state.topic?.subject,
       user: user,
       group: resolver.findGroup(user),
       medalList: resolver.findMedals(user),
@@ -637,18 +842,18 @@ class TopicSinglePage extends HookConsumerWidget {
 }
 
 /// 保持楼层树形稳定的定位/高亮壳层：
-/// - 通过 [floorContexts] 注册已挂载楼层的 `BuildContext`，无需动态增删 `KeyedSubtree`；
-/// - 仅在内部订阅 [highlightedPid]，高亮淡入淡出不触发整页和兄弟楼层重建。
+/// - 通过 [floorContexts] 按列表下标注册已挂载楼层的 `BuildContext`，无需动态增删 `KeyedSubtree`；
+/// - 仅在内部订阅 [highlightedPosition]，高亮淡入淡出不触发整页和兄弟楼层重建。
 class _TopicFloorSlot extends StatefulWidget {
   const _TopicFloorSlot({
-    required this.pid,
-    required this.highlightedPid,
+    required this.position,
+    required this.highlightedPosition,
     required this.floorContexts,
     required this.child,
   });
 
-  final int? pid;
-  final ValueListenable<int?> highlightedPid;
+  final int position;
+  final ValueListenable<int?> highlightedPosition;
   final Map<int, BuildContext> floorContexts;
   final Widget child;
 
@@ -660,46 +865,43 @@ class _TopicFloorSlotState extends State<_TopicFloorSlot> {
   @override
   void initState() {
     super.initState();
-    _register(widget.pid);
+    _register(widget.position);
   }
 
   @override
   void didUpdateWidget(covariant _TopicFloorSlot oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.pid != widget.pid ||
+    if (oldWidget.position != widget.position ||
         !identical(oldWidget.floorContexts, widget.floorContexts)) {
-      _unregister(oldWidget.pid, oldWidget.floorContexts);
-      _register(widget.pid);
+      _unregister(oldWidget.position, oldWidget.floorContexts);
+      _register(widget.position);
     }
   }
 
   @override
   void dispose() {
-    _unregister(widget.pid, widget.floorContexts);
+    _unregister(widget.position, widget.floorContexts);
     super.dispose();
   }
 
-  void _register(int? pid) {
-    if (pid != null) {
-      widget.floorContexts[pid] = context;
-    }
+  void _register(int position) {
+    widget.floorContexts[position] = context;
   }
 
-  void _unregister(int? pid, Map<int, BuildContext> map) {
-    if (pid != null && identical(map[pid], context)) {
-      map.remove(pid);
+  void _unregister(int position, Map<int, BuildContext> map) {
+    if (identical(map[position], context)) {
+      map.remove(position);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final pid = widget.pid;
-    if (pid == null) return widget.child;
+    final position = widget.position;
     return ValueListenableBuilder<int?>(
-      valueListenable: widget.highlightedPid,
+      valueListenable: widget.highlightedPosition,
       child: widget.child,
-      builder: (context, activePid, child) {
-        final isHighlighted = activePid == pid;
+      builder: (context, activePosition, child) {
+        final isHighlighted = activePosition == position;
         return AnimatedContainer(
           duration: Motion.resolveDuration(context, Motion.durationMedium2),
           curve: Motion.expressiveDefaultEffectsCurve,

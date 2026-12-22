@@ -10,6 +10,7 @@ import 'package:flutter_nga/data/entity/user_agent_config.dart';
 import 'package:flutter_nga/data/repository/expression_repository.dart';
 import 'package:flutter_nga/data/repository/forum_repository.dart';
 import 'package:flutter_nga/data/repository/message_repository.dart';
+import 'package:flutter_nga/data/repository/reading_progress_repository.dart';
 import 'package:flutter_nga/data/repository/resource_repository.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
@@ -34,6 +35,9 @@ class Data {
 
   Database get database => _requireDatabase();
 
+  /// 是否已完成 [init] 并装配好全部仓储（供可选本地缓存层安全降级，避免吞掉其他异常）。
+  bool get isInitialized => _repositories != null;
+
   EmoticonRepository get emoticonRepository =>
       _requireRepositories().emoticonRepository;
 
@@ -41,6 +45,9 @@ class Data {
 
   MessageRepository get messageRepository =>
       _requireRepositories().messageRepository;
+
+  ReadingProgressRepository get readingProgressRepository =>
+      _requireRepositories().readingProgressRepository;
 
   ResourceRepository get resourceRepository =>
       _requireRepositories().resourceRepository;

@@ -179,6 +179,7 @@ class InterfaceSettingsPage extends HookConsumerWidget {
         dividerIndent: 16,
         children: [
           _SegmentedSettingTile<ReplyOpenMode>(
+            key: const ValueKey('setting_reply_open_mode'),
             title: "回复打开方式",
             subtitle: state.replyOpenMode == ReplyOpenMode.locateInTopic
                 ? "点击发布的回复或回复链接时，直接进入原帖并定位楼层"
@@ -189,6 +190,34 @@ class InterfaceSettingsPage extends HookConsumerWidget {
             ],
             selected: state.replyOpenMode,
             onChanged: notifier.setReplyOpenMode,
+          ),
+          _SegmentedSettingTile<ReplyOpenMode>(
+            key: const ValueKey('setting_bookmark_open_mode'),
+            title: "书签打开方式",
+            subtitle: state.bookmarkOpenMode == ReplyOpenMode.singleReply
+                ? "点击书签时先以单条回复页展示，可随时点击「进入主题」定位原楼"
+                : "点击书签时直接打开原帖并滚动定位至该楼层",
+            segments: const [
+              AppSegment(value: ReplyOpenMode.singleReply, label: '单条回复'),
+              AppSegment(value: ReplyOpenMode.locateInTopic, label: '定位原帖'),
+            ],
+            selected: state.bookmarkOpenMode,
+            onChanged: notifier.setBookmarkOpenMode,
+          ),
+          _SegmentedSettingTile<ReadingResumeMode>(
+            key: const ValueKey('setting_reading_resume_mode'),
+            title: "断点续读",
+            subtitle: switch (state.readingResumeMode) {
+              ReadingResumeMode.prompt => "重新进入已读帖子时，在底部展示轻提示条一键继续阅读",
+              ReadingResumeMode.auto => "重新进入已读帖子时，直接跳转到上次阅读页码与楼层",
+              ReadingResumeMode.off => "不自动跳转也不弹提示，仅在浏览历史中展示阅读进度",
+            },
+            segments: [
+              for (final mode in ReadingResumeMode.values)
+                AppSegment(value: mode, label: mode.label),
+            ],
+            selected: state.readingResumeMode,
+            onChanged: notifier.setReadingResumeMode,
           ),
           M3SettingsSwitchTile(
             title: "楼层底栏快捷操作",
@@ -953,6 +982,7 @@ class _SelectedFieldTile extends StatelessWidget {
 
 class _SegmentedSettingTile<T extends Object> extends StatelessWidget {
   const _SegmentedSettingTile({
+    super.key,
     required this.title,
     required this.subtitle,
     required this.segments,

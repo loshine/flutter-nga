@@ -112,6 +112,7 @@ class TopicDetailState {
   final int currentPage;
   final int maxPage;
   final int maxFloor;
+  final int replyPageRows;
   final Topic? topic;
   final String? fallbackSubject;
   final bool preferFallbackSubject;
@@ -120,6 +121,7 @@ class TopicDetailState {
     this.currentPage = 1,
     this.maxPage = 1,
     this.maxFloor = 1,
+    this.replyPageRows = 20,
     this.topic,
     this.fallbackSubject,
     this.preferFallbackSubject = false,
@@ -148,6 +150,7 @@ class TopicDetailState {
     int? currentPage,
     int? maxPage,
     int? maxFloor,
+    int? replyPageRows,
     Topic? topic,
     String? fallbackSubject,
     bool? preferFallbackSubject,
@@ -156,6 +159,7 @@ class TopicDetailState {
       currentPage: currentPage ?? this.currentPage,
       maxPage: maxPage ?? this.maxPage,
       maxFloor: maxFloor ?? this.maxFloor,
+      replyPageRows: replyPageRows ?? this.replyPageRows,
       topic: topic ?? this.topic,
       fallbackSubject: fallbackSubject ?? this.fallbackSubject,
       preferFallbackSubject:
@@ -224,6 +228,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
   void updateMetadata({
     required int maxPage,
     required int maxFloor,
+    int? replyPageRows,
     required Topic? topic,
     String? fallbackSubject,
   }) {
@@ -242,6 +247,9 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     state = state.copyWith(
       maxPage: safeMaxPage,
       maxFloor: maxFloor,
+      replyPageRows: replyPageRows != null && replyPageRows > 0
+          ? replyPageRows
+          : null,
       currentPage: safeCurrentPage,
       topic: topic,
       fallbackSubject: fallbackSubject,
@@ -275,6 +283,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
     updateMetadata(
       maxPage: pageState.maxPage,
       maxFloor: pageState.maxFloor,
+      replyPageRows: pageState.replyPageRows,
       topic: pageState.topic,
       fallbackSubject: refreshedMainSubject,
     );
@@ -298,6 +307,7 @@ class TopicDetailNotifier extends Notifier<TopicDetailState> {
         maxFloor: cached.maxFloor > state.maxFloor
             ? cached.maxFloor
             : state.maxFloor,
+        replyPageRows: cached.replyPageRows,
         topic: state.topic ?? cached.topic,
       );
     }

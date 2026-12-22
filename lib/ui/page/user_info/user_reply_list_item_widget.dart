@@ -339,6 +339,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
       'tid': '$tid',
       if (topic.fid != null) 'fid': '${topic.fid}',
       if (topic.subject != null) 'subject': topic.subject!,
+      if (!locateReply) 'page': '1',
       if (pid != null) 'pid': '$pid',
       if (onlyPost) 'onlyPost': '1',
     });
