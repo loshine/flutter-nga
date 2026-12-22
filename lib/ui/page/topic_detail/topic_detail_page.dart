@@ -350,6 +350,7 @@ class TopicDetailPage extends HookConsumerWidget {
           ? (pid: normalizedPid, lou: null)
           : null;
       var effectiveLocateSeq = 0;
+      var isResumeTarget = false;
 
       if (canResumeReading && readingResumeMode == ReadingResumeMode.auto) {
         if (!hasSyncSnapshot && !hasAsyncSnapshot) {
@@ -366,6 +367,7 @@ class TopicDetailPage extends HookConsumerWidget {
             lou: resolvedResume.lou,
           );
           effectiveLocateSeq = 1;
+          isResumeTarget = true;
         }
       }
 
@@ -376,6 +378,7 @@ class TopicDetailPage extends HookConsumerWidget {
         authorid: authorid,
         initialPage: effectiveInitialPage,
         initialTarget: effectiveInitialTarget,
+        reportInitialTarget: isResumeTarget,
         locateSeq: effectiveLocateSeq,
         enableResumePrompt:
             canResumeReading && readingResumeMode == ReadingResumeMode.prompt,
@@ -492,6 +495,7 @@ class _TopicDetailBody extends HookConsumerWidget {
     this.authorid,
     this.initialPage,
     this.initialTarget,
+    this.reportInitialTarget = false,
     this.locateSeq = 0,
     this.enableResumePrompt = false,
     this.initialResumeProgress,
@@ -506,6 +510,10 @@ class _TopicDetailBody extends HookConsumerWidget {
   final int? authorid;
   final int? initialPage;
   final TopicFloorTarget? initialTarget;
+
+  /// 定位到 [initialTarget] 后是否立即写入阅读进度：仅自动续读为 `true`；
+  /// 书签、回复链接等外部入口需等用户滚动或翻页后再记录，避免覆盖原进度。
+  final bool reportInitialTarget;
   final int locateSeq;
   final bool enableResumePrompt;
   final TopicReadingProgress? initialResumeProgress;
@@ -536,23 +544,24 @@ class _TopicDetailBody extends HookConsumerWidget {
         ? requestedInitialPage
         : null;
 
-    final pendingTarget = useState<({int page, TopicFloorTarget target})?>(
-      initialTarget != null && initialTarget!.isValid
-          ? (page: requestedInitialPage ?? 1, target: initialTarget!)
-          : null,
-    );
+    final target = initialTarget;
+    final ({int page, TopicFloorTarget target, bool report})?
+    initialPendingTarget = target != null && target.isValid
+        ? (
+            page: requestedInitialPage ?? 1,
+            target: target,
+            report: reportInitialTarget,
+          )
+        : null;
+    final pendingTarget = useState(initialPendingTarget);
 
     useEffect(() {
-      if (initialTarget != null && initialTarget!.isValid) {
-        pendingTarget.value = (
-          page: requestedInitialPage ?? 1,
-          target: initialTarget!,
-        );
-      } else {
-        pendingTarget.value = null;
-      }
+      pendingTarget.value = initialPendingTarget;
       return null;
     }, [tid, initialTarget, requestedInitialPage, locateSeq]);
+
+    // 本次进帖后已续读或翻页离开过第 1 页的 tid；在此之前，第 1 页的滚动不覆盖已有深页进度。
+    final leftFirstPageTid = useRef<int?>(null);
 
     final resumePromptDismissed = useState(false);
     final resumeAutoHideTimer = useRef<Timer?>(null);
@@ -774,7 +783,11 @@ class _TopicDetailBody extends HookConsumerWidget {
       final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
       final TopicFloorTarget floorTarget = (pid: pid, lou: lou);
       if (floorTarget.isValid) {
-        pendingTarget.value = (page: targetPage, target: floorTarget);
+        pendingTarget.value = (
+          page: targetPage,
+          target: floorTarget,
+          report: true,
+        );
       }
       if (targetPage > latestMax) {
         notifier.openInitialPage(targetPage);
@@ -795,9 +808,16 @@ class _TopicDetailBody extends HookConsumerWidget {
 
     final handleVisibleFloorChanged = authorid == null
         ? (int reportedPage, int? lou, int? pid) {
+            if (reportedPage > 1) leftFirstPageTid.value = tid;
             ref
                 .read(readingProgressProvider.notifier)
-                .saveProgress(tid: tid, page: reportedPage, lou: lou, pid: pid);
+                .saveProgress(
+                  tid: tid,
+                  page: reportedPage,
+                  lou: lou,
+                  pid: pid,
+                  keepDeeperPage: leftFirstPageTid.value != tid,
+                );
           }
         : null;
 
@@ -814,6 +834,7 @@ class _TopicDetailBody extends HookConsumerWidget {
             targetFloor: pendingTarget.value?.page == i + 1
                 ? pendingTarget.value!.target
                 : null,
+            reportTargetFloor: pendingTarget.value?.report ?? true,
             onTargetFloorHandled: () {
               if (pendingTarget.value?.page == i + 1) {
                 pendingTarget.value = null;

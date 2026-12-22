@@ -142,6 +142,7 @@ class TopicSinglePage extends HookConsumerWidget {
     required this.page,
     this.authorid,
     this.targetFloor,
+    this.reportTargetFloor = true,
     this.onTargetFloorHandled,
     this.onJumpToFloor,
     this.onJumpToPage,
@@ -155,6 +156,10 @@ class TopicSinglePage extends HookConsumerWidget {
 
   /// 页面加载完成后需要滚动（及可选高亮）定位的楼层目标（支持 pid 或 lou）。
   final TopicFloorTarget? targetFloor;
+
+  /// 定位到 [targetFloor] 后是否立即上报阅读位置；为 `false` 时等用户滚动或翻页后再上报
+  /// （例如从书签、回复链接进入时不应覆盖原有续读进度）。
+  final bool reportTargetFloor;
 
   /// 目标楼层定位触发完成后的回调，用于清除一次性定位状态。
   final VoidCallback? onTargetFloorHandled;
@@ -354,6 +359,7 @@ class TopicSinglePage extends HookConsumerWidget {
 
       void reportLocatedFloor(Reply matchedReply) {
         reportedForActivation.value = true;
+        if (!reportTargetFloor) return;
         onVisibleFloorChanged?.call(page, matchedReply.lou, matchedReply.pid);
       }
 

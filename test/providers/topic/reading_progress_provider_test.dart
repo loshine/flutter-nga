@@ -155,6 +155,68 @@ void main() {
       expect((await baseRepo.getReadingProgress(33))?.lou, 88);
     });
 
+    test('keepDeeperPage 查库确认后保留更深页进度，同页或无进度时正常写入', () async {
+      const deep = TopicReadingProgress(
+        tid: 44,
+        page: 5,
+        lou: 88,
+        updatedAt: 1000,
+      );
+      await baseRepo.saveReadingProgress(deep);
+      final container = createContainer();
+      final notifier = container.read(readingProgressProvider.notifier);
+
+      await notifier.saveProgress(
+        tid: 44,
+        page: 1,
+        lou: 3,
+        keepDeeperPage: true,
+      );
+      expect(repo.saveProgressCalls, 0);
+      expect(await baseRepo.getReadingProgress(44), deep);
+
+      for (final lou in [3, 6]) {
+        await notifier.saveProgress(
+          tid: 45,
+          page: 1,
+          lou: lou,
+          keepDeeperPage: true,
+        );
+        expect((await baseRepo.getReadingProgress(45))?.lou, lou);
+      }
+    });
+
+    test('keepDeeperPage 查库期间翻页或清空，不覆盖新进度也不复活旧位置', () async {
+      final gate = Completer<void>();
+      repo.getProgressGate = gate;
+      final container = createContainer();
+      final notifier = container.read(readingProgressProvider.notifier);
+
+      final beforeTurn = notifier.saveProgress(
+        tid: 46,
+        page: 1,
+        lou: 3,
+        keepDeeperPage: true,
+      );
+      await notifier.saveProgress(tid: 46, page: 2, lou: 20);
+      gate.complete();
+      await beforeTurn;
+      expect((await baseRepo.getReadingProgress(46))?.page, 2);
+
+      repo.getProgressGate = Completer<void>();
+      final cleared = notifier.saveProgress(
+        tid: 47,
+        page: 1,
+        lou: 3,
+        keepDeeperPage: true,
+      );
+      await notifier.clearAll();
+      repo.getProgressGate!.complete();
+      await cleared;
+      expect(container.read(readingProgressProvider), isEmpty);
+      expect(await baseRepo.getReadingProgress(47), isNull);
+    });
+
     test('内存缓存超过容量上限时同步淘汰最旧记录', () async {
       final container = createContainer();
       final notifier = container.read(readingProgressProvider.notifier);

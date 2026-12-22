@@ -85,9 +85,12 @@ class _InMemoryReadingProgressRepository implements ReadingProgressRepository {
 }
 
 class _StubLocateTopicRepository implements TopicRepository {
+  const _StubLocateTopicRepository([this.target = (tid: 55, page: 1)]);
+
+  final LocatedReplyTarget target;
+
   @override
-  Future<LocatedReplyTarget?> locateReplyPage(int pid) async =>
-      (tid: 55, page: 1);
+  Future<LocatedReplyTarget?> locateReplyPage(int pid) async => target;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -322,6 +325,170 @@ void main() {
       expect(saved.lou, greaterThan(0));
     });
 
+    group('已有深页进度时重新进帖', () {
+      const saved = TopicReadingProgress(
+        tid: 77,
+        page: 5,
+        lou: 88,
+        pid: 7788,
+        updatedAt: 1000,
+      );
+
+      ProviderContainer createContainer() {
+        final container = ProviderContainer(
+          overrides: [
+            readingProgressRepositoryProvider.overrideWithValue(repo),
+            topicRepositoryProvider.overrideWithValue(
+              const _StubLocateTopicRepository((tid: 77, page: 3)),
+            ),
+            topicSinglePageProvider.overrideWith2((key) {
+              return _StubTopicSinglePageNotifier(key, (k) {
+                final startLou = (k.page - 1) * 20;
+                return _pageState(
+                  tid: k.tid,
+                  page: k.page,
+                  maxPage: 6,
+                  replies: [
+                    for (var i = 0; i < 20; i++)
+                      _reply(
+                        tid: k.tid,
+                        lou: startLou + i,
+                        pid: k.tid * 100 + startLou + i,
+                        content: '第 ${startLou + i} 楼长正文内容\n${'内容行\n' * 12}',
+                      ),
+                  ],
+                );
+              });
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      Future<void> openTopic(
+        WidgetTester tester,
+        ProviderContainer container, {
+        int? pid,
+      }) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: ToastificationWrapper(
+              child: MaterialApp(
+                home: TopicDetailPage(
+                  77,
+                  -7,
+                  subject: '长篇安科帖',
+                  initialPid: pid,
+                ),
+              ),
+            ),
+          ),
+        );
+        // 分步等待首屏数据返回且刷新头收起，但不超过提示条 8 秒自动隐藏时间。
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+      }
+
+      Future<void> scrollDown(WidgetTester tester) async {
+        for (var i = 0; i < 4; i++) {
+          await tester.drag(find.byType(ListView), const Offset(0, -350));
+          await tester.pumpAndSettle();
+        }
+      }
+
+      testWidgets('提示模式未点继续阅读时保留原进度，重新进入仍可续读', (tester) async {
+        await repo.saveReadingProgress(saved);
+        final container = createContainer();
+        final resumeAction = find.byKey(
+          const ValueKey('reading_resume_action'),
+        );
+
+        await openTopic(tester, container);
+        expect(resumeAction, findsOneWidget);
+        await scrollDown(tester);
+        expect(resumeAction, findsNothing);
+        expect(await repo.getReadingProgress(77), saved);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await openTopic(tester, container);
+        expect(resumeAction, findsOneWidget);
+        expect(find.text('上次读至 第 5 页 · #88 楼'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 2));
+      });
+
+      testWidgets('关闭模式未预先读取进度时同样保留原进度', (tester) async {
+        await repo.saveReadingProgress(saved);
+        final container = createContainer();
+        await container
+            .read(interfaceSettingsProvider.notifier)
+            .setReadingResumeMode(ReadingResumeMode.off);
+
+        await openTopic(tester, container);
+        expect(container.read(readingProgressProvider), isEmpty);
+        await scrollDown(tester);
+        expect(await repo.getReadingProgress(77), saved);
+      });
+
+      testWidgets('翻页后恢复正常记录，返回第 1 页滚动会更新进度', (tester) async {
+        await repo.saveReadingProgress(saved);
+        final container = createContainer();
+
+        await openTopic(tester, container);
+        await tester.tap(find.byTooltip('下一页'));
+        await tester.pumpAndSettle();
+        expect((await repo.getReadingProgress(77))?.page, 2);
+
+        await tester.tap(find.byTooltip('上一页'));
+        await tester.pumpAndSettle();
+        await scrollDown(tester);
+        final progress = await repo.getReadingProgress(77);
+        expect(progress?.page, 1);
+        expect(progress?.lou, greaterThan(0));
+      });
+
+      testWidgets('通过书签或回复链接定位时不改动进度，用户滚动后才记录', (tester) async {
+        await repo.saveReadingProgress(saved);
+        final container = createContainer();
+
+        await openTopic(tester, container, pid: 7745);
+        await tester.pumpAndSettle();
+        expect(
+          container
+              .read(topicDetailProvider((tid: 77, authorid: null)))
+              .currentPage,
+          3,
+        );
+        expect(find.textContaining('45 楼'), findsOneWidget);
+        expect(await repo.getReadingProgress(77), saved);
+
+        await scrollDown(tester);
+        final progress = await repo.getReadingProgress(77);
+        expect(progress?.page, 3);
+        expect(progress?.lou, greaterThan(45));
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('通过书签或回复链接定位后翻页，正常记录新页', (tester) async {
+        await repo.saveReadingProgress(saved);
+        final container = createContainer();
+
+        await openTopic(tester, container, pid: 7745);
+        await tester.pumpAndSettle();
+        expect(await repo.getReadingProgress(77), saved);
+        await tester.tap(find.byTooltip('下一页'));
+        await tester.pumpAndSettle();
+        final progress = await repo.getReadingProgress(77);
+        expect(progress?.page, 4);
+        expect(progress?.lou, 60);
+        await tester.pump(const Duration(seconds: 3));
+      });
+    });
+
     testWidgets('P1-03 回归：切换到已预加载完成的第 3 页时，激活后正确更新阅读进度', (tester) async {
       final container = ProviderContainer(
         overrides: [
@@ -522,6 +689,10 @@ void main() {
             .currentPage,
         3,
       );
+      // 用户在帖内主动跳楼仍应记录为阅读进度
+      final saved = await repo.getReadingProgress(91);
+      expect(saved?.page, 3);
+      expect(saved?.lou, 25);
       await tester.pump(const Duration(seconds: 3));
     });
 

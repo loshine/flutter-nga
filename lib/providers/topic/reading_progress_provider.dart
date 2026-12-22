@@ -86,13 +86,24 @@ class ReadingProgressNotifier extends Notifier<Map<int, TopicReadingProgress>> {
   }
 
   /// 保存最新阅读进度（仅当与已落库位置一致时去重；写库失败不锁定去重状态）。
+  ///
+  /// [keepDeeperPage] 为 `true` 时，若已有进度的页码大于 [page] 则放弃本次写入，
+  /// 用于用户重新进帖、尚未续读或翻页时保护原进度。
   Future<void> saveProgress({
     required int tid,
     required int page,
     int? lou,
     int? pid,
+    bool keepDeeperPage = false,
   }) async {
     if (tid <= 0 || page < 1) return;
+    if (keepDeeperPage) {
+      // 「关闭」模式等入口不会预先读取进度，必须查库确认，不能只看内存缓存。
+      final startEpoch = _clearEpoch;
+      final existing = await loadProgress(tid);
+      if (!ref.mounted || _clearEpoch != startEpoch) return;
+      if (existing != null && existing.page > page) return;
+    }
     final normalizedLou = lou != null && lou >= 0 ? lou : null;
     final normalizedPid = pid != null && pid > 0 ? pid : null;
 
