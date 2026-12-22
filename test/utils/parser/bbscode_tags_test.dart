@@ -11,6 +11,20 @@ void main() {
   setUp(NgaContentParser.clearCache);
 
   group('table', () {
+    test('table width option is kept for the renderer', () {
+      String openTag(String options) => RegExp(r'<table[^>]*>')
+          .stringMatch(NgaContentParser.parse('[table$options][td]A[/table]'))!;
+
+      expect(openTag(''), '<table>');
+      expect(openTag(' 60'), "<table data-width='60'>");
+      expect(openTag(' width=auto'), "<table data-width='auto'>");
+      expect(openTag(' width=20em'), "<table data-width='auto'>");
+      expect(
+        openTag(' noborder width=50'),
+        "<table class='noborder' data-width='50'>",
+      );
+    });
+
     test('options on table / tr / td are parsed', () {
       final parsed = NgaContentParser.parse(
         '[table noborder][tr th][td colspan2 width50]表头[/td][/tr]'

@@ -934,6 +934,137 @@ void main() {
     );
   });
 
+  // 宽度规则取自网页版 js_bbscode_core.js 的 tagTable / tagTd；测试画布宽 800。
+  group('table width', () {
+    double tableWidth(WidgetTester tester) =>
+        tester.getSize(find.byType(HtmlTable).first).width;
+
+    /// 单元格左边缘（文字左边缘减去 8px 内边距）。
+    double cellLeft(WidgetTester tester, String text) =>
+        tester.getTopLeft(_richText(text).last).dx - 8;
+
+    Future<void> pumpTable(WidgetTester tester, String ubb) =>
+        _pumpHtml(tester, NgaContentParser.parse(ubb));
+
+    testWidgets('fills the line, longer columns get more', (tester) async {
+      await pumpTable(
+        tester,
+        '[table][tr][td top]甲[/td][td]乙乙乙乙[/td][td]丙[/td][/tr][/table]',
+      );
+
+      expect(tableWidth(tester), closeTo(800, 1));
+      final second = cellLeft(tester, '乙乙乙乙');
+      final third = cellLeft(tester, '丙');
+      expect(third - second, greaterThan(second * 1.5));
+      expect(800 - third, closeTo(second, 3));
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (options, width) in [
+      ('60', 480.0),
+      (' 60', 480.0),
+      (' width=50', 400.0),
+      (' noborder', 800.0),
+      (' 100', 800.0),
+    ]) {
+      testWidgets('[table$options] is $width wide', (tester) async {
+        await pumpTable(tester, '[table$options][tr][td]甲[/td][/tr][/table]');
+        expect(tableWidth(tester), closeTo(width, 2));
+      });
+    }
+
+    for (final options in [' width=auto', ' 300']) {
+      testWidgets('[table$options] fits its content', (tester) async {
+        await pumpTable(tester, '[table$options][tr][td]甲[/td][/tr][/table]');
+        expect(tableWidth(tester), lessThan(60));
+      });
+    }
+
+    testWidgets('columns follow the width of their cells', (tester) async {
+      await pumpTable(
+        tester,
+        '[table][tr][td20]甲[/td][td 30]乙[/td][td width=50]丙[/td][/tr]'
+        '[/table]',
+      );
+      expect(cellLeft(tester, '乙'), closeTo(160, 3));
+      expect(cellLeft(tester, '丙'), closeTo(400, 3));
+
+      await pumpTable(
+        tester,
+        '[table][tr][td20]丁[/td][td]戊戊戊戊[/td][/tr][/table]',
+      );
+      expect(cellLeft(tester, '戊戊戊戊'), closeTo(160, 3));
+    });
+
+    testWidgets('merged cells keep the grid aligned', (tester) async {
+      await pumpTable(
+        tester,
+        '[table][tr][td colspan=2]合并[/td][td rowspan=2]右[/td][/tr]'
+        '[tr][td]甲[/td][td]乙[/td][/tr][/table]',
+      );
+      expect(tableWidth(tester), closeTo(800, 2));
+      expect(cellLeft(tester, '合并'), closeTo(cellLeft(tester, '甲'), 1));
+      expect(cellLeft(tester, '右'), greaterThan(cellLeft(tester, '乙')));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a column covered only by merged cells still stretches', (
+      tester,
+    ) async {
+      await pumpTable(
+        tester,
+        '[table 60][tr][td colspan=2]合并[/td][td]右[/td][/tr][/table]',
+      );
+      expect(tableWidth(tester), closeTo(480, 2));
+      expect(cellLeft(tester, '右'), inInclusiveRange(240, 400));
+    });
+
+    testWidgets('a nested table does not squeeze the outer columns', (
+      tester,
+    ) async {
+      await pumpTable(
+        tester,
+        '[table][tr][td][table][tr][td]内[/td][/tr][/table][/td]'
+        '[td]外外外外外外[/td][/tr][/table]',
+      );
+      expect(tableWidth(tester), closeTo(800, 1));
+      expect(cellLeft(tester, '外外外外外外'), lessThan(400));
+    });
+
+    testWidgets('long text wraps inside the line', (tester) async {
+      await pumpTable(
+        tester,
+        '[table][tr][td]${'word ' * 200}[/td][td]短[/td][/tr][/table]',
+      );
+      expect(tableWidth(tester), closeTo(800, 1));
+    });
+
+    testWidgets('fits between the page margins', (tester) async {
+      for (final text in ['甲', 'word ' * 200]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: _theme,
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: NgaHtml(
+                    NgaContentParser.parse(
+                      '[table][tr][td]$text[/td][/tr][/table]',
+                    ),
+                    horizontalPadding: 16,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final rect = tester.getRect(find.byType(HtmlTable));
+        expect(rect.left, 16);
+        expect(rect.right, closeTo(784, 1));
+      }
+    });
+  });
+
   testWidgets('link uses primary color and unknown tag stays visible', (
     tester,
   ) async {

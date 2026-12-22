@@ -534,6 +534,10 @@ class _TableParser implements Parser {
     r'(?:^|\s)width\s*=?\s*(\d{1,3})(?!\d)',
     caseSensitive: false,
   );
+  static final _tableWidthRegex = RegExp(
+    r'(?:^|\s)width\s*=?\s*(auto|\d{1,3})(em)?',
+    caseSensitive: false,
+  );
   static final _tdSpanAttrRegex = RegExp(
     r'(rowspan|colspan)\s*=?\s*(\d{1,2})',
     caseSensitive: false,
@@ -591,9 +595,8 @@ class _TableParser implements Parser {
           stack.add(_TableState());
           final noBorder = _hasOption(options, 'noborder');
           output.write(
-            noBorder
-                ? "<div><table class='noborder'><tbody>"
-                : '<div><table><tbody>',
+            "<div><table${noBorder ? " class='noborder'" : ''}"
+            '${_tableWidthAttribute(options)}><tbody>',
           );
         case ('table', true):
           if (stack.isNotEmpty) closeTable();
@@ -631,6 +634,20 @@ class _TableParser implements Parser {
   static bool _hasOption(String options, String name) => _optionWordRegex
       .allMatches(options)
       .any((m) => m.group(0)!.toLowerCase() == name);
+
+  /// 表格默认占满一行；指定了比例时输出 `data-width='60'`，`auto`、`20em` 或
+  /// 超过 100 的数字输出 `data-width='auto'`，按内容收缩。
+  static String _tableWidthAttribute(String options) {
+    final leading = _leadingWidthRegex.firstMatch(options);
+    final named = _tableWidthRegex.firstMatch(options);
+    final value = leading?.group(1) ?? named?.group(1);
+    final percent = int.tryParse(value ?? '');
+    if (named?.group(2) != null || named?.group(1)?.toLowerCase() == 'auto') {
+      return " data-width='auto'";
+    }
+    if (percent == null || percent == 0 || percent == 100) return '';
+    return " data-width='${percent > 100 ? 'auto' : value}'";
+  }
 
   static String _buildCellTag(String options) {
     final raw = options.trim();
