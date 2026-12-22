@@ -504,7 +504,6 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                 authorId: contentReply.authorId,
                 tid: contentReply.tid,
                 pid: contentReply.pid,
-                postDateTimestamp: contentReply.postDateTimestamp,
                 quoteBodyByPid: widget.quoteBodyByPid,
                 textDecoration: blockDecoration,
                 horizontalPadding: 16,
@@ -791,7 +790,6 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         authorId: contentReply.authorId,
         tid: contentReply.tid,
         pid: contentReply.pid,
-        postDateTimestamp: contentReply.postDateTimestamp,
       ),
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
@@ -813,7 +811,6 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       authorId: contentReply.authorId,
       tid: contentReply.tid,
       pid: contentReply.pid,
-      postDateTimestamp: contentReply.postDateTimestamp,
     );
     if (text.isEmpty) {
       AppToast.info('该楼层没有可复制的文字');

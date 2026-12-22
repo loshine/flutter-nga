@@ -891,7 +891,7 @@ void main() {
   });
 
   testWidgets('====== renders a 1px divider line', (tester) async {
-    await _pumpHtml(tester, NgaContentParser.parse('上======下'));
+    await _pumpHtml(tester, NgaContentParser.parse('上<br/>======<br/>下'));
 
     final borders = tester
         .widgetList<Container>(find.byType(Container))
@@ -984,7 +984,7 @@ void main() {
     for (final block in [
       '[quote]q[/quote]',
       "<nga_dice original='d1' expanded='d1(1)' total='1'></nga_dice>",
-      '======',
+      '<hr/>',
       '[collapse=t]q[/collapse]',
       '[album=t]q[/album]',
       '[align=center]q[/align]',

@@ -170,7 +170,6 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
         authorId: reply.authorId,
         tid: reply.tid,
         pid: reply.pid,
-        postDateTimestamp: reply.postDateTimestamp,
         quoteBodyByPid: widget.quoteBodyByPid,
         horizontalPadding: 12,
       ),

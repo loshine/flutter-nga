@@ -270,7 +270,6 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
               authorId: widget.reply.authorId,
               tid: widget.reply.tid,
               pid: widget.reply.pid,
-              postDateTimestamp: widget.reply.postDateTimestamp,
               horizontalPadding: 16,
             ),
           ),

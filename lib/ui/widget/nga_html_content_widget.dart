@@ -10,7 +10,6 @@ class NgaHtmlContentWidget extends ConsumerWidget {
   final int? authorId;
   final int? tid;
   final int? pid;
-  final int? postDateTimestamp;
 
   /// 同页楼层 pid → 正文片段，用于把 Reply to 补成带原文的引用（对齐官网）
   final Map<int, String>? quoteBodyByPid;
@@ -30,7 +29,6 @@ class NgaHtmlContentWidget extends ConsumerWidget {
     this.authorId,
     this.tid,
     this.pid,
-    this.postDateTimestamp,
     this.quoteBodyByPid,
     this.textDecoration,
     this.noImg = false,
@@ -51,7 +49,6 @@ class NgaHtmlContentWidget extends ConsumerWidget {
         authorId: authorId,
         tid: tid,
         pid: pid,
-        postDateTimestamp: postDateTimestamp,
         quoteBodyByPid: quoteBodyByPid,
         noImg: noImg,
       ),

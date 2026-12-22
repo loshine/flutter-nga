@@ -10,7 +10,6 @@ class NgaHtmlCommentWidget extends ConsumerWidget {
   final int? authorId;
   final int? tid;
   final int? pid;
-  final int? postDateTimestamp;
 
   /// 正文整体的文字装饰，用于屏蔽的删除线模式
   final TextDecoration? textDecoration;
@@ -21,7 +20,6 @@ class NgaHtmlCommentWidget extends ConsumerWidget {
     this.authorId,
     this.tid,
     this.pid,
-    this.postDateTimestamp,
     this.textDecoration,
   });
 
@@ -38,7 +36,6 @@ class NgaHtmlCommentWidget extends ConsumerWidget {
         authorId: authorId,
         tid: tid,
         pid: pid,
-        postDateTimestamp: postDateTimestamp,
       ),
       decorateBlocks: false,
       storageScope: ('nga_comment', tid, pid, content.hashCode),

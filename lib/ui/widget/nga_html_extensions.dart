@@ -592,7 +592,6 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
                 authorId: intAttr('author'),
                 tid: intAttr('tid'),
                 pid: intAttr('pid'),
-                postDateTimestamp: intAttr('date'),
                 storageKey: storageKey,
                 textStyleOf: (context) =>
                     _unscaledTextStyle(resolvers.resolve(context)),
@@ -1180,7 +1179,6 @@ class NgaCryptBlock extends StatefulWidget {
     this.authorId,
     this.tid,
     this.pid,
-    this.postDateTimestamp,
     this.storageKey,
     this.textStyleOf,
   });
@@ -1192,7 +1190,6 @@ class NgaCryptBlock extends StatefulWidget {
   final int? authorId;
   final int? tid;
   final int? pid;
-  final int? postDateTimestamp;
 
   /// 可选的 [PageStorage] 持久化标识，列表回收再滚回时保留已解密内容。
   final Object? storageKey;
@@ -1249,7 +1246,6 @@ class _NgaCryptBlockState extends State<NgaCryptBlock> {
       authorId: widget.authorId,
       tid: widget.tid,
       pid: widget.pid,
-      postDateTimestamp: widget.postDateTimestamp,
     );
     setState(() => _html = decrypted);
     _decryptedSlot.write(context, decrypted);

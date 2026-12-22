@@ -240,7 +240,6 @@ class UserReplyListItemWidget extends ConsumerWidget {
             authorId: reply.authorIdInt,
             tid: resolvedTid,
             pid: _replyPid,
-            postDateTimestamp: reply.postDateTimestamp,
             noImg: true,
           ),
         ),

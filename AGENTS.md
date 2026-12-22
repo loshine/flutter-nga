@@ -63,12 +63,14 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 
 `unescapeHtml → LesserNuke → (Reply to 展开) → ReplyParser → DiceParser → Crypt → RandomBlock → Album → Table → Headline → Content → Emoticon → Dictionary → UnsupportedTagFallback`
 
-- `_ContentParser` 持有 `postDateTimestamp`（用于 `[noimg]` 附件日期前缀推断），每次新建；其余 Parser 无状态，复用 static 实例。
+- `_CryptParser`（楼层参数）每次新建；其余 Parser 无状态，复用 static 实例（`_ContentParser` 按 `noImg` 分两个）。
+- `[code]` 由 `_CodeBlocks` 在 ReplyParser 之前取出并换成占位符，全部解析完再放回，代码内容不经过任何 Parser。
+- 标签规则以网页版 `js_bbscode_core.js`（`img4.nga.cn/common_res/`，GB18030 编码）为准，对照用例在 `test/utils/parser/web_parity_test.dart`；网页版没有的标签（如 `[noimg]`）按未知标签显示原文。
 - Dice 需要 `authorId + tid + pid` 生成确定性伪随机结果，只有三者齐全时才执行。
 - `quoteBodyByPid`（由 `buildQuoteBodyCache` 从同页楼层构建）用于把「Reply to」展开为带原文的引用。
 - 表情映射在首次解析时从 `Data().emoticonRepository` 延迟加载；表情数据（`expression_repository.dart`）取自 NGA 网页版 `js_bbscode_core.js` 的 `ubbcode.smiles`，增删表情以官方表为准。
 - `[crypt]` 的密文以十六进制放进 `<nga_crypt data>`，由渲染层输入密码后用 `nga_crypt.dart`（网页版 RC4 + 自定义转义）解密，明文再走一遍 `parse()`。
-- 结果缓存最多 256 条，key 含 dice 参数、发帖时间和引用缓存摘要；新增影响输出的参数时必须同步加入 cache key。
+- 结果缓存最多 256 条，key 含 dice 参数、`noImg` 和引用缓存摘要；新增影响输出的参数时必须同步加入 cache key。
 
 ### HTML 渲染（lib/ui/widget/）
 

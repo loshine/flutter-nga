@@ -33,31 +33,29 @@ void main() {
     });
   });
 
-  for (final tag in ['img', 'noimg']) {
-    test('truncated $tag in a cached reply cannot consume the next image', () {
-      const path = './mon_200001/01/quoted.jpg';
-      // #87：引用中图片的闭合标签只剩前三个字符。
-      final prefix =
-          '文' *
-          (NgaContentParser.quoteSnippetMaxLength - '[$tag]$path'.length - 3);
-      final cache = NgaContentParser.buildQuoteBodyCache([
-        (pid: 2, content: '$prefix[$tag]$path[/$tag]'),
-      ]);
-      expect(cache[2], endsWith('[/${tag[0]}'));
+  test('truncated img in a cached reply cannot consume the next image', () {
+    const path = './mon_200001/01/quoted.jpg';
+    // #87：引用中图片的闭合标签只剩前三个字符。
+    final prefix =
+        '文' *
+        (NgaContentParser.quoteSnippetMaxLength - '[img]$path'.length - 3);
+    final cache = NgaContentParser.buildQuoteBodyCache([
+      (pid: 2, content: '$prefix[img]$path[/img]'),
+    ]);
+    expect(cache[2], endsWith('[/i'));
 
-      final html = NgaContentParser.parse(
-        '$_header<br/>图片前正文<br/><br/>[$tag]./mon_200001/01/reply.jpg[/$tag]',
-        quoteBodyByPid: cache,
-      );
-      expect(
-        html,
-        contains(
-          '</nga_quote><br/>图片前正文<br/><br/>'
-          "<img src='https://img.nga.cn/attachments/mon_200001/01/reply.jpg' />",
-        ),
-      );
-    });
-  }
+    final html = NgaContentParser.parse(
+      '$_header<br/>图片前正文<br/><br/>[img]./mon_200001/01/reply.jpg[/img]',
+      quoteBodyByPid: cache,
+    );
+    expect(
+      html,
+      contains(
+        '</nga_quote><br/>图片前正文<br/><br/>'
+        "<img src='https://img.nga.cn/attachments/mon_200001/01/reply.jpg' />",
+      ),
+    );
+  });
 
   // 同页缓存可能截断在任意位置。本楼生成的 HTML 应与单独解析完全一致。
   for (final (open, body, close) in [
@@ -140,14 +138,4 @@ void main() {
       );
     });
   }
-
-  test('both sections use the post date', () {
-    const part = '[noimg]file.jpg[/noimg]';
-    final html = NgaContentParser.parse(
-      '$_header$part',
-      postDateTimestamp: 946684800,
-      quoteBodyByPid: const {2: part},
-    );
-    expect('mon_200001/01/file.jpg'.allMatches(html), hasLength(2));
-  });
 }
