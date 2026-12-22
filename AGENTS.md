@@ -67,6 +67,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - 用户输入的 `<` / `>`（`&lt;` / `&gt;`）由 `_decodeContent` 换成占位符，解析完再由 `_restoreAngles` 还原为转义文字；新增按字面处理正文的代码（如拼 URL）要先换回真实字符。
 - `[code]` 由 `_CodeBlocks` 在 ReplyParser 之前取出并换成占位符，全部解析完再放回，代码内容不经过任何 Parser。
 - 标签规则以网页版 `js_bbscode_core.js`（`img4.nga.cn/common_res/`，GB18030 编码）为准，对照用例在 `test/utils/parser/web_parity_test.dart`；网页版没有的标签（如 `[noimg]`）按未知标签显示原文。
+- 有意与网页版不同：`[B 站]`、`[size M]` 这类空格后带内容的写法，没有对应闭标签时按原文显示（网页版会吞掉文字并让样式延续到末尾）。
 - Dice 需要 `authorId + tid + pid` 生成确定性伪随机结果，只有三者齐全时才执行。
 - `quoteBodyByPid`（由 `buildQuoteBodyCache` 从同页楼层构建）用于把「Reply to」展开为带原文的引用。
 - 表情映射在首次解析时从 `Data().emoticonRepository` 延迟加载；表情数据（`expression_repository.dart`）取自 NGA 网页版 `js_bbscode_core.js` 的 `ubbcode.smiles`，增删表情以官方表为准。

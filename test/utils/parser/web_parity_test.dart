@@ -484,4 +484,71 @@ void main() {
       expect(parsed, contains('甲&lt;i&gt;乙<pre><code>a&lt;b&gt;c</code>'));
     });
   });
+
+  group('random blocks', () {
+    test('an unclosed tag before a long blank run stays fast', () {
+      for (final blank in [' ', '\u3000', '<br/>', '<br/> ']) {
+        final sw = Stopwatch()..start();
+        parse('[randomblock]${blank * 600}[/b]');
+        expect(sw.elapsedMilliseconds, lessThan(150), reason: blank);
+      }
+    });
+
+    test('around list items or table rows are not wrapped', () {
+      expect(
+        parse('[list][randomblock][*]a[*]b[/randomblock][*]c[/list]'),
+        '<ul><li>a</li><li>b</li><li>c</li></ul>',
+      );
+      expect(
+        parse(
+          '[list]<br/>[randomblock]<br/>[*]a<br/>[/randomblock]<br/>'
+          '[*]c<br/>[/list]',
+        ),
+        isNot(contains('<div>')),
+      );
+      expect(
+        parse('[table][randomblock][tr][td]a[/td][/tr][/randomblock][/table]'),
+        parse('[table][tr][td]a[/td][/tr][/table]'),
+      );
+    });
+  });
+
+  group('bracketed words that look like tags', () {
+    test('stay as text without a matching closing tag', () {
+      for (final text in [
+        '我在[B 站]看到的，去[U 盘]里找',
+        'NBA[size M]号',
+        '[I think so] 后文',
+        '[color red]后文',
+      ]) {
+        expect(parse(text), text);
+      }
+      // 闭合标签属于真正的 [b]，不论先后。
+      expect(parse('[B 站][b]粗[/b]'), '[B 站]<b>粗</b>');
+      expect(parse('[b]粗[B 站]体[/b]'), '<b>粗[B 站]体</b>');
+    });
+
+    test('are tags when closed', () {
+      expect(parse('[b x]粗[/b]'), '<b>粗</b>');
+      expect(parse('[b][b x]粗[/b][/b]'), '<b><b>粗</b></b>');
+      // 没写参数分隔空格的标签未闭合时，仍作用到末尾。
+      expect(parse('[b]粗'), '<b>粗</b>');
+    });
+  });
+
+  test('only addresses that look like a host get https://', () {
+    for (final (address, href) in [
+      ('tel:10086', 'tel:10086'),
+      ('?tid=1', '?tid=1'),
+      ('#pid1Anchor', '#pid1Anchor'),
+      ('./read.php?tid=1', './read.php?tid=1'),
+      ('随便写的文字', '随便写的文字'),
+      ('a.com', 'https://a.com'),
+      ('中文.com/x', 'https://中文.com/x'),
+      ('1.2.3.4:80/x', 'https://1.2.3.4:80/x'),
+      ('bbs.nga.cn?tid=1', 'https://bbs.nga.cn?tid=1'),
+    ]) {
+      expect(parse('[url=$address]x[/url]'), "<a href='$href'>x</a>");
+    }
+  });
 }

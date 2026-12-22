@@ -315,8 +315,16 @@ class _CodeBlocks {
 /// 标签两侧的换行一并去掉。
 class _RandomBlockParser implements Parser {
   static final _randomBlockRegex = RegExp(
-    r'(?:<br\s*/?>\s*){0,2}\[randomblock\]\s*(?:<br\s*/?>)?([\s\S]*?)'
-    r'(?:<br\s*/?>)?\s*\[/randomblock\](?:\s*<br\s*/?>){0,2}',
+    r'((?:<br\s*/?>\s*){0,2})\[randomblock\]([\s\S]*?)\[/randomblock\]'
+    r'((?:\s*<br\s*/?>){0,2})',
+    caseSensitive: false,
+  );
+  static final _firstBreakRegex = RegExp(r'^<br\s*/?>', caseSensitive: false);
+  static final _lastBreakRegex = RegExp(r'<br\s*/?>$', caseSensitive: false);
+
+  /// 列表项、表格行列外面不能套 `<div>`。
+  static final _itemTagRegex = RegExp(
+    r'\[(?:\*\]|/?t[rd])',
     caseSensitive: false,
   );
   static final _random = Random();
@@ -329,13 +337,17 @@ class _RandomBlockParser implements Parser {
     final matches = _randomBlockRegex.allMatches(content).toList();
     if (matches.isEmpty) return content;
 
-    final selected = matches[_random.nextInt(matches.length)];
-    return content.replaceAllMapped(
-      _randomBlockRegex,
-      (m) => m.start == matches.first.start
-          ? '<div>${selected.group(1)}</div>'
-          : '',
-    );
+    // 首尾换行在这里去掉，写进正则会让未闭合的标签触发灾难性回溯。
+    final body = matches[_random.nextInt(matches.length)]
+        .group(2)!
+        .trim()
+        .replaceFirst(_firstBreakRegex, '')
+        .replaceFirst(_lastBreakRegex, '');
+    final hasItems = _itemTagRegex.hasMatch(body);
+    return content.replaceAllMapped(_randomBlockRegex, (m) {
+      if (m.start != matches.first.start) return '';
+      return hasItems ? '${m.group(1)}$body${m.group(3)}' : '<div>$body</div>';
+    });
   }
 }
 
@@ -1154,9 +1166,8 @@ class _ContentParser implements Parser {
     r'\[iframe(?:=[\d,]*)?\]([\s\S]*?)\[/iframe\]',
     caseSensitive: false,
   );
-  static final _schemeRegex = RegExp(
-    r'^[a-z][a-z0-9+\-]*:(?!\d)',
-    caseSensitive: false,
+  static final _bareHostRegex = RegExp(
+    r'^[^\s/?#:@.]+(?:\.[^\s/?#:@.]+)+(?::\d+)?(?:[/?#]|$)',
   );
   static final _relativePageRegex = RegExp(r'^\w+\.php\b');
   static final _httpUrlRegex = RegExp(r'^https?://\S+$', caseSensitive: false);
@@ -1455,13 +1466,10 @@ class _ContentParser implements Parser {
     if (value.startsWith('//')) return 'https:$value';
     final host = value.startsWith('http://') ? Uri.tryParse(value)?.host : null;
     if (host != null && !isNgaHost(host)) return value;
-    if (value.isEmpty ||
-        value.startsWith('/') ||
-        _schemeRegex.hasMatch(value) ||
-        _relativePageRegex.hasMatch(value)) {
-      return _normalizeGeneralUrl(value);
+    if (_bareHostRegex.hasMatch(value) && !_relativePageRegex.hasMatch(value)) {
+      return 'https://$value';
     }
-    return 'https://$value';
+    return _normalizeGeneralUrl(value);
   }
 
   static String _normalizeGeneralUrl(String raw) {
@@ -1653,17 +1661,44 @@ class _ContentParser implements Parser {
     return output.toString();
   }
 
+  /// 没有闭合的 `[B 站]`、`[size M]` 等的位置。网页版也当作标签，文字会消失且
+  /// 样式一直延续到末尾；正文里这种写法很常见，这里按原文显示。
+  static Set<int> _unclosedLooseTags(List<RegExpMatch> matches) {
+    final loose = <String, List<int>>{};
+    final strictCount = <String, int>{};
+    for (final match in matches) {
+      final tag = match.group(2)!.toLowerCase();
+      final suffix = match.group(3);
+      if (match.group(1)!.isNotEmpty) {
+        if (suffix != null) continue;
+        final strict = strictCount[tag] ?? 0;
+        if (strict > 0) {
+          strictCount[tag] = strict - 1;
+        } else if (loose[tag] case final open? when open.isNotEmpty) {
+          open.removeLast();
+        }
+      } else if (suffix != null &&
+          (_simpleFormatTags.containsKey(tag) || !suffix.startsWith('='))) {
+        (loose[tag] ??= []).add(match.start);
+      } else {
+        strictCount[tag] = (strictCount[tag] ?? 0) + 1;
+      }
+    }
+    return {for (final open in loose.values) ...open};
+  }
+
   static String _rewriteFormatSyntax(String input) {
     if (!input.contains('[')) return input;
-    final iter = _formatTokenRegex.allMatches(input).iterator;
-    if (!iter.moveNext()) return input;
+    final matches = _formatTokenRegex.allMatches(input).toList();
+    if (matches.isEmpty) return input;
 
+    final plainText = _unclosedLooseTags(matches);
     final output = StringBuffer();
     final stack = <({String tag, String? closeTag})>[];
     var cursor = 0;
 
-    do {
-      final match = iter.current;
+    for (final match in matches) {
+      if (plainText.contains(match.start)) continue;
       final isClose = match.group(1)!.isNotEmpty;
       final tag = match.group(2)!.toLowerCase();
       final suffix = match.group(3);
@@ -1691,7 +1726,7 @@ class _ContentParser implements Parser {
       }
 
       cursor = match.end;
-    } while (iter.moveNext());
+    }
 
     if (cursor == 0) return input;
     output.write(input.substring(cursor));
