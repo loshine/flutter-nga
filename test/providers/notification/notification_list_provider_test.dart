@@ -15,7 +15,7 @@ class _FakeHeaderNotifier extends HomeDrawerHeaderNotifier {
 }
 
 /// 模拟服务端：拉取或清空提醒后，未读提醒数归零。
-class _FakeMessageRepository implements MessageRepository {
+class _FakeMessageRepository extends Fake implements MessageRepository {
   int unreadReplies = 3;
 
   @override
@@ -30,9 +30,6 @@ class _FakeMessageRepository implements MessageRepository {
 
   @override
   Future<void> clearNotifications() async => unreadReplies = 0;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {

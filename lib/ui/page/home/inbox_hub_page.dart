@@ -71,9 +71,7 @@ class InboxHubPage extends HookConsumerWidget {
                   key: ValueKey('inbox-notifications-$accountSession'),
                   embedded: true,
                   showAppBar: false,
-                )
-              else
-                const SizedBox.shrink(),
+                ),
             ],
           ),
         ),

@@ -9,6 +9,7 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 import 'package:flutter_nga/ui/page/home/inbox_hub_page.dart';
+import 'package:flutter_nga/ui/page/notification/notification_list_page.dart';
 
 class _FakeHeaderNotifier extends HomeDrawerHeaderNotifier {
   @override
@@ -16,7 +17,7 @@ class _FakeHeaderNotifier extends HomeDrawerHeaderNotifier {
 }
 
 /// 模拟服务端：拉取提醒列表后，未读提醒数归零。
-class _FakeMessageRepository implements MessageRepository {
+class _FakeMessageRepository extends Fake implements MessageRepository {
   int unreadReplies = 3;
 
   @override
@@ -28,9 +29,6 @@ class _FakeMessageRepository implements MessageRepository {
     unreadReplies = 0;
     return const NotificationInfoListData();
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -55,15 +53,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('提醒 (3)'), findsOneWidget);
 
-    // 切换账号会重建两个列表，未打开提醒时同样不应加载
-    container.read(accountSessionVersionProvider.notifier).bump();
-    await tester.pumpAndSettle();
-    expect(find.text('提醒 (3)'), findsOneWidget);
-
     await tester.tap(find.text('提醒 (3)'));
     await tester.pumpAndSettle();
     expect(find.text('提醒 (3)'), findsNothing);
     expect(find.text('提醒'), findsOneWidget);
+
+    // 切换账号后重新等到打开提醒才加载
+    await tester.tap(find.text('短消息'));
+    await tester.pumpAndSettle();
+    final notificationList = find.byType(
+      NotificationListPage,
+      skipOffstage: false,
+    );
+    expect(notificationList, findsOneWidget);
+    container.read(accountSessionVersionProvider.notifier).bump();
+    await tester.pumpAndSettle();
+    expect(notificationList, findsNothing);
 
     // 等待 EasyRefresh 收起刷新头的定时器结束
     await tester.pump(const Duration(seconds: 1));
