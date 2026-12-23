@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -23,7 +24,21 @@ import 'package:flutter_nga/utils/theme_builder.dart';
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakePublishRepository implements TopicRepository {
-  _FakePublishRepository({this.onPrepare, this.onReply, this.onModify});
+  _FakePublishRepository({
+    this.onPrepare,
+    this.onReply,
+    this.onModify,
+    this.onCreateTopic,
+    this.tags = const [],
+  });
+
+  final List<TopicTag> tags;
+  Future<String> Function({
+    required String subject,
+    required String attachments,
+    required String attachmentsCheck,
+  })?
+  onCreateTopic;
 
   Future<PostDraft> Function(PostAction action, int? fid, int? tid, int? pid)?
   onPrepare;
@@ -57,6 +72,25 @@ class _FakePublishRepository implements TopicRepository {
     int? pid,
   }) {
     return onPrepare!(action, fid, tid, pid);
+  }
+
+  @override
+  Future<List<TopicTag>> getTopicTagList(int fid) async => tags;
+
+  @override
+  Future<String> createTopic(
+    int? fid,
+    String subject,
+    String content,
+    bool isAnonymous,
+    String attachments,
+    String attachmentsCheck,
+  ) {
+    return onCreateTopic!(
+      subject: subject,
+      attachments: attachments,
+      attachmentsCheck: attachmentsCheck,
+    );
   }
 
   @override
@@ -651,6 +685,42 @@ void main() {
 
     expect(capturedContent, '😀');
     expect(find.byType(PublishPage), findsNothing);
+    await cleanUpToasts(tester);
+  });
+
+  testWidgets('选择的主题分类随标题一起提交，移除的分类不提交', (tester) async {
+    _setPhoneViewport(tester);
+    String? submitted;
+    await _openPublishPage(
+      tester,
+      tid: null,
+      repository: _FakePublishRepository(
+        tags: const [(id: 0, content: '[求助]'), (id: 1, content: '[讨论]')],
+        onCreateTopic:
+            ({
+              required subject,
+              required attachments,
+              required attachmentsCheck,
+            }) async {
+              submitted = subject;
+              return '发贴完毕 ...';
+            },
+      ),
+    );
+
+    for (final tag in ['[求助]', '[讨论]']) {
+      await tester.tap(find.byTooltip('选择标签'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ActionChip, tag));
+      await tester.pumpAndSettle();
+    }
+    tester.widget<InputChip>(find.byType(InputChip).last).onDeleted!();
+    await tester.enterText(find.widgetWithText(TextField, '标题(可选)'), '我的标题');
+    await tester.enterText(_contentField, '正文内容测试');
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+
+    expect(submitted, '[求助] 我的标题');
     await cleanUpToasts(tester);
   });
 

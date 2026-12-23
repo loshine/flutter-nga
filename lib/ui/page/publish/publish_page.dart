@@ -326,6 +326,10 @@ class PublishPage extends HookConsumerWidget {
           return;
         }
       }
+      // 主题分类没有独立参数，按站内约定写在标题前；接口返回的分类自带方括号。
+      final taggedSubject = selectedTags.value.isEmpty
+          ? subject
+          : '${selectedTags.value.join()} $subject'.trim();
       submitting.value = true;
       final container = ProviderScope.containerOf(context, listen: false);
       try {
@@ -349,7 +353,7 @@ class PublishPage extends HookConsumerWidget {
           message = await repository.createReply(
             tid,
             effectiveFid,
-            subject,
+            taggedSubject,
             body,
             isAnonymous.value,
             attachments.value.toString(),
@@ -361,7 +365,7 @@ class PublishPage extends HookConsumerWidget {
             effectiveFid != null) {
           message = await repository.createTopic(
             effectiveFid,
-            subject,
+            taggedSubject,
             body,
             isAnonymous.value,
             attachments.value.toString(),
