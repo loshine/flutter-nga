@@ -550,13 +550,12 @@ void main() {
         request.uri.toString(),
         'https://bbs.nga.cn/nuke.php?__lib=topic_favor_v2&__act=list_folder&__output=3',
       );
-      expect(request.data, {'page': 1});
+      expect(request.data, 'page=1');
     });
 
     test('兼容数组与字符串字段，并按标记继续翻页', () async {
       final (:repo, :adapter) = await _createRepo((options) {
-        final page = (options.data as Map)['page'];
-        return page == 1
+        return options.data == 'page=1'
             ? '{"data":[[{"id":"1001","name":"A","length":"3","default":"1"}],1]}'
             : '{"data":[[{"id":"1002","name":""}],0]}';
       });
@@ -605,9 +604,9 @@ void main() {
       expect(add.uri.queryParameters['__lib'], 'topic_favor_v2');
       expect(add.uri.queryParameters['__act'], 'add');
       expect(add.contentType, Headers.formUrlEncodedContentType);
-      expect(add.data, {'folder': 11, 'tid': 9, 'pid': 0});
+      expect(add.data, 'folder=11&tid=9&pid=0');
       expect(del.uri.queryParameters['__act'], 'del');
-      expect(del.data, {'folder': 22, 'tidarray': '9'});
+      expect(del.data, 'folder=22&tidarray=9');
     });
 
     test('收藏的单条回复按 tid_pid 移除', () async {
@@ -618,8 +617,8 @@ void main() {
       await repo.deleteFavouriteTopic(9, 22, pid: 88);
 
       final [add, del] = adapter.requests;
-      expect(add.data, {'folder': 11, 'tid': 9, 'pid': 88});
-      expect(del.data, {'folder': 22, 'tidarray': '9_88'});
+      expect(add.data, 'folder=11&tid=9&pid=88');
+      expect(del.data, 'folder=22&tidarray=9_88');
     });
 
     test('设为默认时保留名称与公开状态', () async {
@@ -685,7 +684,7 @@ void main() {
       await repo.deleteFavouriteFolder(22);
       final request = adapter.requests.single;
       expect(request.uri.queryParameters['__act'], 'del_folder');
-      expect(request.data, {'folder': 22});
+      expect(request.data, 'folder=22');
     });
 
     test('收藏夹名称还原 HTML 转义', () {

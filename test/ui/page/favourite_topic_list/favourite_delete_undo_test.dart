@@ -113,12 +113,18 @@ class _FakeRepository implements TopicRepository {
     String name,
   ) async {
     events.add('rename ${folder.id} $name');
-    folders = [
-      for (final f in folders)
-        f.id == folder.id
-            ? FavouriteFolder(id: f.id, name: name, isDefault: f.isDefault)
-            : f,
-    ];
+    _replaceFolder(
+      FavouriteFolder(
+        id: folder.id,
+        name: name,
+        isDefault: folder.isDefault,
+        isPublic: folder.isPublic,
+      ),
+    );
+  }
+
+  void _replaceFolder(FavouriteFolder folder) {
+    folders = [for (final f in folders) f.id == folder.id ? folder : f];
   }
 
   @override
@@ -136,17 +142,14 @@ class _FakeRepository implements TopicRepository {
     required bool isPublic,
   }) async {
     events.add('public ${folder.id} $isPublic');
-    folders = [
-      for (final f in folders)
-        f.id == folder.id
-            ? FavouriteFolder(
-                id: f.id,
-                name: f.name,
-                isDefault: f.isDefault,
-                isPublic: isPublic,
-              )
-            : f,
-    ];
+    _replaceFolder(
+      FavouriteFolder(
+        id: folder.id,
+        name: folder.name,
+        isDefault: folder.isDefault,
+        isPublic: isPublic,
+      ),
+    );
   }
 
   @override
@@ -286,13 +289,14 @@ void main() {
   group('FavouriteTopicListPage', () {
     Future<void> pumpPage(
       WidgetTester tester,
-      _FakeRepository repository,
-    ) async {
+      _FakeRepository repository, {
+      Widget app = const MaterialApp(home: FavouriteTopicListPage()),
+    }) async {
       await tester.pumpWidget(
         ToastificationWrapper(
           child: ProviderScope(
             overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-            child: const MaterialApp(home: FavouriteTopicListPage()),
+            child: app,
           ),
         ),
       );
@@ -346,7 +350,7 @@ void main() {
       await settleFrames(tester);
       expect(repository.events, ['list 1', 'rename 11 新名称']);
       expect(find.widgetWithText(ChoiceChip, '新名称'), findsOneWidget);
-      await settleFrames(tester, frames: 60);
+      await cleanUpToasts(tester);
     });
 
     testWidgets('sets the viewed folder as default and keeps viewing it', (
@@ -365,7 +369,7 @@ void main() {
       expect(chips.map((chip) => (chip.label as Text).data), ['攻略', '默认夹']);
       expect(chips.map((chip) => chip.selected), [true, false]);
       expect(find.text('收藏7'), findsOneWidget);
-      await settleFrames(tester, frames: 60);
+      await cleanUpToasts(tester);
     });
 
     testWidgets('long press manages a folder without switching to it', (
@@ -400,27 +404,22 @@ void main() {
     });
 
     testWidgets('iOS shows folder actions in an action sheet', (tester) async {
-      final repository = _FakeRepository();
-      await tester.pumpWidget(
-        ToastificationWrapper(
-          child: ProviderScope(
-            overrides: [topicRepositoryProvider.overrideWithValue(repository)],
-            child: AppDesignStyleScope(
-              style: AppDesignStyle.apple,
-              nativeLiquidGlassSupported: false,
-              macTitlebarInset: 0,
-              child: MaterialApp(
-                theme: ThemeBuilder.applyDesignStyle(
-                  ThemeData(platform: TargetPlatform.iOS),
-                  isAppleStyle: true,
-                ),
-                home: const FavouriteTopicListPage(),
-              ),
+      await pumpPage(
+        tester,
+        _FakeRepository(),
+        app: AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp(
+            theme: ThemeBuilder.applyDesignStyle(
+              ThemeData(platform: TargetPlatform.iOS),
+              isAppleStyle: true,
             ),
+            home: const FavouriteTopicListPage(),
           ),
         ),
       );
-      await settleFrames(tester);
       await tester.longPress(find.text('默认夹'));
       await settleFrames(tester);
       expect(find.byType(CupertinoActionSheet), findsOneWidget);
@@ -449,7 +448,7 @@ void main() {
       expect(repository.events, contains('delete folder 22'));
       expect(find.widgetWithText(ChoiceChip, '攻略'), findsNothing);
       expect(find.text('收藏2'), findsOneWidget);
-      await settleFrames(tester, frames: 60);
+      await cleanUpToasts(tester);
     });
 
     testWidgets('shows the default folder first and switches folders', (
@@ -744,29 +743,23 @@ void main() {
         });
 
         final repository = _FakeRepository();
-        await tester.pumpWidget(
-          ToastificationWrapper(
-            child: ProviderScope(
-              overrides: [
-                topicRepositoryProvider.overrideWithValue(repository),
-              ],
-              child: AppDesignStyleScope(
-                style: AppDesignStyle.apple,
-                nativeLiquidGlassSupported: false,
-                macTitlebarInset: 52,
-                child: MaterialApp(
-                  theme: ThemeBuilder.applyDesignStyle(
-                    ThemeBuilder.buildLightTheme(Colors.brown),
-                    isAppleStyle: true,
-                    isMacDesktop: true,
-                  ),
-                  home: const FavouriteTopicListPage(),
-                ),
+        await pumpPage(
+          tester,
+          repository,
+          app: AppDesignStyleScope(
+            style: AppDesignStyle.apple,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 52,
+            child: MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(
+                ThemeBuilder.buildLightTheme(Colors.brown),
+                isAppleStyle: true,
+                isMacDesktop: true,
               ),
+              home: const FavouriteTopicListPage(),
             ),
           ),
         );
-        await settleFrames(tester);
 
         // 删除第一条后，紧凑胶囊位于左侧列表栏底部且宽度不超过 360
         await tester.tap(find.byTooltip('更多操作').first);

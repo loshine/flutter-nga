@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_nga/data/entity/favourite_folder.dart';
-import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/utils/error_utils.dart';
@@ -141,36 +140,39 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
 
   Future<void> renameFolder(int folderId, String name) => _manageFolder(
     folderId,
-    (repository, folder) => repository.renameFavouriteFolder(folder, name),
+    (folder) =>
+        ref.read(topicRepositoryProvider).renameFavouriteFolder(folder, name),
   );
 
   Future<void> setDefaultFolder(int folderId) => _manageFolder(
     folderId,
-    (repository, folder) => repository.setDefaultFavouriteFolder(folder),
+    (folder) =>
+        ref.read(topicRepositoryProvider).setDefaultFavouriteFolder(folder),
   );
 
   Future<void> setFolderPublic(int folderId, {required bool isPublic}) =>
       _manageFolder(
         folderId,
-        (repository, folder) =>
-            repository.setFavouriteFolderPublic(folder, isPublic: isPublic),
+        (folder) => ref
+            .read(topicRepositoryProvider)
+            .setFavouriteFolderPublic(folder, isPublic: isPublic),
       );
 
   /// 删除收藏夹，夹内收藏一并删除且无法恢复。
   Future<void> deleteFolder(int folderId) => _manageFolder(
     folderId,
-    (repository, folder) => repository.deleteFavouriteFolder(folder.id),
+    (folder) =>
+        ref.read(topicRepositoryProvider).deleteFavouriteFolder(folder.id),
   );
 
   /// 修改接口会整体覆盖默认和公开状态，写入前先取最新值，避免冲掉网页端的改动。
   Future<void> _manageFolder(
     int folderId,
-    Future<void> Function(TopicRepository repository, FavouriteFolder folder)
-    write,
+    Future<void> Function(FavouriteFolder folder) write,
   ) async {
     final folder = (await refresh()).firstWhereOrNull((f) => f.id == folderId);
     if (folder == null) throw '收藏夹已不存在';
-    await write(ref.read(topicRepositoryProvider), folder);
+    await write(folder);
     await reload();
   }
 

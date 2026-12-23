@@ -326,7 +326,8 @@ class _FavouriteFolderBar extends ConsumerWidget {
     }
   }
 
-  /// 服务端最多接受 100 字节（GBK，HTML 特殊字符按转义后计算）。
+  /// 服务端最多接受 100 字节 GBK，超出时报错。HTML 特殊字符按转义后计算，
+  /// 这里不细算，交给服务端提示。
   static ({String? value, String? error}) _validateFolderName(String input) {
     final name = input.trim();
     if (name.isEmpty) return (value: null, error: '名称不能为空');
