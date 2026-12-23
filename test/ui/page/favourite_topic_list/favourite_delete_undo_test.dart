@@ -313,6 +313,13 @@ void main() {
       return repository;
     }
 
+    final chipTexts = find.descendant(
+      of: find.byType(ChoiceChip),
+      matching: find.byType(Text),
+    );
+    Iterable<String?> chipNames(WidgetTester tester) =>
+        tester.widgetList<Text>(chipTexts).map((text) => text.data);
+
     Future<void> openFolderMenu(WidgetTester tester, String action) async {
       await tester.tap(find.byTooltip('管理收藏夹'));
       await settleFrames(tester);
@@ -366,7 +373,7 @@ void main() {
 
       expect(repository.events, ['list 1', 'other list 1', 'default 22']);
       final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
-      expect(chips.map((chip) => (chip.label as Text).data), ['攻略', '默认夹']);
+      expect(chipNames(tester), ['攻略', '默认夹']);
       expect(chips.map((chip) => chip.selected), [true, false]);
       expect(find.text('收藏7'), findsOneWidget);
       await cleanUpToasts(tester);
@@ -385,16 +392,25 @@ void main() {
           .map((chip) => chip.avatar != null);
       expect(avatars, [true, false]);
 
-      for (final (action, event) in [
-        ('设为公开', 'public 22 true'),
-        ('设为私密', 'public 22 false'),
-        ('设为默认', 'default 22'),
+      for (final (action, event, visibility) in [
+        ('设为公开', 'public 22 true', '公开'),
+        ('设为私密', 'public 22 false', '私密'),
+        ('设为默认', 'default 22', '私密'),
       ]) {
         await tester.longPress(find.text('攻略'));
         await settleFrames(tester);
         await tester.tap(find.text(action));
         await settleFrames(tester);
         expect(repository.events.last, event);
+        final icon = tester.widget<Icon>(
+          find.descendant(
+            of: find
+                .ancestor(of: find.text('攻略'), matching: find.byType(Row))
+                .first,
+            matching: find.byType(Icon),
+          ),
+        );
+        expect(icon.semanticLabel, visibility);
         await settleFrames(tester, frames: 60);
       }
       expect(repository.events, isNot(contains('other list 1')));
@@ -461,7 +477,7 @@ void main() {
       // 服务端把新建的夹排在前面，默认夹仍应最先展示并选中
       expect(repository.events, ['list 1']);
       final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
-      expect(chips.map((chip) => (chip.label as Text).data), ['默认夹', '攻略']);
+      expect(chipNames(tester), ['默认夹', '攻略']);
       expect(chips.map((chip) => chip.selected), [true, false]);
 
       await tester.tap(find.text('攻略'));

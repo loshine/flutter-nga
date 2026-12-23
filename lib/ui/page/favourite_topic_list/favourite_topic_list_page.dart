@@ -168,7 +168,32 @@ enum _FavouriteMenuAction { move, remove }
 
 enum _FolderMenuAction { setDefault, rename, togglePublic, delete }
 
-/// 收藏夹切换栏，放不下时横向滚动。长按（或右键）收藏夹弹出管理菜单，
+/// 收藏夹名称，后面用图标标出公开或私密。
+class _FavouriteFolderLabel extends StatelessWidget {
+  const _FavouriteFolderLabel({required this.folder});
+
+  final FavouriteFolder folder;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPublic = folder.isPublic;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: Dimen.spacingXS,
+      children: [
+        Text(folder.name),
+        Icon(
+          isPublic ? AppIcons.public(context) : AppIcons.lock(context),
+          size: 14,
+          color: DefaultTextStyle.of(context).style.color,
+          semanticLabel: isPublic ? '公开' : '私密',
+        ),
+      ],
+    );
+  }
+}
+
+/// 收藏夹切换栏，标出默认夹与公开状态，放不下时横向滚动。长按（或右键）收藏夹弹出管理菜单，
 /// 末尾的按钮管理当前查看的收藏夹。
 class _FavouriteFolderBar extends ConsumerWidget {
   const _FavouriteFolderBar({
@@ -214,7 +239,7 @@ class _FavouriteFolderBar extends ConsumerWidget {
                               semanticLabel: '默认收藏夹',
                             )
                           : null,
-                      label: Text(folder.name),
+                      label: _FavouriteFolderLabel(folder: folder),
                       selected: folder.id == selectedId,
                       showCheckmark: false,
                       onSelected: (_) => onSelected(folder.id),
