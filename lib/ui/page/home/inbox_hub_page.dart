@@ -1,3 +1,4 @@
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,7 +11,7 @@ import 'package:flutter_nga/ui/page/notification/notification_list_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 
 /// 顶级「消息」Tab 聚合页：分段切换「短消息」与「提醒信息」，各自展示未读计数。
-class InboxHubPage extends ConsumerWidget {
+class InboxHubPage extends HookConsumerWidget {
   const InboxHubPage({super.key});
 
   @override
@@ -22,6 +23,9 @@ class InboxHubPage extends ConsumerWidget {
     final unread = ref
         .read(unreadCountProvider.notifier)
         .countsFor(userInfo?.uid);
+    // 拉取提醒会让服务端清零未读数，首次切到「提醒」后才加载，避免角标提前消失
+    final notificationsSession = useRef<int?>(null);
+    if (tab == 1) notificationsSession.value = accountSession;
     final colorScheme = Theme.of(context).colorScheme;
 
     final segments = [
@@ -62,11 +66,12 @@ class InboxHubPage extends ConsumerWidget {
                 embedded: true,
                 showAppBar: false,
               ),
-              NotificationListPage(
-                key: ValueKey('inbox-notifications-$accountSession'),
-                embedded: true,
-                showAppBar: false,
-              ),
+              if (notificationsSession.value == accountSession)
+                NotificationListPage(
+                  key: ValueKey('inbox-notifications-$accountSession'),
+                  embedded: true,
+                  showAppBar: false,
+                ),
             ],
           ),
         ),
