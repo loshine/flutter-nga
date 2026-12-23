@@ -51,6 +51,20 @@ Finder _richText(String text, {bool skipOffstage = true}) =>
     find.textContaining(text, findRichText: true, skipOffstage: skipOffstage);
 
 void main() {
+  testWidgets('方括号文字里的图片和颜色正常渲染，不显示 HTML 源码', (tester) async {
+    await _pumpHtml(
+      tester,
+      NgaContentParser.parse(
+        '[Boss 第一阶段<br/>[color=red]躲开[/color][img]./mon_1/a.jpg[/img]<br/>注意[1]点',
+      ),
+    );
+
+    expect(find.byType(Image), findsOneWidget);
+    expect(_richText('[Boss 第一阶段'), findsOneWidget);
+    expect(_styleOf(tester, '躲开')?.color, isNot(_styleOf(tester, '注意')?.color));
+    expect(_richText('<'), findsNothing);
+  });
+
   group('nga_quote', () {
     testWidgets('renders header and quoted body', (tester) async {
       await _pumpHtml(
