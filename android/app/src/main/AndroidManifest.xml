@@ -34,12 +34,14 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <!-- 必须保持 singleTask：singleTop 只在当前任务栈顶复用，从其他应用打开链接时会在
+             对方任务里再建一个 MainActivity，两个 Flutter 引擎各持一份数据库副本并互相覆盖。 -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:exported="true"
             android:hardwareAccelerated="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:theme="@style/LaunchTheme"
             android:windowSoftInputMode="adjustResize">
             <!-- Specifies an Android theme to apply to this Activity as soon as
