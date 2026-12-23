@@ -536,7 +536,20 @@ class _AlbumParser implements Parser {
 /// - 按栈配对：`[td]` 前缺 `[tr]` 时补开一行，`[/tr]`、`[/table]` 会先关掉未闭合的
 ///   单元格 / 行；没有对应开标签的闭标签丢弃，表格外的 `[tr]`、`[td]` 原样保留，
 ///   保证输出的 HTML 始终配对。
+/// - 嵌套超过 [_maxDepth] 层的表格展开成文字：每行另起一行，单元格以空格隔开。
 class _TableParser implements Parser {
+  /// 渲染时每个单元格要按不同宽度排版两次，耗时随嵌套层数翻倍，不限制的话
+  /// 一百多字的帖子就能卡死页面。网页版不限制层数。
+  static const _maxDepth = 5;
+
+  /// 展开的表格里行、单元格的边界，解析完再连同两侧换行合并成一个分隔。
+  static const _flatRowMark = '\uE005';
+  static const _flatCellMark = '\uE006';
+  static final _flatMarksRegex = RegExp(
+    '(?:<br/>)?[$_flatRowMark$_flatCellMark]'
+    '(?:<br/>|[$_flatRowMark$_flatCellMark])*',
+  );
+
   /// 选项须以空白、`=` 或数字开头，避免把 `[trick]` 之类当成 `[tr]`。
   static final _tokenRegex = RegExp(
     r'\[(/?)(table|tr|td)((?:[\s=\d][^\]\[]*)?)\]',
@@ -587,8 +600,25 @@ class _TableParser implements Parser {
     }
 
     void closeTable() {
+      if (stack.length > _maxDepth) {
+        stack.removeLast();
+        output.write(_flatRowMark);
+        return;
+      }
       closeRow(stack.removeLast());
       output.write('</tbody></table></div>');
+    }
+
+    /// 处理超过层数的表格里的 `[tr]`、`[td]`。
+    void writeFlatToken(String tag, {required bool isClose}) {
+      final table = stack.last;
+      if (tag == 'tr') {
+        output.write(_flatRowMark);
+        table.cellOpen = false;
+      } else if (!isClose) {
+        if (table.cellOpen) output.write(_flatCellMark);
+        table.cellOpen = true;
+      }
     }
 
     for (final match in _tokenRegex.allMatches(content)) {
@@ -602,10 +632,18 @@ class _TableParser implements Parser {
         output.write(match.group(0));
         continue;
       }
+      if (tag != 'table' && stack.length > _maxDepth) {
+        writeFlatToken(tag, isClose: isClose);
+        continue;
+      }
 
       switch ((tag, isClose)) {
         case ('table', false):
           stack.add(_TableState());
+          if (stack.length > _maxDepth) {
+            output.write(_flatRowMark);
+            continue;
+          }
           final noBorder = _hasOption(options, 'noborder');
           output.write(
             "<div><table${noBorder ? " class='noborder'" : ''}"
@@ -640,6 +678,10 @@ class _TableParser implements Parser {
 
     return output
         .toString()
+        .replaceAllMapped(
+          _flatMarksRegex,
+          (match) => match.group(0)!.contains(_flatRowMark) ? '<br/>' : ' ',
+        )
         .replaceAllMapped(_tagBrRegex, (match) => '<${match.group(1)}>')
         .replaceAllMapped(_brTagRegex, (match) => '<${match.group(1)}>');
   }
