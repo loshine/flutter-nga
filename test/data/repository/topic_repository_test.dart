@@ -635,8 +635,65 @@ void main() {
 
       final [private, public] = adapter.requests;
       expect(private.uri.queryParameters['__act'], 'modify_folder');
-      expect(private.data, {'folder': 11, 'name': '', 'opt': 2});
-      expect(public.data, {'folder': 22, 'name': '', 'opt': 3});
+      expect(private.data, 'folder=11&name=&opt=2');
+      expect(public.data, 'folder=22&name=&opt=3');
+    });
+
+    test('重命名按 GBK 提交名称，并保留默认与公开状态', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => wrap('{"data":{"0":"操作成功"},"time":1}'),
+      );
+      await repo.renameFavouriteFolder(
+        const FavouriteFolder(id: 11, name: '旧', isDefault: true),
+        '测试&夹',
+      );
+      await repo.renameFavouriteFolder(
+        const FavouriteFolder(id: 22, name: '旧', isPublic: true),
+        'a b',
+      );
+
+      final [first, second] = adapter.requests;
+      expect(first.uri.queryParameters['__act'], 'modify_folder');
+      expect(first.contentType, Headers.formUrlEncodedContentType);
+      expect(first.data, 'folder=11&name=%B2%E2%CA%D4%26%BC%D0&opt=2');
+      expect(second.data, 'folder=22&name=a+b&opt=1');
+    });
+
+    test('切换公开状态时保留名称与默认状态', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => wrap('{"data":{"0":"操作成功"},"time":1}'),
+      );
+      await repo.setFavouriteFolderPublic(
+        const FavouriteFolder(id: 11, name: '夹', isDefault: true),
+        isPublic: true,
+      );
+      await repo.setFavouriteFolderPublic(
+        const FavouriteFolder(id: 22, name: '夹', isPublic: true),
+        isPublic: false,
+      );
+
+      expect(adapter.requests.map((request) => request.data), [
+        'folder=11&name=&opt=3',
+        'folder=22&name=&opt=0',
+      ]);
+    });
+
+    test('删除收藏夹', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (_) => wrap('{"data":{"0":"操作成功"},"time":1}'),
+      );
+      await repo.deleteFavouriteFolder(22);
+      final request = adapter.requests.single;
+      expect(request.uri.queryParameters['__act'], 'del_folder');
+      expect(request.data, {'folder': 22});
+    });
+
+    test('收藏夹名称还原 HTML 转义', () {
+      final folder = FavouriteFolder.tryFromJson({
+        'id': 1,
+        'name': '&lt;b&gt;&amp;&quot;&#39;&#92;',
+      });
+      expect(folder?.name, '<b>&"\'\\');
     });
 
     test('收藏夹不存在时抛出服务端提示', () async {

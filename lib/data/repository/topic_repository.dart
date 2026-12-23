@@ -65,6 +65,19 @@ abstract class TopicRepository {
   /// 将 [folder] 设为默认收藏夹，保持其名称与公开状态不变。
   Future<void> setDefaultFavouriteFolder(FavouriteFolder folder);
 
+  /// 重命名收藏夹，默认和公开状态按 [folder] 的当前值保留。
+  Future<void> renameFavouriteFolder(FavouriteFolder folder, String name);
+
+  /// 切换公开状态，保持其名称与默认状态不变。
+  Future<void> setFavouriteFolderPublic(
+    FavouriteFolder folder, {
+    required bool isPublic,
+  });
+
+  /// 删除收藏夹，夹内收藏一并删除且无法恢复。删除默认夹时，服务端会把
+  /// 剩余收藏夹中最新建的一个设为默认。
+  Future<void> deleteFavouriteFolder(int folderId);
+
   Future<List<TopicTag>> getTopicTagList(int fid);
 
   Future<String?> getAuthCode(int? fid, int? tid, String action, {int? pid});
@@ -303,10 +316,7 @@ class TopicDataRepository implements TopicRepository {
 
   /// `topic_favor_v2` 只接受真实收藏夹 id。旧版 `topic_favor` 与 `favor=1`
   /// 指向的不一定是默认收藏夹，存在多个收藏夹时会操作错误的收藏夹，不要使用。
-  Future<Response<dynamic>> _postTopicFavor(
-    String act,
-    Map<String, Object> form,
-  ) {
+  Future<Response<dynamic>> _postTopicFavor(String act, Object form) {
     return _dio.post<dynamic>(
       'nuke.php?__lib=topic_favor_v2&__act=$act&__output=3',
       data: form,
@@ -373,14 +383,43 @@ class TopicDataRepository implements TopicRepository {
   }
 
   @override
-  Future<void> setDefaultFavouriteFolder(FavouriteFolder folder) async {
-    final response = await _postTopicFavor('modify_folder', {
-      'folder': folder.id,
-      // 留空表示不改名；opt 是会整体覆盖的位掩码：1 公开，2 默认。
-      'name': '',
-      'opt': 2 | (folder.isPublic ? 1 : 0),
-    });
-    _requireWriteResponseText(response.data, '设置默认收藏夹');
+  Future<void> setDefaultFavouriteFolder(FavouriteFolder folder) =>
+      _modifyFavouriteFolder(folder, isDefault: true, action: '设置默认收藏夹');
+
+  @override
+  Future<void> setFavouriteFolderPublic(
+    FavouriteFolder folder, {
+    required bool isPublic,
+  }) => _modifyFavouriteFolder(folder, isPublic: isPublic, action: '修改收藏夹公开状态');
+
+  @override
+  Future<void> renameFavouriteFolder(FavouriteFolder folder, String name) =>
+      _modifyFavouriteFolder(folder, name: name, action: '重命名收藏夹');
+
+  /// 只修改传入的字段；[name] 留空表示不改名。
+  Future<void> _modifyFavouriteFolder(
+    FavouriteFolder folder, {
+    String name = '',
+    bool? isDefault,
+    bool? isPublic,
+    required String action,
+  }) async {
+    // opt 是会整体覆盖的位掩码：1 公开，2 默认。
+    final opt =
+        ((isPublic ?? folder.isPublic) ? 1 : 0) |
+        ((isDefault ?? folder.isDefault) ? 2 : 0);
+    // 服务端按 GBK 解析名称，而 Dio 会把 Map 表单编码为 UTF-8，因此自行拼接。
+    final response = await _postTopicFavor(
+      'modify_folder',
+      'folder=${folder.id}&name=${code_utils.urlEncode(name)}&opt=$opt',
+    );
+    _requireWriteResponseText(response.data, action);
+  }
+
+  @override
+  Future<void> deleteFavouriteFolder(int folderId) async {
+    final response = await _postTopicFavor('del_folder', {'folder': folderId});
+    _requireWriteResponseText(response.data, '删除收藏夹');
   }
 
   @override

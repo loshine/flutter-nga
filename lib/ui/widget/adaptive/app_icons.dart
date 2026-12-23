@@ -102,6 +102,12 @@ abstract final class AppIcons {
     return filled ? Icons.star : Icons.star_border;
   }
 
+  static IconData lock(BuildContext context) =>
+      context.isAppleStyle ? CupertinoIcons.lock : Icons.lock_outline;
+
+  static IconData public(BuildContext context) =>
+      context.isAppleStyle ? CupertinoIcons.globe : Icons.public;
+
   static IconData history(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.clock : Icons.history_outlined;
 
