@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gal/gal.dart';
@@ -54,6 +58,24 @@ final class _FakeGalPlatform extends GalPlatform {
     final error = putError;
     if (error != null) throw error;
     saved.add((bytes: bytes, name: name, album: album));
+  }
+}
+
+final class _FakeFileSelector extends FileSelectorPlatform {
+  _FakeFileSelector(this.path);
+
+  /// 用户选择的保存位置，取消时为 null。
+  final String? path;
+  final List<String?> suggestedNames = [];
+
+  @override
+  Future<FileSaveLocation?> getSaveLocation({
+    List<XTypeGroup>? acceptedTypeGroups,
+    SaveDialogOptions options = const SaveDialogOptions(),
+  }) async {
+    suggestedNames.add(options.suggestedName);
+    final path = this.path;
+    return path == null ? null : FileSaveLocation(path);
   }
 }
 
@@ -326,6 +348,74 @@ void main() {
             (e) => e.message,
             'message',
             '图片下载失败',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('macOS 保存图片', () {
+    late Directory directory;
+
+    setUp(() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      // 未申请过相册权限的状态：一旦请求权限，真实系统会直接终止应用。
+      gal.hasPermissionResult = false;
+      directory = await Directory.systemTemp.createTemp('fnga_save_image_');
+      addTearDown(() => directory.delete(recursive: true));
+    });
+
+    test('通过保存对话框写入用户选择的位置，不访问相册', () async {
+      final target = File('${directory.path}/我的图片.gif');
+      final selector = _FakeFileSelector(target.path);
+      FileSelectorPlatform.instance = selector;
+      final repository = ResourceDataRepository(
+        Dio(),
+        loadCachedBytes: (_) async => _gifBytes,
+      );
+
+      final message = await repository.saveImageToGallery(_url);
+
+      expect(selector.suggestedNames, ['abc-def.gif']);
+      expect(await target.readAsBytes(), _gifBytes);
+      expect(message, '已保存：我的图片.gif');
+      expect(gal.requestPermissionCalls, 0);
+      expect(gal.saved, isEmpty);
+    });
+
+    test('取消保存对话框时不下载图片，也不返回提示', () async {
+      FileSelectorPlatform.instance = _FakeFileSelector(null);
+      var downloads = 0;
+      final repository = ResourceDataRepository(
+        Dio(),
+        loadCachedBytes: (_) async => null,
+        downloadBytes: (_) async {
+          downloads++;
+          return _gifBytes;
+        },
+      );
+
+      expect(await repository.saveImageToGallery(_url), isNull);
+      expect(downloads, 0);
+    });
+
+    test('写入失败时的提示不提相册', () async {
+      FileSelectorPlatform.instance = _FakeFileSelector(
+        '${directory.path}/不存在的目录/a.gif',
+      );
+      final repository = ResourceDataRepository(
+        Dio(),
+        loadCachedBytes: (_) async => _gifBytes,
+      );
+
+      await expectLater(
+        repository.saveImageToGallery(_url),
+        throwsA(
+          isA<SaveImageException>().having(
+            (e) => e.message,
+            'message',
+            '图片保存失败',
           ),
         ),
       );

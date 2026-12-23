@@ -48,10 +48,10 @@ class DownloadAttachmentException implements Exception {
 
 /// 资源资源库
 abstract class ResourceRepository {
-  /// 把 [url] 对应的图片原样保存到系统相册。
+  /// 把 [url] 对应的图片原样保存到系统相册；macOS 由用户在保存对话框中选择位置。
   ///
-  /// 失败时抛出 [SaveImageException]。
-  Future<void> saveImageToGallery(String url);
+  /// 返回保存结果提示；用户取消时返回 null。失败时抛出 [SaveImageException]。
+  Future<String?> saveImageToGallery(String url);
 
   /// 下载 [url] 对应的附件（音频 / 普通文件）并保存到本地或触发浏览器下载。
   ///
@@ -83,12 +83,15 @@ class ResourceDataRepository implements ResourceRepository {
   late final ImageBytesDownloader _downloadBytes;
 
   @override
-  Future<void> saveImageToGallery(String url) async {
+  Future<String?> saveImageToGallery(String url) async {
+    final useDialog = defaultTargetPlatform == TargetPlatform.macOS;
     try {
+      if (useDialog) return await _saveImageWithDialog(url);
       await _ensurePermission();
       final bytes = await _loadBytes(url);
       // 直接保存原始字节，避免 GIF 等格式被重新编码；扩展名由 gal 按字节识别。
       await Gal.putImageBytes(bytes, name: imageNameFromUrl(url));
+      return '保存到相册成功';
     } on SaveImageException {
       rethrow;
     } on GalException catch (e) {
@@ -102,8 +105,21 @@ class ResourceDataRepository implements ResourceRepository {
       );
     } catch (e) {
       debugPrint(e.toString());
-      throw const SaveImageException('保存到相册失败');
+      throw SaveImageException(useDialog ? '图片保存失败' : '保存到相册失败');
     }
+  }
+
+  /// macOS 请求相册权限需要额外的用途说明，缺少时系统会直接终止应用，
+  /// 因此与附件下载一致，由用户选择保存位置。
+  Future<String?> _saveImageWithDialog(String url) async {
+    final extension = p.extension(Uri.tryParse(url)?.path ?? '');
+    final location = await getSaveLocation(
+      suggestedName: '${imageNameFromUrl(url)}$extension',
+    );
+    if (location == null) return null;
+    final bytes = await _loadBytes(url);
+    await File(location.path).writeAsBytes(bytes, flush: true);
+    return '已保存：${p.basename(location.path)}';
   }
 
   @override

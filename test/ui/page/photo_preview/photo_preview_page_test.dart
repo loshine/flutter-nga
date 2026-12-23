@@ -8,7 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:toastification/toastification.dart';
 
+import 'package:flutter_nga/data/repository/resource_repository.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/ui/page/photo_preview/photo_preview_page.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -36,6 +39,20 @@ class _SyncImageProvider extends ImageProvider<_SyncImageProvider> {
     return OneFrameImageStreamCompleter(
       SynchronousFuture<ImageInfo>(ImageInfo(image: image.clone())),
     );
+  }
+}
+
+class _FakeResourceRepository extends Fake implements ResourceRepository {
+  _FakeResourceRepository(this.result);
+
+  /// 保存结果提示，用户取消时为 null。
+  final String? result;
+  int saveCalls = 0;
+
+  @override
+  Future<String?> saveImageToGallery(String url) async {
+    saveCalls++;
+    return result;
   }
 }
 
@@ -84,6 +101,47 @@ void main() {
     expect(find.byTooltip('保存图片'), findsOneWidget);
     expect(find.byIcon(Icons.download_outlined), findsOneWidget);
   });
+
+  for (final (result, description) in [
+    ('已保存：a.png', '保存成功后显示保存结果'),
+    (null, '取消保存时不提示成功'),
+  ]) {
+    testWidgets(description, (tester) async {
+      final image = await decodeTestImage(tester);
+      final repository = _FakeResourceRepository(result);
+      await tester.pumpWidget(
+        ToastificationWrapper(
+          child: ProviderScope(
+            overrides: [
+              resourceRepositoryProvider.overrideWithValue(repository),
+            ],
+            child: MaterialApp(
+              home: PhotoPreviewPage(
+                urls: const ['https://example.com/a.png'],
+                imageProviderBuilder: (_) => _SyncImageProvider(image),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('保存图片'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(repository.saveCalls, 1);
+      expect(find.text('保存到相册成功'), findsNothing);
+      expect(
+        find.text('已保存：a.png'),
+        result == null ? findsNothing : findsOneWidget,
+      );
+      // 等提示自动关闭，避免遗留计时器。
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+    });
+  }
 
   testWidgets('透明图片下方垫灰底，四周仍为黑色', (tester) async {
     // 2:1 的全透明图片：表情等透明底的黑色线稿直接放在黑底上看不见。
