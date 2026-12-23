@@ -527,10 +527,14 @@ class TopicSinglePage extends HookConsumerWidget {
       cachedReplyList.value = state.replyList;
     }
 
-    Future<TopicSinglePageState?> refreshPage() async {
+    Future<TopicSinglePageState?> refreshPage({
+      bool joinInFlight = false,
+    }) async {
       final notifier = ref.read(topicSinglePageProvider(providerKey).notifier);
       try {
-        final next = await notifier.refresh();
+        final next = await (joinInFlight
+            ? notifier.ensureLoaded()
+            : notifier.refresh());
         if (!context.mounted) return null;
         ref
             .read(topicDetailProvider(detailProviderKey).notifier)
@@ -595,7 +599,8 @@ class TopicSinglePage extends HookConsumerWidget {
     usePostFrameEffect(() {
       if (!needsSilentInitialLoad || silentInitialLoadStarted.value) return;
       silentInitialLoadStarted.value = true;
-      unawaited(refreshPage());
+      // 加载途中才设置目标楼层时，沿用下拉刷新已发出的请求。
+      unawaited(refreshPage(joinInFlight: true));
     }, [providerKey, needsSilentInitialLoad]);
 
     ref.listen<int>(

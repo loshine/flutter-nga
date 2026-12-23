@@ -91,6 +91,7 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
   TopicSinglePageNotifier(this.key);
   final TopicSinglePageKey key;
   int _requestSeq = 0;
+  Future<TopicSinglePageState>? _inFlight;
 
   @override
   TopicSinglePageState build() => TopicSinglePageState.initial();
@@ -102,8 +103,17 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
     state = state.copyWith(maxPage: safeMaxPage);
   }
 
-  Future<TopicSinglePageState> refresh() async {
+  /// 等待进行中的加载，没有时才发起新请求。
+  Future<TopicSinglePageState> ensureLoaded() => _inFlight ?? refresh();
+
+  Future<TopicSinglePageState> refresh() {
     final seq = ++_requestSeq;
+    return _inFlight = _load(seq).whenComplete(() {
+      if (seq == _requestSeq) _inFlight = null;
+    });
+  }
+
+  Future<TopicSinglePageState> _load(int seq) async {
     try {
       final editVersion = ref.read(topicReplyEditedTickProvider(key.tid));
       final repository = ref.read(topicRepositoryProvider);
@@ -115,9 +125,11 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
       if (!ref.mounted) {
         return TopicSinglePageState.initial();
       }
-      if (seq != _requestSeq || editVersion < state.syncedEditVersion) {
-        return state;
-      }
+      // 已被更新的请求取代时等它的结果：首次加载期间 state 还是空的初始值，
+      // 直接返回会被当成「没有回复、只有 1 页」。
+      final newer = _inFlight;
+      if (seq != _requestSeq) return newer == null ? state : await newer;
+      if (editVersion < state.syncedEditVersion) return state;
 
       final replyList = data.replyList.values.toList();
       final userList = data.userList.values.toList();

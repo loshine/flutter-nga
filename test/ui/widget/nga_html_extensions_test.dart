@@ -726,6 +726,24 @@ void main() {
       );
     });
 
+    testWidgets('注释里的代码块和尖括号原样显示', (tester) async {
+      await _pumpHtml(
+        tester,
+        NgaContentParser.parse(
+          '[dict][词条]若 a &lt;b&gt; c 且 &amp;lt;[code=js]if (x &lt; 1) a[/code]完[/dict]后文',
+        ),
+      );
+      expect(_richText("'>"), findsNothing);
+      expect(_richText('if (x'), findsNothing);
+
+      await tester.tap(_richText('词条'));
+      await tester.pumpAndSettle();
+
+      expect(_richText('若 a <b> c 且 &lt;'), findsOneWidget);
+      expect(_richText('if (x < 1) a'), findsOneWidget);
+      expect(_richText('完'), findsOneWidget);
+    });
+
     testWidgets('tapping term shows definition dialog', (tester) async {
       await _pumpHtml(
         tester,
@@ -1397,6 +1415,68 @@ void main() {
 
           expect(tester.takeException(), isNull);
           expect(_richText(content), findsWidgets);
+        });
+      }
+
+      for (final (label, html, titles) in [
+        (
+          '并排两个',
+          '[table][tr][td][collapse=甲]一<br/>二[/collapse][/td]'
+              '[td][collapse=乙]一<br/>二<br/>三<br/>四<br/>五<br/>末行[/collapse]'
+              '[/td][/tr][/table]后文',
+          ['甲', '乙'],
+        ),
+        (
+          '旁边更高',
+          '[table][tr][td][collapse=甲]一<br/>二<br/>三<br/>四<br/>五<br/>末行'
+              '[/collapse][/td][td]a<br/>b<br/>c<br/>d[/td][/tr][/table]后文',
+          ['甲'],
+        ),
+        (
+          '跨行单元格',
+          '[table][tr][td rowspan2][collapse=甲]一<br/>二<br/>三<br/>四<br/>末行'
+              '[/collapse][/td][td]a[/td][/tr][tr][td]b[/td][/tr][/table]后文',
+          ['甲'],
+        ),
+        (
+          '按内容收缩',
+          '[table width=auto][tr][td][collapse=甲]一<br/>二<br/>三<br/>四<br/>五<br/>末行'
+              '[/collapse][/td][td]a<br/>b<br/>c<br/>d[/td][/tr][/table]后文',
+          ['甲'],
+        ),
+        (
+          '嵌套表格',
+          '[table][tr][td][table][tr][td][collapse=甲]一<br/>二<br/>三<br/>四<br/>五<br/>末行'
+              '[/collapse][/td][td]a<br/>b<br/>c<br/>d[/td][/tr][/table]'
+              '[/td][/tr][/table]后文',
+          ['甲'],
+        ),
+      ]) {
+        testWidgets('表格随折叠块展开和收起改变高度，不盖住后文：$label ($name)', (tester) async {
+          await _pumpHtml(tester, NgaContentParser.parse(html), theme: theme);
+          final table = find.byType(HtmlTable).first;
+          final collapsed = tester.getSize(table).height;
+          Future<void> toggleAll() async {
+            for (final title in titles) {
+              await tester.tap(find.text(title));
+              await tester.pumpAndSettle();
+            }
+          }
+
+          await toggleAll();
+
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.getRect(_richText('末行')).bottom,
+            lessThanOrEqualTo(tester.getRect(table).bottom),
+          );
+          expect(
+            tester.getRect(table).bottom,
+            lessThanOrEqualTo(tester.getRect(_richText('后文')).top),
+          );
+
+          await toggleAll();
+          expect(tester.getSize(table).height, collapsed);
         });
       }
 
