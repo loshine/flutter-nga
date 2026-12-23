@@ -618,6 +618,36 @@ void main() {
     },
   );
 
+  test('首次加载被新请求取代时等待新请求的结果，不返回空的初始状态', () async {
+    final requests = [
+      Completer<TopicDetailData>(),
+      Completer<TopicDetailData>(),
+    ];
+    var calls = 0;
+    final repo = _FakeDetailRaceRepository(() => requests[calls++].future);
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+    const key = (tid: 43, page: 1, authorid: null);
+    final sub = container.listen(topicSinglePageProvider(key), (_, _) {});
+    addTearDown(sub.close);
+    final notifier = container.read(topicSinglePageProvider(key).notifier);
+
+    final first = notifier.refresh();
+    final second = notifier.refresh();
+    // 已有请求进行中时不再发起新请求
+    final joined = notifier.ensureLoaded();
+    expect(calls, 2);
+
+    requests[0].complete(_buildSingleReplyDetail(43, '旧正文'));
+    requests[1].complete(_buildSingleReplyDetail(43, '新正文'));
+
+    for (final state in await Future.wait([first, second, joined])) {
+      expect(state.replyList.single.content, '新正文');
+    }
+  });
+
   test('markKnownFavourited initializes unknown state without overriding manual toggle', () async {
     final repository = _FakeFavouriteRepository();
     final container = ProviderContainer(

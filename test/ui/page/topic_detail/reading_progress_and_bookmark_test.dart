@@ -24,6 +24,7 @@ import 'package:flutter_nga/ui/page/topic_detail/topic_single_page.dart';
 import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
 
 import '../../../test_utils/preferences.dart';
+import '../../../test_utils/widget_test_helpers.dart';
 
 class _InMemoryReadingProgressRepository implements ReadingProgressRepository {
   final Map<int, TopicReadingProgress> _progress = {};
@@ -105,6 +106,50 @@ class _StubTopicSinglePageNotifier extends TopicSinglePageNotifier {
   Future<TopicSinglePageState> refresh() async {
     return state = onRequest(key);
   }
+}
+
+/// 按页延迟返回的帖子接口：每页 20 楼，记录请求过的页码。
+class _SlowTopicRepository implements TopicRepository {
+  _SlowTopicRepository({required this.maxPage, required this.delayOf});
+
+  final int maxPage;
+  final Duration Function(int page) delayOf;
+  final requestedPages = <int>[];
+
+  @override
+  Future<TopicDetailData> getTopicDetail(
+    int tid,
+    int page,
+    int? authorid,
+  ) async {
+    requestedPages.add(page);
+    await Future<void>.delayed(delayOf(page));
+    final startLou = (page - 1) * 20;
+    return TopicDetailData(
+      userList: {
+        '1': User.fromJson({'uid': 1, 'username': '楼主'}),
+      },
+      replyList: {
+        for (var i = 0; i < 20; i++)
+          '$i': _reply(
+            tid: tid,
+            lou: startLou + i,
+            pid: tid * 1000 + startLou + i,
+          ),
+      },
+      groupList: const {},
+      medalList: const {},
+      reputationList: const {},
+      rows: maxPage * 20,
+      currentRows: 20,
+      replyPageRows: 20,
+      topic: Topic.fromJson({'tid': tid, 'fid': -7, 'subject': '弱网帖子'}),
+      hotReplies: const [],
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _StubTopicReplyNotifier extends TopicReplyNotifier {
@@ -694,6 +739,86 @@ void main() {
       expect(saved?.page, 3);
       expect(saved?.lou, 25);
       await tester.pump(const Duration(seconds: 3));
+    });
+
+    group('页面首次加载途中设置目标楼层', () {
+      Future<ProviderContainer> pumpTopic(
+        WidgetTester tester,
+        _SlowTopicRepository topicRepository,
+      ) async {
+        final container = ProviderContainer(
+          overrides: [
+            readingProgressRepositoryProvider.overrideWithValue(repo),
+            topicRepositoryProvider.overrideWithValue(topicRepository),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const ToastificationWrapper(
+              child: MaterialApp(home: TopicDetailPage(92, -7)),
+            ),
+          ),
+        );
+        return container;
+      }
+
+      testWidgets('正文到达前点继续阅读，沿用进行中的请求并定位到楼层', (tester) async {
+        await repo.saveReadingProgress(
+          const TopicReadingProgress(tid: 92, page: 1, lou: 15, updatedAt: 1),
+        );
+        final topicRepository = _SlowTopicRepository(
+          maxPage: 1,
+          delayOf: (_) => const Duration(seconds: 4),
+        );
+        await pumpTopic(tester, topicRepository);
+        await settleFrames(tester, frames: 10);
+
+        await tester.tap(find.byKey(const ValueKey('reading_resume_action')));
+        await settleFrames(tester, frames: 45);
+
+        expect(topicRepository.requestedPages, [1]);
+        expect(find.text('暂无回复'), findsNothing);
+        expect(
+          find.textContaining('第 15 楼正文内容', findRichText: true),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('翻到的页还没加载完就跳到该页楼层，不会退回第 1 页', (tester) async {
+        final topicRepository = _SlowTopicRepository(
+          maxPage: 6,
+          delayOf: (page) => Duration(seconds: page == 1 ? 0 : 6),
+        );
+        final container = await pumpTopic(tester, topicRepository);
+        await settleFrames(tester);
+
+        await tester.tap(find.byTooltip('下一页'));
+        await settleFrames(tester, frames: 8);
+        await tester.tap(find.byTooltip('跳转页码'));
+        await settleFrames(tester, frames: 6);
+        await tester.tap(find.text('楼层'));
+        await settleFrames(tester, frames: 4);
+        await tester.enterText(
+          find.byKey(const ValueKey('page_jump_input')),
+          '25',
+        );
+        await tester.tap(find.text('确认'));
+        await settleFrames(tester, frames: 80);
+
+        final detail = container.read(
+          topicDetailProvider((tid: 92, authorid: null)),
+        );
+        expect(topicRepository.requestedPages, [1, 2]);
+        expect((detail.currentPage, detail.maxPage), (2, 6));
+        expect(
+          find.textContaining('第 25 楼正文内容', findRichText: true),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 3));
+      });
     });
 
     testWidgets('浏览历史列表项有进度时展示页码与楼层，旧历史无进度时不展示', (tester) async {

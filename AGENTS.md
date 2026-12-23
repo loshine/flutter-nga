@@ -64,7 +64,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 
 `_decodeContent → LesserNuke → (Reply to 展开) → ReplyParser → DiceParser → Crypt → RandomBlock → Album → Table → Headline → Content → Emoticon → Dictionary → UnsupportedTagFallback`
 
-- `_CryptParser`（楼层参数）每次新建；其余 Parser 无状态，复用 static 实例（`_ContentParser` 按 `noImg` 分两个）。
+- `_CryptParser`（楼层参数）和 `_DictionaryParser`（取回注释里的代码块）每次新建；其余 Parser 无状态，复用 static 实例（`_ContentParser` 按 `noImg` 分两个）。
 - 用户输入的 `<` / `>`（`&lt;` / `&gt;`）由 `_decodeContent` 换成占位符，解码后仍形如 `&lt;` 的原文（接口里是 `&amp;lt;`）其 `&` 也换成占位符，解析完再由 `_restoreMarks` 还原为转义文字；新增按字面处理正文的代码（如拼 URL）要先用 `_unmark` 换回真实字符。
 - `[code]` 由 `_CodeBlocks` 在 ReplyParser 之前取出并换成占位符，全部解析完再放回，代码内容不经过任何 Parser。
 - 标签规则以网页版 `js_bbscode_core.js`（`img4.nga.cn/common_res/`，GB18030 编码）为准，对照用例在 `test/utils/parser/web_parity_test.dart`；网页版没有的标签（如 `[noimg]`）按未知标签显示原文。

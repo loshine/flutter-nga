@@ -39,6 +39,15 @@ void main() {
         const TopicLinkTarget(tid: 99999, page: 1).toRouteLocation(),
         '/topic_detail?tid=99999&page=1',
       );
+      // 带 pid 时去掉 page=1，由详情页查询该回复真实所在的页
+      expect(
+        const TopicLinkTarget(
+          tid: 99999,
+          page: 1,
+          pid: 556677,
+        ).toRouteLocation(),
+        '/topic_detail?tid=99999&pid=556677',
+      );
     });
 
     test('支持单楼层链接（read.php?pid= 与 searchpost=1）', () {

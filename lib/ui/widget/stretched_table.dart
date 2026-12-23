@@ -233,6 +233,14 @@ class _RenderStretchedCell extends RenderProxyBox {
     markNeedsLayout();
   }
 
+  /// HtmlTable 用固定宽高重排较矮的单元格，单元格因此成为重排边界；内容高度变化
+  /// （如展开折叠块）时要主动通知表格重新计算行高，否则内容会盖住后文。
+  @override
+  void markNeedsLayout() {
+    super.markNeedsLayout();
+    if (parent != null) markParentNeedsLayout();
+  }
+
   @override
   void performLayout() {
     // HtmlTable 先用宽松约束询问期望宽度，再用固定宽度正式排版。
@@ -243,7 +251,17 @@ class _RenderStretchedCell extends RenderProxyBox {
         return;
       }
     }
-    super.performLayout();
+    final child = this.child;
+    if (child == null) {
+      super.performLayout();
+    } else {
+      // 不限制最大高度，内容才不会成为重排边界，高度变化能传到这里。
+      child.layout(
+        constraints.copyWith(maxHeight: double.infinity),
+        parentUsesSize: true,
+      );
+      size = constraints.constrain(child.size);
+    }
     if (constraints.hasTightWidth) {
       _cell.columns.record(_cell, constraints.maxWidth);
     }

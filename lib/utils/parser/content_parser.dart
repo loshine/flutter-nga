@@ -37,7 +37,6 @@ class NgaContentParser {
   static final Parser _tableParser = _TableParser();
   static final Parser _headlineParser = _HeadlineParser();
   static final Parser _emoticonParser = _EmoticonParser();
-  static final Parser _dictionaryParser = _DictionaryParser();
   static final Parser _contentParser = _ContentParser();
   static final Parser _noImgContentParser = _ContentParser(noImg: true);
   static final Parser _fallbackParser = _UnsupportedTagFallbackParser();
@@ -112,7 +111,7 @@ class NgaContentParser {
       apply(noImg ? _noImgContentParser : _contentParser);
 
       if (hasBracket) apply(_emoticonParser);
-      if (hasBracket) apply(_dictionaryParser);
+      if (hasBracket) apply(_DictionaryParser(codeBlocks));
       if (hasBracket) apply(_fallbackParser);
 
       sections[i] = section;
@@ -2291,6 +2290,10 @@ class EmoticonLookup {
 }
 
 class _DictionaryParser implements Parser {
+  _DictionaryParser(this._codeBlocks);
+
+  final _CodeBlocks _codeBlocks;
+
   static final _dictionaryRegex = RegExp(
     r'\[dict\]\[([^\]\r\n]+)\]([\s\S]*?)\[/dict\]',
     caseSensitive: false,
@@ -2319,9 +2322,11 @@ class _DictionaryParser implements Parser {
 
       final definition = definitions[term];
       if (definition == null) return _escapeHtmlText(term);
+      // 注释存进属性，点开后会再当作 HTML 解析一次，占位符要先还原再整体转义。
+      final definitionHtml = _restoreMarks(_codeBlocks.restore(definition));
 
       return "<nga_dict term='${_escapeHtmlAttribute(term)}' "
-          "definition='${_escapeHtmlAttribute(definition)}'>"
+          "definition='${_escapeHtmlAttribute(definitionHtml)}'>"
           "${_escapeHtmlText(term)}</nga_dict>";
     });
   }

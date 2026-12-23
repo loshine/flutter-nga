@@ -35,8 +35,9 @@ final class TopicLinkTarget extends NgaLinkTarget {
     final params = <String, String>{
       if (tid != null) 'tid': '$tid',
       if (authorid != null) 'authorid': '$authorid',
-      // 保留显式 page=1，避免「明确打开第 1 页」的链接被自动续读劫持到深页。
-      if (page != null && page! >= 1) 'page': '$page',
+      // 保留显式 page=1，避免「明确打开第 1 页」的链接被自动续读劫持到深页；带 pid 的
+      // 链接不会续读，去掉 page=1 才能向服务端查询该回复真实所在的页。
+      if (page != null && (page! > 1 || pid == null)) 'page': '$page',
       if (pid != null) 'pid': '$pid',
       if (onlyPost && pid != null) 'onlyPost': '1',
     };
