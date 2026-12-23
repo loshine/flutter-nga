@@ -21,9 +21,14 @@ class _FakeUserRepository implements UserRepository {
   Completer<void>? gate;
   bool failNext = false;
 
+  /// 非空时读取会先按发出时刻的名单生成响应，再等待放行，用于模拟迟到的旧响应。
+  Completer<void>? loadGate;
+
   @override
   Future<BlockInfoData> getBlockInfo() async {
-    return BlockInfoData([...serverUsers], [...serverWords]);
+    final snapshot = BlockInfoData([...serverUsers], [...serverWords]);
+    await loadGate?.future;
+    return snapshot;
   }
 
   @override
@@ -164,6 +169,73 @@ void main() {
     await expectLater(() => notifier.addWord('other'), throwsFormatException);
     expect(repo.submissions.length, 1);
   });
+
+  group('慢网下读取与写入交错', () {
+    test('读取未返回时新增用户，旧响应不会覆盖新增结果', () async {
+      final repo = _FakeUserRepository(users: ['u0']);
+      final (container, notifier) = _setUp(repo);
+      await notifier.load();
+
+      final gate = repo.loadGate = Completer<void>();
+      final loading = notifier.load();
+      final adding = notifier.addUser('u1');
+      await pumpEventQueue();
+      repo.loadGate = null;
+      gate.complete();
+      await Future.wait([loading, adding]);
+
+      expect(container.read(blocklistSettingsProvider).blockUserList, [
+        'u0',
+        'u1',
+      ]);
+      await notifier.addUser('u2');
+      expect(repo.serverUsers, ['u0', 'u1', 'u2']);
+    });
+
+    test('删除提交未返回时重新读取，已删关键词不会恢复', () async {
+      final repo = _FakeUserRepository(words: ['w1', 'w2']);
+      final (container, notifier) = _setUp(repo);
+      await notifier.load();
+
+      notifier.removeWordLocally('w1');
+      final gate = repo.gate = Completer<void>();
+      final committing = notifier.commitWordDeletion('w1');
+      await pumpEventQueue();
+      final loading = notifier.load();
+      await pumpEventQueue();
+      gate.complete();
+      await Future.wait([committing, loading]);
+
+      expect(container.read(blocklistSettingsProvider).blockWordList, ['w2']);
+      await notifier.addUser('u');
+      expect(repo.serverWords, ['w2']);
+    });
+
+    test('读取失败不影响后续写入', () async {
+      var shouldFail = false;
+      final repo = _FailingLoadUserRepository(
+        users: ['u0'],
+        shouldFailLoad: () => shouldFail,
+      );
+      final (_, notifier) = _setUp(repo);
+      await notifier.load();
+
+      shouldFail = true;
+      await expectLater(notifier.load(), throwsFormatException);
+      await notifier.addUser('u1');
+      expect(repo.serverUsers, ['u0', 'u1']);
+    });
+  });
+}
+
+(ProviderContainer, BlocklistSettingsNotifier) _setUp(
+  _FakeUserRepository repo,
+) {
+  final container = ProviderContainer(
+    overrides: [userRepositoryProvider.overrideWithValue(repo)],
+  );
+  addTearDown(container.dispose);
+  return (container, container.read(blocklistSettingsProvider.notifier));
 }
 
 class _FailingLoadUserRepository extends _FakeUserRepository {

@@ -78,15 +78,16 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
   final _pendingWords = <String, int>{};
   final _queuedUserCommits = <String, int>{};
   final _queuedWordCommits = <String, int>{};
-  Future<void> _writeTail = Future<void>.value();
+  Future<void> _requestTail = Future<void>.value();
 
   bool get hasPendingUserDeletion => _pendingUsers.isNotEmpty;
   bool get hasPendingWordDeletion => _pendingWords.isNotEmpty;
 
-  /// 串行化提交到服务端的写请求，避免并发提交导致旧快照覆盖新结果。
-  Future<T> _enqueueWrite<T>(Future<T> Function() action) {
+  /// 串行化对服务端名单的读写：并发提交会用旧快照覆盖新结果，迟到的读取响应也会
+  /// 抹掉期间的增删，并在下次整份提交时写回服务端。
+  Future<T> _enqueue<T>(Future<T> Function() action) {
     final completer = Completer<T>();
-    _writeTail = _writeTail.then((_) async {
+    _requestTail = _requestTail.then((_) async {
       try {
         completer.complete(await action());
       } catch (err, st) {
@@ -203,31 +204,31 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
   /// 全量写入服务端前确保至少成功拉取过当前账号的屏蔽名单，避免读取失败后拿空列表覆盖原有名单。
   Future<void> _ensureSynced() async {
     if (!state.synced) {
-      await load();
+      await _fetch();
     }
   }
 
-  Future<void> load() async {
-    try {
-      final blockInfo = await ref.read(userRepositoryProvider).getBlockInfo();
-      final hiddenUsers = {..._pendingUsers.keys, ..._queuedUserCommits.keys};
-      final hiddenWords = {..._pendingWords.keys, ..._queuedWordCommits.keys};
-      state = state.copyWith(
-        blockUserList: blockInfo.blockUserList
-            .where((u) => !hiddenUsers.contains(u))
-            .toList(),
-        blockWordList: blockInfo.blockWordList
-            .where((w) => !hiddenWords.contains(w))
-            .toList(),
-        synced: true,
-      );
-    } catch (err) {
-      rethrow;
-    }
+  Future<void> load() => _enqueue(_fetch);
+
+  /// 只能在 [_enqueue] 内调用；队列内再调用 [load] 会互相等待。
+  Future<void> _fetch() async {
+    final blockInfo = await ref.read(userRepositoryProvider).getBlockInfo();
+    if (!ref.mounted) return;
+    final hiddenUsers = {..._pendingUsers.keys, ..._queuedUserCommits.keys};
+    final hiddenWords = {..._pendingWords.keys, ..._queuedWordCommits.keys};
+    state = state.copyWith(
+      blockUserList: blockInfo.blockUserList
+          .where((u) => !hiddenUsers.contains(u))
+          .toList(),
+      blockWordList: blockInfo.blockWordList
+          .where((w) => !hiddenWords.contains(w))
+          .toList(),
+      synced: true,
+    );
   }
 
   Future<String> addUser(String user) {
-    return _enqueueWrite(() async {
+    return _enqueue(() async {
       await _ensureSynced();
       final submitUsers = <String>[..._serverUsers(), user];
       final content = await ref
@@ -262,7 +263,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
     final index = _pendingUsers.remove(user);
     if (index == null) return null;
     _queuedUserCommits[user] = index;
-    return _enqueueWrite(() async {
+    return _enqueue(() async {
       _queuedUserCommits.remove(user);
       try {
         return await ref
@@ -297,7 +298,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
   }
 
   Future<String> deleteUser(String user) {
-    return _enqueueWrite(() async {
+    return _enqueue(() async {
       await _ensureSynced();
       final submitUsers = _serverUsers().where((e) => e != user).toList();
       final content = await ref
@@ -315,7 +316,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
   Future<String> deleteAllUsers() {
     _pendingUsers.clear();
     _queuedUserCommits.clear();
-    return _enqueueWrite(() async {
+    return _enqueue(() async {
       await _ensureSynced();
       final content = await ref
           .read(userRepositoryProvider)
@@ -328,7 +329,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
   }
 
   Future<String> addWord(String word) {
-    return _enqueueWrite(() async {
+    return _enqueue(() async {
       await _ensureSynced();
       final submitWords = <String>[..._serverWords(), word];
       final content = await ref
@@ -363,7 +364,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
     final index = _pendingWords.remove(word);
     if (index == null) return null;
     _queuedWordCommits[word] = index;
-    return _enqueueWrite(() async {
+    return _enqueue(() async {
       _queuedWordCommits.remove(word);
       try {
         return await ref
@@ -398,7 +399,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
   }
 
   Future<String> deleteWord(String word) {
-    return _enqueueWrite(() async {
+    return _enqueue(() async {
       await _ensureSynced();
       final submitWords = _serverWords().where((e) => e != word).toList();
       final content = await ref
@@ -416,7 +417,7 @@ class BlocklistSettingsNotifier extends Notifier<BlocklistSettingsState> {
   Future<String> deleteAllWords() {
     _pendingWords.clear();
     _queuedWordCommits.clear();
-    return _enqueueWrite(() async {
+    return _enqueue(() async {
       await _ensureSynced();
       final content = await ref
           .read(userRepositoryProvider)
