@@ -24,6 +24,7 @@ class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
   int deleteAllWordsCalls = 0;
   final List<String> committedUsers = [];
   final List<String> committedWords = [];
+  final List<String> addedWords = [];
 
   @override
   BlocklistSettingsState build() => BlocklistSettingsState(
@@ -43,6 +44,12 @@ class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
   @override
   Future<String?> commitWordDeletion(String word) async {
     committedWords.add(word);
+    return '操作成功';
+  }
+
+  @override
+  Future<String> addWord(String word) async {
+    addedWords.add(word);
     return '操作成功';
   }
 
@@ -128,6 +135,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(notifier.deleteAllWordsCalls, 1);
     expect(find.text('暂无屏蔽关键词'), findsOneWidget);
+
+    await cleanUpToasts(tester);
+  });
+
+  testWidgets('关键词含空格时提示分别添加，不提交', (tester) async {
+    final notifier = await _pump(tester, const BlocklistKeywordsPage());
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), ' 原神 启动 ');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('不能包含空格，多个请分别添加'), findsOneWidget);
+    expect(notifier.addedWords, isEmpty);
+
+    // 首尾空格仍自动去除。
+    await tester.enterText(find.byType(TextField), ' 原神启动 ');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(notifier.addedWords, ['原神启动']);
 
     await cleanUpToasts(tester);
   });
