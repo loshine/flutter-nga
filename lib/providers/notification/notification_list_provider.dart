@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_nga/data/entity/notification.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
+import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 
 class NotificationListState {
   /// 按时间倒序排列的全部提醒。
@@ -50,6 +53,8 @@ class NotificationListNotifier extends Notifier<NotificationListState> {
       unread: data.unread ?? 0,
     );
     state = result;
+    // 拉取列表后服务端未读数会变化，同步更新角标
+    unawaited(ref.read(unreadCountProvider.notifier).refresh());
     return result;
   }
 
@@ -59,6 +64,7 @@ class NotificationListNotifier extends Notifier<NotificationListState> {
     await ref.read(messageRepositoryProvider).clearNotifications();
     if (ref.mounted && ref.read(accountSessionVersionProvider) == session) {
       state = const NotificationListState();
+      unawaited(ref.read(unreadCountProvider.notifier).refresh());
     }
   }
 
