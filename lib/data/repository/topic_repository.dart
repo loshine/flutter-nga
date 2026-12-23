@@ -874,12 +874,21 @@ class TopicDataRepository implements TopicRepository {
   }
 
   Future<String> _submitPostForm(String postData) async {
-    final options = Options()..contentType = Headers.formUrlEncodedContentType;
-    final Response<String> response = await _dio.post(
-      "post.php",
-      data: postData,
-      options: options,
-    );
+    final Response<String> response;
+    try {
+      response = await _dio.post(
+        "post.php",
+        data: postData,
+        options: Options(
+          contentType: Headers.formUrlEncodedContentType,
+          receiveTimeout: const Duration(seconds: 60),
+        ),
+      );
+    } on DioException catch (err) {
+      if (err.type != DioExceptionType.receiveTimeout) rethrow;
+      // 请求已发出，服务端可能已处理完，只是响应没有及时返回。
+      throw err.copyWith(error: '服务器响应超时，内容可能已提交，请先刷新确认，避免重复发布');
+    }
     final result = parsePostResultHtml(response.data ?? '');
     if (result.isError) {
       throw DioException(

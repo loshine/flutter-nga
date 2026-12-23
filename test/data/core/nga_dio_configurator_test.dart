@@ -10,6 +10,7 @@ import 'package:flutter_nga/data/entity/notification.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/message_repository.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/error_utils.dart';
 
 import '../../test_utils/recording_http_client_adapter.dart';
 
@@ -46,6 +47,71 @@ void main() {
       ]) {
         expect(isNgaHost(host), isFalse, reason: host);
       }
+    });
+  });
+
+  group('网络层错误文案', () {
+    Future<DioException> failWith(
+      ResponseBody Function(RequestOptions options) respond, {
+      Options? options,
+    }) async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://bbs.nga.cn/'))
+        ..httpClientAdapter = RecordingHttpClientAdapter(respond);
+      NgaDioConfigurator(() async => null, enableLogging: false).configure(dio);
+      try {
+        await dio.get<dynamic>('thread.php?__output=8', options: options);
+      } on DioException catch (err) {
+        return err;
+      }
+      fail('请求应当失败');
+    }
+
+    test('超时给出中文提示，并保留原错误类型', () async {
+      for (final (type, message) in [
+        (DioExceptionType.connectionTimeout, '连接服务器超时，请检查网络后重试'),
+        (DioExceptionType.sendTimeout, '服务器响应超时，请稍后重试'),
+        (DioExceptionType.receiveTimeout, '服务器响应超时，请稍后重试'),
+      ]) {
+        final err = await failWith(
+          (options) => throw DioException(
+            requestOptions: options,
+            type: type,
+            message: 'The request took longer than 0:00:10.000000',
+          ),
+        );
+        expect(errorMessage(err), message);
+        expect(err.type, type);
+      }
+    });
+
+    test('HTML 错误页给出带状态码的中文提示，并保留响应', () async {
+      for (final options in [
+        null,
+        Options(extra: {NgaDioConfigurator.textResponseKey: true}),
+      ]) {
+        final err = await failWith(
+          (_) => ResponseBody.fromString('<html>502 Bad Gateway</html>', 502),
+          options: options,
+        );
+        expect(errorMessage(err), '服务器暂时不可用（502），请稍后重试');
+        expect(err.type, DioExceptionType.badResponse);
+        expect(err.response?.statusCode, 502);
+      }
+
+      final notFound = await failWith(
+        (_) => ResponseBody.fromString('<html>Not Found</html>', 404),
+      );
+      expect(errorMessage(notFound), '请求失败（404），请稍后重试');
+    });
+
+    test('错误状态码携带服务端提示时仍优先显示服务端提示', () async {
+      final err = await failWith(
+        (_) => ResponseBody.fromBytes(
+          code_utils.ngaGbk.encode('{"error":{"0":"帖子不存在"}}'),
+          403,
+        ),
+      );
+      expect(errorMessage(err), '帖子不存在');
     });
   });
 
