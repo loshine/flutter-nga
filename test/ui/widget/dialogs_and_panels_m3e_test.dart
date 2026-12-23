@@ -27,6 +27,7 @@ import 'package:flutter_nga/ui/widget/user_agent_selection_dialog.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+import '../../test_utils/fake_upload_repository.dart';
 import '../../test_utils/preferences.dart';
 
 class _FakeFavouriteForumListNotifier extends FavouriteForumListNotifier {
@@ -385,21 +386,27 @@ void main() {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
+      final controller = AttachmentUploadController(
+        readRepository: () => FakeUploadRepository(
+          () async => {
+            'url': 'mon_202612/18/very_long_archive.zip',
+            'attachments': 'a',
+            'attachments_check': 'c',
+            'isImg': 0,
+          },
+        ),
+      );
+      addTearDown(controller.dispose);
 
       await tester.pumpWidget(
         _wrapApp(
           SizedBox(
             height: 240,
             child: AttachmentWidget(
+              controller: controller,
               fid: -7,
               filePickerOverride: () async =>
                   XFile('/tmp/very_long_archive.zip'),
-              uploaderOverride: (_) async => {
-                'url': 'mon_202612/18/very_long_archive.zip',
-                'attachments': 'a',
-                'attachments_check': 'c',
-                'isImg': 0,
-              },
             ),
           ),
         ),

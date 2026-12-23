@@ -222,17 +222,25 @@ class PublishPage extends HookConsumerWidget {
       hasAttachments.value = true;
     }
 
+    final uploadController = useMemoized(
+      () => AttachmentUploadController(
+        readRepository: () => ref.read(topicRepositoryProvider),
+        onUploaded: attachmentCallback,
+      ),
+    );
+    useEffect(() => uploadController.dispose, [uploadController]);
+
     Widget panelChild(_BottomPanel panel) => switch (panel) {
       _BottomPanel.emoticon => EmoticonGroupTabsWidget(callback: inputCallback),
       _BottomPanel.font => FontStyleWidget(callback: inputCallback),
       _BottomPanel.attachment => AttachmentWidget(
+        controller: uploadController,
         tid: tid,
         fid: effectiveFid,
         pid: pid,
         action: effectiveAction,
         initialAuthCode: prefetchedAuth,
         callback: inputCallback,
-        attachmentCallback: attachmentCallback,
       ),
     };
 
@@ -310,6 +318,10 @@ class PublishPage extends HookConsumerWidget {
     Future<void> publish() async {
       // 实时读取 submitting/preparing，防止同一帧内连续触发两次提交绕过构建期快照。
       if (submitting.value || preparing.value || prepareError.value != null) {
+        return;
+      }
+      if (uploadController.isUploading) {
+        AppToast.warning('附件上传中，请稍候再发送');
         return;
       }
       final body = contentController.text;
