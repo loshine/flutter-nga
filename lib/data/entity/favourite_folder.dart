@@ -1,3 +1,4 @@
+import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/json_cast.dart';
 
 /// 帖子收藏夹（`topic_favor_v2/list_folder` 的单个条目）。
@@ -23,7 +24,8 @@ class FavouriteFolder {
   static FavouriteFolder? tryFromJson(Map<String, dynamic> json) {
     final id = asJsonInt(json['id']);
     if (id == null) return null;
-    final name = json['name']?.toString().trim() ?? '';
+    // 服务端返回的名称经过 HTML 转义
+    final name = code_utils.unescapeHtml(json['name']?.toString()).trim();
     return FavouriteFolder(
       id: id,
       name: name.isEmpty ? '收藏夹 $id' : name,

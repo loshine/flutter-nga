@@ -17,9 +17,11 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/favourite_folder_picker.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
+import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
@@ -99,9 +101,8 @@ class FavouriteTopicListPage extends HookConsumerWidget {
     }
 
     void pickFolder(int id) {
-      if (id == folderId) return;
-      selectedTopic.value = null;
       pickedFolderId.value = id;
+      if (id != folderId) selectedTopic.value = null;
     }
 
     Widget buildBody(bool isTwoPane) {
@@ -124,12 +125,11 @@ class FavouriteTopicListPage extends HookConsumerWidget {
       }
       return Column(
         children: [
-          if (folders.length > 1)
-            _FavouriteFolderBar(
-              folders: folders,
-              selectedId: folderId,
-              onSelected: pickFolder,
-            ),
+          _FavouriteFolderBar(
+            folders: folders,
+            selectedId: folderId,
+            onSelected: pickFolder,
+          ),
           Expanded(
             child: _FavouriteFolderTopicList(
               key: listKey,
@@ -166,8 +166,36 @@ class FavouriteTopicListPage extends HookConsumerWidget {
 
 enum _FavouriteMenuAction { move, remove }
 
-/// 收藏夹切换栏，放不下时横向滚动。
-class _FavouriteFolderBar extends StatelessWidget {
+enum _FolderMenuAction { setDefault, rename, togglePublic, delete }
+
+/// 收藏夹名称，后面用图标标出公开或私密。
+class _FavouriteFolderLabel extends StatelessWidget {
+  const _FavouriteFolderLabel({required this.folder});
+
+  final FavouriteFolder folder;
+
+  @override
+  Widget build(BuildContext context) {
+    final isPublic = folder.isPublic;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: Dimen.spacingXS,
+      children: [
+        Text(folder.name),
+        Icon(
+          isPublic ? AppIcons.public(context) : AppIcons.lock(context),
+          size: 14,
+          color: DefaultTextStyle.of(context).style.color,
+          semanticLabel: isPublic ? '公开' : '私密',
+        ),
+      ],
+    );
+  }
+}
+
+/// 收藏夹切换栏，标出默认夹与公开状态，放不下时横向滚动。长按（或右键）收藏夹弹出管理菜单，
+/// 末尾的按钮管理当前查看的收藏夹。
+class _FavouriteFolderBar extends ConsumerWidget {
   const _FavouriteFolderBar({
     required this.folders,
     required this.selectedId,
@@ -179,30 +207,162 @@ class _FavouriteFolderBar extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(
-          horizontal: Dimen.spacingL,
-          vertical: Dimen.spacingS,
+  Widget build(BuildContext context, WidgetRef ref) {
+    void manage(FavouriteFolder folder, Offset position) =>
+        _manageFolder(context, ref, folder, position);
+
+    return Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(
+              horizontal: Dimen.spacingL,
+              vertical: Dimen.spacingS,
+            ),
+            child: Row(
+              spacing: Dimen.spacingS,
+              children: [
+                for (final folder in folders)
+                  GestureDetector(
+                    key: ValueKey(folder.id),
+                    onLongPressStart: (details) {
+                      Feedback.forLongPress(context);
+                      manage(folder, details.globalPosition);
+                    },
+                    onSecondaryTapDown: (details) =>
+                        manage(folder, details.globalPosition),
+                    child: ChoiceChip(
+                      avatar: folder.isDefault
+                          ? Icon(
+                              AppIcons.star(context, filled: true),
+                              semanticLabel: '默认收藏夹',
+                            )
+                          : null,
+                      label: _FavouriteFolderLabel(folder: folder),
+                      selected: folder.id == selectedId,
+                      showCheckmark: false,
+                      onSelected: (_) => onSelected(folder.id),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
-        child: Row(
-          spacing: Dimen.spacingS,
-          children: [
-            for (final folder in folders)
-              ChoiceChip(
-                key: ValueKey(folder.id),
-                label: Text(folder.name),
-                selected: folder.id == selectedId,
-                showCheckmark: false,
-                onSelected: (_) => onSelected(folder.id),
-              ),
-          ],
+        Builder(
+          builder: (buttonContext) => IconButton(
+            tooltip: '管理收藏夹',
+            icon: Icon(AppIcons.more(context)),
+            onPressed: () {
+              final box = buttonContext.findRenderObject()! as RenderBox;
+              manage(
+                folders.firstWhere((folder) => folder.id == selectedId),
+                box.localToGlobal(box.size.bottomRight(Offset.zero)),
+              );
+            },
+          ),
         ),
-      ),
+      ],
     );
+  }
+
+  /// 删除当前查看的收藏夹后，页面会自动回到默认收藏夹。
+  Future<void> _manageFolder(
+    BuildContext context,
+    WidgetRef ref,
+    FavouriteFolder folder,
+    Offset position,
+  ) async {
+    final FavouriteFolder(:id, :name, :isDefault, :isPublic) = folder;
+    final notifier = ref.read(favouriteFolderListProvider.notifier);
+
+    final action = await showAppActionMenu<_FolderMenuAction>(
+      context: context,
+      title: name,
+      globalPosition: position,
+      actions: [
+        if (!isDefault)
+          AppMenuAction(
+            value: _FolderMenuAction.setDefault,
+            label: '设为默认',
+            icon: AppIcons.star(context),
+          ),
+        AppMenuAction(
+          value: _FolderMenuAction.rename,
+          label: '重命名',
+          icon: AppIcons.edit(context),
+        ),
+        AppMenuAction(
+          value: _FolderMenuAction.togglePublic,
+          label: isPublic ? '设为私密' : '设为公开',
+          icon: isPublic ? AppIcons.lock(context) : AppIcons.public(context),
+        ),
+        AppMenuAction(
+          value: _FolderMenuAction.delete,
+          label: '删除',
+          icon: AppIcons.delete(context),
+          destructive: true,
+        ),
+      ],
+    );
+    if (action == null || !context.mounted) return;
+
+    try {
+      switch (action) {
+        case _FolderMenuAction.setDefault:
+          // 未手动选过时页面跟随默认夹，先固定当前夹，避免列表突然切换。
+          onSelected(selectedId);
+          await notifier.setDefaultFolder(id);
+          AppToast.success('已将「$name」设为默认收藏夹');
+        case _FolderMenuAction.rename:
+          final newName = await showM3TextInputDialog(
+            context,
+            title: '重命名收藏夹',
+            initialValue: name,
+            hintText: '收藏夹名称',
+            validator: _validateFolderName,
+          );
+          if (newName == null || newName == name) return;
+          await notifier.renameFolder(id, newName);
+          AppToast.success('已重命名为「$newName」');
+        case _FolderMenuAction.togglePublic:
+          await notifier.setFolderPublic(id, isPublic: !isPublic);
+          AppToast.success(
+            isPublic ? '已将「$name」设为私密' : '已将「$name」设为公开，其他用户可以查看',
+          );
+        case _FolderMenuAction.delete:
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (_) => M3ConfirmDialog(
+              title: '删除收藏夹',
+              content:
+                  '确定删除「$name」吗？夹内的收藏会一并删除，且无法恢复。'
+                  '${isDefault && folders.length > 1 ? '删除后，最新建的收藏夹会成为默认收藏夹。' : ''}',
+              confirmText: '删除',
+              destructive: true,
+            ),
+          );
+          if (confirmed != true) return;
+          await notifier.deleteFolder(id);
+          AppToast.success('已删除「$name」');
+      }
+    } catch (err) {
+      AppToast.error(err);
+    }
+  }
+
+  /// 服务端最多接受 100 字节 GBK，超出时报错。HTML 特殊字符按转义后计算，
+  /// 这里不细算，交给服务端提示。
+  static ({String? value, String? error}) _validateFolderName(String input) {
+    final name = input.trim();
+    if (name.isEmpty) return (value: null, error: '名称不能为空');
+    if (code_utils.encodeForGbkSubmit(name) != name) {
+      return (value: null, error: '名称不能包含 Emoji 等特殊字符');
+    }
+    if (code_utils.gbkSubmitByteLength(name) > 100) {
+      return (value: null, error: '名称过长，最多 50 个汉字');
+    }
+    return (value: name, error: null);
   }
 }
 

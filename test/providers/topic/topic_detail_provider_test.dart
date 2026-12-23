@@ -111,6 +111,15 @@ class _FakeFavouriteRepository implements TopicRepository {
   }
 
   @override
+  Future<void> renameFavouriteFolder(
+    FavouriteFolder folder,
+    String name,
+  ) async => calls.add(
+    'rename ${folder.id} $name '
+    'default=${folder.isDefault} public=${folder.isPublic}',
+  );
+
+  @override
   Future<void> setDefaultFavouriteFolder(FavouriteFolder folder) async {
     calls.add('default ${folder.id}');
     folders = [
@@ -144,6 +153,38 @@ void main() {
     expect(await container.read(provider.notifier).toggleFavourite(), '删除成功');
     expect(container.read(provider).favourite, FavouriteStatus.notFavourited);
     expect(repository.calls, ['add 9 11', 'del 9 11']);
+  });
+
+  test('managing a folder writes with its latest state', () async {
+    final repository = _FakeFavouriteRepository();
+    final container = ProviderContainer(
+      overrides: [topicRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    final notifier = container.read(favouriteFolderListProvider.notifier);
+    await notifier.refresh();
+
+    // 网页端把 22 改成了公开的默认夹，重命名不能用旧状态覆盖
+    repository.folders = const [
+      FavouriteFolder(id: 22, name: '攻略', isDefault: true, isPublic: true),
+      FavouriteFolder(id: 11, name: '旧默认夹'),
+    ];
+    await notifier.renameFolder(22, '新名');
+    expect(repository.calls, ['rename 22 新名 default=true public=true']);
+
+    // 设为默认后，点按收藏按钮收藏到新的默认夹
+    repository.calls.clear();
+    await notifier.setDefaultFolder(11);
+    final favourite = topicFavouriteProvider(9);
+    final subscription = container.listen(favourite, (_, _) {});
+    addTearDown(subscription.close);
+    await container.read(favourite.notifier).toggleFavourite();
+    expect(repository.calls, ['default 11', 'add 9 11']);
+
+    // 收藏夹已在别处删除时不再写入
+    repository.calls.clear();
+    await expectLater(notifier.deleteFolder(33), throwsA('收藏夹已不存在'));
+    expect(repository.calls, isEmpty);
   });
 
   test('favourite falls back to a new folder when none exists', () async {

@@ -138,6 +138,44 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
     return created;
   }
 
+  Future<void> renameFolder(int folderId, String name) => _manageFolder(
+    folderId,
+    (folder) =>
+        ref.read(topicRepositoryProvider).renameFavouriteFolder(folder, name),
+  );
+
+  Future<void> setDefaultFolder(int folderId) => _manageFolder(
+    folderId,
+    (folder) =>
+        ref.read(topicRepositoryProvider).setDefaultFavouriteFolder(folder),
+  );
+
+  Future<void> setFolderPublic(int folderId, {required bool isPublic}) =>
+      _manageFolder(
+        folderId,
+        (folder) => ref
+            .read(topicRepositoryProvider)
+            .setFavouriteFolderPublic(folder, isPublic: isPublic),
+      );
+
+  /// 删除收藏夹，夹内收藏一并删除且无法恢复。
+  Future<void> deleteFolder(int folderId) => _manageFolder(
+    folderId,
+    (folder) =>
+        ref.read(topicRepositoryProvider).deleteFavouriteFolder(folder.id),
+  );
+
+  /// 修改接口会整体覆盖默认和公开状态，写入前先取最新值，避免冲掉网页端的改动。
+  Future<void> _manageFolder(
+    int folderId,
+    Future<void> Function(FavouriteFolder folder) write,
+  ) async {
+    final folder = (await refresh()).firstWhereOrNull((f) => f.id == folderId);
+    if (folder == null) throw '收藏夹已不存在';
+    await write(folder);
+    await reload();
+  }
+
   bool _isCurrent(int session) =>
       ref.mounted && ref.read(accountSessionVersionProvider) == session;
 
