@@ -46,6 +46,25 @@ void main() {
     );
   });
 
+  test('「uid/用户名」条目按 uid 匹配，用户改名后仍有效', () {
+    final info = BlockInfoData.fromJson({'0': '1\n\n42/坏人 7/a/b'});
+    final matcher = BlockMatcher(users: info.blockUserList, words: []);
+
+    expect(matcher.matchesTopic(_topic(authorId: 42, author: '坏人')), isTrue);
+    expect(matcher.matchesReply(_reply(authorId: 42), username: '新名字'), isTrue);
+    expect(matcher.matchesUser(uid: 7), isTrue);
+    expect(matcher.matchesUser(uid: 43, username: '坏人'), isFalse);
+    expect(matcher.matchesUser(uid: 4), isFalse);
+  });
+
+  test('斜杠前不是纯数字的条目按原样匹配', () {
+    final matcher = BlockMatcher(users: ['a1/b', '42/'], words: []);
+
+    expect(matcher.matchesUser(username: 'a1/b'), isTrue);
+    expect(matcher.matchesUser(uid: 1, username: 'a1'), isFalse);
+    expect(matcher.matchesUser(uid: 42), isFalse);
+  });
+
   test('blank entries never match everything', () {
     expect(matcher.matchesTopic(_topic(author: '')), isFalse);
     expect(matcher.matchesText('任意内容'), isFalse);

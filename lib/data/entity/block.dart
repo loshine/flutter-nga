@@ -72,14 +72,22 @@ class BlockInfoData {
 
 /// 屏蔽名单匹配规则，与展示无关，列表与详情共用
 ///
-/// 服务端名单中的用户条目既可能是用户名也可能是 uid，
-/// 因此同时用用户名和 uid 字符串比对；关键词对标题与正文做子串匹配。
+/// 服务端名单中的用户条目可能是用户名、uid 或「uid/用户名」，最后一种与网页版一样
+/// 只按 uid 比对（用户改名后仍有效）；关键词对标题与正文做子串匹配。
 class BlockMatcher {
   BlockMatcher({
     required Iterable<String> users,
     required Iterable<String> words,
-  }) : _users = users.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet(),
+  }) : _users = users
+           .map((e) => _userKey(e.trim()))
+           .where((e) => e.isNotEmpty)
+           .toSet(),
        _words = words.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
+  static final _uidWithName = RegExp(r'^(\d+)/.+$');
+
+  static String _userKey(String entry) =>
+      _uidWithName.firstMatch(entry)?.group(1) ?? entry;
 
   final Set<String> _users;
   final List<String> _words;
