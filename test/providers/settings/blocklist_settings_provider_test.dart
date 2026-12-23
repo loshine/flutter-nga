@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_nga/data/entity/block.dart';
+import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
@@ -23,9 +24,16 @@ class _FakeUserRepository implements UserRepository {
 
   /// 非空时读取会先按发出时刻的名单生成响应，再等待放行，用于模拟迟到的旧响应。
   Completer<void>? loadGate;
+  int loadCount = 0;
+  bool loggedIn = true;
+
+  @override
+  Future<CacheUser?> getDefaultUser() async =>
+      loggedIn ? CacheUser('1', 'cid', 'tester', true) : null;
 
   @override
   Future<BlockInfoData> getBlockInfo() async {
+    loadCount++;
     final snapshot = BlockInfoData([...serverUsers], [...serverWords]);
     await loadGate?.future;
     return snapshot;
@@ -224,6 +232,82 @@ void main() {
       await expectLater(notifier.load(), throwsFormatException);
       await notifier.addUser('u1');
       expect(repo.serverUsers, ['u0', 'u1']);
+    });
+  });
+
+  group('切换账号', () {
+    test('立即拉取新账号的屏蔽名单', () async {
+      final repo = _FakeUserRepository(users: ['old']);
+      final (container, notifier) = _setUp(repo);
+      await notifier.load();
+
+      repo.serverUsers = ['new'];
+      notifier.onAccountChanged();
+      await pumpEventQueue();
+
+      final state = container.read(blocklistSettingsProvider);
+      expect(state.synced, isTrue);
+      expect(state.blockUserList, ['new']);
+    });
+
+    test('全部退出后不再请求', () async {
+      final repo = _FakeUserRepository(users: ['old']);
+      final (container, notifier) = _setUp(repo);
+      await notifier.load();
+
+      repo.loggedIn = false;
+      notifier.onAccountChanged();
+      await pumpEventQueue();
+
+      expect(repo.loadCount, 1);
+      expect(container.read(blocklistSettingsProvider).blockUserList, isEmpty);
+    });
+
+    test('旧账号迟到的读取响应被丢弃，且不阻塞新账号', () async {
+      final repo = _FakeUserRepository(users: ['old']);
+      final (container, notifier) = _setUp(repo);
+
+      final gate = repo.loadGate = Completer<void>();
+      final oldLoad = notifier.load();
+      await pumpEventQueue();
+
+      repo.loadGate = null;
+      repo.serverUsers = ['new'];
+      notifier.onAccountChanged();
+      await pumpEventQueue();
+      expect(container.read(blocklistSettingsProvider).blockUserList, ['new']);
+
+      gate.complete();
+      await oldLoad;
+      expect(container.read(blocklistSettingsProvider).blockUserList, ['new']);
+    });
+
+    test('旧账号排队中的写入不会提交到新账号', () async {
+      final repo = _FakeUserRepository(users: ['old', 'x']);
+      final (container, notifier) = _setUp(repo);
+      await notifier.load();
+
+      final gate = repo.gate = Completer<void>();
+      final inFlight = notifier.addUser('a');
+      final queued = notifier.addUser('b');
+      notifier.removeUserLocally('x');
+      final queuedDeletion = notifier.commitUserDeletion('x');
+      final failures = Future.wait([
+        expectLater(queued, throwsException),
+        expectLater(queuedDeletion, throwsException),
+      ]);
+      await pumpEventQueue();
+
+      repo.loggedIn = false;
+      notifier.onAccountChanged();
+      repo.gate = null;
+      gate.complete();
+      await inFlight;
+      await failures;
+
+      // 只有切换前已发出的请求到达服务端，且结果不写入新账号的本地名单。
+      expect(repo.submissions, hasLength(1));
+      expect(container.read(blocklistSettingsProvider).blockUserList, isEmpty);
     });
   });
 }
