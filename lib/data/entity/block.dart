@@ -106,6 +106,6 @@ class BlockMatcher {
   bool matchesReply(Reply reply, {String? username}) {
     return matchesUser(uid: reply.authorId, username: username) ||
         matchesText(code_utils.unescapeHtml(reply.subject)) ||
-        matchesText(reply.content);
+        matchesText(code_utils.unescapeHtml(reply.content));
   }
 }
