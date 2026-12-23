@@ -84,6 +84,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - 表格单元格会用无限宽度测量内容：要占满整行的块级标签用 `_fullWidthBlock()` 注册（自动包一层 `FiniteWidth`），也不要在里面用 `LayoutBuilder` / `GridView`（不支持自然尺寸查询）和 `AnimatedSize`（单元格每次按两种宽度排版，动画会不断重启）。
 - 为与旧版 flutter_html 外观一致：块元素后紧跟的第一个 `<br>` 不占行，`buildAsync` 关闭。
 - 表格宽度对齐网页电脑版：默认占满一行，`[table 60]` / `[td20]` 按百分比（解析器输出 `data-width` / `width`），由 `stretched_table.dart` 按内容比例分配列宽；内容放不下时忽略列宽并横向滚动，嵌套表格按内容收缩。
+- `HtmlTable` 对每个单元格排版两次，耗时随表格嵌套层数翻倍，所以 `_TableParser` 最多保留 5 层嵌套，更深的表格展开成文字（每行一行，单元格以空格隔开）；网页版没有这个限制。
 
 ### 本地设置（lib/data/core/app_preferences.dart）
 

@@ -1,10 +1,25 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/linkroute/link_route.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
+
+import '../../test_utils/widget_test_helpers.dart';
+
+/// [html] 里表格的最大嵌套层数。
+int _tableDepth(String html) {
+  int depthOf(dom.Node node) =>
+      node.nodes.map(depthOf).fold(0, math.max) +
+      (node is dom.Element && node.localName == 'table' ? 1 : 0);
+
+  return depthOf(html_parser.parseFragment(html));
+}
 
 /// 对齐网页版 js_bbscode_core.js 的标签支持。
 void main() {
@@ -64,6 +79,77 @@ void main() {
         '[table][tr][td]A[/td][/tr][/table]<br/>后文',
       );
       expect(parsed, contains('</table></div>'));
+    });
+
+    group('nesting limit', () {
+      String nested(int levels, String inner) => [
+        for (var i = 0; i < levels; i++) '[table][tr][td]$i层',
+        inner,
+        '[/td][/tr][/table]' * levels,
+      ].join();
+
+      test('tables up to the limit are kept', () {
+        for (var levels = 1; levels <= 5; levels++) {
+          final parsed = NgaContentParser.parse(nested(levels, '内'));
+          expect(_tableDepth(parsed), levels);
+          expect(parsed, isNot(contains('<br/>')));
+        }
+      });
+
+      test('deeper tables are flattened into lines without losing text', () {
+        final parsed = NgaContentParser.parse(
+          nested(
+            5,
+            '前[table 50 noborder]<br/>[tr th]<br/>[td20]甲[/td]<br/>'
+            '[td colspan=2]乙[/td][/tr]<br/>[tr][td]丙[td][b]丁[/b]'
+            '[table][td]戊[/table][/td][/tr][/table]后',
+          ),
+        );
+        expect(_tableDepth(parsed), 5);
+        expect(
+          parsed,
+          contains('<td>4层前<br/>甲 乙<br/>丙 <b>丁</b><br/>戊<br/>后</td>'),
+        );
+      });
+
+      test('a sibling table after a flattened one is still a table', () {
+        final parsed = NgaContentParser.parse(
+          '${nested(7, '内')}[table][tr][td]后[/td][/tr][/table]',
+        );
+        expect(_tableDepth(parsed), 5);
+        expect(
+          parsed,
+          endsWith(
+            '<div><table><tbody><tr><td>后</td></tr></tbody></table></div>',
+          ),
+        );
+      });
+
+      test('blocks between the tables do not reset the depth', () {
+        final parsed = NgaContentParser.parse(
+          '${'[table][tr][td][quote][collapse=标题]' * 20}内'
+          '${'[/collapse][/quote][/td][/tr][/table]' * 20}',
+        );
+        expect(_tableDepth(parsed), 5);
+        expect('<blockquote>'.allMatches(parsed), hasLength(20));
+        expect(parsed, contains('内'));
+      });
+
+      for (final (name, ubb) in [
+        ('unclosed', '${'[table][td]' * 500}内'),
+        ('closed', nested(500, '内')),
+      ]) {
+        // 单元格每次按两种宽度排版，不限制层数时耗时随层数翻倍，页面会卡死。
+        testWidgets('500 $name levels still render', (tester) async {
+          final parsed = NgaContentParser.parse(ubb);
+          // 同步排版卡死时测试超时不会生效，先确认层数再渲染。
+          expect(_tableDepth(parsed), 5);
+          await pumpContent(tester, NgaHtml(parsed));
+
+          expect(tester.takeException(), isNull);
+          expect(find.textContaining('内', findRichText: true), findsOneWidget);
+        });
+      }
     });
   });
 
