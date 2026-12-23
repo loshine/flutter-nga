@@ -609,18 +609,6 @@ class _TableParser implements Parser {
       output.write('</tbody></table></div>');
     }
 
-    /// 处理超过层数的表格里的 `[tr]`、`[td]`。
-    void writeFlatToken(String tag, {required bool isClose}) {
-      final table = stack.last;
-      if (tag == 'tr') {
-        output.write(_flatRowMark);
-        table.cellOpen = false;
-      } else if (!isClose) {
-        if (table.cellOpen) output.write(_flatCellMark);
-        table.cellOpen = true;
-      }
-    }
-
     for (final match in _tokenRegex.allMatches(content)) {
       output.write(content.substring(cursor, match.start));
       cursor = match.end;
@@ -633,7 +621,12 @@ class _TableParser implements Parser {
         continue;
       }
       if (tag != 'table' && stack.length > _maxDepth) {
-        writeFlatToken(tag, isClose: isClose);
+        // 行首多出的单元格标记会并入相邻的行标记。
+        if (tag == 'tr') {
+          output.write(_flatRowMark);
+        } else if (!isClose) {
+          output.write(_flatCellMark);
+        }
         continue;
       }
 

@@ -10,20 +10,15 @@ import 'package:flutter_nga/utils/linkroute/link_route.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 
+import '../../test_utils/widget_test_helpers.dart';
+
 /// [html] 里表格的最大嵌套层数。
 int _tableDepth(String html) {
-  int depthOf(dom.Element table) {
-    var depth = 0;
-    for (dom.Element? e = table; e != null; e = e.parent) {
-      if (e.localName == 'table') depth++;
-    }
-    return depth;
-  }
+  int depthOf(dom.Node node) =>
+      node.nodes.map(depthOf).fold(0, math.max) +
+      (node is dom.Element && node.localName == 'table' ? 1 : 0);
 
-  return html_parser
-      .parseFragment(html)
-      .querySelectorAll('table')
-      .fold(0, (depth, table) => math.max(depth, depthOf(table)));
+  return depthOf(html_parser.parseFragment(html));
 }
 
 /// 对齐网页版 js_bbscode_core.js 的标签支持。
@@ -87,11 +82,11 @@ void main() {
     });
 
     group('nesting limit', () {
-      String nested(int levels, String inner) =>
-          List.generate(levels, (i) => i).reversed.fold(
-            inner,
-            (body, i) => '[table][tr][td]$i层$body[/td][/tr][/table]',
-          );
+      String nested(int levels, String inner) => [
+        for (var i = 0; i < levels; i++) '[table][tr][td]$i层',
+        inner,
+        '[/td][/tr][/table]' * levels,
+      ].join();
 
       test('tables up to the limit are kept', () {
         for (var levels = 1; levels <= 5; levels++) {
@@ -149,13 +144,7 @@ void main() {
           final parsed = NgaContentParser.parse(ubb);
           // 同步排版卡死时测试超时不会生效，先确认层数再渲染。
           expect(_tableDepth(parsed), 5);
-          await tester.pumpWidget(
-            MaterialApp(
-              home: Scaffold(
-                body: SingleChildScrollView(child: NgaHtml(parsed)),
-              ),
-            ),
-          );
+          await pumpContent(tester, NgaHtml(parsed));
 
           expect(tester.takeException(), isNull);
           expect(find.textContaining('内', findRichText: true), findsOneWidget);
