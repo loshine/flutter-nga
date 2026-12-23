@@ -222,17 +222,25 @@ class PublishPage extends HookConsumerWidget {
       hasAttachments.value = true;
     }
 
+    final uploadController = useMemoized(
+      () => AttachmentUploadController(
+        readRepository: () => ref.read(topicRepositoryProvider),
+        onUploaded: attachmentCallback,
+      ),
+    );
+    useEffect(() => uploadController.dispose, [uploadController]);
+
     Widget panelChild(_BottomPanel panel) => switch (panel) {
       _BottomPanel.emoticon => EmoticonGroupTabsWidget(callback: inputCallback),
       _BottomPanel.font => FontStyleWidget(callback: inputCallback),
       _BottomPanel.attachment => AttachmentWidget(
+        controller: uploadController,
         tid: tid,
         fid: effectiveFid,
         pid: pid,
         action: effectiveAction,
         initialAuthCode: prefetchedAuth,
         callback: inputCallback,
-        attachmentCallback: attachmentCallback,
       ),
     };
 
@@ -312,6 +320,10 @@ class PublishPage extends HookConsumerWidget {
       if (submitting.value || preparing.value || prepareError.value != null) {
         return;
       }
+      if (uploadController.isUploading) {
+        AppToast.warning('附件上传中，请稍候再发送');
+        return;
+      }
       final body = contentController.text;
       final subject = subjectController.text;
       final contentNotModify =
@@ -326,6 +338,10 @@ class PublishPage extends HookConsumerWidget {
           return;
         }
       }
+      // 主题分类没有独立参数，按站内约定写在标题前；接口返回的分类自带方括号。
+      final taggedSubject = selectedTags.value.isEmpty
+          ? subject
+          : '${selectedTags.value.join()} $subject'.trim();
       submitting.value = true;
       final container = ProviderScope.containerOf(context, listen: false);
       try {
@@ -349,7 +365,7 @@ class PublishPage extends HookConsumerWidget {
           message = await repository.createReply(
             tid,
             effectiveFid,
-            subject,
+            taggedSubject,
             body,
             isAnonymous.value,
             attachments.value.toString(),
@@ -361,7 +377,7 @@ class PublishPage extends HookConsumerWidget {
             effectiveFid != null) {
           message = await repository.createTopic(
             effectiveFid,
-            subject,
+            taggedSubject,
             body,
             isAnonymous.value,
             attachments.value.toString(),

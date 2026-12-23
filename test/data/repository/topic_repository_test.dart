@@ -177,6 +177,28 @@ void main() {
       );
     });
 
+    test('发帖放宽接收超时；仍超时则提示可能已发布，避免直接重试造成重复', () async {
+      final (:repo, :adapter) = await _createRepo(
+        (options) => throw DioException.receiveTimeout(
+          timeout: const Duration(seconds: 60),
+          requestOptions: options,
+        ),
+      );
+
+      await expectLater(
+        repo.createTopic(-7, '标题', '正文内容测试', false, '', ''),
+        throwsA(
+          isA<DioException>()
+              .having((e) => e.error, 'error', '服务器响应超时，内容可能已提交，请先刷新确认，避免重复发布')
+              .having((e) => e.type, 'type', DioExceptionType.receiveTimeout),
+        ),
+      );
+      expect(
+        adapter.requests.single.receiveTimeout,
+        const Duration(seconds: 60),
+      );
+    });
+
     test('引用回复提交携带 action=quote 与 pid，且不包含字面 <br/>', () async {
       responseHtml = "<html><head><title>发贴完毕 ...</title></head><body><!--msginfostart-->发贴完毕 ...<!--msginfoend--></body></html>";
       final repo = TopicDataRepository(database, dio);

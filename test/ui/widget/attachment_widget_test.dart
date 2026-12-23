@@ -11,6 +11,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/attachment_widget.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+import '../../test_utils/fake_upload_repository.dart';
 import '../../test_utils/widget_test_helpers.dart';
 
 void main() {
@@ -19,7 +20,7 @@ void main() {
     Future<XFile?> Function()? imagePicker,
     Future<XFile?> Function()? audioPicker,
     Future<XFile?> Function()? filePicker,
-    required AttachmentUploader uploader,
+    required Future<Map<String, dynamic>> Function() uploader,
     required List<String> insertedTags,
     AppDesignStyle designStyle = AppDesignStyle.material,
     Size surfaceSize = const Size(390, 844),
@@ -28,6 +29,10 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = AttachmentUploadController(
+      readRepository: () => FakeUploadRepository(uploader),
+    );
+    addTearDown(controller.dispose);
 
     await tester.pumpWidget(
       ToastificationWrapper(
@@ -42,6 +47,7 @@ void main() {
                 body: SizedBox(
                   height: 260,
                   child: AttachmentWidget(
+                    controller: controller,
                     fid: -7,
                     callback: (startTag, endTag, hasEnd) {
                       insertedTags.add(startTag);
@@ -49,7 +55,6 @@ void main() {
                     imagePickerOverride: imagePicker,
                     audioPickerOverride: audioPicker,
                     filePickerOverride: filePicker,
-                    uploaderOverride: uploader,
                   ),
                 ),
               ),
@@ -70,7 +75,7 @@ void main() {
       await pumpAttachmentWidget(
         tester,
         imagePicker: () async => XFile('/nonexistent/photo.jpg'),
-        uploader: (_) async => {
+        uploader: () async => {
           'url': uploadedUrl,
           'attachments': 'att_1',
           'attachments_check': 'chk_1',
@@ -123,7 +128,7 @@ void main() {
       await pumpAttachmentWidget(
         tester,
         imagePicker: () async => XFile('/nonexistent/photo.jpg'),
-        uploader: (_) async => {
+        uploader: () async => {
           'url': uploadedUrl,
           'attachments': 'att_2',
           'attachments_check': 'chk_2',
@@ -157,7 +162,7 @@ void main() {
     await pumpAttachmentWidget(
       tester,
       imagePicker: () async => XFile('/nonexistent/tiny.png'),
-      uploader: (_) async => {
+      uploader: () async => {
         'url': uploadedUrl,
         'attachments': 'att_3',
         'attachments_check': 'chk_3',
@@ -185,7 +190,7 @@ void main() {
     await pumpAttachmentWidget(
       tester,
       imagePicker: () async => XFile('/nonexistent/pending.jpg'),
-      uploader: (_) => completer.future,
+      uploader: () => completer.future,
       insertedTags: inserted,
     );
 
@@ -217,7 +222,7 @@ void main() {
     await pumpAttachmentWidget(
       tester,
       audioPicker: () async => XFile('/nonexistent/nga_audio_test.mp3'),
-      uploader: (_) async => {
+      uploader: () async => {
         'url': uploadedUrl,
         'attachments': 'att_audio',
         'attachments_check': 'chk_audio',
@@ -261,7 +266,7 @@ void main() {
     await pumpAttachmentWidget(
       tester,
       filePicker: () async => XFile('/nonexistent/logs.zip'),
-      uploader: (_) async => {
+      uploader: () async => {
         'url': uploadedUrl,
         'attachments': 'att_zip',
         'attachments_check': 'chk_zip',
@@ -292,7 +297,7 @@ void main() {
     await pumpAttachmentWidget(
       tester,
       filePicker: () async => XFile('/nonexistent/voice.aac'),
-      uploader: (_) async => {
+      uploader: () async => {
         'url': uploadedUrl,
         'attachments': 'att_aac',
         'attachments_check': 'chk_aac',
@@ -320,7 +325,7 @@ void main() {
     await pumpAttachmentWidget(
       tester,
       designStyle: AppDesignStyle.apple,
-      uploader: (_) async => const {},
+      uploader: () async => const {},
       insertedTags: const [],
     );
 

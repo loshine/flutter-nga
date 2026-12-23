@@ -9,6 +9,7 @@ import 'package:flutter_nga/ui/page/account_management/account_management_page.d
 
 class _FakeAccountNotifier extends AccountListNotifier {
   final deleted = <String>[];
+  final switched = <String>[];
 
   @override
   AccountListState build() => AccountListState(
@@ -20,6 +21,12 @@ class _FakeAccountNotifier extends AccountListNotifier {
 
   @override
   Future<void> refresh() async {}
+
+  @override
+  Future<bool> setDefault(CacheUser cacheUser) async {
+    switched.add(cacheUser.uid);
+    return true;
+  }
 
   @override
   Future<bool> delete(CacheUser cacheUser) async {
@@ -37,27 +44,34 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+Future<void> _pumpPage(
+  WidgetTester tester,
+  _FakeAccountNotifier notifier,
+) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [accountListProvider.overrideWith(() => notifier)],
+      // 对话框按钮通过 go_router 的 context.pop() 关闭
+      child: MaterialApp.router(
+        routerConfig: GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const AccountManagementPage(),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
   testWidgets('only the default account is marked and menus differ', (
     tester,
   ) async {
     final notifier = _FakeAccountNotifier();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [accountListProvider.overrideWith(() => notifier)],
-        // 对话框按钮通过 go_router 的 context.pop() 关闭
-        child: MaterialApp.router(
-          routerConfig: GoRouter(
-            routes: [
-              GoRoute(
-                path: '/',
-                builder: (_, _) => const AccountManagementPage(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    await _pumpPage(tester, notifier);
     await _settle(tester);
 
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
@@ -84,6 +98,24 @@ void main() {
     await _settle(tester);
     expect(notifier.deleted, ['2']);
     // 删除后触发的刷新留有 EasyRefresh 计时器
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('点击账号或菜单里的「设为默认」都会切换到该账号', (tester) async {
+    final notifier = _FakeAccountNotifier();
+    await _pumpPage(tester, notifier);
+    await _settle(tester);
+
+    await tester.tap(find.text('账号B'));
+    await _settle(tester);
+    expect(notifier.switched, ['2']);
+
+    await tester.longPress(find.text('账号B'));
+    await _settle(tester);
+    await tester.tap(find.text('设为默认'));
+    await _settle(tester);
+    expect(notifier.switched, ['2', '2']);
+    // 切换后触发的刷新留有 EasyRefresh 计时器
     await tester.pump(const Duration(seconds: 2));
   });
 }

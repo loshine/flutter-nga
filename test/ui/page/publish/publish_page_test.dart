@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -23,7 +25,24 @@ import 'package:flutter_nga/utils/theme_builder.dart';
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakePublishRepository implements TopicRepository {
-  _FakePublishRepository({this.onPrepare, this.onReply, this.onModify});
+  _FakePublishRepository({
+    this.onPrepare,
+    this.onReply,
+    this.onModify,
+    this.onCreateTopic,
+    this.onUpload,
+    this.tags = const [],
+  });
+
+  final Future<Map<String, dynamic>> Function()? onUpload;
+
+  final List<TopicTag> tags;
+  Future<String> Function({
+    required String subject,
+    required String attachments,
+    required String attachmentsCheck,
+  })?
+  onCreateTopic;
 
   Future<PostDraft> Function(PostAction action, int? fid, int? tid, int? pid)?
   onPrepare;
@@ -57,6 +76,43 @@ class _FakePublishRepository implements TopicRepository {
     int? pid,
   }) {
     return onPrepare!(action, fid, tid, pid);
+  }
+
+  @override
+  Future<String?> getAuthCode(
+    int? fid,
+    int? tid,
+    String action, {
+    int? pid,
+  }) async => 'auth';
+
+  @override
+  Future<Map<String, dynamic>> uploadAttachment(
+    int? fid,
+    String? authCode,
+    String filePath, {
+    String? fileName,
+    Uint8List? bytes,
+    bool? isImage,
+  }) => onUpload!();
+
+  @override
+  Future<List<TopicTag>> getTopicTagList(int fid) async => tags;
+
+  @override
+  Future<String> createTopic(
+    int? fid,
+    String subject,
+    String content,
+    bool isAnonymous,
+    String attachments,
+    String attachmentsCheck,
+  ) {
+    return onCreateTopic!(
+      subject: subject,
+      attachments: attachments,
+      attachmentsCheck: attachmentsCheck,
+    );
   }
 
   @override
@@ -110,6 +166,28 @@ class _FakePublishRepository implements TopicRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+final class _FakeFileSelector extends FileSelectorPlatform {
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async => XFile('/nonexistent/logs.zip');
+}
+
+void _useFakeFileSelector() {
+  final original = FileSelectorPlatform.instance;
+  FileSelectorPlatform.instance = _FakeFileSelector();
+  addTearDown(() => FileSelectorPlatform.instance = original);
+}
+
+const _uploadedZip = {
+  'url': 'mon_202612/18/logs.zip',
+  'attachments': 'att_zip',
+  'attachments_check': 'chk_zip',
+  'isImg': 0,
+};
 
 Future<ProviderContainer> _openPublishPage(
   WidgetTester tester, {
@@ -651,6 +729,140 @@ void main() {
 
     expect(capturedContent, '😀');
     expect(find.byType(PublishPage), findsNothing);
+    await cleanUpToasts(tester);
+  });
+
+  testWidgets('选择的主题分类随标题一起提交，移除的分类不提交', (tester) async {
+    _setPhoneViewport(tester);
+    String? submitted;
+    await _openPublishPage(
+      tester,
+      tid: null,
+      repository: _FakePublishRepository(
+        tags: const [(id: 0, content: '[求助]'), (id: 1, content: '[讨论]')],
+        onCreateTopic:
+            ({
+              required subject,
+              required attachments,
+              required attachmentsCheck,
+            }) async {
+              submitted = subject;
+              return '发贴完毕 ...';
+            },
+      ),
+    );
+
+    for (final tag in ['[求助]', '[讨论]']) {
+      await tester.tap(find.byTooltip('选择标签'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ActionChip, tag));
+      await tester.pumpAndSettle();
+    }
+    tester.widget<InputChip>(find.byType(InputChip).last).onDeleted!();
+    await tester.enterText(find.widgetWithText(TextField, '标题(可选)'), '我的标题');
+    await tester.enterText(_contentField, '正文内容测试');
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+
+    expect(submitted, '[求助] 我的标题');
+    await cleanUpToasts(tester);
+  });
+
+  testWidgets('附件上传中收起面板不丢结果，上传完成前不能发送', (tester) async {
+    _setPhoneViewport(tester);
+    _useFakeFileSelector();
+    final upload = Completer<Map<String, dynamic>>();
+    final submissions = <(String, String)>[];
+    await _openPublishPage(
+      tester,
+      tid: null,
+      repository: _FakePublishRepository(
+        onUpload: () => upload.future,
+        onCreateTopic:
+            ({
+              required subject,
+              required attachments,
+              required attachmentsCheck,
+            }) async {
+              submissions.add((attachments, attachmentsCheck));
+              return '发贴完毕 ...';
+            },
+      ),
+    );
+    await tester.enterText(_contentField, '正文内容测试');
+    await tester.tap(find.byTooltip('附件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('文件'));
+    await tester.pump();
+    expect(find.text('logs.zip'), findsOneWidget);
+
+    // 切到其他面板，附件面板被移除。
+    await tester.tap(find.byTooltip('格式'));
+    await tester.pumpAndSettle();
+    expect(find.text('logs.zip'), findsNothing);
+
+    await tester.tap(find.byTooltip('发送'));
+    await settleFrames(tester, frames: 3);
+    expect(find.text('附件上传中，请稍候再发送'), findsOneWidget);
+    expect(submissions, isEmpty);
+
+    upload.complete(_uploadedZip);
+    await tester.pumpAndSettle();
+
+    // 重新打开面板后仍可插入正文。
+    await tester.tap(find.byTooltip('附件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('logs.zip'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('[attach]./mon_202612/18/logs.zip[/attach]'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(submissions, [('%09att_zip', '%09chk_zip')]);
+    await cleanUpToasts(tester);
+  });
+
+  testWidgets('宽屏关闭附件对话框后上传失败仍有提示，并可重新上传', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1000, 800);
+    addTearDown(tester.view.reset);
+    _useFakeFileSelector();
+    final uploads = <Completer<Map<String, dynamic>>>[];
+    await _openPublishPage(
+      tester,
+      tid: null,
+      repository: _FakePublishRepository(
+        onUpload: () {
+          uploads.add(Completer());
+          return uploads.last.future;
+        },
+      ),
+    );
+
+    await tester.tap(find.byTooltip('附件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('文件'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('关闭'));
+    // 上传转圈动画不会停，不能用 pumpAndSettle。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    uploads.single.completeError('附件上传失败');
+    await settleFrames(tester, frames: 3);
+    expect(find.text('附件上传失败'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('附件'));
+    await tester.pumpAndSettle();
+    expect(find.text('logs.zip'), findsNothing);
+    await tester.tap(find.text('文件'));
+    await tester.pump();
+    uploads.last.complete(_uploadedZip);
+    await tester.pumpAndSettle();
+    expect(find.text('logs.zip'), findsOneWidget);
     await cleanUpToasts(tester);
   });
 

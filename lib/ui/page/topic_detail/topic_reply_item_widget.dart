@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_nga/data/entity/block.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/reply_bookmark.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
@@ -845,7 +846,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       // 名单整体提交到服务端，先同步一次，避免用本地旧名单覆盖网页端的改动。
       await notifier.load();
       final settings = ref.read(blocklistSettingsProvider);
-      if (settings.blockUserList.contains(username)) {
+      final matcher = BlockMatcher(users: settings.blockUserList, words: []);
+      if (matcher.matchesUser(uid: widget.user?.uid, username: username)) {
         AppToast.info('该用户已在屏蔽名单中');
         return;
       }

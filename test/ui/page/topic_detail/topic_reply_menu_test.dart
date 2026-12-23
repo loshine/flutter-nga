@@ -19,12 +19,15 @@ import 'package:flutter_nga/utils/time_display.dart';
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
+  _FakeBlocklistNotifier(this.initialUsers);
+
+  final List<String> initialUsers;
   final added = <String>[];
   int loadCalls = 0;
 
   @override
   BlocklistSettingsState build() =>
-      const BlocklistSettingsState(blockUserList: ['已屏蔽']);
+      BlocklistSettingsState(blockUserList: initialUsers);
 
   @override
   Future<void> load() async => loadCalls++;
@@ -38,10 +41,11 @@ class _FakeBlocklistNotifier extends BlocklistSettingsNotifier {
 }
 
 class _Harness {
-  _Harness(this.tester);
+  _Harness(this.tester, {List<String> blockedUsers = const ['已屏蔽']})
+    : notifier = _FakeBlocklistNotifier(blockedUsers);
 
   final WidgetTester tester;
-  final notifier = _FakeBlocklistNotifier();
+  final _FakeBlocklistNotifier notifier;
   String? clipboard;
   Uri? lastRoute;
   Object? lastExtra;
@@ -214,6 +218,20 @@ void main() {
     expect(h.notifier.added, ['测试用户']);
     await h.cleanUp();
   });
+
+  for (final entry in ['测试用户', '123', '123/测试用户']) {
+    testWidgets('名单里已有「$entry」时不重复屏蔽', (tester) async {
+      final h = _Harness(tester, blockedUsers: [entry]);
+      await h.pump();
+
+      await h.selectMenu('屏蔽该用户');
+      await tester.tap(find.widgetWithText(FilledButton, '屏蔽'));
+      await tester.pumpAndSettle();
+      expect(h.notifier.loadCalls, 1);
+      expect(h.notifier.added, isEmpty);
+      await h.cleanUp();
+    });
+  }
 
   testWidgets('anonymous users have no view / block actions', (tester) async {
     final h = _Harness(tester);

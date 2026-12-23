@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -24,52 +24,10 @@ typedef AttachmentCallback = void Function(
   String? attachmentsCheck,
 );
 
-typedef AttachmentUploader = Future<Map<String, dynamic>> Function(XFile file);
-
 enum _AudioInsertMode { player, attach }
 
-class AttachmentWidget extends StatefulWidget {
-  const AttachmentWidget({
-    this.tid,
-    this.fid,
-    this.pid,
-    this.action,
-    this.initialAuthCode,
-    this.callback,
-    this.attachmentCallback,
-    @visibleForTesting this.imagePickerOverride,
-    @visibleForTesting this.audioPickerOverride,
-    @visibleForTesting this.filePickerOverride,
-    @visibleForTesting this.uploaderOverride,
-    super.key,
-  });
-
-  final int? tid;
-  final int? fid;
-  final int? pid;
-  final PostAction? action;
-  final String? initialAuthCode;
-  final InputCallback? callback;
-  final AttachmentCallback? attachmentCallback;
-
-  /// 仅用于测试注入选图逻辑，避免依赖系统相册通道。
-  final Future<XFile?> Function()? imagePickerOverride;
-
-  /// 仅用于测试注入选音频逻辑，避免依赖系统文件选择器通道。
-  final Future<XFile?> Function()? audioPickerOverride;
-
-  /// 仅用于测试注入选普通文件逻辑，避免依赖系统文件选择器通道。
-  final Future<XFile?> Function()? filePickerOverride;
-
-  /// 仅用于测试注入上传逻辑，避免真实网络请求。
-  final AttachmentUploader? uploaderOverride;
-
-  @override
-  State<AttachmentWidget> createState() => _AttachmentState();
-}
-
-class _UploadedAttachment {
-  _UploadedAttachment({
+class UploadedAttachment {
+  UploadedAttachment._({
     required this.file,
     required this.displayName,
     required this.kind,
@@ -86,107 +44,40 @@ class _UploadedAttachment {
   bool get isUploaded => url != null && url!.isNotEmpty;
 }
 
-class _AttachmentState extends State<AttachmentWidget> {
-  static const _audioTypeGroup = XTypeGroup(
-    label: '音频',
-    extensions: ngaAudioExtensionList,
-    mimeTypes: ['audio/*'],
-    uniformTypeIdentifiers: ['public.audio'],
-  );
+/// 附件列表与上传任务。
+///
+/// 由编辑页持有：[AttachmentWidget] 所在面板会随键盘弹出、切换面板或关闭对话框
+/// 销毁，上传结果不能依赖它的生命周期。
+class AttachmentUploadController extends ChangeNotifier {
+  AttachmentUploadController({required this._readRepository, this.onUploaded});
 
-  final List<_UploadedAttachment> _items = [];
+  final TopicRepository Function() _readRepository;
+  final AttachmentCallback? onUploaded;
+
+  final List<UploadedAttachment> _items = [];
   String? _authCode;
+  bool _disposed = false;
 
-  final _picker = ImagePicker();
+  List<UploadedAttachment> get items => List.unmodifiable(_items);
+
+  bool get isUploading => _items.any((item) => !item.isUploaded);
 
   @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return GridView.count(
-      padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + bottomInset),
-      crossAxisCount: 4,
-      crossAxisSpacing: 8,
-      mainAxisSpacing: 8,
-      children: _buildGridChildren(context),
-    );
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
-  static bool? _parseIsImgFlag(dynamic raw) {
-    if (raw == null) return null;
-    if (raw is bool) return raw;
-    if (raw is num) return raw != 0;
-    final text = raw.toString().trim().toLowerCase();
-    if (text == '1' || text == 'true') return true;
-    if (text == '0' || text == 'false') return false;
-    return null;
-  }
-
-  Future<Map<String, dynamic>> _uploadFile(
-    XFile file, {
-    required String displayName,
-    required bool isImage,
-    Uint8List? preloadedBytes,
-  }) async {
-    final uploader = widget.uploaderOverride;
-    if (uploader != null) {
-      return uploader(file);
-    }
-    final topicRepository = Data().topicRepository;
-    final uploadAction = PostAction.resolve(widget.action, tid: widget.tid);
-    _authCode ??= widget.initialAuthCode;
-    _authCode ??= await topicRepository.getAuthCode(
-      widget.fid,
-      widget.tid,
-      uploadAction.value,
-      pid: widget.pid,
-    );
-    final bytes =
-        preloadedBytes ??
-        ((kIsWeb || file.path.isEmpty) ? await file.readAsBytes() : null);
-    return topicRepository.uploadAttachment(
-      widget.fid,
-      _authCode,
-      file.path,
-      fileName: displayName,
-      bytes: bytes,
-      isImage: isImage,
-    );
-  }
-
-  Future<void> _pickAndUploadImage() async {
-    final pickerOverride = widget.imagePickerOverride;
-    final file = pickerOverride != null
-        ? await pickerOverride()
-        : await _picker.pickImage(
-            source: ImageSource.gallery,
-            requestFullMetadata: false,
-          );
-    if (file == null || !mounted) return;
-    await _enqueueAndUpload(file, preferredKind: NgaAttachmentKind.image);
-  }
-
-  Future<void> _pickAndUploadAudio() async {
-    final pickerOverride = widget.audioPickerOverride;
-    final file = pickerOverride != null
-        ? await pickerOverride()
-        : await openFile(acceptedTypeGroups: const [_audioTypeGroup]);
-    if (file == null || !mounted) return;
-    await _enqueueAndUpload(file, preferredKind: NgaAttachmentKind.audio);
-  }
-
-  Future<void> _pickAndUploadFile() async {
-    final pickerOverride = widget.filePickerOverride;
-    final file = pickerOverride != null
-        ? await pickerOverride()
-        : await openFile();
-    if (file == null || !mounted) return;
-    await _enqueueAndUpload(file);
-  }
-
-  Future<void> _enqueueAndUpload(
+  Future<void> upload(
     XFile file, {
     NgaAttachmentKind? preferredKind,
+    int? tid,
+    int? fid,
+    int? pid,
+    PostAction? action,
+    String? initialAuthCode,
   }) async {
+    if (_disposed) return;
     final displayName = resolveLocalAttachmentFileName(
       fileName: file.name,
       filePath: file.path,
@@ -201,69 +92,192 @@ class _AttachmentState extends State<AttachmentWidget> {
       _ => inferredKind,
     };
 
-    Uint8List? preloadedBytes;
+    Uint8List? bytes;
     if (kIsWeb || file.path.isEmpty) {
       try {
-        preloadedBytes = await file.readAsBytes();
-      } catch (_) {
-        preloadedBytes = null;
+        bytes = await file.readAsBytes();
+      } catch (err) {
+        if (!_disposed) AppToast.error(err);
+        return;
       }
-      if (!mounted) return;
+      if (_disposed) return;
     }
 
-    final item = _UploadedAttachment(
+    final item = UploadedAttachment._(
       file: file,
       displayName: displayName,
       kind: initialKind,
-      previewBytes: initialKind == NgaAttachmentKind.image
-          ? preloadedBytes
-          : null,
+      previewBytes: initialKind == NgaAttachmentKind.image ? bytes : null,
     );
-    setState(() => _items.add(item));
+    _items.add(item);
+    notifyListeners();
 
     try {
-      final data = await _uploadFile(
-        file,
-        displayName: displayName,
-        isImage: initialKind == NgaAttachmentKind.image,
-        preloadedBytes: preloadedBytes,
+      final repository = _readRepository();
+      _authCode ??= initialAuthCode;
+      _authCode ??= await repository.getAuthCode(
+        fid,
+        tid,
+        PostAction.resolve(action, tid: tid).value,
+        pid: pid,
       );
-      if (!mounted) return;
+      final data = await repository.uploadAttachment(
+        fid,
+        _authCode,
+        file.path,
+        fileName: displayName,
+        bytes: bytes,
+        isImage: initialKind == NgaAttachmentKind.image,
+      );
+      if (_disposed) return;
 
       final url = data["url"]?.toString().trim();
       if (url == null || url.isEmpty) {
         throw const FormatException('附件上传结果缺少文件地址');
       }
-      widget.attachmentCallback?.call(
+      onUploaded?.call(
         data["attachments"]?.toString(),
         data["attachments_check"]?.toString(),
       );
 
-      final responseIsImg = _parseIsImgFlag(data["isImg"]);
       var finalKind = resolveNgaAttachmentKind(
         pathOrUrl: url,
-        isImgFlag: responseIsImg,
+        isImgFlag: _parseIsImgFlag(data["isImg"]),
       );
       if (finalKind == NgaAttachmentKind.file &&
           initialKind == NgaAttachmentKind.audio) {
         finalKind = NgaAttachmentKind.audio;
       }
-
-      setState(() {
-        item.url = url;
-        item.thumb = asJsonInt(data["thumb"]);
-        item.kind = finalKind;
-      });
+      item
+        ..url = url
+        ..thumb = asJsonInt(data["thumb"])
+        ..kind = finalKind;
     } catch (err) {
-      if (!mounted) return;
-
+      if (_disposed) return;
       debugPrint(err.toString());
       AppToast.error(err);
-      setState(() => _items.remove(item));
+      _items.remove(item);
     }
+    notifyListeners();
   }
 
-  Future<void> _handleAttachmentTap(_UploadedAttachment item) async {
+  static bool? _parseIsImgFlag(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    final text = raw.toString().trim().toLowerCase();
+    if (text == '1' || text == 'true') return true;
+    if (text == '0' || text == 'false') return false;
+    return null;
+  }
+}
+
+class AttachmentWidget extends StatefulWidget {
+  const AttachmentWidget({
+    required this.controller,
+    this.tid,
+    this.fid,
+    this.pid,
+    this.action,
+    this.initialAuthCode,
+    this.callback,
+    @visibleForTesting this.imagePickerOverride,
+    @visibleForTesting this.audioPickerOverride,
+    @visibleForTesting this.filePickerOverride,
+    super.key,
+  });
+
+  final AttachmentUploadController controller;
+  final int? tid;
+  final int? fid;
+  final int? pid;
+  final PostAction? action;
+  final String? initialAuthCode;
+  final InputCallback? callback;
+
+  /// 仅用于测试注入选图逻辑，避免依赖系统相册通道。
+  final Future<XFile?> Function()? imagePickerOverride;
+
+  /// 仅用于测试注入选音频逻辑，避免依赖系统文件选择器通道。
+  final Future<XFile?> Function()? audioPickerOverride;
+
+  /// 仅用于测试注入选普通文件逻辑，避免依赖系统文件选择器通道。
+  final Future<XFile?> Function()? filePickerOverride;
+
+  @override
+  State<AttachmentWidget> createState() => _AttachmentState();
+}
+
+class _AttachmentState extends State<AttachmentWidget> {
+  static const _audioTypeGroup = XTypeGroup(
+    label: '音频',
+    extensions: ngaAudioExtensionList,
+    mimeTypes: ['audio/*'],
+    uniformTypeIdentifiers: ['public.audio'],
+  );
+
+  final _picker = ImagePicker();
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => GridView.count(
+        padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + bottomInset),
+        crossAxisCount: 4,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
+        children: _buildGridChildren(context),
+      ),
+    );
+  }
+
+  /// 选择器打开期间面板可能已销毁，选中的文件仍交给编辑页持有的控制器上传。
+  Future<void> _uploadPicked(
+    Future<XFile?> picking, {
+    NgaAttachmentKind? preferredKind,
+  }) async {
+    final AttachmentWidget(
+      :controller,
+      :tid,
+      :fid,
+      :pid,
+      :action,
+      :initialAuthCode,
+    ) = widget;
+    final file = await picking;
+    if (file == null) return;
+    await controller.upload(
+      file,
+      preferredKind: preferredKind,
+      tid: tid,
+      fid: fid,
+      pid: pid,
+      action: action,
+      initialAuthCode: initialAuthCode,
+    );
+  }
+
+  Future<void> _pickAndUploadImage() => _uploadPicked(
+    widget.imagePickerOverride?.call() ??
+        _picker.pickImage(
+          source: ImageSource.gallery,
+          requestFullMetadata: false,
+        ),
+    preferredKind: NgaAttachmentKind.image,
+  );
+
+  Future<void> _pickAndUploadAudio() => _uploadPicked(
+    widget.audioPickerOverride?.call() ??
+        openFile(acceptedTypeGroups: const [_audioTypeGroup]),
+    preferredKind: NgaAttachmentKind.audio,
+  );
+
+  Future<void> _pickAndUploadFile() =>
+      _uploadPicked(widget.filePickerOverride?.call() ?? openFile());
+
+  Future<void> _handleAttachmentTap(UploadedAttachment item) async {
     if (widget.callback == null) return;
     if (!item.isUploaded) {
       AppToast.warning("上传文件中，请稍候");
@@ -369,7 +383,7 @@ class _AttachmentState extends State<AttachmentWidget> {
       ),
     ];
 
-    for (final item in _items) {
+    for (final item in widget.controller.items) {
       widgets.add(_buildUploadedTile(context, item, isApple, colorScheme));
     }
     return widgets;
@@ -432,7 +446,7 @@ class _AttachmentState extends State<AttachmentWidget> {
 
   Widget _buildUploadedTile(
     BuildContext context,
-    _UploadedAttachment item,
+    UploadedAttachment item,
     bool isApple,
     ColorScheme colorScheme,
   ) {

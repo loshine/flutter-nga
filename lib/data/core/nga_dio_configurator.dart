@@ -210,19 +210,34 @@ class NgaDioConfigurator {
         _isTextResponse(e.requestOptions) ||
         e.response == null ||
         e.response!.data == null) {
-      handler.next(e);
+      handler.next(_withReadableMessage(e));
       return;
     }
 
     final decoded = await _decodeResponse(e.response!);
     final map = decoded.expectsJson ? decoded.map : null;
-    if (map == null) {
-      handler.next(e);
-      return;
-    }
+    final dioError = map == null
+        ? null
+        : _preHandleServerError(e.response, map);
+    handler.next(dioError ?? _withReadableMessage(e));
+  }
 
-    final dioError = _preHandleServerError(e.response, map);
-    handler.next(dioError ?? e);
+  /// 为 dio 自身产生的超时与状态码错误补上中文提示，否则界面会显示 dio 的英文调试说明。
+  /// 保留原 type 与 response，帖子详情据此判断是否降级重试。
+  static DioException _withReadableMessage(DioException e) {
+    if (e.error != null) return e;
+    final statusCode = e.response?.statusCode;
+    final message = switch (e.type) {
+      DioExceptionType.connectionTimeout => '连接服务器超时，请检查网络后重试',
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout => '服务器响应超时，请稍后重试',
+      DioExceptionType.badResponse when statusCode != null =>
+        statusCode >= 500
+            ? '服务器暂时不可用（$statusCode），请稍后重试'
+            : '请求失败（$statusCode），请稍后重试',
+      _ => null,
+    };
+    return message == null ? e : e.copyWith(error: message);
   }
 
   bool _isRawResponse(RequestOptions options) =>

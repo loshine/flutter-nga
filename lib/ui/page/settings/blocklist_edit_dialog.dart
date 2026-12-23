@@ -33,6 +33,11 @@ class BlocklistEditDialog extends HookWidget {
         errorText.value = '请输入内容';
         return;
       }
+      // 服务端以空格分隔条目，含空格的内容同步后会被拆成多条，造成误屏蔽。
+      if (trimmed.contains(' ')) {
+        errorText.value = '不能包含空格，多个请分别添加';
+        return;
+      }
       errorText.value = null;
       submitting.value = true;
       try {
