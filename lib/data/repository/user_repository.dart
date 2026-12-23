@@ -168,33 +168,32 @@ class UserDataRepository implements UserRepository {
 
   @override
   Future<bool> setDefault(CacheUser cacheUser) async {
-    final preUser = await getDefaultUser();
-    if (preUser != null) {
-      if (preUser.uid == cacheUser.uid) {
-        return false;
-      }
-      await saveCacheUser(
-        CacheUser(preUser.uid, preUser.cid, preUser.nickname, false),
-      );
-    }
+    final previous = await getDefaultUser();
+    // 选中的就是当前账号时也要保存，以清除旧版本留下的多余默认标记。
     await saveCacheUser(
       CacheUser(cacheUser.uid, cacheUser.cid, cacheUser.nickname, true),
     );
-    return true;
+    return previous?.uid != cacheUser.uid;
   }
 
+  /// 新增账号或更新同 uid 的已有记录；保存默认账号时取消其他账号的默认标记，
+  /// 保证默认账号唯一。
   Future<CacheUser> saveCacheUser(CacheUser user) {
     return _runUserMutation(() async {
-      final finder = Finder(filter: Filter.equals('uid', user.uid));
-      List<RecordSnapshot<int, dynamic>> list = await _store.find(
-        database,
-        finder: finder,
-      );
-      // 有以前登陆过的就把以前登陆过的删除
-      if (list.isNotEmpty) {
-        await _store.delete(database, finder: finder);
-      }
-      await _store.add(database, user.toJson());
+      await database.transaction((transaction) async {
+        if (user.enabled) {
+          await _store.update(transaction, {'enabled': false});
+        }
+        final key = await _store.findKey(
+          transaction,
+          finder: Finder(filter: Filter.equals('uid', user.uid)),
+        );
+        if (key == null) {
+          await _store.add(transaction, user.toJson());
+        } else {
+          await _store.record(key).put(transaction, user.toJson());
+        }
+      });
       return user;
     });
   }
