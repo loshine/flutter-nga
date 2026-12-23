@@ -888,24 +888,21 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       final available = maxWidth - horizontalPadding;
       final option = element.attributes[_widthAttribute];
       final percent = option == null ? 100.0 : double.tryParse(option);
+      final stretched = percent != null && _closestTable(element) == null;
       return CssSizingHint(
         maxWidth: available,
         minWidth: minWidth,
         child: ValignBaselineContainer(
-          child: percent == null || _closestTable(element) != null
-              ? table
-              : StretchedTable(
-                  table: table,
-                  width: available * percent / 100,
-                  cellPercents: [
-                    for (final body in element.children)
-                      for (final row in body.children)
-                        for (final cell in row.children)
-                          double.tryParse(
-                            cell.attributes[_widthAttribute] ?? '',
-                          ),
-                  ],
-                ),
+          child: StretchedTable(
+            table: table,
+            width: stretched ? available * percent / 100 : 0,
+            cellPercents: [
+              for (final body in element.children)
+                for (final row in body.children)
+                  for (final cell in row.children)
+                    double.tryParse(cell.attributes[_widthAttribute] ?? ''),
+            ],
+          ),
         ),
       );
     }

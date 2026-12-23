@@ -10,6 +10,8 @@ import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart
 /// [HtmlTable] 自身只会按内容收缩，或把最小宽度平均分给各列。这里先让它按内容
 /// 排一次得到各列宽度，内容没占满时再按比例放大重排；内容已经放不下时保持
 /// 原有结果（换行或横向滚动），不会因为指定了列宽而挤压文字。
+///
+/// 不需要拉宽的表格也用它包装（[width] 传 0），单元格内容的高度变化才能传给表格。
 class StretchedTable extends SingleChildRenderObjectWidget {
   const StretchedTable._({
     required this.width,
@@ -251,17 +253,13 @@ class _RenderStretchedCell extends RenderProxyBox {
         return;
       }
     }
-    final child = this.child;
-    if (child == null) {
-      super.performLayout();
-    } else {
-      // 不限制最大高度，内容才不会成为重排边界，高度变化能传到这里。
-      child.layout(
-        constraints.copyWith(maxHeight: double.infinity),
-        parentUsesSize: true,
-      );
-      size = constraints.constrain(child.size);
-    }
+    // 不限制最大高度，内容才不会成为重排边界，高度变化能传到这里。
+    final child = this.child!;
+    child.layout(
+      constraints.copyWith(maxHeight: double.infinity),
+      parentUsesSize: true,
+    );
+    size = constraints.constrain(child.size);
     if (constraints.hasTightWidth) {
       _cell.columns.record(_cell, constraints.maxWidth);
     }

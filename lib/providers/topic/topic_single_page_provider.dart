@@ -107,15 +107,13 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
   Future<TopicSinglePageState> ensureLoaded() => _inFlight ?? refresh();
 
   Future<TopicSinglePageState> refresh() {
-    late final Future<TopicSinglePageState> request;
-    request = _load().whenComplete(() {
-      if (identical(_inFlight, request)) _inFlight = null;
+    final seq = ++_requestSeq;
+    return _inFlight = _load(seq).whenComplete(() {
+      if (seq == _requestSeq) _inFlight = null;
     });
-    return _inFlight = request;
   }
 
-  Future<TopicSinglePageState> _load() async {
-    final seq = ++_requestSeq;
+  Future<TopicSinglePageState> _load(int seq) async {
     try {
       final editVersion = ref.read(topicReplyEditedTickProvider(key.tid));
       final repository = ref.read(topicRepositoryProvider);
@@ -129,7 +127,8 @@ class TopicSinglePageNotifier extends Notifier<TopicSinglePageState> {
       }
       // 已被更新的请求取代时等它的结果：首次加载期间 state 还是空的初始值，
       // 直接返回会被当成「没有回复、只有 1 页」。
-      if (seq != _requestSeq) return await (_inFlight ?? Future.value(state));
+      final newer = _inFlight;
+      if (seq != _requestSeq) return newer == null ? state : await newer;
       if (editVersion < state.syncedEditVersion) return state;
 
       final replyList = data.replyList.values.toList();

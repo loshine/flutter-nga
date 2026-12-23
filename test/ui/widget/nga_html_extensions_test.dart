@@ -1438,31 +1438,45 @@ void main() {
               '[/collapse][/td][td]a[/td][/tr][tr][td]b[/td][/tr][/table]后文',
           ['甲'],
         ),
+        (
+          '按内容收缩',
+          '[table width=auto][tr][td][collapse=甲]一<br/>二<br/>三<br/>四<br/>五<br/>末行'
+              '[/collapse][/td][td]a<br/>b<br/>c<br/>d[/td][/tr][/table]后文',
+          ['甲'],
+        ),
+        (
+          '嵌套表格',
+          '[table][tr][td][table][tr][td][collapse=甲]一<br/>二<br/>三<br/>四<br/>五<br/>末行'
+              '[/collapse][/td][td]a<br/>b<br/>c<br/>d[/td][/tr][/table]'
+              '[/td][/tr][/table]后文',
+          ['甲'],
+        ),
       ]) {
         testWidgets('表格随折叠块展开和收起改变高度，不盖住后文：$label ($name)', (tester) async {
           await _pumpHtml(tester, NgaContentParser.parse(html), theme: theme);
-          final collapsed = tester.getSize(find.byType(HtmlTable)).height;
-
-          for (final title in titles) {
-            await tester.tap(find.text(title));
-            await tester.pumpAndSettle();
+          final table = find.byType(HtmlTable).first;
+          final collapsed = tester.getSize(table).height;
+          Future<void> toggleAll() async {
+            for (final title in titles) {
+              await tester.tap(find.text(title));
+              await tester.pumpAndSettle();
+            }
           }
+
+          await toggleAll();
 
           expect(tester.takeException(), isNull);
           expect(
             tester.getRect(_richText('末行')).bottom,
-            lessThanOrEqualTo(tester.getRect(find.byType(HtmlTable)).bottom),
+            lessThanOrEqualTo(tester.getRect(table).bottom),
           );
           expect(
-            tester.getRect(find.byType(HtmlTable)).bottom,
+            tester.getRect(table).bottom,
             lessThanOrEqualTo(tester.getRect(_richText('后文')).top),
           );
 
-          for (final title in titles) {
-            await tester.tap(find.text(title));
-            await tester.pumpAndSettle();
-          }
-          expect(tester.getSize(find.byType(HtmlTable)).height, collapsed);
+          await toggleAll();
+          expect(tester.getSize(table).height, collapsed);
         });
       }
 
