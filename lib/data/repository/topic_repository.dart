@@ -598,11 +598,6 @@ class TopicDataRepository implements TopicRepository {
     });
   }
 
-  /// 委托 [code_utils.encodeForGbkSubmit]，供测试与仓库提交表单复用。
-  @visibleForTesting
-  static String encodeForGbkSubmit(String text) =>
-      code_utils.encodeForGbkSubmit(text);
-
   static bool _isTruthyFlag(dynamic raw) {
     if (raw == null) return false;
     if (raw is bool) return raw;
@@ -857,15 +852,13 @@ class TopicDataRepository implements TopicRepository {
     bool contentNotModify = false,
     bool subjectNotModify = false,
   }) {
-    final encodedContent = encodeForGbkSubmit(content);
-    final encodedSubject = encodeForGbkSubmit(subject);
     final parts = <String>[
       'step=2',
-      'post_content=${code_utils.urlEncode(encodedContent)}',
+      'post_content=${code_utils.gbkFormEncode(content)}',
       if (tid != null && tid != 0) 'tid=$tid',
       if (pid != null && pid != 0) 'pid=$pid',
       'action=${action.value}',
-      'post_subject=${code_utils.urlEncode(encodedSubject)}',
+      'post_subject=${code_utils.gbkFormEncode(subject)}',
       if (fid != null) 'fid=$fid',
       if (isAnonymous && action != PostAction.modify) 'anony=1',
       if (modifyAppend && action == PostAction.modify) 'modify_append=1',

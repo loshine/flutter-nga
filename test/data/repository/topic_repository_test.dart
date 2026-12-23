@@ -11,6 +11,7 @@ import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
+import 'package:flutter_nga/utils/code_utils.dart';
 
 import '../../test_utils/recording_http_client_adapter.dart';
 
@@ -311,14 +312,8 @@ void main() {
     });
 
     test('encodeForGbkSubmit 无损保留 GBK 字符并将 Emoji 转为十进制数字实体', () {
-      expect(
-        TopicDataRepository.encodeForGbkSubmit('普通中文ABC123'),
-        '普通中文ABC123',
-      );
-      expect(
-        TopicDataRepository.encodeForGbkSubmit('A😀B😂C'),
-        'A&#128512;B&#128514;C',
-      );
+      expect(encodeForGbkSubmit('普通中文ABC123'), '普通中文ABC123');
+      expect(encodeForGbkSubmit('A😀B😂C'), 'A&#128512;B&#128514;C');
     });
 
     test('preparePost 拒绝缺失或非法的正文并忽略非字符串 auth，追加模式允许空正文', () async {

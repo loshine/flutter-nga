@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -61,8 +61,10 @@ class PhotoPreviewPage extends HookConsumerWidget {
       if (!hasUrl || saving.value) return;
       saving.value = true;
       try {
-        await Data().resourceRepository.saveImageToGallery(currentUrl);
-        AppToast.success("保存到相册成功");
+        final message = await ref
+            .read(resourceRepositoryProvider)
+            .saveImageToGallery(currentUrl);
+        if (message != null) AppToast.success(message);
       } catch (e) {
         AppToast.error(e);
       } finally {

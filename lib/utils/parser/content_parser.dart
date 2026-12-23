@@ -1176,8 +1176,11 @@ class _ContentParser implements Parser {
     r'\[url=([^\[\]]*)\]([\s\S]*?)\[/url\]',
     caseSensitive: false,
   );
+
+  /// 首尾允许换行，地址本身不能跨过 HTML 标签，避免漏写闭标签时吞掉后面的正文。
+  /// `(?!…)` 防止首尾两段反复争抢同一串换行，否则换行很多时会明显变慢。
   static final _urlRegex = RegExp(
-    r'\[url\]([\s\S]*?)\[/url\]',
+    r'\[url\](?:\s*<br\s*/?>)*(?!\s*<br\s*/?>)([^<>]*?)(?:<br\s*/?>\s*)*\[/url\]',
     caseSensitive: false,
   );
   static final _attachRegex = RegExp(
@@ -1385,13 +1388,14 @@ class _ContentParser implements Parser {
     );
   }
 
+  /// [title] 可能包含已转换的图片等 HTML，不再转义。
   static String _idLink(
     String path, {
     required String title,
     required String emptyTitle,
   }) {
     final href = _resolveInternalUrl(path);
-    return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(title.isEmpty ? emptyTitle : title)}</a>";
+    return "<a href='${_escapeHtmlAttribute(href)}'>${title.isEmpty ? emptyTitle : title}</a>";
   }
 
   static String _atReplacer(Match m) {
@@ -1412,12 +1416,12 @@ class _ContentParser implements Parser {
   }
 
   static String _urlReplacer(Match m) {
-    final raw = m.group(1)!;
+    final raw = m.group(1)!.trim();
     final url = _normalizeLinkUrl(raw);
     if (url.isEmpty) return raw;
     return raw.startsWith('/')
         ? "<a href='${_escapeHtmlAttribute(url)}'>[站内链接]</a>"
-        : "<a href='${_escapeHtmlAttribute(url)}'>${_escapeHtmlText(raw)}</a>";
+        : "<a href='${_escapeHtmlAttribute(url)}'>${_escapeUbbText(raw)}</a>";
   }
 
   String _attachReplacer(Match m) {
@@ -2282,15 +2286,17 @@ class _DictionaryParser implements Parser {
       if (definition == null) return _escapeHtmlText(term);
 
       return "<nga_dict term='${_escapeHtmlAttribute(term)}' "
-          "definition='${_escapeUbbText(definition)}'>"
+          "definition='${_escapeHtmlAttribute(definition)}'>"
           "${_escapeHtmlText(term)}</nga_dict>";
     });
   }
 }
 
 class _UnsupportedTagFallbackParser implements Parser {
+  /// 此时其他标签已转成 HTML，匹配范围不能跨过 `<` / `>`，否则会把 HTML 当成文字
+  /// 转义；用户输入的 `<` / `>` 是占位符，不受影响。
   static final _ubbTagRegex = RegExp(
-    r'\[/?([a-zA-Z_][a-zA-Z0-9_]*)(?:[^\]]*)\]',
+    r'\[/?([a-zA-Z_][a-zA-Z0-9_]*)[^\[\]<>]*\]',
   );
   static const _knownTags = <String>{
     'album',
@@ -2405,11 +2411,12 @@ String _escapeHtmlText(String text) {
       .replaceAll("'", '&#39;');
 }
 
-String _escapeHtmlAttribute(String text) => _escapeHtmlText(text);
+/// 转义属性值，规则与 [_escapeUbbText] 相同。
+String _escapeHtmlAttribute(String text) => _escapeUbbText(text);
 
 /// 方括号一并转义，避免被后续解析器当成 UBB 标签。
 String _escapeUbbText(String text) {
-  return _escapeHtmlAttribute(text)
+  return _escapeHtmlText(text)
       .replaceAll('[', '&#91;')
       .replaceAll(']', '&#93;');
 }

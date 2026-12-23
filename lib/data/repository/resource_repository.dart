@@ -48,10 +48,10 @@ class DownloadAttachmentException implements Exception {
 
 /// 资源资源库
 abstract class ResourceRepository {
-  /// 把 [url] 对应的图片原样保存到系统相册。
+  /// 把 [url] 对应的图片原样保存到系统相册；macOS 由用户在保存对话框中选择位置。
   ///
-  /// 失败时抛出 [SaveImageException]。
-  Future<void> saveImageToGallery(String url);
+  /// 返回保存结果提示；用户取消时返回 null。失败时抛出 [SaveImageException]。
+  Future<String?> saveImageToGallery(String url);
 
   /// 下载 [url] 对应的附件（音频 / 普通文件）并保存到本地或触发浏览器下载。
   ///
@@ -83,12 +83,15 @@ class ResourceDataRepository implements ResourceRepository {
   late final ImageBytesDownloader _downloadBytes;
 
   @override
-  Future<void> saveImageToGallery(String url) async {
+  Future<String?> saveImageToGallery(String url) async {
+    final useDialog = defaultTargetPlatform == TargetPlatform.macOS;
     try {
+      if (useDialog) return await _saveImageWithDialog(url);
       await _ensurePermission();
       final bytes = await _loadBytes(url);
       // 直接保存原始字节，避免 GIF 等格式被重新编码；扩展名由 gal 按字节识别。
       await Gal.putImageBytes(bytes, name: imageNameFromUrl(url));
+      return '保存到相册成功';
     } on SaveImageException {
       rethrow;
     } on GalException catch (e) {
@@ -102,8 +105,28 @@ class ResourceDataRepository implements ResourceRepository {
       );
     } catch (e) {
       debugPrint(e.toString());
-      throw const SaveImageException('保存到相册失败');
+      throw SaveImageException(useDialog ? '图片保存失败' : '保存到相册失败');
     }
+  }
+
+  /// macOS 请求相册权限需要额外的用途说明，缺少时系统会直接终止应用，
+  /// 因此与附件下载一致，由用户选择保存位置。
+  Future<String?> _saveImageWithDialog(String url) async {
+    final extension = p.extension(Uri.tryParse(url)?.path ?? '');
+    return _saveWithDialog('${imageNameFromUrl(url)}$extension', (file) async {
+      await file.writeAsBytes(await _loadBytes(url), flush: true);
+    });
+  }
+
+  /// 弹出保存对话框，由 [write] 写入用户选择的文件；取消时返回 null。
+  Future<String?> _saveWithDialog(
+    String suggestedName,
+    Future<void> Function(File file) write,
+  ) async {
+    final location = await getSaveLocation(suggestedName: suggestedName);
+    if (location == null || location.path.isEmpty) return null;
+    await write(File(location.path));
+    return '已保存：${p.basename(location.path)}';
   }
 
   @override
@@ -174,10 +197,7 @@ class ResourceDataRepository implements ResourceRepository {
     required String mimeType,
   }) async {
     if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      final location = await getSaveLocation(suggestedName: fileName);
-      if (location == null || location.path.isEmpty) return null;
-      await _downloadToFile(url, File(location.path));
-      return '已保存：${p.basename(location.path)}';
+      return _saveWithDialog(fileName, (file) => _downloadToFile(url, file));
     }
 
     if (Platform.isAndroid) {

@@ -63,4 +63,15 @@ void main() {
     expect(matcher.matchesReply(_reply(content: '[b]剧透[/b]')), isTrue);
     expect(matcher.matchesReply(_reply(content: '正常回复')), isFalse);
   });
+
+  test('名单里的屏蔽词还原后，仍能匹配正文里被转义的文字', () {
+    final info = BlockInfoData.fromJson({'0': '1\n剧透&#128512; R&amp;B'});
+    final matcher = BlockMatcher(
+      users: info.blockUserList,
+      words: info.blockWordList,
+    );
+
+    expect(matcher.matchesReply(_reply(content: '剧透&#128512;慎入')), isTrue);
+    expect(matcher.matchesReply(_reply(content: '听 R&amp;B')), isTrue);
+  });
 }

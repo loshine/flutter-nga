@@ -152,7 +152,7 @@ class MessageDataRepository extends MessageRepository {
       "__lib=message&__act=message&__output=8&act=$act",
     );
     params.forEach((key, value) {
-      body.write('&$key=${code_utils.urlEncode(value)}');
+      body.write('&$key=${code_utils.gbkFormEncode(value)}');
     });
     final response = await _dio.post<dynamic>(
       "nuke.php",
