@@ -61,6 +61,14 @@ void main() {
     expect(body.containsKey('isolate'), isFalse);
   });
 
+  test('标题和正文里的 Emoji 转为数字实体，不影响前后文字', () async {
+    await repository.sendMessage(42, const [], '你好😀', '好的👍明天见');
+
+    final body = api.lastBody;
+    expect(body['subject'], '你好&#128512;');
+    expect(body['content'], '好的&#128077;明天见');
+  });
+
   test('邀请、退出、屏蔽、解除屏蔽对应网页版参数，并返回服务端提示', () async {
     expect(await repository.inviteToConversation(5, ['a', 'b']), '操作成功');
     expect(api.lastBody, containsPair('act', 'add'));

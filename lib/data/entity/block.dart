@@ -37,16 +37,22 @@ class BlockInfoData {
       final secondGapIndex = wordsAndUsers.indexOf("\n");
       // 如果没有第二个 \n
       if (secondGapIndex < 0) {
-        wordList.addAll(wordsAndUsers.split(" ").where((e) => e != ""));
+        wordList.addAll(_splitItems(wordsAndUsers));
       } else {
-        final words = wordsAndUsers.substring(0, secondGapIndex);
-        final users = wordsAndUsers.substring(secondGapIndex + 1);
-        wordList.addAll(words.split(" ").where((e) => e != ""));
-        userList.addAll(users.split(" ").where((e) => e != ""));
+        wordList.addAll(
+          _splitItems(wordsAndUsers.substring(0, secondGapIndex)),
+        );
+        userList.addAll(
+          _splitItems(wordsAndUsers.substring(secondGapIndex + 1)),
+        );
       }
     }
     return BlockInfoData(userList, wordList);
   }
+
+  /// 拆分条目并还原 Emoji 等被转义的字符，否则无法与标题、用户名匹配。
+  static Iterable<String> _splitItems(String text) =>
+      text.split(" ").where((e) => e != "").map(code_utils.unescapeHtml);
 
   String toData() {
     final data = StringBuffer();

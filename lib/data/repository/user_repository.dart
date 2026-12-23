@@ -244,8 +244,9 @@ class UserDataRepository implements UserRepository {
   @override
   Future<String> setBlockInfo(BlockInfoData blockInfo) async {
     try {
+      final text = code_utils.encodeForGbkSubmit(blockInfo.toData());
       final postData =
-          "__lib=ucp&__act=set_block_word&__output=3&data=${code_utils.urlEncode(blockInfo.toData())}";
+          "__lib=ucp&__act=set_block_word&__output=3&data=${code_utils.urlEncode(text)}";
       final options = Options()
         ..contentType = Headers.formUrlEncodedContentType;
       Response<Map<String, dynamic>> response = await _dio.post(
