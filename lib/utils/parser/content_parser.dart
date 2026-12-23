@@ -1178,8 +1178,9 @@ class _ContentParser implements Parser {
   );
 
   /// 首尾允许换行，地址本身不能跨过 HTML 标签，避免漏写闭标签时吞掉后面的正文。
+  /// `(?!…)` 防止首尾两段反复争抢同一串换行，否则换行很多时会明显变慢。
   static final _urlRegex = RegExp(
-    r'\[url\](?:\s*<br\s*/?>)*([^<>]*?)(?:<br\s*/?>\s*)*\[/url\]',
+    r'\[url\](?:\s*<br\s*/?>)*(?!\s*<br\s*/?>)([^<>]*?)(?:<br\s*/?>\s*)*\[/url\]',
     caseSensitive: false,
   );
   static final _attachRegex = RegExp(
@@ -2285,7 +2286,7 @@ class _DictionaryParser implements Parser {
       if (definition == null) return _escapeHtmlText(term);
 
       return "<nga_dict term='${_escapeHtmlAttribute(term)}' "
-          "definition='${_escapeUbbText(definition)}'>"
+          "definition='${_escapeHtmlAttribute(definition)}'>"
           "${_escapeHtmlText(term)}</nga_dict>";
     });
   }
@@ -2410,7 +2411,7 @@ String _escapeHtmlText(String text) {
       .replaceAll("'", '&#39;');
 }
 
-/// 转义属性值。方括号一并转义，避免 `[b]` 等内容被后续解析器改写而破坏属性。
+/// 转义属性值，规则与 [_escapeUbbText] 相同。
 String _escapeHtmlAttribute(String text) => _escapeUbbText(text);
 
 /// 方括号一并转义，避免被后续解析器当成 UBB 标签。

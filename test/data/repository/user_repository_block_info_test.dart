@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_memory.dart';
@@ -6,36 +8,37 @@ import 'package:flutter_nga/data/entity/block.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 
+import '../../test_utils/recording_http_client_adapter.dart';
+
 void main() {
   late UserDataRepository repository;
-  late RequestOptions lastRequest;
+  late RecordingHttpClientAdapter adapter;
   late String response;
 
   setUp(() async {
     response = '操作成功';
-    final dio = Dio()
-      ..interceptors.add(
-        InterceptorsWrapper(
-          onRequest: (options, handler) {
-            lastRequest = options;
-            handler.resolve(
-              Response<Map<String, dynamic>>(
-                requestOptions: options,
-                data: {'0': response},
-              ),
-            );
-          },
-        ),
-      );
+    adapter = RecordingHttpClientAdapter(
+      (_) => ResponseBody.fromString(
+        jsonEncode({'0': response}),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      ),
+    );
     final database = await newDatabaseFactoryMemory().openDatabase('users.db');
     addTearDown(database.close);
-    repository = UserDataRepository(database, dio);
+    repository = UserDataRepository(
+      database,
+      Dio()..httpClientAdapter = adapter,
+    );
   });
 
   test('屏蔽词以 Emoji 结尾时，不会和后面的屏蔽用户粘在一起', () async {
     await repository.setBlockInfo(BlockInfoData(['用户甲'], ['抽奖', '剧透😀']));
 
-    final submitted = (lastRequest.data as String).split('&data=').last;
+    final body = adapter.requests.single.data as String;
+    final submitted = body.split('&data=').last;
     expect(code_utils.urlDecode(submitted), '1\n抽奖 剧透&#128512;\n用户甲');
   });
 

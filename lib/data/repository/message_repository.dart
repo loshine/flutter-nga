@@ -146,15 +146,13 @@ class MessageDataRepository extends MessageRepository {
   String _joinUsers(List<String> users) =>
       users.map((e) => e.trim()).where((e) => e.isNotEmpty).join(',');
 
-  /// 提交 `__lib=message` 的写操作，参数按 GBK 编码，
-  /// GBK 外的字符（如 Emoji）转为数字实体；返回服务端的提示文本。
+  /// 提交 `__lib=message` 的写操作，参数按 GBK 编码；返回服务端的提示文本。
   Future<String?> _postMessage(String act, Map<String, String> params) async {
     final body = StringBuffer(
       "__lib=message&__act=message&__output=8&act=$act",
     );
     params.forEach((key, value) {
-      final text = code_utils.encodeForGbkSubmit(value);
-      body.write('&$key=${code_utils.urlEncode(text)}');
+      body.write('&$key=${code_utils.gbkFormEncode(value)}');
     });
     final response = await _dio.post<dynamic>(
       "nuke.php",

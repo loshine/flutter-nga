@@ -113,12 +113,19 @@ class ResourceDataRepository implements ResourceRepository {
   /// 因此与附件下载一致，由用户选择保存位置。
   Future<String?> _saveImageWithDialog(String url) async {
     final extension = p.extension(Uri.tryParse(url)?.path ?? '');
-    final location = await getSaveLocation(
-      suggestedName: '${imageNameFromUrl(url)}$extension',
-    );
-    if (location == null) return null;
-    final bytes = await _loadBytes(url);
-    await File(location.path).writeAsBytes(bytes, flush: true);
+    return _saveWithDialog('${imageNameFromUrl(url)}$extension', (file) async {
+      await file.writeAsBytes(await _loadBytes(url), flush: true);
+    });
+  }
+
+  /// 弹出保存对话框，由 [write] 写入用户选择的文件；取消时返回 null。
+  Future<String?> _saveWithDialog(
+    String suggestedName,
+    Future<void> Function(File file) write,
+  ) async {
+    final location = await getSaveLocation(suggestedName: suggestedName);
+    if (location == null || location.path.isEmpty) return null;
+    await write(File(location.path));
     return '已保存：${p.basename(location.path)}';
   }
 
@@ -190,10 +197,7 @@ class ResourceDataRepository implements ResourceRepository {
     required String mimeType,
   }) async {
     if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      final location = await getSaveLocation(suggestedName: fileName);
-      if (location == null || location.path.isEmpty) return null;
-      await _downloadToFile(url, File(location.path));
-      return '已保存：${p.basename(location.path)}';
+      return _saveWithDialog(fileName, (file) => _downloadToFile(url, file));
     }
 
     if (Platform.isAndroid) {

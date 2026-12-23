@@ -179,8 +179,8 @@ class UserDataRepository implements UserRepository {
   /// 新增账号或更新同 uid 的已有记录；保存默认账号时取消其他账号的默认标记，
   /// 保证默认账号唯一。
   Future<CacheUser> saveCacheUser(CacheUser user) {
-    return _runUserMutation(() async {
-      await database.transaction((transaction) async {
+    return _runUserMutation(
+      () => database.transaction((transaction) async {
         if (user.enabled) {
           await _store.update(transaction, {'enabled': false});
         }
@@ -193,9 +193,9 @@ class UserDataRepository implements UserRepository {
         } else {
           await _store.record(key).put(transaction, user.toJson());
         }
-      });
-      return user;
-    });
+        return user;
+      }),
+    );
   }
 
   @override
@@ -244,9 +244,8 @@ class UserDataRepository implements UserRepository {
   @override
   Future<String> setBlockInfo(BlockInfoData blockInfo) async {
     try {
-      final text = code_utils.encodeForGbkSubmit(blockInfo.toData());
       final postData =
-          "__lib=ucp&__act=set_block_word&__output=3&data=${code_utils.urlEncode(text)}";
+          "__lib=ucp&__act=set_block_word&__output=3&data=${code_utils.gbkFormEncode(blockInfo.toData())}";
       final options = Options()
         ..contentType = Headers.formUrlEncodedContentType;
       Response<Map<String, dynamic>> response = await _dio.post(

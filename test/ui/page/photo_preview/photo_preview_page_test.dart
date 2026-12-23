@@ -15,6 +15,8 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/ui/page/photo_preview/photo_preview_page.dart';
 import 'package:flutter_nga/utils/route.dart';
 
+import '../../../test_utils/widget_test_helpers.dart';
+
 /// 1x1 透明 PNG，供离线图片预览交互测试使用。
 final _tinyPngBytes = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -127,9 +129,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('保存图片'));
-      for (var i = 0; i < 5; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      await settleFrames(tester, frames: 5);
 
       expect(repository.saveCalls, 1);
       expect(find.text('保存到相册成功'), findsNothing);
@@ -137,9 +137,7 @@ void main() {
         find.text('已保存：a.png'),
         result == null ? findsNothing : findsOneWidget,
       );
-      // 等提示自动关闭，避免遗留计时器。
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pumpAndSettle();
+      await cleanUpToasts(tester);
     });
   }
 

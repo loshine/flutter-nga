@@ -124,9 +124,13 @@ String urlDecode(String content) {
   return Uri.decodeQueryComponent(content, encoding: ngaGbk);
 }
 
+/// GBK 外的字符会变成乱码，提交用户输入的文本请用 [gbkFormEncode]。
 String urlEncode(String content) {
   return Uri.encodeQueryComponent(content, encoding: ngaGbk);
 }
+
+/// 编码要提交到 GBK 表单的文本，GBK 外的字符（如 Emoji）转为数字实体。
+String gbkFormEncode(String text) => urlEncode(encodeForGbkSubmit(text));
 
 bool _isLosslessGbk(String text, [List<int>? encodedBytes]) {
   final bytes = encodedBytes ?? ngaGbk.encode(text);
