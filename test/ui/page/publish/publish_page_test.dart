@@ -1244,6 +1244,34 @@ void main() {
       expect(controller.text, 'see [list]\n[*]item\n[/list]\nnext');
     });
 
+    testWidgets('选中整体缩进的多行文字生成有序列表时保持同级', (tester) async {
+      const text = '  甲\n  乙';
+      final controller = await openFormatPanel(
+        tester,
+        text: text,
+        selection: const TextSelection(baseOffset: 0, extentOffset: 7),
+      );
+      await tapAction(tester, '列表');
+      await tester.tap(find.text('有序'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '  [list=1]\n[*]甲\n[*]乙\n[/list]');
+    });
+
+    testWidgets('上标、下标包裹选中文字', (tester) async {
+      for (final (label, tag) in [('上标', 'sup'), ('下标', 'sub')]) {
+        final controller = await openFormatPanel(
+          tester,
+          text: 'x2',
+          selection: const TextSelection(baseOffset: 1, extentOffset: 2),
+        );
+        await tapAction(tester, label);
+        expect(controller.text, 'x[$tag]2[/$tag]');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('选中文字与单选项默认值相同时也不覆盖', (tester) async {
       final controller = await openFormatPanel(
         tester,

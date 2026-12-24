@@ -80,10 +80,40 @@ BbcodeResult buildVideoCode(String url) {
   return _ok('[flash]$address[/flash]');
 }
 
-BbcodeResult buildListCode(String items) {
-  final lines = _nonBlankLines(items);
-  if (lines.isEmpty) return _fail('请输入列表内容，每行一条');
-  return _ok('[list]\n${lines.map((line) => '[*]$line\n').join()}[/list]');
+/// 网页版最多解析 6 层嵌套列表，更深的会残留标签。
+const _maxListDepth = 6;
+final _indentRegex = RegExp(r'^\s*');
+
+/// 每行一条，行首缩进比上一条多的作为它的下一级。
+BbcodeResult buildListCode(String items, {bool ordered = false}) {
+  final openTag = ordered ? '[list=1]\n' : '[list]\n';
+  final buffer = StringBuffer();
+  final indents = <int>[]; // 各层列表的缩进宽度
+  for (final line in items.split('\n')) {
+    final text = line.trim();
+    if (text.isEmpty) continue;
+    final indent = _indentRegex
+        .stringMatch(line)!
+        .replaceAll('\t', '    ')
+        .replaceAll('\u3000', '  ')
+        .length;
+    // 缩进介于两层之间时留在较深的一层。
+    while (indents.length > 1 && indent <= indents[indents.length - 2]) {
+      indents.removeLast();
+      buffer.write('[/list]\n');
+    }
+    if (indents.isEmpty ||
+        (indent > indents.last && indents.length < _maxListDepth)) {
+      indents.add(indent);
+      buffer.write(openTag);
+    } else if (indent < indents.last) {
+      indents.last = indent;
+    }
+    buffer.write('[*]$text\n');
+  }
+  if (indents.isEmpty) return _fail('请输入列表内容，每行一条');
+  buffer.write(List.filled(indents.length, '[/list]').join('\n'));
+  return _ok(buffer.toString());
 }
 
 /// 每行一行表格。内容含 Tab（从表格软件复制）时按 Tab 分列，否则按 `|` 分列；
