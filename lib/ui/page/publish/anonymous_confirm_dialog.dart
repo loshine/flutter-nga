@@ -7,8 +7,8 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/money_span.dart';
 
 /// 匿名发布的费用，以铜币计。
-const anonymousTopicCost = 5000;
-const anonymousReplyCost = 100;
+const _topicCost = 5000;
+const _replyCost = 100;
 
 /// 开启匿名前的确认弹窗：说明费用与处罚规则，并实时查询当前账号的铜币余额。
 ///
@@ -33,7 +33,7 @@ class AnonymousConfirmDialog extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final balance = useFuture(useMemoized(() => _loadBalance(ref)));
-    final cost = isNewTopic ? anonymousTopicCost : anonymousReplyCost;
+    final cost = isNewTopic ? _topicCost : _replyCost;
     final money = balance.data;
     final loading = balance.connectionState != ConnectionState.done;
     final insufficient = money != null && money < cost;
@@ -74,12 +74,11 @@ class AnonymousConfirmDialog extends HookConsumerWidget {
     );
   }
 
-  static Future<int> _loadBalance(WidgetRef ref) async {
+  /// 未登录或接口没有返回余额时为 `null`，与请求失败一样按「余额获取失败」处理。
+  static Future<int?> _loadBalance(WidgetRef ref) async {
     final repository = ref.read(userRepositoryProvider);
     final user = await repository.getDefaultUser();
-    if (user == null) throw StateError('未登录');
-    final money = (await repository.getUserInfoByUid(user.uid)).money;
-    if (money == null) throw const FormatException('用户信息缺少铜币余额');
-    return money;
+    if (user == null) return null;
+    return (await repository.getUserInfoByUid(user.uid)).money;
   }
 }

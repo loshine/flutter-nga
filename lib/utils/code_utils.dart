@@ -78,13 +78,6 @@ String formatDate(DateTime dateTime) {
   return _dateTimeFormat.format(dateTime);
 }
 
-/// 将以铜币计的总数格式化为「X金 X银 X铜」。
-String formatMoney(int money) {
-  final value = money.abs();
-  final sign = money < 0 ? '-' : '';
-  return '$sign${value ~/ 10000}金 ${(value % 10000) ~/ 100}银 ${value % 100}铜';
-}
-
 /// 格式化贴子时间（毫秒时间戳），按 [config] 统一遵循列表与详情页规则。
 String formatPostDate(
   int time, {
