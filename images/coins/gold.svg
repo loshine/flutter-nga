@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- 爪印取自 images/launcher/icon_foreground.svg，去掉了对话气泡的尾巴。 -->
+  <defs>
+    <linearGradient id="rim" x1="5" y1="2" x2="19" y2="22" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF0A0"/>
+      <stop offset="1" stop-color="#E09A00"/>
+    </linearGradient>
+    <linearGradient id="face" x1="7" y1="5" x2="17" y2="19" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F0A81C"/>
+      <stop offset="1" stop-color="#FFD84A"/>
+    </linearGradient>
+  </defs>
+  <circle cx="12" cy="12" r="11.5" fill="#8A5A00"/>
+  <circle cx="12" cy="12" r="10.5" fill="url(#rim)"/>
+  <circle cx="12" cy="12" r="8.6" fill="url(#face)" stroke="#8A5A00" stroke-opacity="0.45" stroke-width="0.7"/>
+  <g fill="#A86A00" transform="translate(12.4 12.55) scale(0.24) translate(-54 -53.6)">
+    <ellipse cx="33.78" cy="49.81" rx="6.13" ry="7.06" transform="rotate(-9.2 33.78 49.81)"/>
+    <ellipse cx="45.84" cy="38.38" rx="6.19" ry="7.49" transform="rotate(-3.3 45.84 38.38)"/>
+    <ellipse cx="62.16" cy="38.38" rx="6.19" ry="7.49" transform="rotate(3.3 62.16 38.38)"/>
+    <ellipse cx="74.22" cy="49.81" rx="6.13" ry="7.06" transform="rotate(9.2 74.22 49.81)"/>
+    <path d="M54 48.85C61.2 48.85 72.25 57.9 72.25 65.6C72.25 71.4 67.6 76.05 61.5 76.05C58.5 76.05 56.5 74.9 54 74.9C51.5 74.9 49.5 76.05 46.5 76.05C40.4 76.05 35.75 71.4 35.75 65.6C35.75 57.9 46.8 48.85 54 48.85Z" transform="translate(0 1.2)"/>
+  </g>
+  <g fill="#FFF8D2" transform="translate(12 12) scale(0.24) translate(-54 -53.6)">
+    <ellipse cx="33.78" cy="49.81" rx="6.13" ry="7.06" transform="rotate(-9.2 33.78 49.81)"/>
+    <ellipse cx="45.84" cy="38.38" rx="6.19" ry="7.49" transform="rotate(-3.3 45.84 38.38)"/>
+    <ellipse cx="62.16" cy="38.38" rx="6.19" ry="7.49" transform="rotate(3.3 62.16 38.38)"/>
+    <ellipse cx="74.22" cy="49.81" rx="6.13" ry="7.06" transform="rotate(9.2 74.22 49.81)"/>
+    <path d="M54 48.85C61.2 48.85 72.25 57.9 72.25 65.6C72.25 71.4 67.6 76.05 61.5 76.05C58.5 76.05 56.5 74.9 54 74.9C51.5 74.9 49.5 76.05 46.5 76.05C40.4 76.05 35.75 71.4 35.75 65.6C35.75 57.9 46.8 48.85 54 48.85Z" transform="translate(0 1.2)"/>
+  </g>
+</svg>

@@ -14,6 +14,7 @@ import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/info_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
+import 'package:flutter_nga/ui/widget/money_span.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -367,19 +368,25 @@ class _HeaderCard extends StatelessWidget {
                   Expanded(
                     child: _StatItem(
                       label: '威望',
-                      value: _formatFame(userInfo.fame),
+                      value: TextSpan(text: _formatFame(userInfo.fame)),
                     ),
                   ),
                   Expanded(
                     child: _StatItem(
                       label: '财富',
-                      value: _formatMoney(userInfo.money),
+                      value: moneySpan(
+                        userInfo.money ?? 0,
+                        compact: true,
+                        iconSize: 16,
+                      ),
                     ),
                   ),
                   Expanded(
                     child: _StatItem(
                       label: '注册时间',
-                      value: _formatRegisterDate(userInfo.registerDate),
+                      value: TextSpan(
+                        text: _formatRegisterDate(userInfo.registerDate),
+                      ),
                     ),
                   ),
                 ],
@@ -464,21 +471,6 @@ class _HeaderCard extends StatelessWidget {
     return value % 10 == 0 ? '${value ~/ 10}' : '${value / 10}';
   }
 
-  /// 财富以铜为单位存储，统计行空间有限，按量级压缩显示
-  String _formatMoney(int? money) {
-    final value = money ?? 0;
-    if (value >= 10000) {
-      final gold = value / 10000;
-      return gold == gold.truncate()
-          ? '${gold.truncate()}金'
-          : '${gold.toStringAsFixed(1)}金';
-    } else if (value >= 100) {
-      return '${value ~/ 100}银';
-    } else {
-      return '$value铜';
-    }
-  }
-
   String _formatRegisterDate(int? registerDate) {
     if (registerDate == null) return '-';
     return _registerDateFormat.format(
@@ -520,7 +512,7 @@ class _GroupChip extends StatelessWidget {
 /// 头部卡片统计项
 class _StatItem extends StatelessWidget {
   final String label;
-  final String value;
+  final InlineSpan value;
 
   const _StatItem({required this.label, required this.value});
 
@@ -533,7 +525,7 @@ class _StatItem extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        Text.rich(
           value,
           style: isApple
               ? textTheme.titleMedium?.copyWith(

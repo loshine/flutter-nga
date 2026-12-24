@@ -13,6 +13,7 @@ import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
+import 'package:flutter_nga/ui/page/publish/anonymous_confirm_dialog.dart';
 import 'package:flutter_nga/ui/page/topic_detail/forum_tag_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -451,7 +452,14 @@ class PublishPage extends HookConsumerWidget {
       PostAction.modify => '编辑',
     };
     final onShowTags = !isModify && effectiveFid != null ? showTagDialog : null;
-    void toggleAnonymous() {
+    Future<void> toggleAnonymous() async {
+      if (!isAnonymous.value) {
+        final confirmed = await AnonymousConfirmDialog.show(
+          context,
+          isNewTopic: effectiveAction == PostAction.newTopic,
+        );
+        if (!confirmed || !context.mounted) return;
+      }
       AppToast.info(isAnonymous.value ? "关闭匿名" : "开启匿名");
       isAnonymous.value = !isAnonymous.value;
     }

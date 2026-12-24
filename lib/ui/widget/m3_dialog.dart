@@ -709,10 +709,16 @@ class M3Dialog extends StatelessWidget {
 class M3ConfirmDialog extends StatelessWidget {
   final String title;
   final String content;
+
+  /// 需要局部强调时使用的富文本正文，设置后替代 [content]。
+  final InlineSpan? contentSpan;
   final String confirmText;
   final String cancelText;
   final VoidCallback? onConfirm;
   final bool destructive;
+
+  /// 为 `false` 时确认按钮不可点。
+  final bool confirmEnabled;
 
   const M3ConfirmDialog({
     super.key,
@@ -722,16 +728,36 @@ class M3ConfirmDialog extends StatelessWidget {
     this.cancelText = "取消",
     this.onConfirm,
     this.destructive = false,
-  });
+    this.confirmEnabled = true,
+  }) : contentSpan = null;
+
+  const M3ConfirmDialog.rich({
+    super.key,
+    required this.title,
+    required InlineSpan this.contentSpan,
+    this.confirmText = "确定",
+    this.cancelText = "取消",
+    this.onConfirm,
+    this.destructive = false,
+    this.confirmEnabled = true,
+  }) : content = '';
 
   @override
   Widget build(BuildContext context) {
+    final span = contentSpan ?? TextSpan(text: content);
+    final onConfirmPressed = confirmEnabled
+        ? () {
+            Navigator.of(context).pop(true);
+            onConfirm?.call();
+          }
+        : null;
+
     if (context.isAppleStyle) {
       return CupertinoAlertDialog(
         title: Text(title),
         content: Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(content),
+          child: Text.rich(span),
         ),
         actions: [
           CupertinoDialogAction(
@@ -741,10 +767,7 @@ class M3ConfirmDialog extends StatelessWidget {
           CupertinoDialogAction(
             isDestructiveAction: destructive,
             isDefaultAction: !destructive,
-            onPressed: () {
-              Navigator.of(context).pop(true);
-              onConfirm?.call();
-            },
+            onPressed: onConfirmPressed,
             child: Text(confirmText),
           ),
         ],
@@ -755,8 +778,9 @@ class M3ConfirmDialog extends StatelessWidget {
 
     return M3Dialog(
       title: title,
-      content: Text(
-        content,
+      scrollable: true,
+      content: Text.rich(
+        span,
         style: Theme.of(context).textTheme.bodyMedium
             ?.copyWith(color: colorScheme.onSurfaceVariant),
       ),
@@ -766,10 +790,7 @@ class M3ConfirmDialog extends StatelessWidget {
           child: Text(cancelText),
         ),
         FilledButton(
-          onPressed: () {
-            Navigator.of(context).pop(true);
-            onConfirm?.call();
-          },
+          onPressed: onConfirmPressed,
           style: destructive
               ? FilledButton.styleFrom(
                   backgroundColor: colorScheme.error,
