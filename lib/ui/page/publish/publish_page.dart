@@ -213,6 +213,19 @@ class PublishPage extends HookConsumerWidget {
       );
     }
 
+    // 面板打开时正文可能已失焦，选区以最近一次记录的为准。
+    TextEditingValue readContentValue() {
+      final text = contentController.text;
+      final start = selection.value.start.clamp(0, text.length);
+      return TextEditingValue(
+        text: text,
+        selection: TextSelection(
+          baseOffset: start,
+          extentOffset: selection.value.end.clamp(start, text.length),
+        ),
+      );
+    }
+
     void attachmentCallback(att, attCheck) {
       final tab = code_utils.urlEncode("\t");
       attachments.value.write(tab);
@@ -232,7 +245,10 @@ class PublishPage extends HookConsumerWidget {
 
     Widget panelChild(_BottomPanel panel) => switch (panel) {
       _BottomPanel.emoticon => EmoticonGroupTabsWidget(callback: inputCallback),
-      _BottomPanel.font => FontStyleWidget(callback: inputCallback),
+      _BottomPanel.font => FontStyleWidget(
+        callback: inputCallback,
+        readValue: readContentValue,
+      ),
       _BottomPanel.attachment => AttachmentWidget(
         controller: uploadController,
         tid: tid,
