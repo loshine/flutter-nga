@@ -115,7 +115,7 @@ class _MountedPagesWindow extends ChangeNotifier {
 
 /// 帖子详情 AppBar 溢出菜单
 enum TopicDetailMenuAction {
-  pickFavouriteFolder('选择收藏夹'),
+  pickFavouriteFolder('收藏到'),
   toggleTheme('切换外观'),
   copyTitle('复制标题'),
   copyLink('复制帖子链接'),

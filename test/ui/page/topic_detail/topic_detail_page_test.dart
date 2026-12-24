@@ -562,7 +562,7 @@ void main() {
 
     await tester.tap(find.byTooltip('更多'));
     await settleFrames(tester);
-    await tester.tap(find.text('选择收藏夹'));
+    await tester.tap(find.text('收藏到'));
     await settleFrames(tester);
     expect(find.text('移动到收藏夹'), findsOneWidget);
     await tester.tap(find.text('默认夹'));
