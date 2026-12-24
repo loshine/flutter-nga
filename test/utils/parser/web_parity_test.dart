@@ -421,6 +421,14 @@ void main() {
     expect(htmlToPlainText(parsed), contains('[a.zip]'));
   });
 
+  test('[x] of a task list is plain text like [ ]', () {
+    expect(
+      parse('[list][*][ ] 甲[*][x] 乙[*][X] 丙[/list]'),
+      allOf(contains('[ ] 甲'), contains('[x] 乙'), contains('[X] 丙')),
+    );
+    expect(parse('[x] 甲 [y]'), "[x] 甲 <span class='ubb-unknown'>[y]</span>");
+  });
+
   test('an empty [h] is a divider like ======', () {
     expect(parse('甲[h][/h]乙'), '甲<hr/>乙');
   });

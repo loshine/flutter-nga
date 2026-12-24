@@ -41,6 +41,9 @@ abstract final class PrefsKeys {
   static const blocklistDetailsBlockEnabled = 'blocklist_detailsBlockEnabled';
   static const blocklistBlockMode = 'blocklist_blockMode';
 
+  // MarkdownEditorNotifier
+  static const publishMarkdownEnabled = 'publish_markdownEnabled';
+
   static const Set<String> all = {
     baseUrlConfigKey,
     customBaseUrlValue,
@@ -67,6 +70,7 @@ abstract final class PrefsKeys {
     blocklistListBlockEnabled,
     blocklistDetailsBlockEnabled,
     blocklistBlockMode,
+    publishMarkdownEnabled,
   };
 }
 

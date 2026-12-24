@@ -81,6 +81,10 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - 需要填参数的标签用 `BbcodeFormDialog`，代码生成与校验写在 `utils/bbcode_builder.dart`（纯函数，返回 `code` 或 `error`）。
 - 选中文字填进表单时，结果替换选区；没有用到时插在选区之后，不能覆盖用户选中的内容。
 - `[customachieve]`、`[cnarmory]` 等人物信息只有网页版能渲染，App 内显示原始代码。
+- Markdown 模式在提交和预览时由 `utils/markdown_to_bbcode.dart` 把正文转换为 BBCode（网页版不渲染 Markdown）；编辑框始终保存原文，长度校验按转换后的内容计算。编辑旧帖时默认关闭，且不改动记住的选择（`PrefsKeys.publishMarkdownEnabled`）。
+- 转换前先用 `_protectRegex` 把 BBCode 换成占位符：`_verbatimTags` 连同内容保留，`_blockTags` / `_inlineTags` 只保留标签。解析器新增支持的标签要同步加入，否则标签附近的 `*`、`_`、`(` 会被当成 Markdown。
+- 与标准 Markdown 有意不同：单个换行与连续空行保留；引用后没有 `>` 的行不并入引用；`**注意：**这里` 生效；单个 `~`、不从 1 开始的编号、`[狗头](手动)`、下划线式标题、缩进代码块和任务列表的 `[ ]` / `[x]` 不转换；NGA 没有行内代码标签，同一行内成对的反引号连同内容原样保留（里面的 BBCode 仍生效）。转义的标签（`\[b\]`）在 `[` 后插入零宽空格显示原文；代码块里的 `[/code]` 插入普通空格，因为网页版会把代码块里的零宽空格显示成 `&#8203;`。
+- 预览（`publish_preview_page.dart`）与帖子详情共用 `NgaHtmlContentWidget`；宽屏用对话框，窄屏用独立页面。
 
 ### HTML 渲染（lib/ui/widget/）
 

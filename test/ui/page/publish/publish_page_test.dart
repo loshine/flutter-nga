@@ -10,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 
+import 'package:flutter_nga/data/core/app_preferences.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/entity/user.dart';
@@ -19,12 +20,14 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/publish/publish_page.dart';
+import 'package:flutter_nga/ui/page/publish/publish_preview_page.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/text_undo_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+import '../../../test_utils/preferences.dart';
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakePublishRepository implements TopicRepository {
@@ -497,7 +500,7 @@ void main() {
       expect(sendRect.left, greaterThanOrEqualTo(attachRect.right));
       expect((sendRect.center.dy - attachRect.center.dy).abs(), lessThan(4));
 
-      for (final tooltip in const ['开启匿名', '表情', '格式', '附件']) {
+      for (final tooltip in const ['开启匿名', '表情', '格式', '附件', '开启 Markdown']) {
         final toolRect = tester.getRect(find.byTooltip(tooltip));
         expect(
           sendRect.overlaps(toolRect),
@@ -1022,6 +1025,143 @@ void main() {
     TextUndoService.dispatchToPrimaryFocus(UndoDirection.redo);
     await tester.pump();
     expect(field.controller?.text, '测试正文[b][/b]');
+  });
+
+  group('Markdown 与预览', () {
+    Future<bool?> savedPreference() async => (await AppPreferences.instance())
+        .getBool(PrefsKeys.publishMarkdownEnabled);
+
+    testWidgets('默认关闭，按原文提交；开启后转换为 BBCode 并记住选择', (tester) async {
+      setUpTestPreferences();
+      final submitted = <String>[];
+      final repository = _FakePublishRepository(
+        onReply:
+            ({
+              tid,
+              fid,
+              pid,
+              action = PostAction.reply,
+              required subject,
+              required content,
+              required isAnonymous,
+            }) async {
+              submitted.add(content);
+              return '发送成功';
+            },
+      );
+      await _openPublishPage(tester, repository: repository);
+      await tester.enterText(_contentField, '**甲乙丙**');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('开启 Markdown'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      expect(find.byTooltip('关闭 Markdown'), findsOneWidget);
+      expect(await savedPreference(), isTrue);
+      // 原文不足 6 字节，按转换后的内容计算长度。
+      await tester.enterText(_contentField, '- a');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+
+      expect(submitted, ['**甲乙丙**', '[list]\n[*]a\n[/list]']);
+    });
+
+    testWidgets('打开页面时读取上次的选择', (tester) async {
+      setUpTestPreferences(current: {PrefsKeys.publishMarkdownEnabled: true});
+      await _openPublishPage(tester);
+      expect(find.byTooltip('关闭 Markdown'), findsOneWidget);
+    });
+
+    testWidgets('编辑旧帖时默认关闭，切换不影响记住的选择', (tester) async {
+      setUpTestPreferences(current: {PrefsKeys.publishMarkdownEnabled: true});
+      final submitted = <String>[];
+      final repository = _FakePublishRepository(
+        onPrepare: (_, _, _, _) async =>
+            const PostDraft(subject: '标题', content: '2 * 3 * 4 原文'),
+        onModify:
+            ({
+              required tid,
+              fid,
+              pid,
+              required subject,
+              required content,
+              required modifyAppend,
+              required contentNotModify,
+              required subjectNotModify,
+            }) async {
+              submitted.add(content);
+              return '修改成功';
+            },
+      );
+      await _openPublishPage(
+        tester,
+        pid: 3,
+        action: PostAction.modify,
+        repository: repository,
+      );
+      expect(find.byTooltip('开启 Markdown'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('开启 Markdown'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      await tester.tap(find.byTooltip('关闭 Markdown'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      expect(await savedPreference(), isTrue);
+
+      await tester.tap(find.byTooltip('开启 Markdown'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      await tester.enterText(_contentField, '**改过的内容**');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      expect(submitted, ['[b]改过的内容[/b]']);
+    });
+
+    testWidgets('预览显示转换后的效果，返回后内容仍在', (tester) async {
+      setUpTestPreferences(current: {PrefsKeys.publishMarkdownEnabled: true});
+      _setPhoneViewport(tester);
+      await _openPublishPage(tester);
+
+      await tester.tap(find.byTooltip('预览'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      expect(find.byType(PublishPreviewPage), findsNothing);
+
+      const source = '**粗体** a<b>c\n[u]下划线[/u]';
+      await tester.enterText(_contentField, source);
+      await tester.tap(find.byTooltip('预览'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PublishPreviewPage), findsOneWidget);
+      expect(
+        find.textContaining('粗体 a<b>c', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('**', findRichText: true), findsNothing);
+      expect(find.textContaining('[u]', findRichText: true), findsNothing);
+
+      await _tapBack(tester);
+      expect(find.byType(PublishPreviewPage), findsNothing);
+      expect(find.text(source), findsOneWidget);
+    });
+
+    testWidgets('宽屏在对话框内预览，关闭 Markdown 时按 BBCode 显示', (tester) async {
+      setUpTestPreferences();
+      await _openPublishPage(tester);
+      await tester.enterText(_contentField, '**原样** [b]粗[/b]');
+      await tester.tap(find.byTooltip('预览'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PublishPreview),
+          matching: find.textContaining('**原样** 粗', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PublishPreview), findsNothing);
+      expect(find.byType(PublishPage), findsOneWidget);
+    });
   });
 
   group('格式面板插入 BBCode', () {

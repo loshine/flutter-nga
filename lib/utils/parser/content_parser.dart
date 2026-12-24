@@ -2395,6 +2395,8 @@ class _UnsupportedTagFallbackParser implements Parser {
       if (_knownTags.contains(tag) || _numberedTagRegex.hasMatch(tag)) {
         return rawTag;
       }
+      // 任务列表的 `[x]` 是普通文字，与 `[ ]` 显示一致。
+      if (rawTag.toLowerCase() == '[x]') return rawTag;
       return "<span class='ubb-unknown'>${_escapeHtmlText(rawTag)}</span>";
     });
   }

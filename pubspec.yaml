@@ -63,6 +63,7 @@ dependencies:
   video_player_win: ^3.3.2
   chewie: ^1.18.1
   flutter_svg: ^2.6.0
+  markdown: ^7.4.0
 
 dev_dependencies:
   flutter_test:

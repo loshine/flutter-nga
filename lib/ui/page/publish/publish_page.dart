@@ -12,8 +12,10 @@ import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/settings/markdown_editor_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/publish/anonymous_confirm_dialog.dart';
+import 'package:flutter_nga/ui/page/publish/publish_preview_page.dart';
 import 'package:flutter_nga/ui/page/topic_detail/forum_tag_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -23,11 +25,13 @@ import 'package:flutter_nga/ui/widget/emoticon_group_tabs_widget.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/markdown_icon.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/error_utils.dart';
+import 'package:flutter_nga/utils/markdown_to_bbcode.dart';
 import 'package:flutter_nga/utils/motion.dart';
 
 enum _BottomPanel { emoticon, font, attachment }
@@ -80,6 +84,11 @@ class PublishPage extends HookConsumerWidget {
     );
     final contentFocusNode = useFocusNode();
     final isAnonymous = useState(false);
+    // 服务端只保存转换后的 BBCode，编辑旧帖时默认关闭，也不影响记住的选择。
+    final modifyMarkdown = useState(false);
+    final isMarkdown = isModify
+        ? modifyMarkdown.value
+        : ref.watch(markdownEditorProvider);
     final selectedTags = useState(<String>[]);
     final tagList = useRef(<TopicTag>[]);
     final selection = useRef((
@@ -330,6 +339,51 @@ class PublishPage extends HookConsumerWidget {
     final canSubmit =
         !submitting.value && !preparing.value && prepareError.value == null;
 
+    /// 实际提交的正文：Markdown 模式下先转换为 BBCode。
+    String submitContent() => isMarkdown
+        ? convertMarkdownToBbcode(contentController.text)
+        : contentController.text;
+
+    /// 主题分类没有独立参数，按站内约定写在标题前；接口返回的分类自带方括号。
+    String submitSubject() => selectedTags.value.isEmpty
+        ? subjectController.text
+        : '${selectedTags.value.join()} ${subjectController.text}'.trim();
+
+    void toggleMarkdown() {
+      final enabled = !isMarkdown;
+      if (isModify) {
+        modifyMarkdown.value = enabled;
+      } else {
+        ref.read(markdownEditorProvider.notifier).setEnabled(enabled);
+      }
+      AppToast.info(enabled ? '已开启 Markdown，可混用 BBCode' : '已关闭 Markdown');
+    }
+
+    void openPreview() {
+      final subject = submitSubject();
+      final body = submitContent();
+      if (subject.trim().isEmpty && body.trim().isEmpty) {
+        AppToast.info('还没有输入内容');
+        return;
+      }
+      if (isWide) {
+        showDialog<void>(
+          context: context,
+          builder: (_) => _PanelDialog(
+            title: '预览',
+            height: 560,
+            child: PublishPreview(subject: subject, content: body),
+          ),
+        );
+      } else {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => PublishPreviewPage(subject: subject, content: body),
+          ),
+        );
+      }
+    }
+
     Future<void> publish() async {
       // 实时读取 submitting/preparing，防止同一帧内连续触发两次提交绕过构建期快照。
       if (submitting.value || preparing.value || prepareError.value != null) {
@@ -339,7 +393,7 @@ class PublishPage extends HookConsumerWidget {
         AppToast.warning('附件上传中，请稍候再发送');
         return;
       }
-      final body = contentController.text;
+      final body = submitContent();
       final subject = subjectController.text;
       final contentNotModify =
           isModify && !modifyAppend && body == initialContent;
@@ -353,10 +407,7 @@ class PublishPage extends HookConsumerWidget {
           return;
         }
       }
-      // 主题分类没有独立参数，按站内约定写在标题前；接口返回的分类自带方括号。
-      final taggedSubject = selectedTags.value.isEmpty
-          ? subject
-          : '${selectedTags.value.join()} $subject'.trim();
+      final taggedSubject = submitSubject();
       submitting.value = true;
       final container = ProviderScope.containerOf(context, listen: false);
       try {
@@ -509,8 +560,10 @@ class PublishPage extends HookConsumerWidget {
                 isMacOS: isMacOS,
                 showAnonymous: !isModify,
                 isAnonymous: isAnonymous.value,
+                isMarkdown: isMarkdown,
                 openPanel: panelSlot.openPanel,
                 onToggleAnonymous: toggleAnonymous,
+                onToggleMarkdown: toggleMarkdown,
                 onOpenPanel: openPanelAction,
               ),
             )
@@ -524,10 +577,12 @@ class PublishPage extends HookConsumerWidget {
                   asDialog: asDialog,
                   showAnonymous: !isModify,
                   isAnonymous: isAnonymous.value,
+                  isMarkdown: isMarkdown,
                   openPanel: panelSlot.openPanel,
                   canSubmit: canSubmit,
                   submitting: submitting.value,
                   onToggleAnonymous: toggleAnonymous,
+                  onToggleMarkdown: toggleMarkdown,
                   onOpenPanel: openPanelAction,
                   onPublish: publish,
                 ),
@@ -685,6 +740,18 @@ class PublishPage extends HookConsumerWidget {
                     : null),
           title: Text(pageTitle),
           actions: [
+            IconButton(
+              tooltip: '预览',
+              icon: Icon(
+                isApple
+                    ? CupertinoIcons.doc_text_search
+                    : Icons.preview_outlined,
+                size: isApple ? 20 : null,
+              ),
+              onPressed: preparing.value || prepareError.value != null
+                  ? null
+                  : openPreview,
+            ),
             if (asDialog && !isApple)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -921,16 +988,21 @@ class PublishPage extends HookConsumerWidget {
     );
   }
 
+  static String _markdownTooltip(bool enabled) =>
+      enabled ? '关闭 Markdown' : '开启 Markdown';
+
   /// Material 风格底部工具栏。
   Widget _buildMaterialToolbar(
     BuildContext context, {
     required bool asDialog,
     required bool showAnonymous,
     required bool isAnonymous,
+    required bool isMarkdown,
     required _BottomPanel? openPanel,
     required bool canSubmit,
     required bool submitting,
     required VoidCallback onToggleAnonymous,
+    required VoidCallback onToggleMarkdown,
     required void Function(_BottomPanel panel, String title) onOpenPanel,
     required VoidCallback onPublish,
   }) {
@@ -980,6 +1052,13 @@ class PublishPage extends HookConsumerWidget {
           icon: const Icon(Icons.attach_file),
           onPressed: () => onOpenPanel(_BottomPanel.attachment, '附件'),
         ),
+        IconButton(
+          tooltip: _markdownTooltip(isMarkdown),
+          isSelected: isMarkdown,
+          style: toggleStyle,
+          icon: const MarkdownIcon(),
+          onPressed: onToggleMarkdown,
+        ),
         if (!asDialog) ...[
           const Spacer(),
           IconButton.filled(
@@ -1009,8 +1088,10 @@ class PublishPage extends HookConsumerWidget {
     required bool isMacOS,
     required bool showAnonymous,
     required bool isAnonymous,
+    required bool isMarkdown,
     required _BottomPanel? openPanel,
     required VoidCallback onToggleAnonymous,
+    required VoidCallback onToggleMarkdown,
     required void Function(_BottomPanel panel, String title) onOpenPanel,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -1033,6 +1114,16 @@ class PublishPage extends HookConsumerWidget {
         onPressed: onPressed,
       );
     }
+
+    final markdownButton = IconButton(
+      tooltip: _markdownTooltip(isMarkdown),
+      isSelected: isMarkdown,
+      icon: MarkdownIcon(
+        size: asDialog ? 19 : 22,
+        color: isMarkdown ? colorScheme.primary : inactiveColor,
+      ),
+      onPressed: onToggleMarkdown,
+    );
 
     if (!asDialog) {
       return Row(
@@ -1065,6 +1156,7 @@ class PublishPage extends HookConsumerWidget {
             selected: openPanel == _BottomPanel.attachment,
             onPressed: () => onOpenPanel(_BottomPanel.attachment, '附件'),
           ),
+          markdownButton,
         ],
       );
     }
@@ -1091,6 +1183,7 @@ class PublishPage extends HookConsumerWidget {
             selected: openPanel == _BottomPanel.attachment,
             onPressed: () => onOpenPanel(_BottomPanel.attachment, '附件'),
           ),
+          markdownButton,
           if (showAnonymous) ...[
             const SizedBox(width: 6),
             Tooltip(
@@ -1156,12 +1249,13 @@ class PublishPage extends HookConsumerWidget {
   }
 }
 
-/// 宽屏下面板（表情/格式/附件）的居中对话框容器
+/// 宽屏下面板（表情/格式/附件）与预览的居中对话框容器
 class _PanelDialog extends StatelessWidget {
   final String title;
   final Widget child;
+  final double? height;
 
-  const _PanelDialog({required this.title, required this.child});
+  const _PanelDialog({required this.title, required this.child, this.height});
 
   @override
   Widget build(BuildContext context) {
@@ -1182,7 +1276,7 @@ class _PanelDialog extends StatelessWidget {
             ),
             child: SizedBox(
               width: 540,
-              height: 400,
+              height: height ?? 400,
               child: Column(
                 children: [
                   SizedBox(
@@ -1236,7 +1330,7 @@ class _PanelDialog extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 560,
-        height: 420,
+        height: height ?? 420,
         child: Column(
           children: [
             Padding(
