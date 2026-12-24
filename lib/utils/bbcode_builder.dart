@@ -214,6 +214,19 @@ BbcodeResult buildAchievementCode(String title, String text, String icon) {
   );
 }
 
+/// 问答模板的回答，附在回帖正文末尾；一个都没回答时为空。
+String buildAnswerTemplate(List<String> questions, List<String> answers) {
+  if (answers.every((answer) => answer.trim().isEmpty)) return '';
+  final buffer = StringBuffer('\n[template=chartqa]\n');
+  for (final (i, question) in questions.indexed) {
+    final answer = answers.elementAtOrNull(i)?.trim() ?? '';
+    buffer.write(
+      '[question]$question[/question]\n[answer]$answer[/answer]\n\n',
+    );
+  }
+  return (buffer..write('[/template]')).toString();
+}
+
 /// [region] 为 `cn` / `tw` / `us` / `eu`。
 BbcodeResult buildArmoryCode(String region, String realm, String player) {
   final server = realm.trim();

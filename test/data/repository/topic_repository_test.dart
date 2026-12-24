@@ -8,6 +8,7 @@ import 'package:sembast/sembast_memory.dart';
 import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/post_options.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
@@ -192,6 +193,45 @@ void main() {
         Uri.splitQueryString(capturedData!, encoding: ngaGbk)['mention'],
         '李四',
       );
+    });
+
+    test('发帖选项按网页版字段提交，仅发新主题的选项不随回帖提交', () async {
+      responseHtml = '<!--msginfostart-->发贴完毕 ...<!--msginfoend-->';
+      final repo = TopicDataRepository(database, dio);
+      Map<String, String> fields() =>
+          Uri.splitQueryString(capturedData!, encoding: ngaGbk);
+      const all = PostOptions(
+        hidden: true,
+        selfReply: true,
+        replyOnce: true,
+        replyAnonymous: true,
+      );
+      const topicOnly = ['self_reply', 'tpic_misc_bit1', 'reply_anony'];
+
+      await repo.createTopic(-7, '标题', '正文内容测试', false, '', '', options: all);
+      expect(fields(), containsPair('hidden', '1'));
+      expect(fields(), containsPair('self_reply', '1'));
+      expect(fields(), containsPair('tpic_misc_bit1', '1073741824'));
+      expect(fields(), containsPair('reply_anony', '1'));
+
+      await repo.createTopic(-7, '标题', '正文内容测试', false, '', '');
+      for (final key in ['hidden', ...topicOnly]) {
+        expect(fields(), isNot(contains(key)));
+      }
+
+      await repo.createReply(100, -7, '', '回复内容', false, '', '', options: all);
+      expect(fields(), containsPair('hidden', '1'));
+      for (final key in topicOnly) {
+        expect(fields(), isNot(contains(key)));
+      }
+
+      await repo.modifyPost(
+        tid: 100,
+        subject: '',
+        content: '回复内容',
+        options: const PostOptions(hidden: false),
+      );
+      expect(fields(), containsPair('hidden', '2'));
     });
 
     test('服务端返回 ERROR 页时抛出带提示文案的 DioException', () async {
@@ -419,6 +459,46 @@ void main() {
       expect(data.replyList['0']?.fid, -7);
       expect(data.replyList['1']?.tid, 777);
       expect(data.replyList['1']?.fid, -7);
+    });
+
+    test('preparePost 解析版主权限、隐藏状态与问答模板', () async {
+      const template =
+          '[template=chartqa]\r\n[question] 职业 &amp; 专精 [/question]\r\n'
+          '[question]种族[/question]\r\n[/template]';
+      final harness = await createPrepareRepo('topic-prepare-options', {
+        'content': false,
+        'if_moderator': 14,
+        'post_type': 2,
+      });
+      final topic = await harness.repo.preparePost(
+        action: PostAction.newTopic,
+        fid: 7,
+      );
+      expect(topic.isModerator, isTrue);
+      expect(topic.hidden, isFalse);
+      expect(topic.questions, isEmpty);
+
+      harness.setResponseData({'content': '原文', 'post_type': '1026'});
+      final modify = await harness.repo.preparePost(
+        action: PostAction.modify,
+        tid: 100,
+      );
+      expect(modify.hidden, isTrue);
+      expect(modify.isModerator, isFalse);
+
+      for (final misc in [
+        {'18': template},
+        [...List<Object?>.filled(18, null), template],
+      ]) {
+        harness.setResponseData({
+          '__T': {'post_misc_var': misc},
+        });
+        final reply = await harness.repo.preparePost(
+          action: PostAction.reply,
+          tid: 100,
+        );
+        expect(reply.questions, ['职业 & 专精', '种族']);
+      }
     });
 
     test('preparePost 引用模式请求 post.php 并返回真实换行与 auth', () async {

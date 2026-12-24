@@ -8,6 +8,7 @@ import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/post_options.dart';
 import 'package:flutter_nga/data/entity/toggle_like_reaction.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
@@ -106,8 +107,9 @@ abstract class TopicRepository {
     String content,
     bool isAnonymous,
     String attachments,
-    String attachmentsCheck,
-  );
+    String attachmentsCheck, {
+    PostOptions options = const PostOptions(),
+  });
 
   Future<String> createReply(
     int? tid,
@@ -119,6 +121,7 @@ abstract class TopicRepository {
     String attachmentsCheck, {
     int? pid,
     PostAction action = PostAction.reply,
+    PostOptions options = const PostOptions(),
   });
 
   Future<String> modifyPost({
@@ -132,6 +135,7 @@ abstract class TopicRepository {
     bool modifyAppend = false,
     bool contentNotModify = false,
     bool subjectNotModify = false,
+    PostOptions options = const PostOptions(),
   });
 
   Future<ToggleLikeReaction> likeReply(int? tid, int? pid);
@@ -630,7 +634,10 @@ class TopicDataRepository implements TopicRepository {
       throw const FormatException('获取编辑内容响应为空');
     }
     final modifyAppend = _isTruthyFlag(data['modify_append']);
-    final rawContent = _parseDraftTextField(data['content'], '正文');
+    // 发新主题时没有原文。
+    final rawContent = action == PostAction.newTopic
+        ? null
+        : _parseDraftTextField(data['content'], '正文');
     final rawSubjectValue = data['subject'];
     final rawSubject = rawSubjectValue == false
         ? null
@@ -666,6 +673,11 @@ class TopicDataRepository implements TopicRepository {
       fid: asJsonInt(data['fid']) ?? fid,
       auth: auth,
       modifyAppend: modifyAppend,
+      hidden:
+          action == PostAction.modify &&
+          (asJsonInt(data['post_type']) ?? 0) & _hiddenPostBit != 0,
+      isModerator: _isTruthyFlag(data['if_moderator']),
+      questions: _parseQuestions(data['__T']),
     );
   }
 
@@ -766,8 +778,9 @@ class TopicDataRepository implements TopicRepository {
     String content,
     bool isAnonymous,
     String attachments,
-    String attachmentsCheck,
-  ) async {
+    String attachmentsCheck, {
+    PostOptions options = const PostOptions(),
+  }) async {
     return _submitPostForm(
       _buildPostFormData(
         action: PostAction.newTopic,
@@ -777,6 +790,7 @@ class TopicDataRepository implements TopicRepository {
         isAnonymous: isAnonymous,
         attachments: attachments,
         attachmentsCheck: attachmentsCheck,
+        options: options,
       ),
     );
   }
@@ -792,6 +806,7 @@ class TopicDataRepository implements TopicRepository {
     String attachmentsCheck, {
     int? pid,
     PostAction action = PostAction.reply,
+    PostOptions options = const PostOptions(),
   }) async {
     return _submitPostForm(
       _buildPostFormData(
@@ -804,6 +819,7 @@ class TopicDataRepository implements TopicRepository {
         isAnonymous: isAnonymous,
         attachments: attachments,
         attachmentsCheck: attachmentsCheck,
+        options: options,
       ),
     );
   }
@@ -820,6 +836,7 @@ class TopicDataRepository implements TopicRepository {
     bool modifyAppend = false,
     bool contentNotModify = false,
     bool subjectNotModify = false,
+    PostOptions options = const PostOptions(),
   }) async {
     return _submitPostForm(
       _buildPostFormData(
@@ -831,11 +848,39 @@ class TopicDataRepository implements TopicRepository {
         content: content,
         attachments: attachments,
         attachmentsCheck: attachmentsCheck,
+        options: options,
         modifyAppend: modifyAppend,
         contentNotModify: contentNotModify,
         subjectNotModify: subjectNotModify,
       ),
     );
+  }
+
+  /// 网页版 `postBit._POST_IF_HIDDEN`。
+  static const _hiddenPostBit = 2;
+
+  /// 网页版 `tmBit1._TM_BIT1_REPLY_ONCE`。参数名 `tpic_misc_bit1` 的拼写与网页版一致。
+  static const _replyOnceBit = 1 << 30;
+
+  static final _questionPattern = RegExp(
+    r'\[question\]([\s\S]*?)\[/question\]',
+  );
+
+  /// 主题的回帖模板在 `__T.post_misc_var[18]`，只支持问答模板。
+  static List<String> _parseQuestions(dynamic topic) {
+    final misc = topic is Map ? topic['post_misc_var'] : null;
+    final raw = switch (misc) {
+      Map() => misc['18'],
+      List() => misc.elementAtOrNull(18),
+      _ => null,
+    };
+    if (raw is! String || !raw.contains('[template=chartqa')) return const [];
+    return [
+      for (final m in _questionPattern.allMatches(raw))
+        if (decodeEditorText(m.group(1)).trim() case final question
+            when question.isNotEmpty)
+          question,
+    ];
   }
 
   static final _mentionPattern = RegExp(r'\[@([^\]\r\n]{2,30})\]');
@@ -862,6 +907,7 @@ class TopicDataRepository implements TopicRepository {
     bool modifyAppend = false,
     bool contentNotModify = false,
     bool subjectNotModify = false,
+    PostOptions options = const PostOptions(),
   }) {
     final mentions = _mentionsOf(content);
     final parts = <String>[
@@ -875,6 +921,13 @@ class TopicDataRepository implements TopicRepository {
       // 网页版提交时靠这个字段发送 @ 提醒。
       if (mentions.isNotEmpty) 'mention=${code_utils.gbkFormEncode(mentions)}',
       if (isAnonymous && action != PostAction.modify) 'anony=1',
+      // 1 隐藏，2 取消隐藏。
+      if (options.hidden case final hidden?) 'hidden=${hidden ? 1 : 2}',
+      if (action == PostAction.newTopic) ...[
+        if (options.selfReply) 'self_reply=1',
+        if (options.replyOnce) 'tpic_misc_bit1=$_replyOnceBit',
+        if (options.replyAnonymous) 'reply_anony=1',
+      ],
       if (modifyAppend && action == PostAction.modify) 'modify_append=1',
       if (contentNotModify && action == PostAction.modify)
         'content_not_modify=1',

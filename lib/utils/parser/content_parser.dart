@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:collection/collection.dart' show ListExtensions;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
@@ -32,6 +33,7 @@ class NgaContentParser {
   static final Parser _lesserNukeParser = _LesserNukeParser();
   static final Parser _replyParser = _ReplyParser();
   static final Parser _commentParser = _CommentParser();
+  static final Parser _templateParser = _TemplateParser();
   static final Parser _randomBlockParser = _RandomBlockParser();
   static final Parser _albumParser = _AlbumParser();
   static final Parser _tableParser = _TableParser();
@@ -102,6 +104,7 @@ class NgaContentParser {
         apply(
           cryptParser ??= _CryptParser(authorId: authorId, tid: tid, pid: pid),
         );
+        if (hasBracket) apply(_templateParser);
         if (hasBracket) apply(_randomBlockParser);
         if (hasBracket) apply(_albumParser);
         if (hasBracket) apply(_tableParser);
@@ -319,6 +322,53 @@ class _CodeBlocks {
     return html.replaceAllMapped(_placeholderRegex, (m) {
       final index = int.parse(m.group(1)!);
       return index < _blocks.length ? _blocks[index] : m.group(0)!;
+    });
+  }
+}
+
+/// `[template=chartqa]` 问答模板：网页版画成图片，每格上面是回答、下面是问题，
+/// 每行的格数取总数的平方根。这里改写成表格，交给 [_TableParser]。
+class _TemplateParser implements Parser {
+  static final _templateRegex = RegExp(
+    r'\[template=[^\]]*chartqa[^\]]*\]([\s\S]+?)\[/template\]',
+  );
+  static final _itemRegex = RegExp(r'\[(question|answer)\]([\s\S]*?)\[/\1\]');
+
+  @override
+  String parse(String? content) {
+    if (content == null || content.isEmpty) return '';
+    if (!content.contains('[/template]')) return content;
+    // 网页版只处理第一个模板。
+    return content.replaceFirstMapped(_templateRegex, (m) {
+      final items = <({String question, String answer})>[];
+      for (final item in _itemRegex.allMatches(m.group(1)!)) {
+        final text = item
+            .group(2)!
+            .replaceAll(_htmlBreak, '\n')
+            .trim()
+            .replaceAll('\n', '<br/>');
+        if (item.group(1) == 'question') {
+          if (text.isNotEmpty) items.add((question: text, answer: ''));
+        } else if (items.isNotEmpty) {
+          items.last = (question: items.last.question, answer: text);
+        }
+      }
+      if (items.isEmpty) return m.group(0)!;
+
+      final columns = sqrt(items.length).ceil();
+      final buffer = StringBuffer('[table]');
+      for (final row in items.slices(columns)) {
+        buffer
+          ..write('[tr]')
+          ..writeAll([
+            for (final item in row)
+              '[td][b]${item.answer.isEmpty ? 'N/A' : item.answer}[/b][/td]',
+          ])
+          ..write('[/tr][tr]')
+          ..writeAll([for (final item in row) '[td]${item.question}[/td]'])
+          ..write('[/tr]');
+      }
+      return (buffer..write('[/table]')).toString();
     });
   }
 }

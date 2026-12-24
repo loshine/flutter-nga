@@ -174,6 +174,11 @@ void main() {
     expectError(buildD3ArmoryCode('https://tw.battle.net/d3/zh/'));
   });
 
+  test('问答模板没有回答时不生成代码', () {
+    expect(buildAnswerTemplate(['甲', '乙'], []), '');
+    expect(buildAnswerTemplate(['甲', '乙'], ['', ' ']), '');
+  });
+
   test('生成的代码能被正文解析器识别', () {
     for (final (code, html) in [
       (buildListCode('甲\n乙').code, '<li>甲'),

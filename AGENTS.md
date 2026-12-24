@@ -62,7 +62,7 @@ macOS 构建：
 
 NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 
-`_decodeContent → LesserNuke → (Reply to 展开) → ReplyParser → DiceParser → Crypt → RandomBlock → Album → Table → Headline → Content → Emoticon → Dictionary → UnsupportedTagFallback`
+`_decodeContent → LesserNuke → (Reply to 展开) → ReplyParser → DiceParser → Crypt → Template → RandomBlock → Album → Table → Headline → Content → Emoticon → Dictionary → UnsupportedTagFallback`
 
 - `_CryptParser`（楼层参数）和 `_DictionaryParser`（取回注释里的代码块）每次新建；其余 Parser 无状态，复用 static 实例（`_ContentParser` 按 `noImg` 分两个）。
 - 用户输入的 `<` / `>`（`&lt;` / `&gt;`）由 `_decodeContent` 换成占位符，解码后仍形如 `&lt;` 的原文（接口里是 `&amp;lt;`）其 `&` 也换成占位符，解析完再由 `_restoreMarks` 还原为转义文字；新增按字面处理正文的代码（如拼 URL）要先用 `_unmark` 换回真实字符。
@@ -80,6 +80,9 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - 格式面板的按钮与网页版编辑器一致，来源是 `js_bbscode_core.js` 的 `ubbcode.codeHelpCommon` 和 `ngabbs/nga_classic/js_bbscode_smiles.js` 的 `ubbcode.codeHelpSpecial`，在 `FontStyleWidget._actions` 中增删。上标、下标不在这两张表里，来自可视化编辑器（`common_res/ubbeditor/config.js` 的 `toolbar`）。
 - 列表表单按行首缩进生成嵌套列表，最多 6 层，更深的层级网页版解析不了、会残留标签。
 - 提交时 `mention` 字段带上正文里 `[@用户]` 的用户名（Tab 分隔，去重后最多 5 个），与网页版 `js_postfunc_v2.js` 一致。
+- 发帖选项（`publish_options_dialog.dart`）与网页版 `js_postfunc_v2.js` 的 `genForm` 一致，字段见 `PostOptions`：`hidden` 传 1 隐藏、2 取消隐藏，未改动时不传；「每个用户只能回复一次」走 `tpic_misc_bit1`（拼写与网页版一致）。「回复自动匿名」只对版主显示（接口的 `if_moderator`）；发新主题和普通回帖没有预取数据，打开选项时才查询。
+- 主题的问答模板在 `__T.post_misc_var[18]`，回答由 `buildAnswerTemplate` 附在正文末尾，引用回复不提供（与网页版一致）。
+- 网页版的合集主题（`stid=-1`）和「发送动态给关注我的人」（`post_opt`）未实现：权限只在网页内联的 `__GP` 里，接口没有返回。
 - 需要填参数的标签用 `BbcodeFormDialog`，代码生成与校验写在 `utils/bbcode_builder.dart`（纯函数，返回 `code` 或 `error`）。
 - 选中文字填进表单时，结果替换选区；没有用到时插在选区之后，不能覆盖用户选中的内容。
 - `[customachieve]`、`[cnarmory]` 等人物信息只有网页版能渲染，App 内显示原始代码。

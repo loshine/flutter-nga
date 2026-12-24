@@ -26,7 +26,7 @@ final _rowEndRegex = RegExp(
 /// 整段保留的标签，内容不当作 Markdown。
 const _verbatimTags =
     r'code|img-?\d{0,3}|flash|media|attach|iframe|crypt|dice|album|'
-    r'customachieve|dict|url|uid|pid|tid|fid|stid';
+    r'customachieve|template|dict|url|uid|pid|tid|fid|stid';
 
 /// 只保留标签本身，内容照常转换。
 const _blockTags =

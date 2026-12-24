@@ -14,6 +14,37 @@ void main() {
 
   String parse(String ubb) => NgaContentParser.parse(ubb);
 
+  group('template', () {
+    test('问答模板显示为表格，上面是回答、下面是问题，没有回答时显示 N/A', () {
+      final html = parse(
+        '前\n[template=chartqa]\n'
+        '[question]职业[/question]\n[answer]法师[/answer]\n\n'
+        '[question]种族[/question]\n[answer][/answer]\n\n'
+        '[question]阵营[/question]\n[answer]联盟[/answer]\n\n'
+        '[/template]',
+      );
+      expect('<tr>'.allMatches(html), hasLength(4));
+      expect(
+        html
+            .replaceAll(RegExp(r'<[^>]+>|\n'), '|')
+            .replaceAll(RegExp(r'\|+'), '|'),
+        '前|法师|N/A|职业|种族|联盟|阵营|',
+      );
+      expect(html, isNot(contains('template')));
+    });
+
+    test('不认识的模板、没有问题的模板显示原文', () {
+      expect(
+        parse('[template=other]x[/template]'),
+        contains('[template=other]'),
+      );
+      expect(
+        parse('[template=chartqa]x[/template]'),
+        contains('[template=chartqa]'),
+      );
+    });
+  });
+
   group('code', () {
     for (final (source, shown) in [
       ('a[b]x[/b]', 'a[b]x[/b]'),
