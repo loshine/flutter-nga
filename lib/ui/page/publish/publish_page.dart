@@ -187,16 +187,27 @@ class PublishPage extends HookConsumerWidget {
       return () => contentController.removeListener(listener);
     }, [contentController]);
 
-    void inputCallback(startTag, endTag, hasEnd) {
+    // 面板打开时正文可能已失焦，选区以最近一次记录的为准。
+    TextEditingValue readContentValue() {
       final text = contentController.text;
       final start = selection.value.start.clamp(0, text.length);
-      final end = selection.value.end.clamp(start, text.length);
-      final left = text.substring(0, start);
-      final right = text.substring(end, text.length);
+      return TextEditingValue(
+        text: text,
+        selection: TextSelection(
+          baseOffset: start,
+          extentOffset: selection.value.end.clamp(start, text.length),
+        ),
+      );
+    }
+
+    void inputCallback(startTag, endTag, hasEnd) {
+      final TextEditingValue(:text, selection: range) = readContentValue();
+      final left = range.textBefore(text);
+      final selected = range.textInside(text);
+      final right = range.textAfter(text);
       final String newText;
       final int position;
-      if (hasEnd && start != end) {
-        final selected = text.substring(start, end);
+      if (hasEnd && selected.isNotEmpty) {
         newText = "$left$startTag$selected$endTag$right";
         position =
             left.length +
@@ -210,19 +221,6 @@ class PublishPage extends HookConsumerWidget {
       contentController.value = TextEditingValue(
         text: newText,
         selection: TextSelection.collapsed(offset: position),
-      );
-    }
-
-    // 面板打开时正文可能已失焦，选区以最近一次记录的为准。
-    TextEditingValue readContentValue() {
-      final text = contentController.text;
-      final start = selection.value.start.clamp(0, text.length);
-      return TextEditingValue(
-        text: text,
-        selection: TextSelection(
-          baseOffset: start,
-          extentOffset: selection.value.end.clamp(start, text.length),
-        ),
       );
     }
 

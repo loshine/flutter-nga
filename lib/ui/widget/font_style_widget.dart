@@ -20,46 +20,49 @@ typedef _FormatAction = ({
   String label,
   IconData icon,
   IconData appleIcon,
-  void Function(BuildContext context, _BbcodeEditor editor) onTap,
+  void Function(_BbcodeEditor editor) onTap,
 });
 
 /// 点击格式按钮时的正文快照，以及往正文插入代码的方法。
 class _BbcodeEditor {
-  _BbcodeEditor(this.insert, TextEditingValue value)
-    : _text = value.text,
-      _selection = value.selection.isValid
-          ? value.selection
-          : TextSelection.collapsed(offset: value.text.length);
+  _BbcodeEditor(this.context, this.insert, this._value);
 
+  final BuildContext context;
   final InputCallback insert;
-  final String _text;
-  final TextSelection _selection;
+  final TextEditingValue _value;
 
-  String get selected => _selection.textInside(_text).trim();
+  String get selected => _value.selection.textInside(_value.text).trim();
   String get selectedUrl => isHttpUrl(selected) ? selected : '';
+
+  /// 地址输入框，选中的是网址时自动填入。
+  BbcodeField urlField(
+    String label, {
+    String hint = 'https://',
+    String? helper,
+  }) => BbcodeField(
+    label,
+    hint: hint,
+    helper: helper,
+    initialValue: selectedUrl,
+    keyboardType: TextInputType.url,
+  );
 
   void wrap(String startTag, String endTag) => insert(startTag, endTag, true);
 
   /// 在选中文字之后插入，保留选中的内容。
-  void insertAfterSelection(String code) {
-    if (_selection.isCollapsed) {
-      insert(code, '', false);
-    } else {
-      insert('', code, true);
-    }
-  }
+  void insertAfterSelection(String code) =>
+      insert('${_value.selection.textInside(_value.text)}$code', '', false);
 
   /// `======` 须独占一行才会显示成分隔线。
   void insertDivider() {
-    final before = _selection.textBefore(_text) + _selection.textInside(_text);
-    final after = _selection.textAfter(_text);
+    final before = _value.text.substring(0, _value.selection.end);
+    final after = _value.selection.textAfter(_value.text);
     final lead = before.isEmpty || before.endsWith('\n') ? '' : '\n';
     insertAfterSelection('$lead======${after.startsWith('\n') ? '' : '\n'}');
   }
 
   /// 弹出表单填写参数后插入；选中文字已填进表单时用结果替换它。
-  Future<void> insertForm(
-    BuildContext context, {
+  Future<void> insertForm({
     required String title,
     required List<BbcodeField> fields,
     required BbcodeResult Function(List<String> values) build,
@@ -71,7 +74,10 @@ class _BbcodeEditor {
       build: build,
     );
     if (code == null) return;
-    if (selected.isNotEmpty && fields.any((f) => f.initialValue == selected)) {
+    final prefilled = fields.any(
+      (f) => f.options.isEmpty && f.initialValue == selected,
+    );
+    if (selected.isNotEmpty && prefilled) {
       insert(code, '', false);
     } else {
       insertAfterSelection(code);
@@ -79,8 +85,7 @@ class _BbcodeEditor {
   }
 
   /// 弹出选项列表，选择后用对应标签包裹选中文字。
-  Future<void> wrapWithOption(
-    BuildContext context, {
+  Future<void> wrapWithOption({
     required String title,
     required List<({String label, String start, String end})> options,
   }) {
@@ -113,7 +118,7 @@ class FontStyleWidget extends StatelessWidget {
 
   final InputCallback? callback;
 
-  /// 读取正文与选区，用于把选中文字带进表单。
+  /// 读取正文与选区，用于把选中文字带进表单；须与 [callback] 一起提供。
   final TextEditingValue Function()? readValue;
 
   /// 网页版 `ubbcode.fonts`。
@@ -152,46 +157,45 @@ class FontStyleWidget extends StatelessWidget {
       label: '字号',
       icon: Icons.format_size,
       appleIcon: CupertinoIcons.textformat_size,
-      onTap: (context, editor) =>
-          FontSizeDialog.show(context, callback: editor.insert),
+      onTap: (editor) =>
+          FontSizeDialog.show(editor.context, callback: editor.insert),
     ),
     (
       label: '颜色',
       icon: Icons.format_color_text,
       appleIcon: CupertinoIcons.paintbrush,
-      onTap: (context, editor) =>
-          FontColorDialog.show(context, callback: editor.insert),
+      onTap: (editor) =>
+          FontColorDialog.show(editor.context, callback: editor.insert),
     ),
     (
       label: '加粗',
       icon: Icons.format_bold,
       appleIcon: CupertinoIcons.bold,
-      onTap: (_, editor) => editor.wrap('[b]', '[/b]'),
+      onTap: (editor) => editor.wrap('[b]', '[/b]'),
     ),
     (
       label: '斜体',
       icon: Icons.format_italic,
       appleIcon: CupertinoIcons.italic,
-      onTap: (_, editor) => editor.wrap('[i]', '[/i]'),
+      onTap: (editor) => editor.wrap('[i]', '[/i]'),
     ),
     (
       label: '下划线',
       icon: Icons.format_underlined,
       appleIcon: CupertinoIcons.underline,
-      onTap: (_, editor) => editor.wrap('[u]', '[/u]'),
+      onTap: (editor) => editor.wrap('[u]', '[/u]'),
     ),
     (
       label: '删除线',
       icon: Icons.strikethrough_s,
       appleIcon: CupertinoIcons.strikethrough,
-      onTap: (_, editor) => editor.wrap('[del]', '[/del]'),
+      onTap: (editor) => editor.wrap('[del]', '[/del]'),
     ),
     (
       label: '字体',
       icon: Icons.font_download_outlined,
       appleIcon: CupertinoIcons.textformat_alt,
-      onTap: (context, editor) => editor.wrapWithOption(
-        context,
+      onTap: (editor) => editor.wrapWithOption(
         title: '字体',
         options: [
           for (final MapEntry(:key, :value) in _fonts.entries)
@@ -203,8 +207,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '对齐',
       icon: Icons.format_align_center,
       appleIcon: CupertinoIcons.text_aligncenter,
-      onTap: (context, editor) => editor.wrapWithOption(
-        context,
+      onTap: (editor) => editor.wrapWithOption(
         title: '对齐',
         options: const [
           (label: '左对齐', start: '[align=left]', end: '[/align]'),
@@ -218,20 +221,19 @@ class FontStyleWidget extends StatelessWidget {
       label: '标题',
       icon: Icons.title,
       appleIcon: CupertinoIcons.paragraph,
-      onTap: (_, editor) => editor.wrap('[h]', '[/h]'),
+      onTap: (editor) => editor.wrap('[h]', '[/h]'),
     ),
     (
       label: '分隔线',
       icon: Icons.horizontal_rule,
       appleIcon: CupertinoIcons.minus,
-      onTap: (_, editor) => editor.insertDivider(),
+      onTap: (editor) => editor.insertDivider(),
     ),
     (
       label: '浮动',
       icon: Icons.vertical_split_outlined,
       appleIcon: CupertinoIcons.square_split_2x1,
-      onTap: (context, editor) => editor.wrapWithOption(
-        context,
+      onTap: (editor) => editor.wrapWithOption(
         title: '浮动',
         options: const [
           (label: '左浮动', start: '[l]', end: '[/l]'),
@@ -243,8 +245,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '列表',
       icon: Icons.format_list_bulleted,
       appleIcon: CupertinoIcons.list_bullet,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '列表',
         fields: [
           BbcodeField(
@@ -261,15 +262,15 @@ class FontStyleWidget extends StatelessWidget {
       label: '引用',
       icon: Icons.format_quote,
       appleIcon: CupertinoIcons.text_quote,
-      onTap: (_, editor) => editor.wrap('[quote]', '[/quote]'),
+      onTap: (editor) => editor.wrap('[quote]', '[/quote]'),
     ),
     (
       label: '折叠',
       icon: Icons.unfold_less,
       appleIcon: CupertinoIcons.chevron_up_chevron_down,
-      onTap: (context, editor) async {
+      onTap: (editor) async {
         final openTag = await BbcodeFormDialog.show(
-          context,
+          editor.context,
           title: '折叠',
           fields: const [BbcodeField('提要（可不填）', hint: '显示在展开按钮旁')],
           build: (v) => buildCollapseOpenTag(v[0]),
@@ -282,8 +283,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '代码',
       icon: Icons.code,
       appleIcon: CupertinoIcons.chevron_left_slash_chevron_right,
-      onTap: (context, editor) => editor.wrapWithOption(
-        context,
+      onTap: (editor) => editor.wrapWithOption(
         title: '代码语言',
         options: [
           (label: '不指定', start: '[code]', end: '[/code]'),
@@ -296,8 +296,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '表格',
       icon: Icons.table_chart_outlined,
       appleIcon: CupertinoIcons.table,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '表格',
         fields: [
           BbcodeField(
@@ -315,16 +314,10 @@ class FontStyleWidget extends StatelessWidget {
       label: '链接',
       icon: Icons.link,
       appleIcon: CupertinoIcons.link,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '链接',
         fields: [
-          BbcodeField(
-            '链接地址',
-            hint: 'https://',
-            initialValue: editor.selectedUrl,
-            keyboardType: TextInputType.url,
-          ),
+          editor.urlField('链接地址'),
           BbcodeField(
             '链接文字（可不填）',
             initialValue: editor.selectedUrl.isEmpty ? editor.selected : '',
@@ -337,18 +330,9 @@ class FontStyleWidget extends StatelessWidget {
       label: '图片',
       icon: Icons.image_outlined,
       appleIcon: CupertinoIcons.photo,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '图片',
-        fields: [
-          BbcodeField(
-            '图片地址',
-            hint: 'https://',
-            helper: '本地图片请用「附件」上传',
-            initialValue: editor.selectedUrl,
-            keyboardType: TextInputType.url,
-          ),
-        ],
+        fields: [editor.urlField('图片地址', helper: '本地图片请用「附件」上传')],
         build: (v) => buildImageCode(v[0]),
       ),
     ),
@@ -356,8 +340,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '相册',
       icon: Icons.photo_library_outlined,
       appleIcon: CupertinoIcons.photo_on_rectangle,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '相册',
         fields: [
           const BbcodeField('相册标题（可不填）'),
@@ -376,18 +359,9 @@ class FontStyleWidget extends StatelessWidget {
       label: '视频',
       icon: Icons.smart_display_outlined,
       appleIcon: CupertinoIcons.play_rectangle,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '视频',
-        fields: [
-          BbcodeField(
-            '视频地址',
-            hint: 'https://',
-            helper: '视频网站的分享地址或播放页面地址',
-            initialValue: editor.selectedUrl,
-            keyboardType: TextInputType.url,
-          ),
-        ],
+        fields: [editor.urlField('视频地址', helper: '视频网站的分享地址或播放页面地址')],
         build: (v) => buildVideoCode(v[0]),
       ),
     ),
@@ -395,14 +369,13 @@ class FontStyleWidget extends StatelessWidget {
       label: '@用户',
       icon: Icons.alternate_email,
       appleIcon: CupertinoIcons.at,
-      onTap: (_, editor) => editor.wrap('[@', ']'),
+      onTap: (editor) => editor.wrap('[@', ']'),
     ),
     (
       label: '主题/回复',
       icon: Icons.tag,
       appleIcon: CupertinoIcons.number,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '主题/回复链接',
         fields: [
           BbcodeField.options(const [
@@ -419,8 +392,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '骰子',
       icon: Icons.casino_outlined,
       appleIcon: CupertinoIcons.cube,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '投骰子',
         fields: const [
           BbcodeField(
@@ -436,8 +408,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '注解',
       icon: Icons.menu_book_outlined,
       appleIcon: CupertinoIcons.book,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '注解',
         fields: [
           BbcodeField('词语', initialValue: editor.selected),
@@ -454,22 +425,18 @@ class FontStyleWidget extends StatelessWidget {
       label: '随机段落',
       icon: Icons.shuffle,
       appleIcon: CupertinoIcons.shuffle,
-      onTap: (_, editor) => editor.wrap('[randomblock]', '[/randomblock]'),
+      onTap: (editor) => editor.wrap('[randomblock]', '[/randomblock]'),
     ),
     (
       label: '嵌入网页',
       icon: Icons.web_asset,
       appleIcon: CupertinoIcons.globe,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '嵌入网页',
         fields: [
-          BbcodeField(
+          editor.urlField(
             '网页地址',
-            hint: 'https://',
             helper: '仅支持 wow.178.com、challonge.com、music.163.com，App 内显示为链接',
-            initialValue: editor.selectedUrl,
-            keyboardType: TextInputType.url,
           ),
           const BbcodeField('高度（像素，可不填）', keyboardType: TextInputType.number),
           const BbcodeField('宽度（像素，可不填）', keyboardType: TextInputType.number),
@@ -481,8 +448,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '成就',
       icon: Icons.emoji_events_outlined,
       appleIcon: CupertinoIcons.rosette,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '自定义成就',
         fields: [
           const BbcodeField('成就名字'),
@@ -500,8 +466,7 @@ class FontStyleWidget extends StatelessWidget {
       label: '魔兽人物',
       icon: Icons.shield_outlined,
       appleIcon: CupertinoIcons.shield,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: '魔兽世界人物',
         fields: [
           BbcodeField.options(const [
@@ -520,16 +485,13 @@ class FontStyleWidget extends StatelessWidget {
       label: 'D3人物',
       icon: Icons.local_fire_department_outlined,
       appleIcon: CupertinoIcons.flame,
-      onTap: (context, editor) => editor.insertForm(
-        context,
+      onTap: (editor) => editor.insertForm(
         title: 'Diablo3 人物',
         fields: [
-          BbcodeField(
+          editor.urlField(
             '人物页面地址',
             hint: 'http://tw.battle.net/d3/zh/profile/…/hero/…',
             helper: '仅网页版显示人物信息，App 内显示为链接',
-            initialValue: editor.selectedUrl,
-            keyboardType: TextInputType.url,
           ),
         ],
         build: (v) => buildD3ArmoryCode(v[0]),
@@ -618,10 +580,8 @@ class FontStyleWidget extends StatelessWidget {
 
   void _run(BuildContext context, _FormatAction action) {
     final insert = callback;
-    if (insert == null) return;
-    action.onTap(
-      context,
-      _BbcodeEditor(insert, readValue?.call() ?? TextEditingValue.empty),
-    );
+    final value = readValue?.call();
+    if (insert == null || value == null) return;
+    action.onTap(_BbcodeEditor(context, insert, value));
   }
 }

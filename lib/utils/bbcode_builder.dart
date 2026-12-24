@@ -38,13 +38,18 @@ String? _checkArgument(String name, String value, int maxLength) {
   return null;
 }
 
+/// 没有链接文字时目标写在标签内，否则写进参数。
+BbcodeResult _linkTag(String tag, String target, String text) {
+  final title = text.trim();
+  return _ok(
+    title.isEmpty ? '[$tag]$target[/$tag]' : '[$tag=$target]$title[/$tag]',
+  );
+}
+
 BbcodeResult buildLinkCode(String url, String text) {
   final address = _escapeUrl(url);
   if (address.isEmpty) return _fail('请输入链接地址');
-  final title = text.trim();
-  return _ok(
-    title.isEmpty ? '[url]$address[/url]' : '[url=$address]$title[/url]',
-  );
+  return _linkTag('url', address, text);
 }
 
 BbcodeResult buildImageCode(String url) {
@@ -108,10 +113,7 @@ BbcodeResult buildTableCode(String content) {
 BbcodeResult buildPostLinkCode(String type, String id, String text) {
   final value = id.trim();
   if (!_digitsRegex.hasMatch(value)) return _fail('请输入数字 ID');
-  final title = text.trim();
-  return _ok(
-    title.isEmpty ? '[$type]$value[/$type]' : '[$type=$value]$title[/$type]',
-  );
+  return _linkTag(type, value, text);
 }
 
 /// 上限与网页版解析一致：每组最多 10 个骰子，面数最多 100000。
@@ -121,8 +123,8 @@ BbcodeResult buildDiceCode(String expression) {
   for (final term in value.split('+')) {
     final match = RegExp(r'^(?:(\d*)d)?(\d+)$').firstMatch(term);
     if (match == null) return _fail('格式不正确，如 d100、2d6+1d4');
-    if (!term.contains('d')) continue;
-    final countText = match.group(1)!;
+    final countText = match.group(1);
+    if (countText == null) continue; // 不带 d 的纯数字加值
     final count = countText.isEmpty ? 1 : int.tryParse(countText);
     final faces = int.tryParse(match.group(2)!);
     if (count == null || count < 1 || count > 10) {

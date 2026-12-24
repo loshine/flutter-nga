@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
@@ -112,12 +114,8 @@ class _BbcodeFormDialogState extends State<BbcodeFormDialog> {
       autofocus: autofocus,
       minLines: field.multiline ? 3 : 1,
       maxLines: field.multiline ? 6 : 1,
-      keyboardType: field.multiline
-          ? TextInputType.multiline
-          : field.keyboardType,
-      textInputAction: field.multiline
-          ? TextInputAction.newline
-          : (isLast ? TextInputAction.done : TextInputAction.next),
+      keyboardType: field.keyboardType,
+      textInputAction: isLast || field.multiline ? null : TextInputAction.next,
       decoration: InputDecoration(
         labelText: field.label,
         hintText: field.hint,
@@ -133,13 +131,11 @@ class _BbcodeFormDialogState extends State<BbcodeFormDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 已用选中文字填好的输入框不抢焦点，直接从第一个空的开始填。
-    final emptyIndex = widget.fields.indexWhere(
-      (f) => f.options.isEmpty && f.initialValue.isEmpty,
+    // 已用选中文字填好的输入框不抢焦点，直接从第一个空的开始填；都填好时用第一个。
+    final focusIndex = max(
+      0,
+      widget.fields.indexWhere((f) => f.initialValue.isEmpty),
     );
-    final focusIndex = emptyIndex >= 0
-        ? emptyIndex
-        : widget.fields.indexWhere((f) => f.options.isEmpty);
 
     return M3Dialog(
       title: widget.title,

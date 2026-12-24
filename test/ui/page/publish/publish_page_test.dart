@@ -1031,6 +1031,21 @@ void main() {
       expect(controller.text, '投一次[dice]d100[/dice]吧');
     });
 
+    testWidgets('选中文字与单选项默认值相同时也不覆盖', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: 'cn',
+        selection: const TextSelection(baseOffset: 0, extentOffset: 2),
+      );
+      await tapAction(tester, '魔兽人物');
+      await tester.enterText(find.widgetWithText(TextField, '服务器名'), '死亡之翼');
+      await tester.enterText(find.widgetWithText(TextField, '玩家名'), '张三');
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'cn[cnarmory 死亡之翼 张三]');
+      expect(controller.selection.baseOffset, controller.text.length);
+    });
+
     testWidgets('分隔线独占一行且不覆盖选中文字', (tester) async {
       final controller = await openFormatPanel(
         tester,
