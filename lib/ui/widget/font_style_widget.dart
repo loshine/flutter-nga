@@ -278,6 +278,7 @@ class FontStyleWidget extends StatelessWidget {
       },
     ),
     (
+      // 标签内侧不加换行：网页版会把首尾换行显示成空行。
       label: '代码',
       icon: Icons.code,
       appleIcon: CupertinoIcons.chevron_left_slash_chevron_right,
@@ -285,9 +286,9 @@ class FontStyleWidget extends StatelessWidget {
         context,
         title: '代码语言',
         options: [
-          (label: '不指定', start: '[code]\n', end: '\n[/code]'),
+          (label: '不指定', start: '[code]', end: '[/code]'),
           for (final MapEntry(:key, :value) in _codeLanguages.entries)
-            (label: value, start: '[code=$key]\n', end: '\n[/code]'),
+            (label: value, start: '[code=$key]', end: '[/code]'),
         ],
       ),
     ),

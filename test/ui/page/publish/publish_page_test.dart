@@ -1060,6 +1060,18 @@ void main() {
       expect(controller.text, '[collapse=剧透]结局[/collapse]');
     });
 
+    testWidgets('代码标签紧贴选中内容，不额外换行', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: 'var a = 1;',
+        selection: const TextSelection(baseOffset: 0, extentOffset: 10),
+      );
+      await tapAction(tester, '代码');
+      await tester.tap(find.text('JavaScript'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '[code=js]var a = 1;[/code]');
+    });
+
     testWidgets('从选项列表选择对齐方式', (tester) async {
       final controller = await openFormatPanel(tester, text: '');
       await tapAction(tester, '对齐');
