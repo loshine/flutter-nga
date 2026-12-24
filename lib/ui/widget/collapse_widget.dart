@@ -119,9 +119,11 @@ class _CollapseState extends State<CollapseWidget> {
             ),
           )
         : const SizedBox.shrink();
-    // 表格每次布局会用两种宽度排版单元格，AnimatedSize 会把它当成尺寸变化而
-    // 不断重启动画，所以表格内直接切换。
-    final inTable = context.findAncestorWidgetOfExactType<HtmlTable>() != null;
+    // 表格和浮动排版每次布局会用多种宽度量同一个子组件，AnimatedSize 会把它当成
+    // 尺寸变化而不断重启动画，所以在它们里面直接切换。
+    final measuredRepeatedly =
+        context.findAncestorWidgetOfExactType<HtmlTable>() != null ||
+        context.findAncestorWidgetOfExactType<NgaFloatLayout>() != null;
 
     // 对齐 NGA 网页端「上细线 + 标题行 + 裸正文 + 下细线」结构，不做容器卡、不挤压内容宽度；
     // 无行级水波纹，将按压/悬停触控反馈收敛到左侧 22dp 有实物的 +/− 形变徽章上。
@@ -190,7 +192,7 @@ class _CollapseState extends State<CollapseWidget> {
               ),
             ),
           ),
-          if (inTable)
+          if (measuredRepeatedly)
             body
           else
             AnimatedSize(

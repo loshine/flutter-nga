@@ -77,6 +77,8 @@ class NgaHtml extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isApple = context.isAppleStyle;
     final primary = cssColor(colorScheme.primary);
+    final divider =
+        '1px solid ${cssColor(isApple ? theme.dividerColor : colorScheme.outlineVariant)}';
     final unknownColor = theme.textTheme.bodySmall?.color?.withValues(
       alpha: 0.75,
     );
@@ -116,19 +118,14 @@ class NgaHtml extends StatelessWidget {
               'text-decoration-color': primary,
             };
           case 'hr':
-            return {
-              'margin': '8px 0',
-              'border-top':
-                  '1px solid ${cssColor(isApple ? theme.dividerColor : colorScheme.outlineVariant)}',
-            };
+            return {'margin': '8px 0', 'border-top': divider};
           case 'h3' || 'h5':
             // 与网页版一致，标题下面带一条分隔线。
             return {
               'font-size': '1.17em',
               'margin': '12px 0 8px',
               'padding-bottom': '4px',
-              'border-bottom':
-                  '1px solid ${cssColor(isApple ? theme.dividerColor : colorScheme.outlineVariant)}',
+              'border-bottom': divider,
             };
           case 'sup' || 'sub':
             return {'font-size': '0.7em'};
@@ -152,8 +149,9 @@ class NgaHtml extends StatelessWidget {
               'line-height': '1.4',
               'color': cssColor(NgaAchieveCard.textColor),
             };
-          case 'div' when element.parent?.localName == 'nga_achieve':
-            if (!element.classes.contains('title')) return null;
+          case 'div'
+              when element.parent?.localName == 'nga_achieve' &&
+                  element.classes.contains('title'):
             return {
               'color': cssColor(NgaAchieveCard.titleColor),
               'font-size': '14px',
@@ -280,22 +278,22 @@ class _BleedColumnMode extends RenderMode {
 bool _isNoBorderTable(dom.Element? table) =>
     table != null && table.classes.contains('noborder');
 
-/// 链接是否写在头条图片的标题里。
-bool _isHeadlineCaption(dom.Element element) {
+/// 从近到远的祖先元素。
+Iterable<dom.Element> _ancestorsOf(dom.Element element) sync* {
   for (var e = element.parent; e != null; e = e.parent) {
-    if (e.localName == 'nga_headline_slide') return true;
+    yield e;
   }
-  return false;
 }
 
+/// 链接是否写在头条图片的标题里。
+bool _isHeadlineCaption(dom.Element element) =>
+    _ancestorsOf(element).any((e) => e.localName == 'nga_headline_slide');
+
 /// 外面还套着几层引用（`[quote]` 或回复引用卡），最外层为 0。
-int _quoteDepth(dom.Element element) {
-  var depth = 0;
-  for (var e = element.parent; e != null; e = e.parent) {
-    if (e.localName == 'blockquote' || e.localName == 'nga_quote') depth++;
-  }
-  return depth;
-}
+int _quoteDepth(dom.Element element) =>
+    _ancestorsOf(element)
+        .where((e) => e.localName == 'blockquote' || e.localName == 'nga_quote')
+        .length;
 
 const _quotePadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
 
@@ -307,21 +305,15 @@ Color _quoteColor(ColorScheme colorScheme, int depth) => depth.isEven
 
 /// 是否直接排在 `[l]` / `[r]` 浮动旁边（中间可以隔着对齐用的 `<div>`），这样的框
 /// 要占满整行、垫在浮动下面。
-bool _spansFloats(dom.Element element) {
-  var parent = element.parent;
-  while (parent?.localName == 'div') {
-    parent = parent!.parent;
-  }
-  return parent?.localName == 'nga_floats';
-}
+bool _spansFloats(dom.Element element) =>
+    _ancestorsOf(element)
+        .skipWhile((e) => e.localName == 'div')
+        .firstOrNull
+        ?.localName ==
+    'nga_floats';
 
-dom.Element? _closestTable(dom.Element element) {
-  var current = element.parent;
-  while (current != null && current.localName != 'table') {
-    current = current.parent;
-  }
-  return current;
-}
+dom.Element? _closestTable(dom.Element element) =>
+    _ancestorsOf(element).where((e) => e.localName == 'table').firstOrNull;
 
 /// 把 [Color] 转成 csslib 能解析的 `rgba()`。
 @visibleForTesting
@@ -692,9 +684,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   void parse(BuildTree tree) {
     if (_albumHidden[tree.element] == true) return;
     if (horizontalPadding > 0 &&
-        (_isTopLevelTable(tree.element) ||
-            _isBleedContainer(tree.element) &&
-                _hasTransparentAncestors(tree.element))) {
+        (tree.element.localName == 'table' ||
+            _isBleedContainer(tree.element)) &&
+        _hasTransparentAncestors(tree.element)) {
       tree.register(
         _bleedMarkerOp ??= BuildOp(
           priority: 1 << 30,
@@ -1207,12 +1199,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     return _NgaPreviewableImage(url: url, child: decorated);
   }
 
-  static bool isInsideLink(dom.Element element) {
-    for (var e = element.parent; e != null; e = e.parent) {
-      if (e.localName == 'a' && e.attributes.containsKey('href')) return true;
-    }
-    return false;
-  }
+  static bool isInsideLink(dom.Element element) =>
+      _ancestorsOf(element)
+          .any((e) => e.localName == 'a' && e.attributes.containsKey('href'));
 
   /// fwfh 解析出的文字样式已乘过系统文字缩放；交给嵌套的 [HtmlWidget] 前
   /// 还原字号，否则会被再缩放一次。
@@ -1659,9 +1648,6 @@ class _NgaDictionaryTerm extends StatelessWidget {
   }
 }
 
-/// 回复引用卡：`<nga_quote pid tid uid author floor date>原文</nga_quote>`
-/// - 标题条：作者 / 时间，整条可点进原帖
-/// - 子节点：被引用原文（与网页端 quote 块一致）
 /// 排在 `[l]` / `[r]` 旁边的引用框：底色占满整行，只有文字避开浮动。
 class _NgaFloatQuote extends StatelessWidget {
   const _NgaFloatQuote({required this.depth, required this.child});
@@ -1679,6 +1665,9 @@ class _NgaFloatQuote extends StatelessWidget {
   );
 }
 
+/// 回复引用卡：`<nga_quote pid tid uid author floor date>原文</nga_quote>`
+/// - 标题条：作者 / 时间，整条可点进原帖
+/// - 子节点：被引用原文（与网页端 quote 块一致）
 class _NgaQuoteBar extends StatelessWidget {
   final Map<String, String> attributes;
   final Widget? body;

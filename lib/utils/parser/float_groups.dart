@@ -55,6 +55,10 @@ const _clearingTags = {'h3', 'h5', 'hr', 'nga_headline', 'table'};
 
 const _floatTag = 'nga_float';
 
+/// 浮动排版会把跨过浮动底边的内容量三次，耗时按嵌套层数成倍增长，更深的浮动按
+/// 普通内容显示。
+const _maxFloatDepth = 4;
+
 /// 把 `[l]` / `[r]` 生成的 `<nga_float>` 与排在它旁边的内容包进 `<nga_floats>`。
 ///
 /// CSS 的浮动影响后面所有兄弟节点，而渲染层只能排版自己的子节点，所以这里按
@@ -64,15 +68,19 @@ const _floatTag = 'nga_float';
 String groupNgaFloats(String html) {
   if (!html.contains('<$_floatTag')) return html;
   final fragment = parseFragment(html);
-  _groupChildren(fragment);
+  _groupChildren(fragment, 0);
   return fragment.outerHtml;
 }
 
-void _groupChildren(dom.Node parent) {
+/// [depth] 为外面已有的浮动层数。
+void _groupChildren(dom.Node parent, int depth) {
+  final hasFloats = depth < _maxFloatDepth && parent.nodes.any(_isFloat);
   for (final child in parent.nodes) {
-    if (child is dom.Element) _groupChildren(child);
+    if (child is dom.Element) {
+      _groupChildren(child, hasFloats ? depth + 1 : depth);
+    }
   }
-  if (!parent.nodes.any(_isFloat)) return;
+  if (!hasFloats) return;
 
   final output = <dom.Node>[];
   // 当前这一行里还没换行的内容：行中出现浮动时，整行都要排到它旁边。

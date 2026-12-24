@@ -22,7 +22,6 @@ void main() {
     )!;
     expect(character.name, '角色');
     expect(character.guild, '公会');
-    expect(character.classId, 8);
     expect(character.talent, '冰霜');
     expect(character.itemLevel, 915);
     expect(character.stats, [

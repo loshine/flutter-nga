@@ -531,7 +531,7 @@ class _GameParser implements Parser {
     caseSensitive: false,
   );
   static final _nestedLinkRegex = RegExp(
-    r'\[(?:(wowdb)|(item|spell|quest|npc|achieve)(?:=([^\[\]<>]{1,20}))?'
+    r'\[(?:wowdb|(item|spell|quest|npc|achieve)(?:=([^\[\]<>]{1,20}))?'
     r'|(wow|lol|hscard|d3db|crdb)(?:,([a-z0-9,]+))?)'
     r'\[([^\[\]<>]{2,100})\]\]',
     caseSensitive: false,
@@ -581,12 +581,11 @@ class _GameParser implements Parser {
     }
     if (result.contains(']]')) {
       result = result.replaceAllMapped(_nestedLinkRegex, (m) {
-        final type = m.group(2);
         return _databaseLink(
           source: m.group(0)!,
-          database: m.group(4)?.toLowerCase() ?? 'wow',
-          arguments: [?type, ...?(m.group(3) ?? m.group(5))?.split(',')],
-          name: m.group(6)!,
+          database: m.group(3)?.toLowerCase() ?? 'wow',
+          arguments: [?m.group(1), ...?(m.group(2) ?? m.group(4))?.split(',')],
+          name: m.group(5)!,
         );
       });
     }
@@ -610,7 +609,7 @@ class _GameParser implements Parser {
         ? ''
         : " icon='${_escapeHtmlAttribute(_ContentParser._normalizeAttachmentUrl(icon))}'";
     return "<nga_achieve$attribute><div class='title'>$title</div>"
-        "<div class='text'>$text</div></nga_achieve>";
+        '<div>$text</div></nga_achieve>';
   }
 
   /// 网页版 `commonui.dbLinkGen.linkGen`；拼不出地址时返回 [source]。
@@ -625,10 +624,11 @@ class _GameParser implements Parser {
     var id = 0;
     for (final raw in arguments) {
       final argument = raw.trim().toLowerCase();
-      final resolved = _linkTypeAliases[argument] ?? argument;
-      if (_linkTypes.contains(resolved) ||
-          _linkTypeAliases.containsKey(argument)) {
-        type = resolved;
+      final linkType =
+          _linkTypeAliases[argument] ??
+          (_linkTypes.contains(argument) ? argument : null);
+      if (linkType != null) {
+        type = linkType;
       } else if (_linkLanguages.contains(argument)) {
         language = argument;
       } else if (_digitsRegex.hasMatch(argument)) {
@@ -644,9 +644,8 @@ class _GameParser implements Parser {
     const base = 'http://db.178.com';
     final url = switch (database) {
       'wow' when hasEntry => '$base/wow/$language/$type/$id.html',
-      'wow' when key.isNotEmpty => '$base/wow/$language/search.html?name=$key',
       'hscard' when id > 0 => '$base/wow/$language/hscard/$id.html',
-      'hscard' when key.isNotEmpty =>
+      'wow' || 'hscard' when key.isNotEmpty =>
         '$base/wow/$language/search.html?name=$key',
       'lol' when hasEntry => '$base/lol/$type-$id',
       'lol' when key.isNotEmpty =>
@@ -850,9 +849,9 @@ class _TableParser implements Parser {
   static final _tagBrRegex = RegExp(
     r'<(/?(?:table|tbody|tr|td)(?:\s[^>]*)?)><br/>',
   );
-  static final _brTagRegex = RegExp(
-    r'[ ]?<br/><(/?(?:table|tbody|tr|td)(?:\s[^>]*)?|div><table[^>]*)>',
-  );
+
+  /// 单元格末尾和表格前面的一个换行不占行。
+  static final _innerBrRegex = RegExp(r' ?<br/>(?=</td>|<div><table[\s>])');
 
   /// 行、单元格之间的换行网页版全部去掉，留着会被挤到表格外面变成空行。
   static final _structureBrRegex = RegExp(
@@ -960,7 +959,7 @@ class _TableParser implements Parser {
         )
         .replaceAllMapped(_tagBrRegex, (match) => '<${match.group(1)}>')
         .replaceAll(_structureBrRegex, '')
-        .replaceAllMapped(_brTagRegex, (match) => '<${match.group(1)}>');
+        .replaceAll(_innerBrRegex, '');
   }
 
   static bool _hasOption(String options, String name) => _optionWordRegex

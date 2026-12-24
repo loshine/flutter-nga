@@ -9,11 +9,9 @@ import 'package:flutter_nga/utils/json_cast.dart';
 class WowCharacter {
   const WowCharacter({
     required this.name,
-    this.realm = '',
     this.guild = '',
     this.level,
     this.race = '',
-    this.classId,
     this.className = '',
     this.talent = '',
     this.itemLevel,
@@ -24,13 +22,10 @@ class WowCharacter {
   });
 
   final String name;
-  final String realm;
   final String guild;
   final int? level;
   final String race;
 
-  /// 职业编号，用于职业颜色；无法识别时为 null。
-  final int? classId;
   final String className;
 
   /// 当前专精。
@@ -108,22 +103,15 @@ class WowCharacter {
   }) {
     final name = _text(json['name']);
     if (name.isEmpty) return null;
-    final classId = asJsonInt(json['class']);
-    final className = _classes[classId] ?? _text(json['class']);
     final stats = json['stats'];
     final items = json['items'];
     final guild = json['guild'];
     return WowCharacter(
       name: name,
-      realm: _text(json['realm']),
       guild: guild is Map ? _text(guild['name']) : '',
       level: asJsonInt(json['level']),
       race: _races[asJsonInt(json['race'])] ?? _text(json['race']),
-      classId: _classes.entries
-          .where((entry) => entry.value == className)
-          .firstOrNull
-          ?.key,
-      className: className,
+      className: _classes[asJsonInt(json['class'])] ?? _text(json['class']),
       talent: _selectedTalent(json),
       itemLevel: items is Map
           ? asJsonInt(items['averageItemLevelEquipped'])

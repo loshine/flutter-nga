@@ -1,31 +1,31 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
+import 'package:flutter_nga/data/repository/resource_repository.dart';
+import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/ui/widget/nga_achieve_card.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../test_utils/widget_test_helpers.dart';
 
 Finder _richText(String text) => find.textContaining(text, findRichText: true);
 
 void main() {
   setUp(() {
     NgaContentParser.clearCache();
-    NgaArmoryCard.clearCache();
   });
 
   Future<void> pump(WidgetTester tester, Widget child) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: SingleChildScrollView(child: child)),
-      ),
-    );
+    await pumpContent(tester, child);
     expect(tester.takeException(), isNull);
   }
 
@@ -87,6 +87,17 @@ void main() {
         );
       });
     }
+
+    testWidgets('折叠块比浮动高时不会反复重排', (tester) async {
+      await pump(
+        tester,
+        NgaHtml(NgaContentParser.parse('[l]图[/l][collapse=标题]内容[/collapse]')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('标题'));
+      await tester.pumpAndSettle();
+      expect(_richText('内容'), findsOneWidget);
+    });
 
     testWidgets('浮动画在框的上层', (tester) async {
       await pump(
@@ -180,35 +191,58 @@ void main() {
   });
 
   group('armory', () {
-    Widget card(WowCharacterLoader loader, {String name = '角色'}) =>
-        NgaArmoryCard(
-          game: 'wow',
-          region: 'cn',
-          realm: '服务器',
-          name: name,
-          loader: loader,
-        );
+    const card = NgaArmoryCard(
+      game: 'wow',
+      region: 'cn',
+      realm: '服务器',
+      name: '角色',
+    );
+
+    ProviderContainer containerWith(ResourceRepository repository) {
+      final container = ProviderContainer(
+        overrides: [resourceRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    Future<void> pumpCard(
+      WidgetTester tester,
+      ProviderContainer container, {
+      Widget child = card,
+    }) => pump(
+      tester,
+      UncontrolledProviderScope(container: container, child: child),
+    );
 
     testWidgets('读取完成后显示角色信息，再次显示不重复请求', (tester) async {
-      var calls = 0;
-      Future<WowCharacter?> load({
-        required String region,
-        required String realm,
-        required String name,
-      }) async {
-        calls++;
-        return WowCharacter(name: name, level: 110, className: '法师');
-      }
-
-      await pump(tester, card(load));
+      final repository = _FakeResourceRepository(
+        () async => const WowCharacter(name: '角色', level: 110, className: '法师'),
+      );
+      final container = containerWith(repository);
+      await pumpCard(tester, container);
       expect(find.text('正在读取角色信息…'), findsOneWidget);
       await tester.pump();
       expect(find.text('110 级 法师'), findsOneWidget);
 
-      await pump(tester, const SizedBox());
-      await pump(tester, card(load));
+      await pumpCard(tester, container, child: const SizedBox());
+      await tester.pump();
+      await pumpCard(tester, container);
       expect(find.text('110 级 法师'), findsOneWidget);
-      expect(calls, 1);
+      expect(repository.calls, 1);
+    });
+
+    testWidgets('同一角色同时出现多次只请求一次', (tester) async {
+      final repository = _FakeResourceRepository(() async => null);
+      final container = containerWith(repository);
+      await pumpCard(
+        tester,
+        container,
+        child: const Column(children: [card, card]),
+      );
+      await tester.pump();
+      expect(find.text('没有这个角色的数据'), findsNWidgets(2));
+      expect(repository.calls, 1);
     });
 
     testWidgets('暗黑 3 以战网昵称为标题', (tester) async {
@@ -220,25 +254,38 @@ void main() {
       expect(find.text('暗黑破坏神 III · 国服 · 角色 109'), findsOneWidget);
     });
 
-    testWidgets('没有数据与请求失败都保留角色名', (tester) async {
-      await pump(
-        tester,
-        card(({required region, required realm, required name}) async => null),
+    testWidgets('请求失败保留角色名，下次显示时重试', (tester) async {
+      final repository = _FakeResourceRepository(
+        () async => throw DioException(requestOptions: RequestOptions()),
       );
+      final container = containerWith(repository);
+      await pumpCard(tester, container);
       await tester.pump();
-      expect(find.text('没有这个角色的数据'), findsOneWidget);
-
-      await pump(
-        tester,
-        card(
-          name: '另一个',
-          ({required region, required realm, required name}) async =>
-              throw DioException(requestOptions: RequestOptions()),
-        ),
-      );
-      await tester.pump();
-      expect(find.text('另一个'), findsOneWidget);
+      expect(find.text('角色'), findsOneWidget);
       expect(find.text('读取失败'), findsOneWidget);
+
+      await pumpCard(tester, container, child: const SizedBox());
+      await tester.pump();
+      await pumpCard(tester, container);
+      await tester.pump();
+      expect(repository.calls, 2);
     });
   });
+}
+
+class _FakeResourceRepository extends Fake implements ResourceRepository {
+  _FakeResourceRepository(this._load);
+
+  final Future<WowCharacter?> Function() _load;
+  var calls = 0;
+
+  @override
+  Future<WowCharacter?> getWowCharacter({
+    required String region,
+    required String realm,
+    required String name,
+  }) {
+    calls++;
+    return _load();
+  }
 }

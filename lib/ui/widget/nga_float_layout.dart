@@ -81,10 +81,7 @@ class RenderNgaFloatBackdrop extends RenderDecoratedBox {
     if (_spansFloats) {
       for (var node = parent; node != null; node = node.parent) {
         if (node is _RenderNgaFloatLayout) {
-          final origin = MatrixUtils.transformPoint(
-            getTransformTo(node),
-            Offset.zero,
-          );
+          final origin = localToGlobal(Offset.zero, ancestor: node);
           return (-origin.dx, node.size.width);
         }
       }
@@ -269,41 +266,28 @@ class _RenderNgaFloatLayout extends RenderBox
 
       final fullConstraints = BoxConstraints(maxWidth: maxWidth);
       var top = y;
-      var left = 0.0;
-      var childConstraints = fullConstraints;
-      Size? childSize;
-      while (childSize == null) {
-        final gap = gapAt(top);
-        final bottom = gap.bottom;
-        if (bottom == null) {
+      var gap = gapAt(top);
+      double besideWidth() => math.max(0, gap.right - gap.left);
+      while (gap.bottom != null &&
+          besideWidth() < _minBesideWidth &&
+          child.getMaxIntrinsicWidth(double.infinity) > besideWidth()) {
+        top = gap.bottom!;
+        gap = gapAt(top);
+      }
+      var left = gap.left;
+      var childConstraints = BoxConstraints(maxWidth: besideWidth());
+      var childSize = layoutChild(child, childConstraints);
+      if (gap.bottom != null && top + childSize.height > floatsBottom) {
+        final below = layoutChild(child, fullConstraints);
+        if (floatsBottom + below.height < top + childSize.height) {
+          top = floatsBottom;
           left = 0;
           childConstraints = fullConstraints;
-          childSize = layoutChild(child, childConstraints);
-          break;
-        }
-        final width = math.max(0.0, gap.right - gap.left);
-        if (width < _minBesideWidth &&
-            child.getMaxIntrinsicWidth(double.infinity) > width) {
-          top = bottom;
-          continue;
-        }
-        left = gap.left;
-        childConstraints = BoxConstraints(maxWidth: width);
-        final beside = layoutChild(child, childConstraints);
-        if (top + beside.height > floatsBottom) {
-          final below = layoutChild(child, fullConstraints);
-          if (floatsBottom + below.height < top + beside.height) {
-            top = floatsBottom;
-            left = 0;
-            childConstraints = fullConstraints;
-            childSize = below;
-            break;
-          }
+          childSize = below;
+        } else {
           // 上面按整行宽度量过一次，换回旁边的宽度。
           childSize = layoutChild(child, childConstraints);
-          break;
         }
-        childSize = beside;
       }
       onPlaced?.call(child, Offset(left, top), childConstraints);
       y = top + childSize.height;

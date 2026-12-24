@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 
 /// 自定义成就 `[customachieve]`：沿用网页版的成就框图片，左侧图标、右侧徽章按
 /// 原尺寸显示，中间随屏幕宽度伸缩，说明较长时向下延伸。
@@ -45,7 +46,10 @@ class NgaAchieveCard extends StatelessWidget {
             top: 9,
             width: 56,
             height: 56,
-            child: ColoredBox(color: Colors.black, child: _buildIcon(iconUrl)),
+            child: ColoredBox(
+              color: Colors.black,
+              child: _buildIcon(context, iconUrl),
+            ),
           ),
           Positioned.fill(
             child: CachedNetworkImage(
@@ -69,12 +73,19 @@ class NgaAchieveCard extends StatelessWidget {
     );
   }
 
-  static Widget _buildIcon(String? url) => CachedNetworkImage(
-    imageUrl: url ?? _defaultIconUrl,
-    fit: BoxFit.cover,
-    fadeInDuration: Duration.zero,
-    placeholder: (_, _) => const SizedBox.shrink(),
-    errorWidget: (_, _, _) =>
-        url == null ? const SizedBox.shrink() : _buildIcon(null),
-  );
+  static Widget _buildIcon(BuildContext context, String? url) =>
+      CachedNetworkImage(
+        imageUrl: url ?? _defaultIconUrl,
+        fit: BoxFit.cover,
+        // 按显示尺寸的两倍解码，横图裁成方形后仍然清晰。
+        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+          112,
+          MediaQuery.devicePixelRatioOf(context),
+          url: url,
+        ),
+        fadeInDuration: Duration.zero,
+        placeholder: (_, _) => const SizedBox.shrink(),
+        errorWidget: (_, _, _) =>
+            url == null ? const SizedBox.shrink() : _buildIcon(context, null),
+      );
 }

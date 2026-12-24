@@ -44,6 +44,14 @@ void main() {
     }
   });
 
+  test('嵌套超过 4 层的浮动按普通内容显示', () {
+    var html = '内';
+    for (var i = 0; i < 6; i++) {
+      html = '$left<div>$html</div>';
+    }
+    expect('<nga_floats>'.allMatches(groupNgaFloats(html)), hasLength(4));
+  });
+
   test('只影响所在的父元素', () {
     expect(
       groupNgaFloats('外<blockquote>$left内</blockquote>外'),

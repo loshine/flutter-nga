@@ -1344,18 +1344,10 @@ void main() {
       tester.view.physicalSize = const Size(412, 900);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: _theme,
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: NgaHtml(
-                NgaContentParser.parse(ubb),
-                horizontalPadding: 16,
-              ),
-            ),
-          ),
-        ),
+      await pumpContent(
+        tester,
+        NgaHtml(NgaContentParser.parse(ubb), horizontalPadding: 16),
+        theme: _theme,
       );
       expect(tester.takeException(), isNull);
     }
@@ -1436,7 +1428,7 @@ void main() {
         (
           'nga_achieve',
           "<nga_achieve><div class='title'>标题</div>"
-              "<div class='text'>内容</div></nga_achieve>",
+              "<div>内容</div></nga_achieve>",
           '内容',
         ),
         (

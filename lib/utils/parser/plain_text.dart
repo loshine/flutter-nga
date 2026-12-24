@@ -3,6 +3,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+import 'package:flutter_nga/utils/parser/float_groups.dart';
 
 /// 把楼层 UBB 正文转成适合复制的纯文本。
 ///
@@ -63,32 +64,6 @@ String htmlToPlainText(String html) {
 }
 
 const _skippedTags = {'nga_quote', 'script', 'style'};
-
-const _blockTags = {
-  'album',
-  'blockquote',
-  'collapse',
-  'div',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'li',
-  'nga_achieve',
-  'nga_float',
-  'nga_floats',
-  'nga_headline',
-  'nga_headline_item',
-  'nga_headline_slide',
-  'ol',
-  'p',
-  'pre',
-  'table',
-  'tr',
-  'ul',
-};
 
 void _write(List<dom.Node> nodes, StringBuffer buffer) {
   for (final node in nodes) {
@@ -151,7 +126,8 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
       buffer.write('\t');
       return;
   }
-  final isBlock = _blockTags.contains(tag);
+  // 表格行只在纯文本里单独成行。
+  final isBlock = tag == 'tr' || ngaBlockTags.contains(tag);
   if (isBlock) _newLine(buffer);
   if (tag == 'collapse' || tag == 'album') {
     final title = element.attributes['title']?.trim();

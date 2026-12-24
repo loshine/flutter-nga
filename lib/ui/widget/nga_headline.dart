@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 
@@ -72,6 +73,10 @@ class _NgaHeadlineCarouselState extends State<NgaHeadlineCarousel> {
                       key: ValueKey(image),
                       imageUrl: image,
                       fit: BoxFit.cover,
+                      memCacheWidth: resolveContentImageDecodeWidthOf(
+                        context,
+                        url: image,
+                      ),
                       placeholder: (_, _) => const SizedBox.shrink(),
                       errorWidget: (_, _, _) => Icon(
                         Icons.broken_image_outlined,

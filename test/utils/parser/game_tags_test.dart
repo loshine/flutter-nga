@@ -18,7 +18,7 @@ void main() {
           '[img]http://a.com/1.jpg[/img]\n[/customachieve]',
         ),
         "<nga_achieve icon='https://a.com/1.jpg'><div class='title'>标题</div>"
-        "<div class='text'>说明\n<b>奖励</b></div></nga_achieve>",
+        "<div>说明\n<b>奖励</b></div></nga_achieve>",
       );
     });
 
