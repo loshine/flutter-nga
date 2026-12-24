@@ -45,6 +45,72 @@ void main() {
     expect(tester.getRect(_richText('第二行')).left, 0);
   });
 
+  group('浮动旁边的框', () {
+    // 用大字号的文字撑开浮动，框里的文字只有一行。
+    Future<void> pumpBeside(WidgetTester tester, String box) => pump(
+      tester,
+      NgaHtml(
+        '<nga_floats><nga_float side="left">'
+        '<div style="font-size:100px">图</div></nga_float>'
+        '$box</nga_floats>',
+      ),
+    );
+
+    for (final (name, box, text) in [
+      ('引用框', '<blockquote>引用内容</blockquote>', '引用内容'),
+      ('折叠框', "<collapse title='折叠标题'>内容</collapse>", '折叠标题'),
+      (
+        '居中的引用框',
+        '<div style="text-align:center"><blockquote>引用内容</blockquote></div>',
+        '引用内容',
+      ),
+    ]) {
+      testWidgets('$name占满整行、垫在浮动下面，文字避开浮动', (tester) async {
+        await pumpBeside(tester, box);
+        final floating = tester.getRect(_richText('图'));
+        final content = tester.getRect(_richText(text));
+        expect(content.left, greaterThanOrEqualTo(floating.right));
+        expect(content.top, lessThan(floating.bottom));
+        // 底色或边线从行首画到行尾。
+        final layout = tester.renderObject(find.byType(NgaFloatLayout));
+        expect(
+          layout,
+          paints..something((method, arguments) {
+            Rect? rect;
+            for (final argument in arguments) {
+              if (argument is RRect) rect = argument.outerRect;
+              if (argument is Rect) rect = argument;
+              if (argument is Path) rect = argument.getBounds();
+            }
+            return rect != null && rect.left == 0 && rect.right == 400;
+          }),
+        );
+      });
+    }
+
+    testWidgets('浮动画在框的上层', (tester) async {
+      await pump(
+        tester,
+        NgaHtml(
+          '<nga_floats><nga_float side="left">'
+          '<div style="background-color:#ff0000">悬浮</div></nga_float>'
+          '<blockquote>引用内容</blockquote></nga_floats>',
+        ),
+      );
+      expect(
+        tester.renderObject(find.byType(NgaFloatLayout)),
+        paints
+          ..rrect()
+          ..rect(color: const Color(0xffff0000)),
+      );
+    });
+
+    testWidgets('没有浮动时框按自身宽度显示', (tester) async {
+      await pump(tester, NgaHtml("<collapse title='标题'>内容</collapse>"));
+      expect(tester.getRect(find.byType(NgaFloatBackdrop)).width, 400);
+    });
+  });
+
   testWidgets('标题下方有分隔线，[h] 只有空格时也显示分隔线', (tester) async {
     await pump(
       tester,

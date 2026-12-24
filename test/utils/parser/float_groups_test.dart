@@ -31,6 +31,10 @@ void main() {
       '<h3>t</h3>',
       '<table><tbody><tr><td>1</td></tr></tbody></table>',
       '<div style="text-align:center;"><hr></div>',
+      // 引用框里有分隔线或表格时，整块排到浮动下方。
+      '<blockquote>引用<hr></blockquote>',
+      '<blockquote><div><table><tbody><tr><td>1</td></tr></tbody></table>'
+          '</div></blockquote>',
     ]) {
       expect(
         groupNgaFloats('$right旁$block后$left'),

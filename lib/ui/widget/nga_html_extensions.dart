@@ -104,6 +104,7 @@ class NgaHtml extends StatelessWidget {
         maxImageDecodeWidth: maxWidth,
         devicePixelRatio: devicePixelRatio,
         storageScope: effectiveStorageScope,
+        decorateBlocks: decorateBlocks,
       ),
       customStylesBuilder: (element) {
         switch (element.localName) {
@@ -187,16 +188,13 @@ class NgaHtml extends StatelessWidget {
             // 引用常常只有一行，圆角比其他卡片小一级；嵌套时内外层交替底色，
             // 内层圆角再小一级，避免两层糊在一起。
             final depth = _quoteDepth(element);
-            final radius = depth > 0 ? Dimen.radiusXS : Dimen.radiusS;
+            // 旁边有浮动时，底色和内边距由 [_NgaFloatQuote] 处理。
+            if (_spansFloats(element)) return {'margin': '4px 0'};
             return {
               'margin': '4px 0',
-              'padding': '8px 12px',
-              'border-radius': '${radius}px',
-              'background-color': cssColor(
-                depth.isEven
-                    ? colorScheme.surfaceContainerHigh
-                    : colorScheme.surfaceContainerLow,
-              ),
+              'padding': '${_quotePadding.top}px ${_quotePadding.left}px',
+              'border-radius': '${_quoteRadius(depth)}px',
+              'background-color': cssColor(_quoteColor(colorScheme, depth)),
             };
           case 'table':
             return {
@@ -297,6 +295,24 @@ int _quoteDepth(dom.Element element) {
     if (e.localName == 'blockquote' || e.localName == 'nga_quote') depth++;
   }
   return depth;
+}
+
+const _quotePadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
+
+double _quoteRadius(int depth) => depth > 0 ? Dimen.radiusXS : Dimen.radiusS;
+
+Color _quoteColor(ColorScheme colorScheme, int depth) => depth.isEven
+    ? colorScheme.surfaceContainerHigh
+    : colorScheme.surfaceContainerLow;
+
+/// 是否直接排在 `[l]` / `[r]` 浮动旁边（中间可以隔着对齐用的 `<div>`），这样的框
+/// 要占满整行、垫在浮动下面。
+bool _spansFloats(dom.Element element) {
+  var parent = element.parent;
+  while (parent?.localName == 'div') {
+    parent = parent!.parent;
+  }
+  return parent?.localName == 'nga_floats';
 }
 
 dom.Element? _closestTable(dom.Element element) {
@@ -419,9 +435,13 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     this.maxImageDecodeWidth,
     this.devicePixelRatio,
     this.storageScope,
+    this.decorateBlocks = true,
   });
 
   final double horizontalPadding;
+
+  /// 同 [NgaHtml.decorateBlocks]。
+  final bool decorateBlocks;
 
   /// 正文网络图片的解码宽度上限（物理像素）；为 null 时按原图解码。
   final int? maxImageDecodeWidth;
@@ -505,6 +525,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _headlineSlideOp;
   BuildOp? _headlineItemOp;
   BuildOp? _floatsOp;
+  BuildOp? _floatQuoteOp;
   BuildOp? _floatOp;
   BuildOp? _achieveOp;
   BuildOp? _armoryOp;
@@ -696,6 +717,18 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           attributes[_widthAttribute] = width.group(1)!;
           attributes['style'] = style!.replaceAll(_widthDecl, '');
         }
+      case 'blockquote':
+        if (decorateBlocks && _spansFloats(tree.element)) {
+          tree.register(
+            _floatQuoteOp ??= _fullWidthBlock(
+              'blockquote',
+              (tree, placeholder) => _NgaFloatQuote(
+                depth: _quoteDepth(tree.element),
+                child: placeholder,
+              ),
+            ),
+          );
+        }
       case 'nga_quote':
         tree.register(
           _quoteOp ??= _fullWidthBlock(
@@ -743,6 +776,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: CollapseWidget.fromNodes(
                 title: tree.element.attributes['title'],
+                spansFloats: _spansFloats(tree.element),
                 storageKey: _scopedStorageKey(
                   'nga_collapse',
                   tree.element,
@@ -1628,6 +1662,23 @@ class _NgaDictionaryTerm extends StatelessWidget {
 /// 回复引用卡：`<nga_quote pid tid uid author floor date>原文</nga_quote>`
 /// - 标题条：作者 / 时间，整条可点进原帖
 /// - 子节点：被引用原文（与网页端 quote 块一致）
+/// 排在 `[l]` / `[r]` 旁边的引用框：底色占满整行，只有文字避开浮动。
+class _NgaFloatQuote extends StatelessWidget {
+  const _NgaFloatQuote({required this.depth, required this.child});
+
+  final int depth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => NgaFloatBackdrop(
+    decoration: BoxDecoration(
+      color: _quoteColor(Theme.of(context).colorScheme, depth),
+      borderRadius: BorderRadius.circular(_quoteRadius(depth)),
+    ),
+    child: Padding(padding: _quotePadding, child: child),
+  );
+}
+
 class _NgaQuoteBar extends StatelessWidget {
   final Map<String, String> attributes;
   final Widget? body;

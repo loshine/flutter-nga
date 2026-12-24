@@ -28,6 +28,85 @@ class NgaFloatParentData extends ContainerBoxParentData<RenderBox> {
   NgaFloatSide? side;
 }
 
+/// 引用框、折叠框的底色和边线。
+///
+/// 网页版的浮动只让文字避开，框本身仍占满整行、垫在浮动下面。[spansFloats] 为 true
+/// 时按所在 [NgaFloatLayout] 的整行宽度绘制，不受 [child] 被浮动挤窄的影响；为
+/// false 时等同于 [DecoratedBox]。
+class NgaFloatBackdrop extends SingleChildRenderObjectWidget {
+  const NgaFloatBackdrop({
+    super.key,
+    required this.decoration,
+    this.spansFloats = true,
+    required Widget super.child,
+  });
+
+  final BoxDecoration decoration;
+  final bool spansFloats;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      RenderNgaFloatBackdrop(
+        decoration: decoration,
+        spansFloats: spansFloats,
+        configuration: createLocalImageConfiguration(context),
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderNgaFloatBackdrop renderObject,
+  ) => renderObject
+    ..decoration = decoration
+    ..spansFloats = spansFloats
+    ..configuration = createLocalImageConfiguration(context);
+}
+
+class RenderNgaFloatBackdrop extends RenderDecoratedBox {
+  RenderNgaFloatBackdrop({
+    required super.decoration,
+    required this._spansFloats,
+    super.configuration,
+  });
+
+  bool _spansFloats;
+  set spansFloats(bool value) {
+    if (value == _spansFloats) return;
+    _spansFloats = value;
+    markNeedsPaint();
+  }
+
+  /// 整行相对自身的左边缘和宽度。
+  (double, double) get _span {
+    if (_spansFloats) {
+      for (var node = parent; node != null; node = node.parent) {
+        if (node is _RenderNgaFloatLayout) {
+          final origin = MatrixUtils.transformPoint(
+            getTransformTo(node),
+            Offset.zero,
+          );
+          return (-origin.dx, node.size.width);
+        }
+      }
+    }
+    return (0, size.width);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final (left, width) = _span;
+    final painter = decoration.createBoxPainter(markNeedsPaint);
+    painter.paint(
+      context.canvas,
+      offset.translate(left, 0),
+      configuration.copyWith(size: Size(width, size.height)),
+    );
+    painter.dispose();
+    final child = this.child;
+    if (child != null) context.paintChild(child, offset);
+  }
+}
+
 /// 图文环绕：浮动的子组件靠左 / 靠右，其余内容排在旁边，超出浮动高度后恢复整行
 /// 宽度。
 ///
@@ -237,7 +316,16 @@ class _RenderNgaFloatLayout extends RenderBox
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
 
+  /// 浮动最后画，盖在引用框、折叠框的底色和边线上面。
   @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
+  void paint(PaintingContext context, Offset offset) {
+    for (final floating in [false, true]) {
+      for (final child in _children) {
+        final data = _dataOf(child);
+        if ((data.side != null) == floating) {
+          context.paintChild(child, data.offset + offset);
+        }
+      }
+    }
+  }
 }

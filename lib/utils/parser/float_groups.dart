@@ -137,11 +137,12 @@ bool _isFloat(dom.Node node) =>
 bool _isBlock(dom.Node node) =>
     node is dom.Element && ngaBlockTags.contains(node.localName);
 
-/// 对齐用的 `<div>` 里有表格时同样排到浮动下方。
+/// 对齐用的 `<div>` 或引用框里有分隔线、表格时，整块排到浮动下方：网页版只把
+/// 分隔线和表格往下推，渲染层不能把一个框拆开。
 bool _isClearing(dom.Node node) =>
     node is dom.Element &&
     (_clearingTags.contains(node.localName) ||
-        node.localName == 'div' &&
+        const {'div', 'blockquote'}.contains(node.localName) &&
             node.children.any((child) => _isClearing(child)));
 
 bool _isBlankText(dom.Node node) =>
