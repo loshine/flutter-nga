@@ -117,6 +117,7 @@ class _MountedPagesWindow extends ChangeNotifier {
 enum TopicDetailMenuAction {
   pickFavouriteFolder('选择收藏夹'),
   toggleTheme('切换外观'),
+  copyTitle('复制标题'),
   copyLink('复制帖子链接'),
   openInBrowser('在浏览器中打开');
 
@@ -759,6 +760,7 @@ class _TopicDetailBody extends HookConsumerWidget {
       routeSubject: state.fallbackSubject ?? subject,
       stateSubject: state.subject,
     );
+    final resolvedTitle = code_utils.unescapeHtml(displaySubject ?? '');
 
     void goToPage(int target) {
       final latestMax = ref.read(topicDetailProvider(providerKey)).maxPage;
@@ -943,6 +945,7 @@ class _TopicDetailBody extends HookConsumerWidget {
       isDark: isDark,
       isApple: isApple,
       copyLabel: '复制帖子链接',
+      showCopyTitle: resolvedTitle.isNotEmpty,
       showFavouriteFolder: true,
       onSelected: (action) => _handleTopicMenuAction(
         context,
@@ -950,6 +953,7 @@ class _TopicDetailBody extends HookConsumerWidget {
         action,
         tid: tid,
         isDark: isDark,
+        title: resolvedTitle,
         url: topicWebUrl(tid),
         copySuccessMessage: '已复制帖子链接',
       ),
@@ -982,7 +986,7 @@ class _TopicDetailBody extends HookConsumerWidget {
           autofocus: true,
           child: AppScaffold(
             embedded: embedded,
-            title: Text(code_utils.unescapeHtml(displaySubject ?? "")),
+            title: Text(resolvedTitle),
             actions: [
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -1147,7 +1151,6 @@ class _TopicDetailBody extends HookConsumerWidget {
         ? ReadableWidth(alignment: Alignment.center, child: rowContent)
         : rowContent;
 
-    final resolvedTitle = code_utils.unescapeHtml(displaySubject ?? '');
     return AppScaffold(
       embedded: embedded,
       extendBody: !isApple,
@@ -1197,6 +1200,7 @@ void _handleTopicMenuAction(
   TopicDetailMenuAction action, {
   int? tid,
   required bool isDark,
+  required String title,
   required String url,
   required String copySuccessMessage,
 }) {
@@ -1210,6 +1214,9 @@ void _handleTopicMenuAction(
             context,
             isDark ? AdaptiveThemeMode.light : AdaptiveThemeMode.dark,
           );
+    case TopicDetailMenuAction.copyTitle:
+      Clipboard.setData(ClipboardData(text: title))
+          .then((_) => AppToast.success('已复制标题'));
     case TopicDetailMenuAction.copyLink:
       Clipboard.setData(ClipboardData(text: url))
           .then((_) => AppToast.success(copySuccessMessage));
@@ -1284,6 +1291,7 @@ Widget _buildTopicMoreMenuButton(
   required bool isDark,
   required bool isApple,
   required String copyLabel,
+  required bool showCopyTitle,
   bool showFavouriteFolder = false,
   required ValueChanged<TopicDetailMenuAction> onSelected,
 }) {
@@ -1301,6 +1309,12 @@ Widget _buildTopicMoreMenuButton(
         label: isDark ? '切换到日间模式' : '切换到夜间模式',
         icon: isDark ? AppIcons.lightMode(context) : AppIcons.darkMode(context),
       ),
+      if (showCopyTitle)
+        AppMenuAction(
+          value: TopicDetailMenuAction.copyTitle,
+          label: TopicDetailMenuAction.copyTitle.label,
+          icon: AppIcons.copy(context),
+        ),
       AppMenuAction(
         value: TopicDetailMenuAction.copyLink,
         label: copyLabel,
@@ -1483,11 +1497,13 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
       isDark: isDark,
       isApple: isApple,
       copyLabel: '复制回复链接',
+      showCopyTitle: displaySubject.isNotEmpty,
       onSelected: (action) => _handleTopicMenuAction(
         context,
         ref,
         action,
         isDark: isDark,
+        title: displaySubject,
         url: replyWebUrl(tid: resolvedTid, pid: pid),
         copySuccessMessage: '已复制回复链接',
       ),
@@ -1662,11 +1678,13 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
                     Dimen.spacingL,
                     Dimen.spacingS,
                   ),
-                  child: Text(
-                    displaySubject,
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
+                  child: SelectionArea(
+                    child: Text(
+                      displaySubject,
+                      style: textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurface,
+                      ),
                     ),
                   ),
                 ),

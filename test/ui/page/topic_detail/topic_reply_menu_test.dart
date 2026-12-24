@@ -476,6 +476,32 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.android),
     );
 
+    testWidgets(
+      'floor title is selected and copied separately from the content',
+      (tester) async {
+        final h = _Harness(tester);
+        await h.pump(
+          subject: '标题 &amp; 可以复制',
+          content: '这里是正文内容',
+          tid: 88,
+          pid: 456,
+        );
+
+        await tester.longPress(find.text('标题 & 可以复制'));
+        await tester.pumpAndSettle();
+        expect(find.text('Copy'), findsOneWidget);
+        expect(find.text('引用回复'), findsNothing);
+
+        await tester.tap(find.text('Select all'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Copy'));
+        await tester.pumpAndSettle();
+        expect(h.clipboard, '标题 & 可以复制');
+        await h.cleanUp();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
     testWidgets('links still navigate', (tester) async {
       final h = _Harness(tester);
       await h.pump(

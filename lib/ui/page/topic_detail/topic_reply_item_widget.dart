@@ -456,12 +456,15 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
             width: double.infinity,
             child: Padding(
               padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
-              child: Text(
-                code_utils.unescapeHtml(widget.reply.subject),
-                style: textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                  decoration: blockDecoration,
+              // 与正文分开选择：全选只选中标题，正文的「引用回复」也不会带上标题。
+              child: SelectionArea(
+                child: Text(
+                  code_utils.unescapeHtml(widget.reply.subject),
+                  style: textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.onSurface,
+                    decoration: blockDecoration,
+                  ),
                 ),
               ),
             ),
