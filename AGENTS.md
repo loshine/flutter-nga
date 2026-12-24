@@ -98,7 +98,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 
 - `NgaHtmlContentWidget` / `NgaHtmlCommentWidget` 通过 `NgaHtml`（`nga_html_extensions.dart`）用 flutter_widget_from_html_core 渲染解析结果；显式使用 `MaterialThemeMode.materialUi`，样式写在 `customStylesBuilder`，颜色取 material_ui 主题，链接经 `onTapUrl` 交给 `Routes.onLinkTap()`。
 - 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video`、`nga_achieve`、`nga_armory` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `float_groups.dart` 的 `ngaBlockTags`（复制与摘要也用它）。
-- `nga_floats` 由 `nga_float_layout.dart` 排版：Flutter 文字不能绕排，每行整体排在浮动旁边，放不下或反而更高时移到浮动下方。浮动旁边的引用框和折叠框由 `NgaFloatBackdrop` 把底色、边线画满整行，浮动画在最上层，只有文字避让（网页版同样如此）；引用框里有分隔线或表格时整块排到浮动下方。跨过浮动底边的内容每次布局要量三次，所以最多嵌套 4 层浮动，里面的折叠块也不用 `AnimatedSize`。
+- `nga_floats` 由 `nga_float_layout.dart` 排版：Flutter 文字不能绕排，每行整体排在浮动旁边，放不下或反而更高时移到浮动下方；避让按内容的整个高度判断，不能只看起始位置，否则会压到放不进同一行、排在下面的另一个浮动。浮动旁边的引用框和折叠框由 `NgaFloatBackdrop` 把底色、边线画满整行，浮动画在最上层，只有文字避让（网页版同样如此）；引用框里有分隔线或表格时整块排到浮动下方。跨过浮动底边的内容每次布局要量多次，所以最多嵌套 4 层浮动，里面的折叠块也不用 `AnimatedSize`。
 - `nga_armory` 由 `nga_armory_card.dart` 渲染，只有魔兽世界能从 NGA 的静态缓存读到数据（`wowCharacterProvider`，读过的在本次运行中保留，失败的下次显示时重试），其他游戏只显示服务器和名称。
 - `nga_achieve` 使用网页版的成就框图片，颜色固定，不随主题变化。
 - `[code]` 由 `nga_code_block.dart` 渲染（解析器把语言名放进 `<pre data-lang>`），自带标题栏、复制和横向滚动，不走 fwfh 的 `<pre>`；在表格里要求的宽度有上限，长代码不会挤窄旁边的列；标题栏不参与正文选择。

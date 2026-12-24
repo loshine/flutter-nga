@@ -55,7 +55,7 @@ const _clearingTags = {'h3', 'h5', 'hr', 'nga_headline', 'table'};
 
 const _floatTag = 'nga_float';
 
-/// 浮动排版会把跨过浮动底边的内容量三次，耗时按嵌套层数成倍增长，更深的浮动按
+/// 浮动排版会把跨过浮动底边的内容量多次，耗时按嵌套层数成倍增长，更深的浮动按
 /// 普通内容显示。
 const _maxFloatDepth = 4;
 

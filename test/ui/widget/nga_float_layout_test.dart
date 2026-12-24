@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,8 +22,13 @@ class _AreaDelegate extends SingleChildLayoutDelegate {
   final double area;
 
   @override
-  Size getSize(BoxConstraints constraints) =>
-      Size(constraints.maxWidth, area / constraints.maxWidth);
+  Size getSize(BoxConstraints constraints) {
+    // 查询自然宽度时没有宽度限制，按排成 20 高的一行计算。
+    final width = constraints.hasBoundedWidth
+        ? constraints.maxWidth
+        : area / 20;
+    return Size(width, area / width);
+  }
 
   @override
   bool shouldRelayout(_AreaDelegate oldDelegate) => oldDelegate.area != area;
@@ -98,5 +105,55 @@ void main() {
       const _Text('long', area: 400 * 200),
     ]);
     expect(rect('long'), const Rect.fromLTWH(0, 50, 400, 200));
+  });
+
+  testWidgets('内容往下会碰到另一个浮动时，下移或收窄', (tester) async {
+    // 第一个浮动旁边的内容比它高，而第二个浮动排在下面：两者之间没有空隙，下移。
+    var rect = await pump(tester, [
+      _float(NgaFloatSide.left, 'left', 250, 50),
+      _float(NgaFloatSide.right, 'right', 200, 50),
+      _box('content', 150, 80),
+    ]);
+    expect(rect('right').top, 50);
+    expect(rect('content'), const Rect.fromLTWH(0, 50, 150, 80));
+
+    // 剩下的空隙够宽，收窄后仍从原来的高度开始排。
+    rect = await pump(tester, [
+      _float(NgaFloatSide.left, 'left', 100, 200),
+      _float(NgaFloatSide.right, 'top', 150, 40),
+      _float(NgaFloatSide.right, 'next', 170, 40),
+      const _Text('text', area: 150 * 60),
+    ]);
+    expect(rect('next').top, 40);
+    expect(rect('text'), const Rect.fromLTRB(100, 0, 230, 9000 / 130));
+  });
+
+  testWidgets('各种尺寸的浮动都不会盖住内容', (tester) async {
+    final random = Random(1);
+    double size(int min, int max) =>
+        (min + random.nextInt(max - min)).toDouble();
+    for (var round = 0; round < 200; round++) {
+      final floatCount = 1 + random.nextInt(5);
+      final rect = await pump(tester, [
+        for (var i = 0; i < floatCount; i++)
+          _float(
+            NgaFloatSide.values[random.nextInt(2)],
+            'float$i',
+            size(30, 300),
+            size(20, 150),
+          ),
+        for (var i = 0; i < 3; i++) _Text('text$i', area: size(20, 400) * 100),
+      ]);
+      for (var i = 0; i < 3; i++) {
+        for (var j = 0; j < floatCount; j++) {
+          final overlap = rect('text$i').intersect(rect('float$j'));
+          expect(
+            overlap.width > 0.01 && overlap.height > 0.01,
+            isFalse,
+            reason: '第 $round 轮 text$i 与 float$j 重叠 $overlap',
+          );
+        }
+      }
+    }
   });
 }

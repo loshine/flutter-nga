@@ -124,6 +124,10 @@ class _RenderNgaFloatLayout extends RenderBox
   /// 浮动旁边至少要留出的宽度，约一行六七个字；内容本身更窄时不受限制。
   static const _minBesideWidth = 112.0;
 
+  /// 内容往下碰到另一个浮动时，换位置重新测量的次数上限；用完后直接排到所有
+  /// 浮动下方，避免浮动很多时反复测量。
+  static const _maxBesideAttempts = 3;
+
   @override
   void setupParentData(RenderBox child) {
     if (child.parentData is! NgaFloatParentData) {
@@ -219,14 +223,18 @@ class _RenderNgaFloatLayout extends RenderBox
     var floatsBottom = 0.0;
     var y = 0.0;
 
-    // top 处左右浮动之间的空隙；bottom 为其中最先结束的浮动的底边，没有浮动时
-    // 为 null。
-    ({double left, double right, double? bottom}) gapAt(double top) {
+    // 从 top 往下 height 高的范围内，左右浮动之间的空隙；bottom 为其中最先结束的
+    // 浮动的底边，没有浮动时为 null。
+    ({double left, double right, double? bottom}) gapAt(
+      double top, [
+      double height = 0,
+    ]) {
       var left = 0.0;
       var right = maxWidth;
       double? bottom;
       for (final (side, rect) in floats) {
-        if (rect.top > top || rect.bottom <= top) continue;
+        if (rect.bottom <= top) continue;
+        if (rect.top > top && rect.top >= top + height) continue;
         if (side == NgaFloatSide.left) {
           left = math.max(left, rect.right);
         } else {
@@ -268,15 +276,33 @@ class _RenderNgaFloatLayout extends RenderBox
       var top = y;
       var gap = gapAt(top);
       double besideWidth() => math.max(0, gap.right - gap.left);
-      while (gap.bottom != null &&
-          besideWidth() < _minBesideWidth &&
-          child.getMaxIntrinsicWidth(double.infinity) > besideWidth()) {
-        top = gap.bottom!;
-        gap = gapAt(top);
+      void skipNarrowGaps() {
+        while (gap.bottom != null &&
+            besideWidth() < _minBesideWidth &&
+            child.getMaxIntrinsicWidth(double.infinity) > besideWidth()) {
+          top = gap.bottom!;
+          gap = gapAt(top);
+        }
       }
-      var left = gap.left;
+
+      skipNarrowGaps();
       var childConstraints = BoxConstraints(maxWidth: besideWidth());
       var childSize = layoutChild(child, childConstraints);
+      for (var attempt = 1; ; attempt++) {
+        // 放不进同一行的浮动会排到下面，内容往下碰到它时收窄，太窄就再下移。
+        final spanned = gapAt(top, childSize.height);
+        if (spanned.left <= gap.left && spanned.right >= gap.right) break;
+        if (attempt < _maxBesideAttempts) {
+          gap = spanned;
+          skipNarrowGaps();
+        } else {
+          top = floatsBottom;
+          gap = gapAt(top);
+        }
+        childConstraints = BoxConstraints(maxWidth: besideWidth());
+        childSize = layoutChild(child, childConstraints);
+      }
+      var left = gap.left;
       if (gap.bottom != null && top + childSize.height > floatsBottom) {
         final below = layoutChild(child, fullConstraints);
         if (floatsBottom + below.height < top + childSize.height) {
