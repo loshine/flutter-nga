@@ -55,6 +55,17 @@ Widget _buildTestApp({
 }
 
 void main() {
+  testWidgets('财富以金银铜图标精简显示', (tester) async {
+    final repo = _FakeUserRepository(
+      const UserInfo(uid: 2002, username: '艾泽拉斯旅人', money: 212453),
+    );
+    await tester.pumpWidget(_buildTestApp(userRepository: repo));
+    await tester.pumpAndSettle();
+
+    expect(find.text('财富'), findsOneWidget);
+    expect(find.text('21\u2060\uFFFC 24\u2060\uFFFC'), findsOneWidget);
+  });
+
   testWidgets('查看他人主页时顶栏显示发送短消息按钮，点击后经由生产路由预填对方 UID', (tester) async {
     final repo = _FakeUserRepository(
       const UserInfo(uid: 2002, username: '艾泽拉斯旅人', group: '正式会员'),

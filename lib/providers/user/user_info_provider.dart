@@ -123,9 +123,7 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
       }
     }
     final money = userInfo.money;
-    final moneyText = money == null
-        ? 'N/A'
-        : '${money ~/ 10000}金 ${(money % 10000) ~/ 100}银 ${money % 100}铜';
+    final moneyText = money == null ? 'N/A' : code_utils.formatMoney(money);
     final registerDate = userInfo.registerDate;
     final registerDateText = registerDate == null
         ? 'N/A'

@@ -12,7 +12,9 @@ import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
+import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
+import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
@@ -168,6 +170,16 @@ class _FakePublishRepository implements TopicRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeUserRepository extends Fake implements UserRepository {
+  @override
+  Future<CacheUser?> getDefaultUser() async =>
+      CacheUser('1001', 'cid', '测试账号', true);
+
+  @override
+  Future<UserInfo> getUserInfoByUid(String? uid) async =>
+      const UserInfo(uid: 1001, money: 212453);
+}
+
 final class _FakeFileSelector extends FileSelectorPlatform {
   @override
   Future<XFile?> openFile({
@@ -203,6 +215,7 @@ Future<ProviderContainer> _openPublishPage(
     overrides: [
       if (repository != null)
         topicRepositoryProvider.overrideWithValue(repository),
+      userRepositoryProvider.overrideWithValue(_FakeUserRepository()),
     ],
   );
   addTearDown(container.dispose);
@@ -380,19 +393,67 @@ void main() {
     expect(find.byType(Dialog), findsNothing);
   });
 
-  testWidgets('Material 匿名按钮切换眼睛图标并提示开启和关闭', (tester) async {
+  testWidgets('Material 匿名按钮确认后开启并切换眼睛图标，关闭时无需确认', (tester) async {
     await _openPublishPage(tester);
     expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
 
     await tester.tap(find.byTooltip('开启匿名'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('匿名回复需要 100\u2060\uFFFC'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+    expect(find.text('开启匿名'), findsNothing);
+
+    await tester.tap(find.byTooltip('开启匿名'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开启'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.visibility_off), findsOneWidget);
     expect(find.text('开启匿名'), findsOneWidget);
 
     await tester.tap(find.byTooltip('关闭匿名'));
     await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
     expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
     expect(find.text('关闭匿名'), findsOneWidget);
+    await cleanUpToasts(tester);
+  });
+
+  testWidgets('发新主题时匿名确认显示主题费用', (tester) async {
+    await _openPublishPage(tester, tid: null);
+    await tester.tap(find.byTooltip('开启匿名'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('匿名发布主题需要 5000\u2060\uFFFC'), findsOneWidget);
+  });
+
+  testWidgets('确认开启匿名后提交携带匿名参数', (tester) async {
+    bool? submittedAnonymous;
+    final repo = _FakePublishRepository(
+      onReply:
+          ({
+            tid,
+            fid,
+            pid,
+            action = PostAction.reply,
+            required subject,
+            required content,
+            required isAnonymous,
+          }) async {
+            submittedAnonymous = isAnonymous;
+            return '发贴完毕 ...';
+          },
+    );
+    await _openPublishPage(tester, tid: 100, fid: 7, repository: repo);
+    await tester.enterText(_contentField, '匿名回复正文测试');
+    await tester.tap(find.byTooltip('开启匿名'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开启'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(submittedAnonymous, isTrue);
     await cleanUpToasts(tester);
   });
 

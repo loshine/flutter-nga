@@ -62,6 +62,7 @@ dependencies:
   video_player: ^2.14.1
   video_player_win: ^3.3.2
   chewie: ^1.18.1
+  flutter_svg: ^2.6.0
 
 dev_dependencies:
   flutter_test:
@@ -91,6 +92,7 @@ flutter:
     #  - images/a_dot_burr.jpeg
     #  - images/a_dot_ham.jpeg
     - licenses/enough_convert.txt
+    - images/coins/
     - images/default_forum_icon.png
     - images/launcher/icon_1024.png
     - images/launcher/splash_icon_1024.png
