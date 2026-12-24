@@ -31,13 +31,12 @@ class _BbcodeEditor {
   final InputCallback insert;
   final TextEditingValue _value;
 
-  String get selected => _value.selection.textInside(_value.text).trim();
+  String get _rawSelected => _value.selection.textInside(_value.text);
+  String get selected => _rawSelected.trim();
 
   /// 选中的多行文字，保留首行缩进，便于和后面各行比较层级。
-  String get selectedLines => _value.selection
-      .textInside(_value.text)
-      .trimRight()
-      .replaceFirst(RegExp(r'^(?:[^\S\n]*\n)+'), '');
+  String get selectedLines =>
+      _rawSelected.trimRight().replaceFirst(RegExp(r'^(?:[^\S\n]*\n)+'), '');
   String get selectedUrl => isHttpUrl(selected) ? selected : '';
 
   /// 地址输入框，选中的是网址时自动填入。
@@ -57,7 +56,7 @@ class _BbcodeEditor {
 
   /// 在选中文字之后插入，保留选中的内容。
   void insertAfterSelection(String code) =>
-      insert('${_value.selection.textInside(_value.text)}$code', '', false);
+      insert('$_rawSelected$code', '', false);
 
   /// `======` 须独占一行才会显示成分隔线。
   void insertDivider() {
@@ -85,8 +84,7 @@ class _BbcodeEditor {
     );
     if (selected.isNotEmpty && prefilled) {
       // 表单里去掉了选区首尾的空白，替换时补回，避免前后段落粘连。
-      final raw = _value.selection.textInside(_value.text);
-      insert(raw.replaceFirst(selected, code), '', false);
+      insert(_rawSelected.replaceFirst(selected, code), '', false);
     } else {
       insertAfterSelection(code);
     }

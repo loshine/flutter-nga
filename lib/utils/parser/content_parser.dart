@@ -356,19 +356,18 @@ class _TemplateParser implements Parser {
       if (items.isEmpty) return m.group(0)!;
 
       final columns = sqrt(items.length).ceil();
-      final buffer = StringBuffer('[table]');
-      for (final row in items.slices(columns)) {
-        buffer
-          ..write('[tr]')
-          ..writeAll([
-            for (final item in row)
-              '[td][b]${item.answer.isEmpty ? 'N/A' : item.answer}[/b][/td]',
-          ])
-          ..write('[/tr][tr]')
-          ..writeAll([for (final item in row) '[td]${item.question}[/td]'])
-          ..write('[/tr]');
-      }
-      return (buffer..write('[/table]')).toString();
+      String row(Iterable<String> cells) =>
+          '[tr]${cells.map((cell) => '[td]$cell[/td]').join()}[/tr]';
+      final rows = [
+        for (final group in items.slices(columns)) ...[
+          row([
+            for (final (:answer, question: _) in group)
+              '[b]${answer.isEmpty ? 'N/A' : answer}[/b]',
+          ]),
+          row([for (final item in group) item.question]),
+        ],
+      ];
+      return '[table]${rows.join()}[/table]';
     });
   }
 }

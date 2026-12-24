@@ -5,9 +5,10 @@ import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/post_options.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/utils/bbcode_builder.dart';
 
-/// [PostOptions] 与问答模板的回答（顺序与 [PostDraft.questions] 一致）。
-typedef PublishOptions = ({PostOptions options, List<String> answers});
+/// [PostOptions] 与问答模板的回答。
+typedef PublishOptions = ({PostOptions options, List<QuestionAnswer> answers});
 
 /// 发帖选项，对应网页版编辑器正文上方的勾选项和下方的问答模板。
 class PublishOptionsDialog extends HookWidget {
@@ -63,10 +64,11 @@ class PublishOptionsDialog extends HookWidget {
     final selfReply = useState(initial.options.selfReply);
     final replyOnce = useState(initial.options.replyOnce);
     final replyAnonymous = useState(initial.options.replyAnonymous);
-    final answers = useRef([...initial.answers]);
-    final questions = showQuestions
-        ? data?.questions ?? const <String>[]
-        : const <String>[];
+    // 按问题的序号保存。
+    final answers = useRef({
+      for (final (i, item) in initial.answers.indexed) i: item.answer,
+    });
+    final questions = [if (showQuestions) ...?data?.questions];
 
     void submit() => Navigator.of(context).pop((
       options: PostOptions(
@@ -75,7 +77,10 @@ class PublishOptionsDialog extends HookWidget {
         replyOnce: replyOnce.value,
         replyAnonymous: replyAnonymous.value,
       ),
-      answers: answers.value,
+      answers: [
+        for (final (i, question) in questions.indexed)
+          (question: question, answer: answers.value[i] ?? ''),
+      ],
     ));
 
     return M3Dialog(
@@ -107,15 +112,9 @@ class PublishOptionsDialog extends HookWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: TextFormField(
-                  initialValue: answers.value.elementAtOrNull(i),
+                  initialValue: answers.value[i],
                   decoration: InputDecoration(labelText: question),
-                  onChanged: (value) {
-                    final list = answers.value;
-                    while (list.length <= i) {
-                      list.add('');
-                    }
-                    list[i] = value;
-                  },
+                  onChanged: (value) => answers.value[i] = value,
                 ),
               ),
           ],

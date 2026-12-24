@@ -126,6 +126,8 @@ void main() {
     late Dio dio;
     late String responseHtml;
     String? capturedData;
+    Map<String, String> fields() =>
+        Uri.splitQueryString(capturedData!, encoding: ngaGbk);
 
     setUp(() async {
       database = await databaseFactoryMemory.openDatabase(
@@ -173,7 +175,7 @@ void main() {
       final repo = TopicDataRepository(database, dio);
       Future<String?> submit(String content) async {
         await repo.createReply(100, -7, '', content, false, '', '');
-        return Uri.splitQueryString(capturedData!, encoding: ngaGbk)['mention'];
+        return fields()['mention'];
       }
 
       expect(await submit('没有提醒任何人'), isNull);
@@ -189,17 +191,12 @@ void main() {
         subject: '',
         content: '编辑后提醒 [@李四]',
       );
-      expect(
-        Uri.splitQueryString(capturedData!, encoding: ngaGbk)['mention'],
-        '李四',
-      );
+      expect(fields()['mention'], '李四');
     });
 
     test('发帖选项按网页版字段提交，仅发新主题的选项不随回帖提交', () async {
       responseHtml = '<!--msginfostart-->发贴完毕 ...<!--msginfoend-->';
       final repo = TopicDataRepository(database, dio);
-      Map<String, String> fields() =>
-          Uri.splitQueryString(capturedData!, encoding: ngaGbk);
       const all = PostOptions(
         hidden: true,
         selfReply: true,

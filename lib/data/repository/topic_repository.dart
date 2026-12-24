@@ -17,6 +17,7 @@ import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/parser/topic_web_html_parser.dart';
 import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/bbcode_builder.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/error_utils.dart';
 import 'package:flutter_nga/utils/json_cast.dart';
@@ -862,11 +863,7 @@ class TopicDataRepository implements TopicRepository {
   /// 网页版 `tmBit1._TM_BIT1_REPLY_ONCE`。参数名 `tpic_misc_bit1` 的拼写与网页版一致。
   static const _replyOnceBit = 1 << 30;
 
-  static final _questionPattern = RegExp(
-    r'\[question\]([\s\S]*?)\[/question\]',
-  );
-
-  /// 主题的回帖模板在 `__T.post_misc_var[18]`，只支持问答模板。
+  /// 主题的回帖模板在 `__T.post_misc_var[18]`。
   static List<String> _parseQuestions(dynamic topic) {
     final misc = topic is Map ? topic['post_misc_var'] : null;
     final raw = switch (misc) {
@@ -874,25 +871,10 @@ class TopicDataRepository implements TopicRepository {
       List() => misc.elementAtOrNull(18),
       _ => null,
     };
-    if (raw is! String || !raw.contains('[template=chartqa')) return const [];
-    return [
-      for (final m in _questionPattern.allMatches(raw))
-        if (decodeEditorText(m.group(1)).trim() case final question
-            when question.isNotEmpty)
-          question,
-    ];
+    return raw is String
+        ? parseTemplateQuestions(decodeEditorText(raw))
+        : const [];
   }
-
-  static final _mentionPattern = RegExp(r'\[@([^\]\r\n]{2,30})\]');
-
-  /// 正文里 `[@用户]` 的用户名，以 Tab 分隔；与网页版一致，去重后最多 5 个。
-  static String _mentionsOf(String content) => _mentionPattern
-      .allMatches(content)
-      .map((m) => m.group(1)!.trim())
-      .where((name) => name.isNotEmpty)
-      .toSet()
-      .take(5)
-      .join('\t');
 
   String _buildPostFormData({
     required PostAction action,
@@ -907,9 +889,9 @@ class TopicDataRepository implements TopicRepository {
     bool modifyAppend = false,
     bool contentNotModify = false,
     bool subjectNotModify = false,
-    PostOptions options = const PostOptions(),
+    required PostOptions options,
   }) {
-    final mentions = _mentionsOf(content);
+    final mentions = extractMentions(content).join('\t');
     final parts = <String>[
       'step=2',
       'post_content=${code_utils.gbkFormEncode(content)}',

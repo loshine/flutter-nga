@@ -1,5 +1,6 @@
 /// 按网页版编辑器（`js_bbscode_core.js` 的 `ubbcode.codeHelpCommon`、
-/// `js_bbscode_smiles.js` 的 `ubbcode.codeHelpSpecial`）的格式生成 BBCode。
+/// `js_bbscode_smiles.js` 的 `ubbcode.codeHelpSpecial`）的格式生成 BBCode，
+/// 以及读取提交时要用到的 `[@用户]` 和问答模板。
 library;
 
 /// 生成结果：成功时只有 [code]，参数不合法时只有 [error]。
@@ -214,14 +215,37 @@ BbcodeResult buildAchievementCode(String title, String text, String icon) {
   );
 }
 
+final _mentionRegex = RegExp(r'\[@([^\]\r\n]{2,30})\]');
+
+/// 正文里 `[@用户]` 的用户名；与网页版一致，去重后最多 5 个。
+List<String> extractMentions(String content) => _mentionRegex
+    .allMatches(content)
+    .map((m) => m.group(1)!.trim())
+    .where((name) => name.isNotEmpty)
+    .toSet()
+    .take(5)
+    .toList();
+
+/// 问答模板的一个问题及其回答，没有回答时 [answer] 为空。
+typedef QuestionAnswer = ({String question, String answer});
+
+final _questionRegex = RegExp(r'\[question\]([\s\S]*?)\[/question\]');
+
+/// 主题回帖模板里的问题，只支持问答模板。
+List<String> parseTemplateQuestions(String template) => [
+  if (template.contains('[template=chartqa'))
+    for (final m in _questionRegex.allMatches(template))
+      if (m.group(1)!.trim() case final question when question.isNotEmpty)
+        question,
+];
+
 /// 问答模板的回答，附在回帖正文末尾；一个都没回答时为空。
-String buildAnswerTemplate(List<String> questions, List<String> answers) {
-  if (answers.every((answer) => answer.trim().isEmpty)) return '';
+String buildAnswerTemplate(List<QuestionAnswer> items) {
+  if (items.every((item) => item.answer.trim().isEmpty)) return '';
   final buffer = StringBuffer('\n[template=chartqa]\n');
-  for (final (i, question) in questions.indexed) {
-    final answer = answers.elementAtOrNull(i)?.trim() ?? '';
+  for (final (:question, :answer) in items) {
     buffer.write(
-      '[question]$question[/question]\n[answer]$answer[/answer]\n\n',
+      '[question]$question[/question]\n[answer]${answer.trim()}[/answer]\n\n',
     );
   }
   return (buffer..write('[/template]')).toString();

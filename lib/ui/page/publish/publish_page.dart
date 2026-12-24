@@ -101,9 +101,11 @@ class PublishPage extends HookConsumerWidget {
     final attachments = useRef(StringBuffer());
     final attachmentsCheck = useRef(StringBuffer());
     final submitting = useState(false);
-    final options = useState(const PostOptions());
-    final answers = useState(const <String>[]);
-    // 仅用于发帖选项，不影响正文。
+    final options = useState<PublishOptions>((
+      options: const PostOptions(),
+      answers: const [],
+    ));
+    // 打开发帖选项时查询的结果，不回填正文。
     final optionsDraft = useRef<PostDraft?>(null);
     final pageRoute = ModalRoute.of(context);
     final hasAttachments = useState(false);
@@ -115,7 +117,7 @@ class PublishPage extends HookConsumerWidget {
 
     final draft = preparedDraft.value;
     final effectiveFid = draft?.fid ?? fid;
-    final prefetchedAuth = draft?.auth;
+    final prefetchedAuth = (draft ?? optionsDraft.value)?.auth;
     final modifyAppend = draft?.modifyAppend ?? false;
     final initialSubject = draft?.subject ?? '';
     final initialContent = draft == null
@@ -169,8 +171,8 @@ class PublishPage extends HookConsumerWidget {
           fieldChanged(contentController.text, initialContent),
     );
     final hasOptions =
-        !options.value.isDefault ||
-        answers.value.any((answer) => answer.trim().isNotEmpty);
+        !options.value.options.isDefault ||
+        options.value.answers.any((item) => item.answer.trim().isNotEmpty);
     final hasEdits =
         !preparing.value &&
         prepareError.value == null &&
@@ -357,8 +359,7 @@ class PublishPage extends HookConsumerWidget {
       final body = isMarkdown
           ? convertMarkdownToBbcode(contentController.text)
           : contentController.text;
-      final questions = (draft ?? optionsDraft.value)?.questions ?? const [];
-      return body + buildAnswerTemplate(questions, answers.value);
+      return body + buildAnswerTemplate(options.value.answers);
     }
 
     /// 主题分类没有独立参数，按站内约定写在标题前；接口返回的分类自带方括号。
@@ -379,7 +380,7 @@ class PublishPage extends HookConsumerWidget {
             (isModify &&
                 (pid ?? 0) > 0 &&
                 !initialContent.contains('[template=')),
-        initial: (options: options.value, answers: answers.value),
+        initial: options.value,
         draft: draft ?? optionsDraft.value,
         loadDraft: isNewTopic || isReply
             ? () async => optionsDraft.value = await repository.preparePost(
@@ -390,9 +391,7 @@ class PublishPage extends HookConsumerWidget {
               )
             : null,
       );
-      if (result == null || !context.mounted) return;
-      options.value = result.options;
-      answers.value = result.answers;
+      if (result != null && context.mounted) options.value = result;
     }
 
     void toggleMarkdown() {
@@ -446,7 +445,7 @@ class PublishPage extends HookConsumerWidget {
       final subjectNotModify = isModify && subject == initialSubject;
       final allowShortBodyWhenUnchanged =
           contentNotModify &&
-          (!subjectNotModify || options.value.hidden != null);
+          (!subjectNotModify || options.value.options.hidden != null);
       if (!allowShortBodyWhenUnchanged) {
         final gbkLength = code_utils.gbkSubmitByteLength(body);
         if (gbkLength < 6 || gbkLength > 65530) {
@@ -473,7 +472,7 @@ class PublishPage extends HookConsumerWidget {
             modifyAppend: modifyAppend,
             contentNotModify: contentNotModify,
             subjectNotModify: subjectNotModify,
-            options: options.value,
+            options: options.value.options,
           );
         } else if (tid != null) {
           message = await repository.createReply(
@@ -486,7 +485,7 @@ class PublishPage extends HookConsumerWidget {
             attachmentsCheck.value.toString(),
             pid: pid,
             action: effectiveAction,
-            options: options.value,
+            options: options.value.options,
           );
         } else if (effectiveAction == PostAction.newTopic &&
             effectiveFid != null) {
@@ -497,7 +496,7 @@ class PublishPage extends HookConsumerWidget {
             isAnonymous.value,
             attachments.value.toString(),
             attachmentsCheck.value.toString(),
-            options: options.value,
+            options: options.value.options,
           );
         } else {
           return;
