@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -364,6 +365,96 @@ void main() {
     expect(find.text('复制帖子链接'), findsOneWidget);
     expect(find.text('在浏览器中打开'), findsOneWidget);
   });
+
+  testWidgets('首次加载完成前禁用跳转页码，加载后按真实页数弹出', (tester) async {
+    final harness = _TopicRequestHarness();
+    final container = harness.createContainer();
+    addTearDown(container.dispose);
+    const pageKey = (tid: 2, page: 1, authorid: null);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: TopicDetailPage(2, 10)),
+      ),
+    );
+    await harness.waitForRefreshStart(tester, pageKey);
+
+    await tester.tap(find.byTooltip('跳转页码'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(TopicPageSelectDialog), findsNothing);
+
+    await harness.completeAndSettle(
+      tester,
+      pageKey,
+      _cachedPageState(maxPage: 10, maxFloor: 200),
+    );
+    expect(find.byType(TopicPageSelectDialog), findsNothing);
+
+    await tester.tap(find.byTooltip('跳转页码'));
+    await tester.pumpAndSettle();
+    expect(find.text('共 10 页'), findsOneWidget);
+  });
+
+  testWidgets('macOS 首次加载完成前禁用跳转页码与快捷键，加载后均可弹出', (tester) async {
+    final harness = _TopicRequestHarness();
+    final container = harness.createContainer();
+    addTearDown(container.dispose);
+    const pageKey = (tid: 2, page: 1, authorid: null);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp(home: TopicDetailPage(2, 10)),
+        ),
+      ),
+    );
+    await harness.waitForRefreshStart(tester, pageKey);
+
+    final pageJump = find.byTooltip('跳转页码');
+    // 桌面工具栏用 InkWell，底栏用 TextButton，确认测的是工具栏。
+    expect(
+      find.descendant(of: pageJump, matching: find.byType(TextButton)),
+      findsNothing,
+    );
+
+    Future<void> pressShortcut() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    }
+
+    await pressShortcut();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(TopicPageSelectDialog), findsNothing);
+    await tester.tap(pageJump);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(TopicPageSelectDialog), findsNothing);
+
+    await harness.completeAndSettle(
+      tester,
+      pageKey,
+      _cachedPageState(maxPage: 10, maxFloor: 200),
+    );
+
+    await pressShortcut();
+    await tester.pumpAndSettle();
+    expect(find.text('共 10 页'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TopicPageSelectDialog), findsNothing);
+
+    await tester.tap(pageJump);
+    await tester.pumpAndSettle();
+    expect(find.text('共 10 页'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('long press and menu both open the folder picker', (
     tester,
