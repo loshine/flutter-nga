@@ -838,6 +838,17 @@ class TopicDataRepository implements TopicRepository {
     );
   }
 
+  static final _mentionPattern = RegExp(r'\[@([^\]\r\n]{2,30})\]');
+
+  /// 正文里 `[@用户]` 的用户名，以 Tab 分隔；与网页版一致，去重后最多 5 个。
+  static String _mentionsOf(String content) => _mentionPattern
+      .allMatches(content)
+      .map((m) => m.group(1)!.trim())
+      .where((name) => name.isNotEmpty)
+      .toSet()
+      .take(5)
+      .join('\t');
+
   String _buildPostFormData({
     required PostAction action,
     int? fid,
@@ -852,6 +863,7 @@ class TopicDataRepository implements TopicRepository {
     bool contentNotModify = false,
     bool subjectNotModify = false,
   }) {
+    final mentions = _mentionsOf(content);
     final parts = <String>[
       'step=2',
       'post_content=${code_utils.gbkFormEncode(content)}',
@@ -860,6 +872,8 @@ class TopicDataRepository implements TopicRepository {
       'action=${action.value}',
       'post_subject=${code_utils.gbkFormEncode(subject)}',
       if (fid != null) 'fid=$fid',
+      // 网页版提交时靠这个字段发送 @ 提醒。
+      if (mentions.isNotEmpty) 'mention=${code_utils.gbkFormEncode(mentions)}',
       if (isAnonymous && action != PostAction.modify) 'anony=1',
       if (modifyAppend && action == PostAction.modify) 'modify_append=1',
       if (contentNotModify && action == PostAction.modify)

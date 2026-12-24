@@ -167,6 +167,33 @@ void main() {
       expect(capturedData, contains('&fid=-7&anony=1'));
     });
 
+    test('正文里的 [@用户] 去重后最多 5 个放进 mention 字段', () async {
+      responseHtml = '<!--msginfostart-->发贴完毕 ...<!--msginfoend-->';
+      final repo = TopicDataRepository(database, dio);
+      Future<String?> submit(String content) async {
+        await repo.createReply(100, -7, '', content, false, '', '');
+        return Uri.splitQueryString(capturedData!, encoding: ngaGbk)['mention'];
+      }
+
+      expect(await submit('没有提醒任何人'), isNull);
+      expect(await submit('[@张三] 你好 [@UID123][@张三]'), '张三\tUID123');
+      expect(
+        await submit([for (var i = 0; i < 7; i++) '[@用户$i]'].join()),
+        '用户0\t用户1\t用户2\t用户3\t用户4',
+      );
+
+      await repo.modifyPost(
+        tid: 100,
+        fid: -7,
+        subject: '',
+        content: '编辑后提醒 [@李四]',
+      );
+      expect(
+        Uri.splitQueryString(capturedData!, encoding: ngaGbk)['mention'],
+        '李四',
+      );
+    });
+
     test('服务端返回 ERROR 页时抛出带提示文案的 DioException', () async {
       responseHtml = "<html><head><title>发表过于频繁</title></head><body>(ERROR:<!--msgcodestart-->31<!--msgcodeend-->) <span class='sub'>&gt;</span> <!--msginfostart-->发表过于频繁<!--msginfoend--><br/></body></html>";
       final repo = TopicDataRepository(database, dio);

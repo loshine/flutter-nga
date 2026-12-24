@@ -79,6 +79,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 
 - 格式面板的按钮与网页版编辑器一致，来源是 `js_bbscode_core.js` 的 `ubbcode.codeHelpCommon` 和 `ngabbs/nga_classic/js_bbscode_smiles.js` 的 `ubbcode.codeHelpSpecial`，在 `FontStyleWidget._actions` 中增删。上标、下标不在这两张表里，来自可视化编辑器（`common_res/ubbeditor/config.js` 的 `toolbar`）。
 - 列表表单按行首缩进生成嵌套列表，最多 6 层，更深的层级网页版解析不了、会残留标签。
+- 提交时 `mention` 字段带上正文里 `[@用户]` 的用户名（Tab 分隔，去重后最多 5 个），与网页版 `js_postfunc_v2.js` 一致。
 - 需要填参数的标签用 `BbcodeFormDialog`，代码生成与校验写在 `utils/bbcode_builder.dart`（纯函数，返回 `code` 或 `error`）。
 - 选中文字填进表单时，结果替换选区；没有用到时插在选区之后，不能覆盖用户选中的内容。
 - `[customachieve]`、`[cnarmory]` 等人物信息只有网页版能渲染，App 内显示原始代码。
