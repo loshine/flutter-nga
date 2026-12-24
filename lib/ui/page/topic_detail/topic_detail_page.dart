@@ -942,21 +942,13 @@ class _TopicDetailBody extends HookConsumerWidget {
 
     final moreActionWidget = _buildTopicMoreMenuButton(
       context,
+      ref,
+      favouriteTid: tid,
       isDark: isDark,
       isApple: isApple,
+      title: resolvedTitle,
       copyLabel: '复制帖子链接',
-      showCopyTitle: resolvedTitle.isNotEmpty,
-      showFavouriteFolder: true,
-      onSelected: (action) => _handleTopicMenuAction(
-        context,
-        ref,
-        action,
-        tid: tid,
-        isDark: isDark,
-        title: resolvedTitle,
-        url: topicWebUrl(tid),
-        copySuccessMessage: '已复制帖子链接',
-      ),
+      resolveUrl: () => topicWebUrl(tid),
     );
 
     // macOS 桌面阅读器：把翻页、收藏、回复整合进顶部 52pt Toolbar，取消手机底栏
@@ -1194,39 +1186,6 @@ class _TopicDetailBody extends HookConsumerWidget {
   }
 }
 
-void _handleTopicMenuAction(
-  BuildContext context,
-  WidgetRef ref,
-  TopicDetailMenuAction action, {
-  int? tid,
-  required bool isDark,
-  required String title,
-  required String url,
-  required String copySuccessMessage,
-}) {
-  switch (action) {
-    case TopicDetailMenuAction.pickFavouriteFolder:
-      if (tid != null) _pickFavouriteFolder(context, ref, tid);
-    case TopicDetailMenuAction.toggleTheme:
-      ref
-          .read(themeProvider.notifier)
-          .update(
-            context,
-            isDark ? AdaptiveThemeMode.light : AdaptiveThemeMode.dark,
-          );
-    case TopicDetailMenuAction.copyTitle:
-      Clipboard.setData(ClipboardData(text: title))
-          .then((_) => AppToast.success('已复制标题'));
-    case TopicDetailMenuAction.copyLink:
-      Clipboard.setData(ClipboardData(text: url))
-          .then((_) => AppToast.success(copySuccessMessage));
-    case TopicDetailMenuAction.openInBrowser:
-      openInExternalBrowser(Uri.parse(url)).then((opened) {
-        if (!opened) AppToast.error('无法打开浏览器');
-      }, onError: (Object e) => AppToast.error('无法打开浏览器'));
-  }
-}
-
 Widget _buildMaterialTopicTitle(String title) {
   final text = Text(title, maxLines: 1, overflow: TextOverflow.ellipsis);
   if (title.isEmpty) return text;
@@ -1286,19 +1245,21 @@ Widget _buildTopicMessageState(
   );
 }
 
+/// [favouriteTid] 为 null 时不提供收藏入口，[title] 为空时不提供「复制标题」。
 Widget _buildTopicMoreMenuButton(
-  BuildContext context, {
+  BuildContext context,
+  WidgetRef ref, {
+  int? favouriteTid,
   required bool isDark,
   required bool isApple,
+  required String title,
   required String copyLabel,
-  required bool showCopyTitle,
-  bool showFavouriteFolder = false,
-  required ValueChanged<TopicDetailMenuAction> onSelected,
+  required String Function() resolveUrl,
 }) {
   return AppMoreMenuButton<TopicDetailMenuAction>(
     tooltip: '更多',
     actions: [
-      if (showFavouriteFolder)
+      if (favouriteTid != null)
         AppMenuAction(
           value: TopicDetailMenuAction.pickFavouriteFolder,
           label: TopicDetailMenuAction.pickFavouriteFolder.label,
@@ -1309,7 +1270,7 @@ Widget _buildTopicMoreMenuButton(
         label: isDark ? '切换到日间模式' : '切换到夜间模式',
         icon: isDark ? AppIcons.lightMode(context) : AppIcons.darkMode(context),
       ),
-      if (showCopyTitle)
+      if (title.isNotEmpty)
         AppMenuAction(
           value: TopicDetailMenuAction.copyTitle,
           label: TopicDetailMenuAction.copyTitle.label,
@@ -1326,7 +1287,31 @@ Widget _buildTopicMoreMenuButton(
         icon: isApple ? CupertinoIcons.compass : Icons.open_in_browser,
       ),
     ],
-    onSelected: onSelected,
+    onSelected: (action) {
+      switch (action) {
+        case TopicDetailMenuAction.pickFavouriteFolder:
+          if (favouriteTid != null) {
+            _pickFavouriteFolder(context, ref, favouriteTid);
+          }
+        case TopicDetailMenuAction.toggleTheme:
+          ref
+              .read(themeProvider.notifier)
+              .update(
+                context,
+                isDark ? AdaptiveThemeMode.light : AdaptiveThemeMode.dark,
+              );
+        case TopicDetailMenuAction.copyTitle:
+          Clipboard.setData(ClipboardData(text: title))
+              .then((_) => AppToast.success('已复制标题'));
+        case TopicDetailMenuAction.copyLink:
+          Clipboard.setData(ClipboardData(text: resolveUrl()))
+              .then((_) => AppToast.success('已$copyLabel'));
+        case TopicDetailMenuAction.openInBrowser:
+          openInExternalBrowser(Uri.parse(resolveUrl())).then((opened) {
+            if (!opened) AppToast.error('无法打开浏览器');
+          }, onError: (Object e) => AppToast.error('无法打开浏览器'));
+      }
+    },
   );
 }
 
@@ -1494,19 +1479,12 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
 
     final moreActionWidget = _buildTopicMoreMenuButton(
       context,
+      ref,
       isDark: isDark,
       isApple: isApple,
+      title: displaySubject,
       copyLabel: '复制回复链接',
-      showCopyTitle: displaySubject.isNotEmpty,
-      onSelected: (action) => _handleTopicMenuAction(
-        context,
-        ref,
-        action,
-        isDark: isDark,
-        title: displaySubject,
-        url: replyWebUrl(tid: resolvedTid, pid: pid),
-        copySuccessMessage: '已复制回复链接',
-      ),
+      resolveUrl: () => replyWebUrl(tid: resolvedTid, pid: pid),
     );
 
     final resolver = useMemoized(
