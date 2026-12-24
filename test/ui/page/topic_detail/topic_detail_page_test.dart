@@ -366,6 +366,82 @@ void main() {
     expect(find.text('在浏览器中打开'), findsOneWidget);
   });
 
+  group('更多菜单「复制标题」', () {
+    const page1 = (tid: 2, page: 1, authorid: null);
+
+    Future<_TopicRequestHarness> pumpDetail(
+      WidgetTester tester, {
+      String? subject,
+      AppDesignStyle style = AppDesignStyle.material,
+    }) async {
+      final harness = _TopicRequestHarness();
+      final container = harness.createContainer();
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: AppDesignStyleScope(
+            style: style,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: ToastificationWrapper(
+              child: MaterialApp(
+                home: TopicDetailPage(2, 10, subject: subject),
+              ),
+            ),
+          ),
+        ),
+      );
+      await harness.waitForRefreshStart(tester, page1);
+      return harness;
+    }
+
+    for (final style in AppDesignStyle.values) {
+      testWidgets('${style.name} 风格复制转义后的完整标题', (tester) async {
+        String? clipboard;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            clipboard = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        final harness = await pumpDetail(tester, style: style);
+        await harness.completeAndSettle(
+          tester,
+          page1,
+          _cachedPageState(maxPage: 1, subject: '[讨论] A &amp; B'),
+        );
+
+        await tester.tap(find.byTooltip('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('复制标题'));
+        await tester.pumpAndSettle();
+
+        expect(clipboard, '[讨论] A & B');
+        expect(find.text('已复制标题'), findsOneWidget);
+        await cleanUpToasts(tester);
+      });
+    }
+
+    testWidgets('标题未加载时不显示', (tester) async {
+      await pumpDetail(tester);
+      await tester.tap(find.byTooltip('更多'));
+      // 首次刷新挂起时 EasyRefresh 指示器一直在动，不能 pumpAndSettle。
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('复制帖子链接'), findsOneWidget);
+      expect(find.text('复制标题'), findsNothing);
+    });
+  });
+
   testWidgets('首次加载完成前禁用跳转页码，加载后按真实页数弹出', (tester) async {
     final harness = _TopicRequestHarness();
     final container = harness.createContainer();
@@ -486,7 +562,7 @@ void main() {
 
     await tester.tap(find.byTooltip('更多'));
     await settleFrames(tester);
-    await tester.tap(find.text('选择收藏夹'));
+    await tester.tap(find.text('收藏到'));
     await settleFrames(tester);
     expect(find.text('移动到收藏夹'), findsOneWidget);
     await tester.tap(find.text('默认夹'));
@@ -1860,6 +1936,21 @@ void main() {
       expect(find.text('单条回复'), findsNothing);
       expect(find.text('[0 楼]'), findsNothing);
       expect(find.text('进入主题'), findsOneWidget);
+
+      // 正文上方的原帖标题可选择，菜单也提供「复制标题」
+      expect(
+        find.descendant(
+          of: find.byType(SelectionArea),
+          matching: find.text('单条回复原帖标题'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('复制标题'), findsOneWidget);
+      expect(find.text('复制回复链接'), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
 
       final semanticsHandle = tester.ensureSemantics();
       try {
