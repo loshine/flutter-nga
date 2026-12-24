@@ -16,6 +16,15 @@ void _expectUnchanged(List<String> sources) =>
     _expectConverted({for (final source in sources) source: source});
 
 void main() {
+  test('游戏标签的名称和说明不当作 Markdown', () {
+    _expectUnchanged([
+      '[wow,item,cn[*长剑*]] [item=12[_长剑_]]',
+      '[item=12]*长剑*[/item]',
+      '[xbowarmory *Foo* _Bar_]',
+      '[cnd3armory 昵称#57 _109_]',
+    ]);
+  });
+
   group('Markdown 语法', () {
     test('文字样式', () {
       _expectConverted({

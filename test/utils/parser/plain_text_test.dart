@@ -71,6 +71,17 @@ void main() {
     );
   });
 
+  test('成就、英雄榜、头条和左右浮动各占一行', () {
+    expect(
+      ngaContentToPlainText(
+        '前[customachieve][title]成就[/title][txt]说明[/txt][/customachieve]'
+        '[usarmory Area 52 Foo]后[headline][hltxt]头条[/hltxt][/headline]',
+      ),
+      '前\n成就\n说明\nArea 52 Foo\n后\n头条',
+    );
+    expect(ngaContentToPlainText('[l]左[/l]正文[r]右[/r]'), '左\n右\n正文');
+  });
+
   test('empty content yields empty string', () {
     expect(ngaContentToPlainText(''), '');
     expect(ngaContentToPlainText(null), '');

@@ -26,7 +26,8 @@ final _rowEndRegex = RegExp(
 /// 整段保留的标签，内容不当作 Markdown。
 const _verbatimTags =
     r'code|img-?\d{0,3}|flash|media|attach|iframe|crypt|dice|album|'
-    r'customachieve|template|dict|url|uid|pid|tid|fid|stid';
+    r'customachieve|template|dict|url|uid|pid|tid|fid|stid|'
+    r'item|spell|quest|npc|achieve';
 
 /// 只保留标签本身，内容照常转换。
 const _blockTags =
@@ -65,7 +66,11 @@ final _protectRegex = RegExp(
   '|(?<block>\\[/?(?:$_blockTags)$_tagArgument\\]|\\[\\*\\])'
   '|\\[/?(?:$_inlineTags)$_tagArgument\\]'
   r'|\[@[^\]\n]{2,20}\]|\[s:[^\]\n]{1,20}\]'
-  r'|\[(?:cn|tw|us|eu)armory [^\]\n]+\]'
+  r'|\[(?:(?:cn|tw|us|eu)(?:d3)?|(?:cn|us|kr|eu|xb|ps)ow|cnwot|(?:cn)?jn)'
+  r'armory [^\]\n]+\]'
+  // 数据库链接：`[wow,item,cn[名称]]`、`[item=1234[名称]]`。
+  r'|\[(?:wow|wowdb|lol|hscard|d3db|crdb|item|spell|quest|npc|achieve)'
+  r'(?:[=,][^\[\]\n]*)?\[[^\[\]\n]+\]\]'
   // `[狗头](手动)` 括号里不是地址，不当链接。
   '|\\](?=\\((?!$_addressStart))'
   // 裸地址里的 `_`、`*` 不是强调。

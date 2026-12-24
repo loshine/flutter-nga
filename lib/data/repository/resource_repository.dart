@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -11,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
+import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
 /// 从图片缓存读取 [url] 对应的原始字节，未命中返回 null。
@@ -58,6 +60,13 @@ abstract class ResourceRepository {
   /// 返回保存结果提示（如文件名）；用户在保存对话框中取消则返回 null。
   /// 失败时抛出 [DownloadAttachmentException]。
   Future<String?> downloadAttachment(String url, {String? fileName});
+
+  /// 从 NGA 缓存的英雄榜数据读取魔兽世界角色，没有缓存时返回 null。
+  Future<WowCharacter?> getWowCharacter({
+    required String region,
+    required String realm,
+    required String name,
+  });
 }
 
 class ResourceDataRepository implements ResourceRepository {
@@ -106,6 +115,22 @@ class ResourceDataRepository implements ResourceRepository {
     } catch (e) {
       debugPrint(e.toString());
       throw SaveImageException(useDialog ? '图片保存失败' : '保存到相册失败');
+    }
+  }
+
+  @override
+  Future<WowCharacter?> getWowCharacter({
+    required String region,
+    required String realm,
+    required String name,
+  }) async {
+    final url = WowCharacter.cacheUrl(region: region, realm: realm, name: name);
+    try {
+      final bytes = await _downloadBytes(url);
+      return WowCharacter.fromScript(utf8.decode(bytes, allowMalformed: true));
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      rethrow;
     }
   }
 

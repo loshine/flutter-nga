@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -112,16 +115,19 @@ class _NgaCodeBlockState extends State<NgaCodeBlock> {
             mainAxisMargin: 12,
             padding: EdgeInsets.zero,
             thumbColor: colorScheme.onSurfaceVariant.withValues(alpha: 0.45),
-            child: SingleChildScrollView(
-              key: storageKey == null
-                  ? null
-                  : PageStorageKey<Object>(storageKey),
-              controller: _scrollController,
-              scrollDirection: Axis.horizontal,
-              // 不继承外层 EasyRefresh 的滚动物理，避免横滑触边误触发刷新。
-              physics: const ClampingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              child: widget.child,
+            child: _ScrollableWidth(
+              maxNaturalWidth: MediaQuery.sizeOf(context).width / 3,
+              child: SingleChildScrollView(
+                key: storageKey == null
+                    ? null
+                    : PageStorageKey<Object>(storageKey),
+                controller: _scrollController,
+                scrollDirection: Axis.horizontal,
+                // 不继承外层 EasyRefresh 的滚动物理，避免横滑触边误触发刷新。
+                physics: const ClampingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                child: widget.child,
+              ),
             ),
           ),
         ],
@@ -160,4 +166,43 @@ class _NgaCodeBlockState extends State<NgaCodeBlock> {
       ),
     );
   }
+}
+
+/// 代码可以横向滚动，放进表格时不按最长的一行要求宽度，否则会挤窄旁边的列，
+/// 或把表格撑出屏幕；表格有富余时仍会按比例放大。
+class _ScrollableWidth extends SingleChildRenderObjectWidget {
+  const _ScrollableWidth({
+    required this.maxNaturalWidth,
+    required Widget super.child,
+  });
+
+  final double maxNaturalWidth;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderScrollableWidth(maxNaturalWidth);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderScrollableWidth renderObject,
+  ) => renderObject.maxNaturalWidth = maxNaturalWidth;
+}
+
+class _RenderScrollableWidth extends RenderProxyBox {
+  _RenderScrollableWidth(this._maxNaturalWidth);
+
+  double _maxNaturalWidth;
+  set maxNaturalWidth(double value) {
+    if (value == _maxNaturalWidth) return;
+    _maxNaturalWidth = value;
+    markNeedsLayout();
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => 0;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      math.min(_maxNaturalWidth, super.computeMaxIntrinsicWidth(height));
 }

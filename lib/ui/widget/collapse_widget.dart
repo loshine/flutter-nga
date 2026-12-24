@@ -4,6 +4,7 @@ import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/page_storage_slot.dart';
@@ -13,6 +14,7 @@ class CollapseWidget extends StatefulWidget {
     this.title,
     this.child,
     this.storageKey,
+    this.spansFloats = false,
     super.key,
   });
 
@@ -22,6 +24,9 @@ class CollapseWidget extends StatefulWidget {
   /// 可选的 [PageStorage] 持久化标识；提供后，列表项滚出视口被回收再滚回时，
   /// 仅恢复展开/收起布尔状态，不保活离屏子树。
   final Object? storageKey;
+
+  /// 旁边有 `[l]` / `[r]` 浮动时，上下细线仍占满整行，见 [NgaFloatBackdrop]。
+  final bool spansFloats;
 
   @override
   State<CollapseWidget> createState() => _CollapseState();
@@ -114,18 +119,28 @@ class _CollapseState extends State<CollapseWidget> {
             ),
           )
         : const SizedBox.shrink();
-    // 表格每次布局会用两种宽度排版单元格，AnimatedSize 会把它当成尺寸变化而
-    // 不断重启动画，所以表格内直接切换。
-    final inTable = context.findAncestorWidgetOfExactType<HtmlTable>() != null;
+    // 表格和浮动排版每次布局会用多种宽度量同一个子组件，AnimatedSize 会把它当成
+    // 尺寸变化而不断重启动画，所以在它们里面直接切换。
+    final measuredRepeatedly =
+        context.findAncestorWidgetOfExactType<HtmlTable>() != null ||
+        context.findAncestorWidgetOfExactType<NgaFloatLayout>() != null;
 
     // 对齐 NGA 网页端「上细线 + 标题行 + 裸正文 + 下细线」结构，不做容器卡、不挤压内容宽度；
     // 无行级水波纹，将按压/悬停触控反馈收敛到左侧 22dp 有实物的 +/− 形变徽章上。
-    return AnimatedContainer(
+    return TweenAnimationBuilder(
+      tween: ColorTween(end: hairlineColor),
       duration: effectsDuration,
       curve: Motion.expressiveFastEffectsCurve,
-      decoration: BoxDecoration(
-        border: Border.symmetric(horizontal: BorderSide(color: hairlineColor)),
-      ),
+      builder: (context, color, child) {
+        final border = Border.symmetric(
+          horizontal: BorderSide(color: color ?? hairlineColor),
+        );
+        return NgaFloatBackdrop(
+          spansFloats: widget.spansFloats,
+          decoration: BoxDecoration(border: border),
+          child: Padding(padding: border.dimensions, child: child),
+        );
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -177,7 +192,7 @@ class _CollapseState extends State<CollapseWidget> {
               ),
             ),
           ),
-          if (inTable)
+          if (measuredRepeatedly)
             body
           else
             AnimatedSize(

@@ -39,8 +39,9 @@ void main() {
         NgaContentParser.parse(
           '[r]<br/>外<br/>[l]<br/>内<br/>[/l]<br/>尾<br/>[/r]',
         ),
-        "<div style='text-align:right;'>外"
-        "<div style='text-align:left;'>内</div>尾</div>",
+        '<nga_floats><nga_float side="right"><nga_floats>'
+        '<nga_float side="left">内</nga_float><div>外尾</div></nga_floats>'
+        '</nga_float></nga_floats>',
       );
 
       // 交叉嵌套保留原文，不误闭合

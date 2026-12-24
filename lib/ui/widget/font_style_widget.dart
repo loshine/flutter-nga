@@ -476,11 +476,7 @@ class FontStyleWidget extends StatelessWidget {
         fields: [
           const BbcodeField('成就名字'),
           BbcodeField('成就说明', initialValue: editor.selected),
-          const BbcodeField(
-            '图标地址（可不填）',
-            helper: '仅网页版显示成就样式，App 内显示原始代码',
-            keyboardType: TextInputType.url,
-          ),
+          const BbcodeField('图标地址（可不填）', keyboardType: TextInputType.url),
         ],
         build: (v) => buildAchievementCode(v[0], v[1], v[2]),
       ),
@@ -499,7 +495,7 @@ class FontStyleWidget extends StatelessWidget {
             AppSegment(value: 'eu', label: '欧服'),
           ]),
           const BbcodeField('服务器名'),
-          const BbcodeField('玩家名', helper: '仅网页版显示人物信息，App 内显示原始代码'),
+          const BbcodeField('玩家名'),
         ],
         build: (v) => buildArmoryCode(v[0], v[1], v[2]),
       ),
