@@ -111,10 +111,19 @@ class PublishOptionsDialog extends HookWidget {
             for (final (i, question) in questions.indexed)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: TextFormField(
-                  initialValue: answers.value[i],
-                  decoration: InputDecoration(labelText: question),
-                  onChanged: (value) => answers.value[i] = value,
+                // 问题可能很长，输入框的 labelText 只显示一行。
+                child: MergeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(question, style: theme.textTheme.bodyMedium),
+                      const SizedBox(height: 4),
+                      TextFormField(
+                        initialValue: answers.value[i],
+                        onChanged: (value) => answers.value[i] = value,
+                      ),
+                    ],
+                  ),
                 ),
               ),
           ],

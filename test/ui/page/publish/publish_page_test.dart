@@ -20,6 +20,7 @@ import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
+import 'package:flutter_nga/ui/page/publish/publish_options_dialog.dart';
 import 'package:flutter_nga/ui/page/publish/publish_page.dart';
 import 'package:flutter_nga/ui/page/publish/publish_preview_page.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
@@ -532,7 +533,15 @@ void main() {
 
       await openOptions(tester);
       expect(find.text('只有作者和版主可回复'), findsNothing);
-      await tester.enterText(find.widgetWithText(TextField, '最喜欢的职业'), '法师');
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(PublishOptionsDialog),
+              matching: find.byType(TextField),
+            )
+            .first,
+        '法师',
+      );
       await tapText(tester, '确定');
       // 再次打开时保留已填内容。
       await openOptions(tester);
@@ -549,6 +558,25 @@ void main() {
         '[/template]',
       );
       await cleanUpToasts(tester);
+    });
+
+    testWidgets('窄屏下较长的问题换行显示完整', (tester) async {
+      _setPhoneViewport(tester);
+      final question = '请说明你选择这个职业的原因' * 5;
+      await _openPublishPage(
+        tester,
+        tid: 100,
+        fid: 7,
+        repository: _FakePublishRepository(
+          onPrepare: (action, fid, tid, pid) async =>
+              PostDraft(questions: ['短', question]),
+        ),
+      );
+      await openOptions(tester);
+      expect(
+        tester.getSize(find.text(question)).height,
+        greaterThan(tester.getSize(find.text('短')).height * 2),
+      );
     });
 
     testWidgets('编辑已隐藏的帖子：显示当前状态，只改隐藏状态也能提交', (tester) async {

@@ -215,7 +215,8 @@ BbcodeResult buildAchievementCode(String title, String text, String icon) {
   );
 }
 
-final _mentionRegex = RegExp(r'\[@([^\]\r\n]{2,30})\]');
+// 提交时以 Tab 分隔用户名，所以名字里不能含 Tab。
+final _mentionRegex = RegExp(r'\[@([^\]\r\n\t]{2,30})\]');
 
 /// 正文里 `[@用户]` 的用户名；与网页版一致，去重后最多 5 个。
 List<String> extractMentions(String content) => _mentionRegex
@@ -229,11 +230,12 @@ List<String> extractMentions(String content) => _mentionRegex
 /// 问答模板的一个问题及其回答，没有回答时 [answer] 为空。
 typedef QuestionAnswer = ({String question, String answer});
 
+final _answerTemplateRegex = RegExp(r'\[template=[^\]]*chartqa');
 final _questionRegex = RegExp(r'\[question\]([\s\S]*?)\[/question\]');
 
 /// 主题回帖模板里的问题，只支持问答模板。
 List<String> parseTemplateQuestions(String template) => [
-  if (template.contains('[template=chartqa'))
+  if (template.contains(_answerTemplateRegex))
     for (final m in _questionRegex.allMatches(template))
       if (m.group(1)!.trim() case final question when question.isNotEmpty)
         question,

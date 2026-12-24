@@ -174,6 +174,16 @@ void main() {
     expectError(buildD3ArmoryCode('https://tw.battle.net/d3/zh/'));
   });
 
+  test('用户名含分隔符 Tab 时不提取，避免一处 @ 变成多个收件人', () {
+    expect(extractMentions('[@张三\t李四] [@王五]'), ['王五']);
+  });
+
+  test('模板类型的识别与网页版一致，含有 chartqa 即可', () {
+    const question = '[question]职业[/question]';
+    expect(parseTemplateQuestions('[template=foo chartqa]$question'), ['职业']);
+    expect(parseTemplateQuestions('[template=foo]$question chartqa'), isEmpty);
+  });
+
   test('问答模板没有回答时不生成代码', () {
     expect(buildAnswerTemplate([]), '');
     expect(buildAnswerTemplate([(question: '甲', answer: ' ')]), '');

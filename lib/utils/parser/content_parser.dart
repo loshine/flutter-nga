@@ -330,7 +330,7 @@ class _CodeBlocks {
 /// 每行的格数取总数的平方根。这里改写成表格，交给 [_TableParser]。
 class _TemplateParser implements Parser {
   static final _templateRegex = RegExp(
-    r'\[template=[^\]]*chartqa[^\]]*\]([\s\S]+?)\[/template\]',
+    r'\[template=[^\]]*chartqa[^\]]*\]([\s\S]*?)\[/template\]',
   );
   static final _itemRegex = RegExp(r'\[(question|answer)\]([\s\S]*?)\[/\1\]');
 

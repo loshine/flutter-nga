@@ -33,6 +33,16 @@ void main() {
       expect(html, isNot(contains('template')));
     });
 
+    test('空模板不会吞掉后面的正文', () {
+      expect(
+        parse(
+          '[template=chartqa][/template]重要正文'
+          '[template=chartqa][question]职业[/question][/template]',
+        ),
+        contains('重要正文'),
+      );
+    });
+
     test('不认识的模板、没有问题的模板显示原文', () {
       expect(
         parse('[template=other]x[/template]'),
