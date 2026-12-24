@@ -31,7 +31,12 @@ class _BbcodeEditor {
   final InputCallback insert;
   final TextEditingValue _value;
 
-  String get selected => _value.selection.textInside(_value.text).trim();
+  String get _rawSelected => _value.selection.textInside(_value.text);
+  String get selected => _rawSelected.trim();
+
+  /// 选中的多行文字，保留首行缩进，便于和后面各行比较层级。
+  String get selectedLines =>
+      _rawSelected.trimRight().replaceFirst(RegExp(r'^(?:[^\S\n]*\n)+'), '');
   String get selectedUrl => isHttpUrl(selected) ? selected : '';
 
   /// 地址输入框，选中的是网址时自动填入。
@@ -51,7 +56,7 @@ class _BbcodeEditor {
 
   /// 在选中文字之后插入，保留选中的内容。
   void insertAfterSelection(String code) =>
-      insert('${_value.selection.textInside(_value.text)}$code', '', false);
+      insert('$_rawSelected$code', '', false);
 
   /// `======` 须独占一行才会显示成分隔线。
   void insertDivider() {
@@ -75,12 +80,11 @@ class _BbcodeEditor {
     );
     if (code == null) return;
     final prefilled = fields.any(
-      (f) => f.options.isEmpty && f.initialValue == selected,
+      (f) => f.options.isEmpty && f.initialValue.trim() == selected,
     );
     if (selected.isNotEmpty && prefilled) {
       // 表单里去掉了选区首尾的空白，替换时补回，避免前后段落粘连。
-      final raw = _value.selection.textInside(_value.text);
-      insert(raw.replaceFirst(selected, code), '', false);
+      insert(_rawSelected.replaceFirst(selected, code), '', false);
     } else {
       insertAfterSelection(code);
     }
@@ -114,7 +118,7 @@ class _BbcodeEditor {
 }
 
 /// 格式面板，按钮与网页版编辑器一致（`ubbcode.codeHelpCommon` /
-/// `codeHelpSpecial`，外加快捷工具栏的分隔线）。
+/// `codeHelpSpecial`，外加快捷工具栏的分隔线、可视化编辑器的上标和下标）。
 class FontStyleWidget extends StatelessWidget {
   const FontStyleWidget({this.callback, this.readValue, super.key});
 
@@ -194,6 +198,18 @@ class FontStyleWidget extends StatelessWidget {
       onTap: (editor) => editor.wrap('[del]', '[/del]'),
     ),
     (
+      label: '上标',
+      icon: Icons.superscript,
+      appleIcon: CupertinoIcons.textformat_superscript,
+      onTap: (editor) => editor.wrap('[sup]', '[/sup]'),
+    ),
+    (
+      label: '下标',
+      icon: Icons.subscript,
+      appleIcon: CupertinoIcons.textformat_subscript,
+      onTap: (editor) => editor.wrap('[sub]', '[/sub]'),
+    ),
+    (
       label: '字体',
       icon: Icons.font_download_outlined,
       appleIcon: CupertinoIcons.textformat_alt,
@@ -250,14 +266,19 @@ class FontStyleWidget extends StatelessWidget {
       onTap: (editor) => editor.insertForm(
         title: '列表',
         fields: [
+          BbcodeField.options(const [
+            AppSegment(value: 'ul', label: '无序'),
+            AppSegment(value: 'ol', label: '有序'),
+          ]),
           BbcodeField(
             '列表内容',
             hint: '每行一条',
-            initialValue: editor.selected,
+            helper: '行首加空格表示下一级',
+            initialValue: editor.selectedLines,
             multiline: true,
           ),
         ],
-        build: (v) => buildListCode(v[0]),
+        build: (v) => buildListCode(v[1], ordered: v[0] == 'ol'),
       ),
     ),
     (

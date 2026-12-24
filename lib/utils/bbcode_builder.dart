@@ -1,5 +1,6 @@
 /// 按网页版编辑器（`js_bbscode_core.js` 的 `ubbcode.codeHelpCommon`、
-/// `js_bbscode_smiles.js` 的 `ubbcode.codeHelpSpecial`）的格式生成 BBCode。
+/// `js_bbscode_smiles.js` 的 `ubbcode.codeHelpSpecial`）的格式生成 BBCode，
+/// 以及读取提交时要用到的 `[@用户]` 和问答模板。
 library;
 
 /// 生成结果：成功时只有 [code]，参数不合法时只有 [error]。
@@ -80,10 +81,40 @@ BbcodeResult buildVideoCode(String url) {
   return _ok('[flash]$address[/flash]');
 }
 
-BbcodeResult buildListCode(String items) {
-  final lines = _nonBlankLines(items);
-  if (lines.isEmpty) return _fail('请输入列表内容，每行一条');
-  return _ok('[list]\n${lines.map((line) => '[*]$line\n').join()}[/list]');
+/// 网页版最多解析 6 层嵌套列表，更深的会残留标签。
+const _maxListDepth = 6;
+final _indentRegex = RegExp(r'^\s*');
+
+/// 每行一条，行首缩进比上一条多的作为它的下一级。
+BbcodeResult buildListCode(String items, {bool ordered = false}) {
+  final openTag = ordered ? '[list=1]\n' : '[list]\n';
+  final buffer = StringBuffer();
+  final indents = <int>[]; // 各层列表的缩进宽度
+  for (final line in items.split('\n')) {
+    final text = line.trim();
+    if (text.isEmpty) continue;
+    final indent = _indentRegex
+        .stringMatch(line)!
+        .replaceAll('\t', '    ')
+        .replaceAll('\u3000', '  ')
+        .length;
+    // 缩进介于两层之间时留在较深的一层。
+    while (indents.length > 1 && indent <= indents[indents.length - 2]) {
+      indents.removeLast();
+      buffer.write('[/list]\n');
+    }
+    if (indents.isEmpty ||
+        (indent > indents.last && indents.length < _maxListDepth)) {
+      indents.add(indent);
+      buffer.write(openTag);
+    } else if (indent < indents.last) {
+      indents.last = indent;
+    }
+    buffer.write('[*]$text\n');
+  }
+  if (indents.isEmpty) return _fail('请输入列表内容，每行一条');
+  buffer.write(List.filled(indents.length, '[/list]').join('\n'));
+  return _ok(buffer.toString());
 }
 
 /// 每行一行表格。内容含 Tab（从表格软件复制）时按 Tab 分列，否则按 `|` 分列；
@@ -182,6 +213,44 @@ BbcodeResult buildAchievementCode(String title, String text, String icon) {
     '[customachieve]\n[title]$name[/title]\n[txt]$description[/txt]\n'
     '${image.isEmpty ? '' : '[img]$image[/img]\n'}[/customachieve]',
   );
+}
+
+// 提交时以 Tab 分隔用户名，所以名字里不能含 Tab。
+final _mentionRegex = RegExp(r'\[@([^\]\r\n\t]{2,30})\]');
+
+/// 正文里 `[@用户]` 的用户名；与网页版一致，去重后最多 5 个。
+List<String> extractMentions(String content) => _mentionRegex
+    .allMatches(content)
+    .map((m) => m.group(1)!.trim())
+    .where((name) => name.isNotEmpty)
+    .toSet()
+    .take(5)
+    .toList();
+
+/// 问答模板的一个问题及其回答，没有回答时 [answer] 为空。
+typedef QuestionAnswer = ({String question, String answer});
+
+final _answerTemplateRegex = RegExp(r'\[template=[^\]]*chartqa');
+final _questionRegex = RegExp(r'\[question\]([\s\S]*?)\[/question\]');
+
+/// 主题回帖模板里的问题，只支持问答模板。
+List<String> parseTemplateQuestions(String template) => [
+  if (template.contains(_answerTemplateRegex))
+    for (final m in _questionRegex.allMatches(template))
+      if (m.group(1)!.trim() case final question when question.isNotEmpty)
+        question,
+];
+
+/// 问答模板的回答，附在回帖正文末尾；一个都没回答时为空。
+String buildAnswerTemplate(List<QuestionAnswer> items) {
+  if (items.every((item) => item.answer.trim().isEmpty)) return '';
+  final buffer = StringBuffer('\n[template=chartqa]\n');
+  for (final (:question, :answer) in items) {
+    buffer.write(
+      '[question]$question[/question]\n[answer]${answer.trim()}[/answer]\n\n',
+    );
+  }
+  return (buffer..write('[/template]')).toString();
 }
 
 /// [region] 为 `cn` / `tw` / `us` / `eu`。

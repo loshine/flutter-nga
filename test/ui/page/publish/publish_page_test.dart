@@ -12,6 +12,7 @@ import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/data/core/app_preferences.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/post_options.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
@@ -19,6 +20,7 @@ import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
+import 'package:flutter_nga/ui/page/publish/publish_options_dialog.dart';
 import 'package:flutter_nga/ui/page/publish/publish_page.dart';
 import 'package:flutter_nga/ui/page/publish/publish_preview_page.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
@@ -43,6 +45,9 @@ class _FakePublishRepository implements TopicRepository {
   final Future<Map<String, dynamic>> Function()? onUpload;
 
   final List<TopicTag> tags;
+
+  /// 最近一次提交携带的发帖选项。
+  PostOptions? submittedOptions;
   Future<String> Function({
     required String subject,
     required String attachments,
@@ -112,8 +117,10 @@ class _FakePublishRepository implements TopicRepository {
     String content,
     bool isAnonymous,
     String attachments,
-    String attachmentsCheck,
-  ) {
+    String attachmentsCheck, {
+    PostOptions options = const PostOptions(),
+  }) {
+    submittedOptions = options;
     return onCreateTopic!(
       subject: subject,
       attachments: attachments,
@@ -132,7 +139,9 @@ class _FakePublishRepository implements TopicRepository {
     String attachmentsCheck, {
     int? pid,
     PostAction action = PostAction.reply,
+    PostOptions options = const PostOptions(),
   }) {
+    submittedOptions = options;
     return onReply!(
       tid: tid,
       fid: fid,
@@ -156,7 +165,9 @@ class _FakePublishRepository implements TopicRepository {
     bool modifyAppend = false,
     bool contentNotModify = false,
     bool subjectNotModify = false,
+    PostOptions options = const PostOptions(),
   }) {
+    submittedOptions = options;
     return onModify!(
       tid: tid,
       fid: fid,
@@ -428,6 +439,194 @@ void main() {
     await tester.tap(find.byTooltip('开启匿名'));
     await tester.pumpAndSettle();
     expect(find.textContaining('匿名发布主题需要 5000\u2060\uFFFC'), findsOneWidget);
+  });
+
+  group('发帖选项', () {
+    Future<void> openOptions(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('发帖选项'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapText(WidgetTester tester, String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('发新主题：版主可见全部选项，确定后随主题提交，取消不生效', (tester) async {
+      _setPhoneViewport(tester);
+      final repo = _FakePublishRepository(
+        onPrepare: (action, fid, tid, pid) async {
+          expect(action, PostAction.newTopic);
+          return const PostDraft(isModerator: true);
+        },
+        onCreateTopic: ({
+          required subject,
+          required attachments,
+          required attachmentsCheck,
+        }) async => '发贴完毕 ...',
+      );
+      await _openPublishPage(tester, tid: null, fid: 7, repository: repo);
+      await tester.enterText(_contentField, '新主题的正文');
+
+      await openOptions(tester);
+      await tapText(tester, '隐藏内容');
+      await tapText(tester, '取消');
+
+      await openOptions(tester);
+      await tapText(tester, '只有作者和版主可回复');
+      await tapText(tester, '每个用户只能回复一次');
+      await tapText(tester, '回复自动匿名');
+      await tapText(tester, '确定');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+
+      final options = repo.submittedOptions!;
+      expect(options.hidden, isNull);
+      expect(options.selfReply, isTrue);
+      expect(options.replyOnce, isTrue);
+      expect(options.replyAnonymous, isTrue);
+      await cleanUpToasts(tester);
+    });
+
+    testWidgets('非版主不显示版主选项，权限查询失败时可重试且不影响其他选项', (tester) async {
+      _setPhoneViewport(tester);
+      var attempts = 0;
+      final repo = _FakePublishRepository(
+        onPrepare: (action, fid, tid, pid) async {
+          if (attempts++ == 0) throw const FormatException('失败');
+          return const PostDraft();
+        },
+      );
+      await _openPublishPage(tester, tid: null, fid: 7, repository: repo);
+      await openOptions(tester);
+      expect(find.text('版主选项加载失败'), findsOneWidget);
+      expect(find.text('只有作者和版主可回复'), findsOneWidget);
+      await tapText(tester, '重试');
+      expect(find.text('版主选项加载失败'), findsNothing);
+      expect(find.text('回复自动匿名'), findsNothing);
+      expect(attempts, 2);
+    });
+
+    testWidgets('回帖：回答主题指定的问题，附在正文末尾提交', (tester) async {
+      _setPhoneViewport(tester);
+      String? submitted;
+      final repo = _FakePublishRepository(
+        onPrepare: (action, fid, tid, pid) async =>
+            const PostDraft(content: '不应写进正文', questions: ['最喜欢的职业', '最喜欢的种族']),
+        onReply:
+            ({
+              tid,
+              fid,
+              pid,
+              action = PostAction.reply,
+              required subject,
+              required content,
+              required isAnonymous,
+            }) async {
+              submitted = content;
+              return '发贴完毕 ...';
+            },
+      );
+      await _openPublishPage(tester, tid: 100, fid: 7, repository: repo);
+      await tester.enterText(_contentField, '来回答了');
+
+      await openOptions(tester);
+      expect(find.text('只有作者和版主可回复'), findsNothing);
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(PublishOptionsDialog),
+              matching: find.byType(TextField),
+            )
+            .first,
+        '法师',
+      );
+      await tapText(tester, '确定');
+      // 再次打开时保留已填内容。
+      await openOptions(tester);
+      expect(find.text('法师'), findsOneWidget);
+      await tapText(tester, '取消');
+
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+      expect(
+        submitted,
+        '来回答了\n[template=chartqa]\n'
+        '[question]最喜欢的职业[/question]\n[answer]法师[/answer]\n\n'
+        '[question]最喜欢的种族[/question]\n[answer][/answer]\n\n'
+        '[/template]',
+      );
+      await cleanUpToasts(tester);
+    });
+
+    testWidgets('窄屏下较长的问题换行显示完整', (tester) async {
+      _setPhoneViewport(tester);
+      final question = '请说明你选择这个职业的原因' * 5;
+      await _openPublishPage(
+        tester,
+        tid: 100,
+        fid: 7,
+        repository: _FakePublishRepository(
+          onPrepare: (action, fid, tid, pid) async =>
+              PostDraft(questions: ['短', question]),
+        ),
+      );
+      await openOptions(tester);
+      expect(
+        tester.getSize(find.text(question)).height,
+        greaterThan(tester.getSize(find.text('短')).height * 2),
+      );
+    });
+
+    testWidgets('编辑已隐藏的帖子：显示当前状态，只改隐藏状态也能提交', (tester) async {
+      _setPhoneViewport(tester);
+      final repo = _FakePublishRepository(
+        onPrepare: (action, fid, tid, pid) async =>
+            const PostDraft(fid: 7, content: '短', hidden: true),
+        onModify: ({
+          required tid,
+          fid,
+          pid,
+          required subject,
+          required content,
+          required modifyAppend,
+          required contentNotModify,
+          required subjectNotModify,
+        }) async => '修改完毕 ...',
+      );
+      await _openPublishPage(
+        tester,
+        tid: 100,
+        fid: 7,
+        pid: 888,
+        action: PostAction.modify,
+        repository: repo,
+      );
+      await openOptions(tester);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      await tapText(tester, '隐藏内容');
+      await tapText(tester, '确定');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+      expect(repo.submittedOptions?.hidden, isFalse);
+      await cleanUpToasts(tester);
+    });
+
+    testWidgets('只改了选项时返回也需要确认', (tester) async {
+      _setPhoneViewport(tester);
+      await _openPublishPage(
+        tester,
+        repository: _FakePublishRepository(
+          onPrepare: (action, fid, tid, pid) async => const PostDraft(),
+        ),
+      );
+      await openOptions(tester);
+      await tapText(tester, '隐藏内容');
+      await tapText(tester, '确定');
+      await _tapBack(tester);
+      expect(find.text('放弃编辑？'), findsOneWidget);
+    });
   });
 
   testWidgets('确认开启匿名后提交携带匿名参数', (tester) async {
@@ -1242,6 +1441,34 @@ void main() {
       await tester.tap(find.text('插入'));
       await tester.pumpAndSettle();
       expect(controller.text, 'see [list]\n[*]item\n[/list]\nnext');
+    });
+
+    testWidgets('选中整体缩进的多行文字生成有序列表时保持同级', (tester) async {
+      const text = '  甲\n  乙';
+      final controller = await openFormatPanel(
+        tester,
+        text: text,
+        selection: const TextSelection(baseOffset: 0, extentOffset: 7),
+      );
+      await tapAction(tester, '列表');
+      await tester.tap(find.text('有序'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '  [list=1]\n[*]甲\n[*]乙\n[/list]');
+    });
+
+    testWidgets('上标、下标包裹选中文字', (tester) async {
+      for (final (label, tag) in [('上标', 'sup'), ('下标', 'sub')]) {
+        final controller = await openFormatPanel(
+          tester,
+          text: 'x2',
+          selection: const TextSelection(baseOffset: 1, extentOffset: 2),
+        );
+        await tapAction(tester, label);
+        expect(controller.text, 'x[$tag]2[/$tag]');
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('选中文字与单选项默认值相同时也不覆盖', (tester) async {

@@ -53,6 +53,41 @@ void main() {
     expectError(buildListCode('\n '));
   });
 
+  test('有序列表', () {
+    expect(
+      buildListCode('甲\n乙', ordered: true).code,
+      '[list=1]\n[*]甲\n[*]乙\n[/list]',
+    );
+  });
+
+  test('列表按行首缩进嵌套', () {
+    expect(
+      buildListCode('甲\n  乙\n\n\t丙\n 丁\n戊').code,
+      '[list]\n[*]甲\n'
+      '[list]\n[*]乙\n'
+      '[list]\n[*]丙\n[/list]\n'
+      '[*]丁\n[/list]\n'
+      '[*]戊\n[/list]',
+    );
+    // 整体缩进不算下一级。
+    expect(
+      buildListCode('  甲\n  乙\n丙').code,
+      '[list]\n[*]甲\n[*]乙\n[*]丙\n[/list]',
+    );
+    expect(
+      NgaContentParser.parse(buildListCode('甲\n　乙', ordered: true).code!),
+      contains("<ol type='1'><li>乙"),
+    );
+  });
+
+  test('列表最多嵌套 6 层，更深的并入第 6 层', () {
+    final items = [for (var i = 0; i < 8; i++) '${' ' * i}第$i行'];
+    final code = buildListCode(items.join('\n')).code!;
+    expect('[list]'.allMatches(code), hasLength(6));
+    expect('[/list]'.allMatches(code), hasLength(6));
+    expect('[*]'.allMatches(code), hasLength(8));
+  });
+
   test('表格按竖线或 Tab 分列并补齐单元格', () {
     expect(
       buildTableCode('姓名|职业｜等级\n张三|法师').code,
@@ -137,6 +172,21 @@ void main() {
       '[url]http://tw.battle.net/d3/zh/profile/Yuee-3131/hero/344816#armory[/url]',
     );
     expectError(buildD3ArmoryCode('https://tw.battle.net/d3/zh/'));
+  });
+
+  test('用户名含分隔符 Tab 时不提取，避免一处 @ 变成多个收件人', () {
+    expect(extractMentions('[@张三\t李四] [@王五]'), ['王五']);
+  });
+
+  test('模板类型的识别与网页版一致，含有 chartqa 即可', () {
+    const question = '[question]职业[/question]';
+    expect(parseTemplateQuestions('[template=foo chartqa]$question'), ['职业']);
+    expect(parseTemplateQuestions('[template=foo]$question chartqa'), isEmpty);
+  });
+
+  test('问答模板没有回答时不生成代码', () {
+    expect(buildAnswerTemplate([]), '');
+    expect(buildAnswerTemplate([(question: '甲', answer: ' ')]), '');
   });
 
   test('生成的代码能被正文解析器识别', () {

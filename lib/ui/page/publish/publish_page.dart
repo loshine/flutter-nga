@@ -9,12 +9,14 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
+import 'package:flutter_nga/data/entity/post_options.dart';
 import 'package:flutter_nga/data/entity/topic_tag.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/markdown_editor_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/publish/anonymous_confirm_dialog.dart';
+import 'package:flutter_nga/ui/page/publish/publish_options_dialog.dart';
 import 'package:flutter_nga/ui/page/publish/publish_preview_page.dart';
 import 'package:flutter_nga/ui/page/topic_detail/forum_tag_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
@@ -28,6 +30,7 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/markdown_icon.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/bbcode_builder.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/error_utils.dart';
@@ -98,6 +101,12 @@ class PublishPage extends HookConsumerWidget {
     final attachments = useRef(StringBuffer());
     final attachmentsCheck = useRef(StringBuffer());
     final submitting = useState(false);
+    final options = useState<PublishOptions>((
+      options: const PostOptions(),
+      answers: const [],
+    ));
+    // 打开发帖选项时查询的结果，不回填正文。
+    final optionsDraft = useRef<PostDraft?>(null);
     final pageRoute = ModalRoute.of(context);
     final hasAttachments = useState(false);
 
@@ -108,7 +117,7 @@ class PublishPage extends HookConsumerWidget {
 
     final draft = preparedDraft.value;
     final effectiveFid = draft?.fid ?? fid;
-    final prefetchedAuth = draft?.auth;
+    final prefetchedAuth = (draft ?? optionsDraft.value)?.auth;
     final modifyAppend = draft?.modifyAppend ?? false;
     final initialSubject = draft?.subject ?? '';
     final initialContent = draft == null
@@ -161,10 +170,16 @@ class PublishPage extends HookConsumerWidget {
           fieldChanged(subjectController.text, initialSubject) ||
           fieldChanged(contentController.text, initialContent),
     );
+    final hasOptions =
+        !options.value.options.isDefault ||
+        options.value.answers.any((item) => item.answer.trim().isNotEmpty);
     final hasEdits =
         !preparing.value &&
         prepareError.value == null &&
-        (textEdited || selectedTags.value.isNotEmpty || hasAttachments.value);
+        (textEdited ||
+            selectedTags.value.isNotEmpty ||
+            hasAttachments.value ||
+            hasOptions);
 
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
     final viewBottomPadding = MediaQuery.viewPaddingOf(context).bottom;
@@ -340,14 +355,44 @@ class PublishPage extends HookConsumerWidget {
         !submitting.value && !preparing.value && prepareError.value == null;
 
     /// 实际提交的正文：Markdown 模式下先转换为 BBCode。
-    String submitContent() => isMarkdown
-        ? convertMarkdownToBbcode(contentController.text)
-        : contentController.text;
+    String submitContent() {
+      final body = isMarkdown
+          ? convertMarkdownToBbcode(contentController.text)
+          : contentController.text;
+      return body + buildAnswerTemplate(options.value.answers);
+    }
 
     /// 主题分类没有独立参数，按站内约定写在标题前；接口返回的分类自带方括号。
     String submitSubject() => selectedTags.value.isEmpty
         ? subjectController.text
         : '${selectedTags.value.join()} ${subjectController.text}'.trim();
+
+    Future<void> openOptions() async {
+      final isNewTopic = effectiveAction == PostAction.newTopic;
+      final isReply = effectiveAction == PostAction.reply;
+      final repository = ref.read(topicRepositoryProvider);
+      final result = await PublishOptionsDialog.show(
+        context,
+        isNewTopic: isNewTopic,
+        // 与网页版一致，引用回复不显示；编辑的回复里已有回答时直接改正文。
+        showQuestions:
+            isReply ||
+            (isModify &&
+                (pid ?? 0) > 0 &&
+                !initialContent.contains('[template=')),
+        initial: options.value,
+        draft: draft ?? optionsDraft.value,
+        loadDraft: isNewTopic || isReply
+            ? () async => optionsDraft.value = await repository.preparePost(
+                action: effectiveAction,
+                fid: fid,
+                tid: tid,
+                pid: pid,
+              )
+            : null,
+      );
+      if (result != null && context.mounted) options.value = result;
+    }
 
     void toggleMarkdown() {
       final enabled = !isMarkdown;
@@ -398,9 +443,10 @@ class PublishPage extends HookConsumerWidget {
       final contentNotModify =
           isModify && !modifyAppend && body == initialContent;
       final subjectNotModify = isModify && subject == initialSubject;
-      final allowShortBodyForSubjectOnlyEdit =
-          contentNotModify && !subjectNotModify;
-      if (!allowShortBodyForSubjectOnlyEdit) {
+      final allowShortBodyWhenUnchanged =
+          contentNotModify &&
+          (!subjectNotModify || options.value.options.hidden != null);
+      if (!allowShortBodyWhenUnchanged) {
         final gbkLength = code_utils.gbkSubmitByteLength(body);
         if (gbkLength < 6 || gbkLength > 65530) {
           AppToast.warning("内容过短或过长(6~65530 byte)");
@@ -426,6 +472,7 @@ class PublishPage extends HookConsumerWidget {
             modifyAppend: modifyAppend,
             contentNotModify: contentNotModify,
             subjectNotModify: subjectNotModify,
+            options: options.value.options,
           );
         } else if (tid != null) {
           message = await repository.createReply(
@@ -438,6 +485,7 @@ class PublishPage extends HookConsumerWidget {
             attachmentsCheck.value.toString(),
             pid: pid,
             action: effectiveAction,
+            options: options.value.options,
           );
         } else if (effectiveAction == PostAction.newTopic &&
             effectiveFid != null) {
@@ -448,6 +496,7 @@ class PublishPage extends HookConsumerWidget {
             isAnonymous.value,
             attachments.value.toString(),
             attachmentsCheck.value.toString(),
+            options: options.value.options,
           );
         } else {
           return;
@@ -740,6 +789,17 @@ class PublishPage extends HookConsumerWidget {
                     : null),
           title: Text(pageTitle),
           actions: [
+            IconButton(
+              tooltip: '发帖选项',
+              isSelected: hasOptions,
+              icon: Icon(
+                isApple
+                    ? CupertinoIcons.slider_horizontal_3
+                    : Icons.tune_outlined,
+                size: isApple ? 20 : null,
+              ),
+              onPressed: canSubmit ? openOptions : null,
+            ),
             IconButton(
               tooltip: '预览',
               icon: Icon(
