@@ -131,14 +131,16 @@ class NgaHtml extends StatelessWidget {
             return {'font-size': '0.7em'};
           case 'ul' || 'ol':
             return {'padding-inline-start': '24px'};
-          case 'a' when _isHeadlineCaption(element):
+          case 'a' when _isOnCarousel(element):
             return {
               'color': cssColor(NgaHeadlineCarousel.captionColor),
               'text-decoration': 'none',
             };
           case 'nga_headline_slide':
             return {
-              'color': cssColor(NgaHeadlineCarousel.captionColor),
+              // 浅色字只用在图片的深色遮罩上，没有图片时沿用正文颜色。
+              if (_isOnCarousel(element))
+                'color': cssColor(NgaHeadlineCarousel.captionColor),
               'font-size': '18px',
               'font-weight': 'bold',
             };
@@ -285,9 +287,11 @@ Iterable<dom.Element> _ancestorsOf(dom.Element element) sync* {
   }
 }
 
-/// 链接是否写在头条图片的标题里。
-bool _isHeadlineCaption(dom.Element element) =>
-    _ancestorsOf(element).any((e) => e.localName == 'nga_headline_slide');
+const _carouselClass = 'carousel';
+
+/// 是否叠在 [NgaHeadlineCarousel] 的图片上。
+bool _isOnCarousel(dom.Element element) =>
+    _ancestorsOf(element).any((e) => e.classes.contains(_carouselClass));
 
 /// 外面还套着几层引用（`[quote]` 或回复引用卡），最外层为 0。
 int _quoteDepth(dom.Element element) =>
@@ -808,6 +812,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         final images = _takeSlideImages(tree.element);
         // 无图模式下没有图片，标题和图片链接按普通内容显示。
         if (images != null) {
+          tree.element.classes.add(_carouselClass);
           tree.register(
             BuildOp(
               debugLabel: 'nga_headline_slides',

@@ -176,18 +176,29 @@ void main() {
     expect(_richText('图一'), findsNothing);
   });
 
-  testWidgets('无图模式下头条只显示文字', (tester) async {
-    await pump(
-      tester,
-      NgaHtml(
-        NgaContentParser.parse(
-          '[headline][img]https://a.com/1.jpg[/img][hltxt]图一[/hltxt][/headline]',
-          noImg: true,
-        ),
-      ),
-    );
+  testWidgets('头条标题在图片上用浅色，无图模式下用正文和链接的颜色', (tester) async {
+    Color? colorOf(String text) {
+      Color? color;
+      tester.widget<RichText>(_richText(text)).text.visitChildren((span) {
+        if (span is! TextSpan || span.text?.contains(text) != true) return true;
+        color = span.style?.color;
+        return false;
+      });
+      return color;
+    }
+
+    const ubb =
+        '[headline][img]https://a.com/1.jpg[/img][hltxt]图一[/hltxt][/headline]'
+        '正文[url=https://a.com]链接[/url]';
+    await pump(tester, NgaHtml(NgaContentParser.parse(ubb)));
+    expect(find.byType(NgaHeadlineCarousel), findsOneWidget);
+    expect(colorOf('图一'), NgaHeadlineCarousel.captionColor);
+
+    await pump(tester, NgaHtml(NgaContentParser.parse(ubb, noImg: true)));
     expect(find.byType(NgaHeadlineCarousel), findsNothing);
-    expect(_richText('图一'), findsOneWidget);
+    expect(colorOf('图一'), colorOf('正文'));
+    expect(colorOf('[图片]'), colorOf('链接'));
+    expect(colorOf('链接'), isNot(colorOf('正文')));
   });
 
   group('armory', () {
