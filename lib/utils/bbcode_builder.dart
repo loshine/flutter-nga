@@ -23,7 +23,7 @@ final _d3ProfileRegex = RegExp(
 bool isHttpUrl(String text) => _httpRegex.hasMatch(text.trim());
 
 /// 方括号会提前结束标签，地址里的按 URL 编码写入。
-String _escapeUrl(String url) =>
+String escapeBbcodeUrl(String url) =>
     url.trim().replaceAll('[', '%5B').replaceAll(']', '%5D');
 
 List<String> _nonBlankLines(String text) => [
@@ -47,13 +47,13 @@ BbcodeResult _linkTag(String tag, String target, String text) {
 }
 
 BbcodeResult buildLinkCode(String url, String text) {
-  final address = _escapeUrl(url);
+  final address = escapeBbcodeUrl(url);
   if (address.isEmpty) return _fail('请输入链接地址');
   return _linkTag('url', address, text);
 }
 
 BbcodeResult buildImageCode(String url) {
-  final address = _escapeUrl(url);
+  final address = escapeBbcodeUrl(url);
   if (!_mediaUrlRegex.hasMatch(address)) {
     return _fail('请输入 http(s):// 开头的图片地址，本地图片请用「附件」上传');
   }
@@ -73,7 +73,7 @@ BbcodeResult buildAlbumCode(String title, String images) {
 }
 
 BbcodeResult buildVideoCode(String url) {
-  final address = _escapeUrl(url);
+  final address = escapeBbcodeUrl(url);
   if (!_mediaUrlRegex.hasMatch(address)) {
     return _fail('请输入 http(s):// 开头的视频地址');
   }
@@ -155,7 +155,7 @@ BbcodeResult buildDictCode(String term, String explanation) {
 }
 
 BbcodeResult buildIframeCode(String url, String height, String width) {
-  final address = _escapeUrl(url);
+  final address = escapeBbcodeUrl(url);
   if (!isHttpUrl(address)) return _fail('请输入 http(s):// 开头的网页地址');
   final h = height.trim();
   final w = width.trim();
@@ -174,7 +174,7 @@ BbcodeResult buildAchievementCode(String title, String text, String icon) {
   if (description.isEmpty || description.length > 100) {
     return _fail('成就说明为 1～100 个字');
   }
-  final image = _escapeUrl(icon);
+  final image = escapeBbcodeUrl(icon);
   if (image.isNotEmpty && !isHttpUrl(image)) {
     return _fail('图标需要是 http(s):// 开头的完整地址');
   }

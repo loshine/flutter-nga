@@ -6,6 +6,7 @@
 library;
 
 import 'package:markdown/markdown.dart';
+import 'package:flutter_nga/utils/bbcode_builder.dart';
 
 /// 占位符：`起始符 + 序号 + _markEnd`，用私有区字符，不会被当成标点或空白。
 const _inlineMark = '\uE010';
@@ -104,7 +105,6 @@ String convertMarkdownToBbcode(String source) {
   // 解析会丢掉末尾的空白，单独留出来。
   final body = text.trimRight();
   final nodes = Document(
-    extensionSet: ExtensionSet.none,
     encodeHtml: false,
     withDefaultBlockSyntaxes: false,
     withDefaultInlineSyntaxes: false,
@@ -115,8 +115,7 @@ String convertMarkdownToBbcode(String source) {
       _BlockquoteSyntax(),
       _DividerSyntax(),
       TableSyntax(),
-      _UnorderedListSyntax(),
-      _OrderedListSyntax(),
+      _ListSyntax(),
       _TaggedLineSyntax(),
       ParagraphSyntax(),
     ],
@@ -173,7 +172,7 @@ class _BlockquoteSyntax extends BlockquoteSyntax {
   RegExp get pattern => _pattern;
 
   @override
-  Node parse(BlockParser parser) {
+  List<Line> parseChildLines(BlockParser parser) {
     final lines = <Line>[];
     while (!parser.isDone) {
       final match = pattern.firstMatch(parser.current.content);
@@ -181,10 +180,7 @@ class _BlockquoteSyntax extends BlockquoteSyntax {
       lines.add(Line(match.group(1)!));
       parser.advance();
     }
-    return Element(
-      'blockquote',
-      BlockParser(lines, parser.document).parseLines(parentSyntax: this),
-    );
+    return lines;
   }
 }
 
@@ -199,50 +195,35 @@ class _DividerSyntax extends HorizontalRuleSyntax {
       super.canParse(parser) && !parser.matches(_nativeRegex);
 }
 
-/// 列表解析会吞掉后面的空行，退回去交给 [_BlankLineSyntax]。
-Node _keepTrailingBlankLines(BlockParser parser, Node list) {
-  do {
-    parser.retreat();
-  } while (parser.current.isBlankLine);
-  parser.advance();
-  return list;
-}
-
-class _UnorderedListSyntax extends UnorderedListSyntax {
-  const _UnorderedListSyntax();
-
-  static final _itemRegex = RegExp(r'^ {0,3}[*+-][ \t]+\S');
-
-  @override
-  bool canParse(BlockParser parser) =>
-      super.canParse(parser) && parser.matches(_itemRegex);
-
-  @override
-  Node parse(BlockParser parser) =>
-      _keepTrailingBlankLines(parser, super.parse(parser));
-}
-
 /// NGA 的有序列表只能从 1 编号，其他数字开头的行保留原文。
-class _OrderedListSyntax extends OrderedListSyntax {
-  const _OrderedListSyntax();
+class _ListSyntax extends ListSyntax {
+  const _ListSyntax();
 
-  static final _itemRegex = RegExp(r'^ {0,3}1[.)][ \t]+\S');
-
-  @override
-  bool canParse(BlockParser parser) =>
-      super.canParse(parser) && parser.matches(_itemRegex);
+  static final _pattern = RegExp(r'^ {0,3}(?:(1)[.)]|[*+-])[ \t]+(\S.*)$');
 
   @override
-  Node parse(BlockParser parser) =>
-      _keepTrailingBlankLines(parser, super.parse(parser));
+  RegExp get pattern => _pattern;
+
+  @override
+  Node parse(BlockParser parser) {
+    final list = super.parse(parser);
+    // 列表解析会吞掉后面的空行，退回去交给 [_BlankLineSyntax]。
+    do {
+      parser.retreat();
+    } while (parser.current.isBlankLine);
+    parser.advance();
+    return list;
+  }
 }
 
 /// 含块级标签的行单独成段，避免 `[/quote]` 被并入前面的列表项。
 class _TaggedLineSyntax extends BlockSyntax {
   const _TaggedLineSyntax();
 
+  static final _pattern = RegExp(_blockMark);
+
   @override
-  RegExp get pattern => RegExp(_blockMark);
+  RegExp get pattern => _pattern;
 
   @override
   bool canEndBlock(BlockParser parser) => parser.currentSyntax is! TableSyntax;
@@ -335,9 +316,7 @@ class _BbcodeWriter {
     };
   }
 
-  /// 方括号会提前结束标签，按 URL 编码写入。
-  String _url(String? address) =>
-      _restore(address ?? '').replaceAll('[', '%5B').replaceAll(']', '%5D');
+  String _url(String? address) => escapeBbcodeUrl(_restore(address ?? ''));
 
   String _link(Element link) {
     final url = _url(link.attributes['href']);

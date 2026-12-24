@@ -19,7 +19,7 @@ class MarkdownIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = IconTheme.of(context);
-    final dimension = size ?? theme.size ?? 24;
+    final dimension = size ?? theme.size!;
     // 尺寸由外层约束：SvgPicture 同时设置宽高时只按高度缩放，会超出图标大小；
     // Center 避免被 IconButton 的最小尺寸撑大。
     return Center(
@@ -29,10 +29,7 @@ class MarkdownIcon extends StatelessWidget {
         dimension: dimension,
         child: SvgPicture.string(
           _svg,
-          colorFilter: ColorFilter.mode(
-            color ?? theme.color ?? Theme.of(context).colorScheme.onSurface,
-            BlendMode.srcIn,
-          ),
+          colorFilter: ColorFilter.mode(color ?? theme.color!, BlendMode.srcIn),
         ),
       ),
     );
