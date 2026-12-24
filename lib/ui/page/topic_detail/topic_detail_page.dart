@@ -924,6 +924,12 @@ class _TopicDetailBody extends HookConsumerWidget {
       );
     }
 
+    // 首次加载完成前总页数未知，弹窗参数又是打开时的快照，此时禁用跳转。
+    final onOpenPageSelector = state.topic == null ? null : openPageSelector;
+    final pageLabelColor = onOpenPageSelector == null
+        ? Theme.of(context).disabledColor
+        : Theme.of(context).colorScheme.onSurface;
+
     Future<void> openReply() async {
       if (fid == null && state.topic == null) return;
       await Routes.navigateTo(
@@ -968,7 +974,7 @@ class _TopicDetailBody extends HookConsumerWidget {
             LogicalKeyboardKey.keyG,
             meta: true,
             shift: true,
-          ): openPageSelector,
+          ): ?onOpenPageSelector,
           if (embedded && onClose != null)
             const SingleActivator(LogicalKeyboardKey.escape): onClose!,
         },
@@ -1003,7 +1009,7 @@ class _TopicDetailBody extends HookConsumerWidget {
                       message: '跳转页码',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(5),
-                        onTap: openPageSelector,
+                        onTap: onOpenPageSelector,
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -1014,7 +1020,7 @@ class _TopicDetailBody extends HookConsumerWidget {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
+                              color: pageLabelColor,
                             ),
                           ),
                         ),
@@ -1066,8 +1072,10 @@ class _TopicDetailBody extends HookConsumerWidget {
         style: TextButton.styleFrom(
           minimumSize: const Size.square(44),
           padding: const EdgeInsets.symmetric(horizontal: 8),
+          // Expressive 主题的禁用态自带灰底，去掉以与两侧翻页箭头一致。
+          disabledBackgroundColor: Colors.transparent,
         ),
-        onPressed: openPageSelector,
+        onPressed: onOpenPageSelector,
         child: Text(
           "$effectiveCurrentPage/$effectiveMaxPage",
           style:
@@ -1077,7 +1085,7 @@ class _TopicDetailBody extends HookConsumerWidget {
                         )
                       : textTheme.labelLargeEmphasizedOrBold)
                   ?.copyWith(
-                    color: colorScheme.onSurface,
+                    color: pageLabelColor,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
         ),
