@@ -1031,6 +1031,18 @@ void main() {
       expect(controller.text, '投一次[dice]d100[/dice]吧');
     });
 
+    testWidgets('用结果替换选区时保留首尾的空格和换行', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: 'see item\nnext',
+        selection: const TextSelection(baseOffset: 3, extentOffset: 9),
+      );
+      await tapAction(tester, '列表');
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'see [list]\n[*]item\n[/list]\nnext');
+    });
+
     testWidgets('选中文字与单选项默认值相同时也不覆盖', (tester) async {
       final controller = await openFormatPanel(
         tester,

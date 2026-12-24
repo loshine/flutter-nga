@@ -78,7 +78,9 @@ class _BbcodeEditor {
       (f) => f.options.isEmpty && f.initialValue == selected,
     );
     if (selected.isNotEmpty && prefilled) {
-      insert(code, '', false);
+      // 表单里去掉了选区首尾的空白，替换时补回，避免前后段落粘连。
+      final raw = _value.selection.textInside(_value.text);
+      insert(raw.replaceFirst(selected, code), '', false);
     } else {
       insertAfterSelection(code);
     }
