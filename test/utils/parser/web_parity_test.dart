@@ -14,6 +14,69 @@ void main() {
 
   String parse(String ubb) => NgaContentParser.parse(ubb);
 
+  group('inline styles', () {
+    test('没有闭合的 [sup] / [sub] 不缩小后面的文字', () {
+      expect(parse('其中[sup]为上角标，[sub]为下角标'), '其中为上角标，为下角标');
+      expect(parse('x[sup]2[/sup][sup]3'), 'x<sup>2</sup>3');
+    });
+
+    test('文字颜色取网页版样式表的颜色，底色仍是 CSS 颜色', () {
+      expect(
+        parse('[color=blue]x[/color]'),
+        "<span style='color:#0066bb;'>x</span>",
+      );
+      expect(
+        parse('[color=bgblue]x[/color]'),
+        "<span style='background-color:blue;color:white;'>x</span>",
+      );
+    });
+
+    test('[font] 保留网页版支持的字体名', () {
+      expect(
+        parse('[font=Comic Sans MS]x[/font][font=Georgia]y[/font]'),
+        "<span style='font-family:Comic Sans MS, cursive;'>x</span>"
+        "<span style='font-family:Georgia, serif;'>y</span>",
+      );
+    });
+
+    test('方括号里的普通文字不当作未知标签', () {
+      expect(
+        parse('[NGA常用BBS代码][fixsize/style]'),
+        '[NGA常用BBS代码][fixsize/style]',
+      );
+      expect(parse('[foo=1]'), contains('ubb-unknown'));
+    });
+
+    test('[h] 里只有空格时也是分隔线', () {
+      expect(parse('标题[h] [/h]正文'), '标题<hr/>正文');
+    });
+  });
+
+  group('table line breaks', () {
+    String table(String cell) =>
+        '<div><table><tbody><tr><td>$cell</td></tr></tbody></table></div>';
+
+    test('[table] 前吞掉一个换行', () {
+      expect(
+        parse('标题<br/>[table][tr][td]1[/td][/tr][/table]'),
+        '标题${table('1')}',
+      );
+      expect(
+        parse('标题<br/><br/><br/>[table][tr][td]1[/td][/tr][/table]'),
+        '标题<br/><br/>${table('1')}',
+      );
+    });
+
+    test('行、单元格之间的换行全部去掉，单元格里的保留', () {
+      expect(
+        parse(
+          '[table]<br/><br/><br/>[tr]<br/><br/>[td]<br/>1<br/><br/>2<br/>[/td]<br/><br/><br/>[/tr]<br/><br/>[/table]',
+        ),
+        table('1<br/><br/>2'),
+      );
+    });
+  });
+
   group('template', () {
     test('问答模板显示为表格，上面是回答、下面是问题，没有回答时显示 N/A', () {
       final html = parse(
@@ -123,14 +186,14 @@ void main() {
       expect(parse('上<br/>===标题===<br/>下'), '上<br/><h3>标题</h3><br/>下');
       expect(parse('上<br/> ==== 标题 ==== <br/>下'), '上<br/><h3>标题</h3><br/>下');
       expect(parse('上<br/>======<br/>下'), '上<br/><hr/><br/>下');
-      expect(parse('上<br/>------<br/>下'), '上<br/><h5></h5><br/>下');
+      expect(parse('上<br/>------<br/>下'), '上<br/><hr/><br/>下');
       expect(parse('===a===<br/>===b==='), '<h3>a</h3><br/><h3>b</h3>');
     });
 
     test('next to a tag count as their own line', () {
       expect(
         parse('[color=red]===标题===[/color]'),
-        "<span style='color:red;'><h3>标题</h3></span>",
+        "<span style='color:#dd0000;'><h3>标题</h3></span>",
       );
       expect(
         parse('===标题===[code]x[/code]======'),
@@ -139,7 +202,7 @@ void main() {
       expect(
         parse('===[size=120%][color=red]标题[/color][/size]==='),
         "<h3><span style='font-size:120%;'>"
-        "<span style='color:red;'>标题</span></span></h3>",
+        "<span style='color:#dd0000;'>标题</span></span></h3>",
       );
     });
 
@@ -396,7 +459,7 @@ void main() {
     );
     expect(
       parse('[color red]x[/color][color = red]y[/color]'),
-      "<span style='color:red;'>x</span><span style='color:red;'>y</span>",
+      "<span style='color:#dd0000;'>x</span><span style='color:#dd0000;'>y</span>",
     );
     expect(
       parse('[align center]x[/align]'),

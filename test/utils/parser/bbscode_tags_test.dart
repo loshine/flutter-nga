@@ -364,7 +364,7 @@ void main() {
     final parsed = NgaContentParser.parse(
       '[B]粗[/B] [I]斜[/I] [DEL]删[/DEL] [URL]https://a.com[/URL] '
       '[IMG]https://a.com/x.png[/IMG] [CODE]c[/CODE] [QUOTE]q[/QUOTE] '
-      '[COLLAPSE=t]内容[/COLLAPSE] [ALIGN=center]中[/ALIGN] [L]左[/L]',
+      '[COLLAPSE=t]内容[/COLLAPSE] [ALIGN=center]中[/ALIGN]',
     );
     expect(parsed, contains('<b>粗</b>'));
     expect(parsed, contains('<i>斜</i>'));
@@ -375,8 +375,8 @@ void main() {
     expect(parsed, contains('<blockquote>q</blockquote>'));
     expect(parsed, contains("<collapse title='t'>内容</collapse>"));
     expect(parsed, contains("<div style='text-align:center;'>中</div>"));
-    expect(parsed, contains("<div style='text-align:left;'>左</div>"));
     expect(parsed, isNot(contains('ubb-unknown')));
+    expect(NgaContentParser.parse('[L]左[/L]'), contains('<nga_float'));
   });
 
   test('color with bg prefix becomes a colored block', () {
@@ -402,7 +402,7 @@ void main() {
       // Issue #102：双重颜色及内层闭合后残留外层颜色文本
       expect(
         NgaContentParser.parse('[color=teal][color=green]内层[/color]”[/color]'),
-        "<span style='color:teal;'><span style='color:green;'>内层</span>”</span>",
+        "<span style='color:teal;'><span style='color:#3d9f0e;'>内层</span>”</span>",
       );
       expect(
         NgaContentParser.parse(
@@ -423,12 +423,12 @@ void main() {
           '[color=teal]一<br/>[color=green]二<br/>三[/color]<br/>四[/color]',
         ),
         "<span style='color:teal;'>一<br/>"
-        "<span style='color:green;'>二<br/>三</span><br/>四</span>",
+        "<span style='color:#3d9f0e;'>二<br/>三</span><br/>四</span>",
       );
       // 参数空白与大小写不敏感
       expect(
         NgaContentParser.parse('[COLOR= Teal ][Color=Green]字[/color][/COLOR]'),
-        "<span style='color:teal;'><span style='color:green;'>字</span></span>",
+        "<span style='color:teal;'><span style='color:#3d9f0e;'>字</span></span>",
       );
     });
 
@@ -453,7 +453,7 @@ void main() {
             '[font=宋体]宋[font=Courier New]等[font=楷体]楷[/font][/font]尾[/font]',
           ),
           "<span style='font-family:Times New Roman, SimSun, serif;'>宋"
-          "<span style='font-family:monospace;'>等"
+          "<span style='font-family:Courier New, monospace;'>等"
           "<span style='font-family:Kaiti SC, STKaiti, serif;'>楷</span>"
           '</span>尾</span>',
         );
@@ -542,7 +542,7 @@ void main() {
       // 半截开标签套合法内层开标签：排除 `[` 避免吞掉内层标签
       expect(
         NgaContentParser.parse('[color=foo[color=red]红[/color]'),
-        "[color=foo<span style='color:red;'>红</span>",
+        "[color=foo<span style='color:#dd0000;'>红</span>",
       );
     });
 
@@ -564,7 +564,7 @@ void main() {
         NgaContentParser.parse(
           '[color=red][size=120%][font=宋体]全[/font]退f[/size]退s[/color]',
         ),
-        "<span style='color:red;'><span style='font-size:120%;'>"
+        "<span style='color:#dd0000;'><span style='font-size:120%;'>"
         "<span style='font-family:Times New Roman, SimSun, serif;'>全</span>"
         '退f</span>退s</span>',
       );
@@ -573,53 +573,56 @@ void main() {
       expect(NgaContentParser.parse('[upup]顶[/b]仍顶[/upup]'), '<b>顶仍顶</b>');
     });
 
-    test('stray closing tags are dropped and unclosed tags auto-close LIFO', () {
-      // 全部 12 种孤立闭标签均丢弃
-      expect(
-        NgaContentParser.parse(
-          '前[/color][/align][/size][/font][/b][/i][/u][/del][/sup][/sub][/upup][/quote]后',
-        ),
-        '前后',
-      );
-      // 多余闭合标签不影响前面已正确配对的标签
-      expect(
-        NgaContentParser.parse('前[/color][color=red]红[/color][/color]后'),
-        "前<span style='color:red;'>红</span>后",
-      );
-      expect(
-        NgaContentParser.parse('[quote]外[quote]内[/quote]尾[/quote][/quote]'),
-        '<blockquote>外<blockquote>内</blockquote>尾</blockquote>',
-      );
-      // 未闭合多层嵌套严格按 LIFO 顺序补齐
-      expect(
-        NgaContentParser.parse(
-          '[quote][align=center][b][i][u][del][sup][sub][upup]'
-          '[color=red][size=120%][font=宋体]文',
-        ),
-        "<blockquote><div style='text-align:center;'>"
-        '<b><i><u><del><sup><sub><b>'
-        "<span style='color:red;'><span style='font-size:120%;'>"
-        "<span style='font-family:Times New Roman, SimSun, serif;'>文"
-        '</span></span></span></b></sub></sup></del></u></i></b>'
-        '</div></blockquote>',
-      );
-      // 外层未闭合 + 内层已闭合
-      expect(
-        NgaContentParser.parse('[color=teal][color=green]文本[/color]'),
-        "<span style='color:teal;'><span style='color:green;'>文本</span></span>",
-      );
-    });
+    test(
+      'stray closing tags are dropped and unclosed tags auto-close LIFO',
+      () {
+        // 全部 12 种孤立闭标签均丢弃
+        expect(
+          NgaContentParser.parse(
+            '前[/color][/align][/size][/font][/b][/i][/u][/del][/sup][/sub][/upup][/quote]后',
+          ),
+          '前后',
+        );
+        // 多余闭合标签不影响前面已正确配对的标签
+        expect(
+          NgaContentParser.parse('前[/color][color=red]红[/color][/color]后'),
+          "前<span style='color:#dd0000;'>红</span>后",
+        );
+        expect(
+          NgaContentParser.parse('[quote]外[quote]内[/quote]尾[/quote][/quote]'),
+          '<blockquote>外<blockquote>内</blockquote>尾</blockquote>',
+        );
+        // 未闭合多层嵌套严格按 LIFO 顺序补齐，未闭合的 [sup] / [sub] 丢弃
+        expect(
+          NgaContentParser.parse(
+            '[quote][align=center][b][i][u][del][sup][sub][upup]'
+            '[color=red][size=120%][font=宋体]文',
+          ),
+          "<blockquote><div style='text-align:center;'>"
+          '<b><i><u><del><b>'
+          "<span style='color:#dd0000;'><span style='font-size:120%;'>"
+          "<span style='font-family:Times New Roman, SimSun, serif;'>文"
+          '</span></span></span></b></del></u></i></b>'
+          '</div></blockquote>',
+        );
+        // 外层未闭合 + 内层已闭合
+        expect(
+          NgaContentParser.parse('[color=teal][color=green]文本[/color]'),
+          "<span style='color:teal;'><span style='color:#3d9f0e;'>文本</span></span>",
+        );
+      },
+    );
 
     test(
       'cross-nested format tags close independently without leaking UBB',
       () {
         expect(
           NgaContentParser.parse('[b][color=red]甲[/b]乙[/color]'),
-          "<b><span style='color:red;'>甲</b>乙</span>",
+          "<b><span style='color:#dd0000;'>甲</b>乙</span>",
         );
         expect(
           NgaContentParser.parse('[size=120%][color=red]甲[/size]乙[/color]'),
-          "<span style='font-size:120%;'><span style='color:red;'>甲</span>乙</span>",
+          "<span style='font-size:120%;'><span style='color:#dd0000;'>甲</span>乙</span>",
         );
         expect(
           NgaContentParser.parse('[i][u][del]A[/i]B[/u]C[/del]'),
@@ -647,7 +650,7 @@ void main() {
           contains(
             "<span style='color:teal;'><b><span style='font-size:120%;'>"
             '被截断的摘要</span></b></span></nga_quote>'
-            "<br/><span style='color:blue;'>回复</span>",
+            "<br/><span style='color:#0066bb;'>回复</span>",
           ),
         );
       },
@@ -725,10 +728,7 @@ void main() {
         '前文<br/><h5>标题</h5><br/>后文',
       );
       // 标题为空即细分隔
-      expect(
-        NgaContentParser.parse('a<br/>------<br/>b'),
-        'a<br/><h5></h5><br/>b',
-      );
+      expect(NgaContentParser.parse('a<br/>------<br/>b'), 'a<br/><hr/><br/>b');
       // 不独占一行、不能跨行的不处理
       expect(NgaContentParser.parse('a ---x--- b'), 'a ---x--- b');
       expect(NgaContentParser.parse('---a<br/>b---'), '---a<br/>b---');
@@ -827,24 +827,33 @@ void main() {
       expect(NgaCrypt.decrypt('k', NgaCrypt.encrypt('k', plain)), plain);
     });
 
-    test('headline merges into one block with links and hltxt', () {
+    test('headline merges slides and text items into one block', () {
       final parsed = NgaContentParser.parse(
         '正文<br/>[headline][img]https://a.com/1.jpg[/img]'
         '[url=https://a.com/p]标题一[/url][/headline]<br/>'
         '[headline][tid=123]标题二[/tid][/headline]'
-        '[HEADLINE][hltxt]纯文字[/hltxt][/HEADLINE]后文',
+        '[HEADLINE][hltxt]纯文字[collapse=图][img]https://a.com/2.jpg[/img]'
+        '[/collapse][/hltxt][/HEADLINE]后文',
       );
       expect(
         parsed,
         startsWith(
-          "正文<nga_headline><div><img src='https://a.com/1.jpg' />"
-          "<a href='https://a.com/p'>标题一</a></div>",
+          '正文<nga_headline><nga_headline_slides><nga_headline_slide>'
+          "<img src='https://a.com/1.jpg' /><div>"
+          "<a href='https://a.com/p'>标题一</a></div>"
+          '</nga_headline_slide></nga_headline_slides><nga_headline_item>',
         ),
       );
-      expect(parsed, contains("read.php?tid=123'>标题二</a></div>"));
-      expect(parsed, endsWith('<div><b>纯文字</b></div></nga_headline>后文'));
-      expect(parsed, isNot(contains('[headline')));
-      expect(parsed, isNot(contains('hltxt')));
+      expect(parsed, contains("read.php?tid=123'>标题二</a></nga_headline_item>"));
+      // 折叠内容里的图片不进轮播。
+      expect(
+        parsed,
+        endsWith(
+          "<nga_headline_item>纯文字<collapse title='图'>"
+          "<img src='https://a.com/2.jpg' /></collapse></nga_headline_item>"
+          '</nga_headline>后文',
+        ),
+      );
     });
 
     test('lessernuke at the start folds the whole post', () {
@@ -887,17 +896,19 @@ void main() {
       expect(parsed, isNot(contains('[iframe')));
     });
 
-    test('l / r become aligned blocks and swallow adjacent line breaks', () {
+    test('l / r float beside the line they are written in', () {
       expect(
         NgaContentParser.parse('前文<br/>[l]左<br/>[/l]<br/>[r]右[/r]<br/>后文'),
-        "前文<div style='text-align:left;'>左</div>"
-        "<div style='text-align:right;'>右</div>后文",
+        '<nga_floats><nga_float side="left">左</nga_float>'
+        '<nga_float side="right">右</nga_float>'
+        '<div>前文后文</div></nga_floats>',
       );
       // 同名嵌套由内到外配对
       expect(
         NgaContentParser.parse('[r]外[r]内[/r]尾[/r]'),
-        "<div style='text-align:right;'>外"
-        "<div style='text-align:right;'>内</div>尾</div>",
+        '<nga_floats><nga_float side="right"><nga_floats>'
+        '<nga_float side="right">内</nga_float><div>外尾</div></nga_floats>'
+        '</nga_float></nga_floats>',
       );
       // 带参数的保留原文（与网页版一致），未闭合的不处理
       expect(NgaContentParser.parse('[l=50]x[/l]'), '[l=50]x[/l]');
@@ -921,8 +932,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: NgaHtml(parsed))));
 
     expect(tester.takeException(), isNull);
-    expect(find.text('头条'), findsOneWidget);
-    expect(find.byIcon(Icons.newspaper), findsOneWidget);
+    expect(find.byIcon(Icons.label), findsOneWidget);
     expect(find.textContaining('头条标题', findRichText: true), findsOneWidget);
     expect(find.textContaining('正文', findRichText: true), findsOneWidget);
   });
@@ -986,7 +996,7 @@ void main() {
         return true;
       });
     }
-    expect(colorsByText['inner'], const Color(0xFF008000));
+    expect(colorsByText['inner'], const Color(0xFF3D9F0E));
     expect(colorsByText['outer'], const Color(0xFF008080));
   });
 

@@ -1339,6 +1339,71 @@ void main() {
     });
   });
 
+  group('table layout', () {
+    Future<void> pump(WidgetTester tester, String ubb) async {
+      tester.view.physicalSize = const Size(412, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: _theme,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: NgaHtml(
+                NgaContentParser.parse(ubb),
+                horizontalPadding: 16,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    }
+
+    testWidgets('引用、列表里有表格时，旁边的文字不多缩进', (tester) async {
+      const table = '[table][tr][td]格[/td][/tr][/table]';
+      await pump(
+        tester,
+        '[quote]甲[/quote][quote]乙<br/>$table[/quote]'
+        '[list][*]丙[*]丁<br/>$table[/list]',
+      );
+      double left(String text) => tester.getTopLeft(_richText(text)).dx;
+      expect(left('乙'), left('甲'));
+      expect(left('丁'), left('丙'));
+    });
+
+    testWidgets('单元格里的长代码不挤窄旁边的列，也不撑宽表格', (tester) async {
+      await pump(
+        tester,
+        '[table][tr][td][code]${'a' * 30}[/code][/td]'
+        '[td]默认就是左侧对齐所以不用设置[/td][/tr][/table]',
+      );
+      final text = tester.getRect(_richText('默认就是'));
+      expect(text.right, lessThanOrEqualTo(396));
+      expect(text.width, greaterThan(80));
+    });
+
+    testWidgets('旁边是长代码时，短内容不换行', (tester) async {
+      await pump(
+        tester,
+        '[table][tr][td][code]${'a' * 60}[/code][/td]'
+        '[td]正文[sup]上角标[/sup][sub]下角标[/sub][/td][/tr][/table]',
+      );
+      // 换行时每段各占一行，左边缘相同。
+      expect(
+        tester.getTopLeft(_richText('下角标')).dx,
+        greaterThan(tester.getTopLeft(_richText('上角标')).dx),
+      );
+    });
+
+    testWidgets('上下标字号是正文的 0.7 倍', (tester) async {
+      await pump(tester, '正文[sup]上[/sup][sub]下[/sub]');
+      final size = _styleOf(tester, '正文')!.fontSize!;
+      expect(_styleOf(tester, '上')!.fontSize, closeTo(size * 0.7, 0.01));
+      expect(_styleOf(tester, '下')!.fontSize, closeTo(size * 0.7, 0.01));
+    });
+  });
+
   group('blocks inside table cells', () {
     for (final (name, theme) in [
       ('Material', _theme),
@@ -1352,6 +1417,33 @@ void main() {
           '标题',
         ),
         ('nga_headline', '<nga_headline>内容</nga_headline>', '内容'),
+        (
+          'nga_headline with slides',
+          '<nga_headline><nga_headline_slides><nga_headline_slide>'
+              "<img src='https://a.com/1.jpg'><div>图一</div>"
+              '</nga_headline_slide><nga_headline_slide>'
+              "<img src='https://a.com/2.jpg'><div></div>"
+              '</nga_headline_slide></nga_headline_slides>'
+              '<nga_headline_item>内容</nga_headline_item></nga_headline>',
+          '内容',
+        ),
+        (
+          'nga_floats',
+          '<nga_floats><nga_float side="right">右侧</nga_float>'
+              '<div>内容</div><blockquote>引用</blockquote></nga_floats>',
+          '内容',
+        ),
+        (
+          'nga_achieve',
+          "<nga_achieve><div class='title'>标题</div>"
+              "<div class='text'>内容</div></nga_achieve>",
+          '内容',
+        ),
+        (
+          'nga_armory',
+          "<nga_armory game='ow' region='cn' realm='' name='玩家#1'></nga_armory>",
+          '玩家#1',
+        ),
         ('nga_crypt', "<nga_crypt data='00ff'></nga_crypt>", '输入正确的密码'),
         (
           'nga_quote',

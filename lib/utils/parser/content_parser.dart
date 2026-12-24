@@ -9,6 +9,7 @@ import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dice_roller.dart';
 import 'package:flutter_nga/utils/name_utils.dart';
+import 'package:flutter_nga/utils/parser/float_groups.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/picture_utils.dart';
 
@@ -35,6 +36,8 @@ class NgaContentParser {
   static final Parser _commentParser = _CommentParser();
   static final Parser _templateParser = _TemplateParser();
   static final Parser _randomBlockParser = _RandomBlockParser();
+  static final Parser _gameParser = _GameParser();
+  static final Parser _noImgGameParser = _GameParser(noImg: true);
   static final Parser _albumParser = _AlbumParser();
   static final Parser _tableParser = _TableParser();
   static final Parser _headlineParser = _HeadlineParser();
@@ -106,6 +109,7 @@ class NgaContentParser {
         );
         if (hasBracket) apply(_templateParser);
         if (hasBracket) apply(_randomBlockParser);
+        if (hasBracket) apply(noImg ? _noImgGameParser : _gameParser);
         if (hasBracket) apply(_albumParser);
         if (hasBracket) apply(_tableParser);
         if (hasBracket) apply(_headlineParser);
@@ -225,11 +229,13 @@ class NgaContentParser {
       pid: pid,
       noImg: noImg,
     );
-    final parseContent = _restoreMarks(
-      resolvedQuote == null
-          ? sections.single
-          : _ReplyParser.renderQuote(resolvedQuote.header, sections.first) +
-                sections.last,
+    final parseContent = groupNgaFloats(
+      _restoreMarks(
+        resolvedQuote == null
+            ? sections.single
+            : _ReplyParser.renderQuote(resolvedQuote.header, sections.first) +
+                  sections.last,
+      ),
     );
 
     _writeCache(cacheKey, parseContent);
@@ -267,7 +273,7 @@ class NgaContentParser {
       tid: tid,
       pid: pid,
     );
-    final parseContent = _restoreMarks(sections.single);
+    final parseContent = groupNgaFloats(_restoreMarks(sections.single));
 
     _writeCache(cacheKey, parseContent);
     return parseContent;
@@ -489,17 +495,225 @@ class _CryptParser implements Parser {
   }
 }
 
+/// 与游戏相关的标签，规则取自网页版 `js_bbscode_smiles.js`：
+///
+/// - `[customachieve]`：自定义成就框，标题和说明缺一个时按原文显示。
+/// - `[item=1234]名称[/item]`、`[wow,item,cn[名称]]` 等：数据库链接
+///   （`commonui.dbLinkGen`），地址里有编号时指向条目，否则指向搜索页。
+/// - `[cnarmory 服务器 角色]` 等：角色卡片，每帖最多 5 张，多出的只显示名称。
+class _GameParser implements Parser {
+  _GameParser({this.noImg = false});
+
+  final bool noImg;
+
+  static const _maxArmories = 5;
+
+  static final _achieveRegex = RegExp(
+    r'\[customachieve\]([\s\S]+?)\[/customachieve\]',
+    caseSensitive: false,
+  );
+  static final _achieveTitleRegex = RegExp(
+    r'\[title\]([\s\S]{1,40}?)\[/title\]',
+    caseSensitive: false,
+  );
+  static final _achieveTextRegex = RegExp(
+    r'\[txt\]([\s\S]{1,100}?)\[/txt\]',
+    caseSensitive: false,
+  );
+  static final _achieveIconRegex = RegExp(
+    r'\[img\](https?://[^\s<>\[\]]+?\.[a-z]{1,4})\[/img\]',
+    caseSensitive: false,
+  );
+
+  static final _pairedLinkRegex = RegExp(
+    r'\[(item|spell|quest|npc|achieve)(?:=([^\]<>]{1,20}))?\]'
+    r'([^\r\n]{1,100}?)\[/\1\]',
+    caseSensitive: false,
+  );
+  static final _nestedLinkRegex = RegExp(
+    r'\[(?:(wowdb)|(item|spell|quest|npc|achieve)(?:=([^\[\]<>]{1,20}))?'
+    r'|(wow|lol|hscard|d3db|crdb)(?:,([a-z0-9,]+))?)'
+    r'\[([^\[\]<>]{2,100})\]\]',
+    caseSensitive: false,
+  );
+  static final _linkImageRegex = RegExp(
+    r'\[img\][\s\S]+?\[/img\]',
+    caseSensitive: false,
+  );
+  static final _digitsRegex = RegExp(r'^\d+$');
+  static const _linkTypes = {
+    'achievement', 'item', 'spell', 'quest', 'npc', 'gem', 'hscard', //
+    'rune', 'skin', 'building', 'hero',
+  };
+  static const _linkTypeAliases = {
+    'achieve': 'achievement',
+    'petspell': 'battlepetability',
+  };
+  static const _linkLanguages = {'cn', 'tw', 'en', 'us'};
+
+  static final _armoryRegex = RegExp(
+    r'(?:<br\s*/?>)?\s*\[(?:'
+    r'(us|cn|tw|eu)(armory) ([^\[\]<>]{1,50}?) ([^\s\[\]<>]{1,50})'
+    r'|(us|cn|tw|eu)(d3armory) ([^\[\]<>]{1,50}?)'
+    r'|(us|cn|kr|eu|xb|ps)(owarmory) ([^\[\]<>]{1,50}?)'
+    r'|(cn)(wotarmory) ([^\[\]<>]{1,100}?)'
+    r'|(cn)?(jnarmory) ([^\[\]<>]{1,100}?)'
+    r')\s*\]',
+    caseSensitive: false,
+  );
+
+  @override
+  String parse(String? content) {
+    if (content == null || content.isEmpty) return '';
+    var result = content;
+    if (result.contains('[/')) {
+      result = result
+          .replaceAllMapped(_achieveRegex, _achieveReplacer)
+          .replaceAllMapped(
+            _pairedLinkRegex,
+            (m) => _databaseLink(
+              source: m.group(0)!,
+              database: 'wow',
+              arguments: [m.group(1)!, ...?m.group(2)?.split(',')],
+              name: m.group(3)!,
+            ),
+          );
+    }
+    if (result.contains(']]')) {
+      result = result.replaceAllMapped(_nestedLinkRegex, (m) {
+        final type = m.group(2);
+        return _databaseLink(
+          source: m.group(0)!,
+          database: m.group(4)?.toLowerCase() ?? 'wow',
+          arguments: [?type, ...?(m.group(3) ?? m.group(5))?.split(',')],
+          name: m.group(6)!,
+        );
+      });
+    }
+    if (result.toLowerCase().contains('armory ')) {
+      var count = 0;
+      result = result.replaceAllMapped(
+        _armoryRegex,
+        (m) => _armoryCard(m, collapsed: ++count > _maxArmories),
+      );
+    }
+    return result;
+  }
+
+  String _achieveReplacer(Match m) {
+    final body = m.group(1)!;
+    final title = _achieveTitleRegex.firstMatch(body)?.group(1);
+    final text = _achieveTextRegex.firstMatch(body)?.group(1);
+    if (title == null || text == null) return m.group(0)!;
+    final icon = noImg ? null : _achieveIconRegex.firstMatch(body)?.group(1);
+    final attribute = icon == null
+        ? ''
+        : " icon='${_escapeHtmlAttribute(_ContentParser._normalizeAttachmentUrl(icon))}'";
+    return "<nga_achieve$attribute><div class='title'>$title</div>"
+        "<div class='text'>$text</div></nga_achieve>";
+  }
+
+  /// 网页版 `commonui.dbLinkGen.linkGen`；拼不出地址时返回 [source]。
+  static String _databaseLink({
+    required String source,
+    required String database,
+    required List<String> arguments,
+    required String name,
+  }) {
+    var type = '';
+    var language = 'cn';
+    var id = 0;
+    for (final raw in arguments) {
+      final argument = raw.trim().toLowerCase();
+      final resolved = _linkTypeAliases[argument] ?? argument;
+      if (_linkTypes.contains(resolved) ||
+          _linkTypeAliases.containsKey(argument)) {
+        type = resolved;
+      } else if (_linkLanguages.contains(argument)) {
+        language = argument;
+      } else if (_digitsRegex.hasMatch(argument)) {
+        id = int.tryParse(argument) ?? 0;
+      }
+    }
+    final label = name.trim();
+    if (_digitsRegex.hasMatch(label)) id = int.tryParse(label) ?? 0;
+    final isImage = _linkImageRegex.hasMatch(label);
+    final key = id > 0 || isImage ? '' : Uri.encodeComponent(_unmark(label));
+    final hasEntry = id > 0 && type.isNotEmpty;
+
+    const base = 'http://db.178.com';
+    final url = switch (database) {
+      'wow' when hasEntry => '$base/wow/$language/$type/$id.html',
+      'wow' when key.isNotEmpty => '$base/wow/$language/search.html?name=$key',
+      'hscard' when id > 0 => '$base/wow/$language/hscard/$id.html',
+      'hscard' when key.isNotEmpty =>
+        '$base/wow/$language/search.html?name=$key',
+      'lol' when hasEntry => '$base/lol/$type-$id',
+      'lol' when key.isNotEmpty =>
+        '$base/lol/search/s/na:$key&item:on&rune:on&spell:on&hero:on&skin:on',
+      'd3db' when hasEntry => '$base/d3/$language/$type-$id',
+      'd3db' when key.isNotEmpty =>
+        '$base/d3/$language/search/s/na:$key&item:on&spell:on&rune:on',
+      'crdb' when key.isNotEmpty => 'http://cr.ptbus.com/db/',
+      _ => null,
+    };
+    if (url == null) return source;
+    return "<b>&#91;<a href='${_escapeHtmlAttribute(url)}'>$label</a>&#93;</b>";
+  }
+
+  static String _armoryCard(Match m, {required bool collapsed}) {
+    // 每种游戏在正则里占一组连续的捕获：地区、标签名、参数。
+    final start = const [
+      1,
+      5,
+      8,
+      11,
+      14,
+    ].firstWhere((index) => m.group(index + 1) != null);
+    final region = (m.group(start) ?? 'cn').toLowerCase();
+    final game = switch (m.group(start + 1)!.toLowerCase()) {
+      'armory' => 'wow',
+      final tag => tag.replaceFirst('armory', ''),
+    };
+    final String realm;
+    final String name;
+    if (game == 'wow') {
+      realm = m.group(3)!.trim();
+      name = m.group(4)!;
+    } else {
+      final argument = m.group(start + 2)!.trim();
+      final space = argument.indexOf(' ');
+      // 守望先锋只有战网昵称，其余是「服务器 / 战网昵称 + 角色」。
+      final hasRealm = game != 'ow' && space > 0;
+      realm = hasRealm ? argument.substring(0, space) : '';
+      name = hasRealm ? argument.substring(space + 1).trim() : argument;
+    }
+    if (collapsed) {
+      final label = [if (realm.isNotEmpty) realm, name].join(' ');
+      return ' <b>&#91;${_escapeUbbText(label)}&#93;</b>';
+    }
+    return "<nga_armory game='$game' region='$region'"
+        " realm='${_escapeHtmlAttribute(realm)}'"
+        " name='${_escapeHtmlAttribute(name)}'></nga_armory>";
+  }
+}
+
 /// `[headline]…[/headline]`：帖子头条，内容一般是 `[img]` 加 `[url]` /
-/// `[tid]` / `[hltxt]` 标题。网页版把所有头条合成一个轮播放在第一处，这里
-/// 同样合并为一个 `<nga_headline>` 块，每条一个 `<div>`；里面的 UBB 交给后续
-/// Parser，`[hltxt]` 按加粗显示。
+/// `[tid]` / `[hltxt]` 标题。网页版把所有头条合并到第一处：带图片的轮流显示，
+/// 标题叠在图上；没有图片的逐条列出。这里输出同样的结构，里面的 UBB 交给后续
+/// Parser。
 class _HeadlineParser implements Parser {
   static final _headlineRegex = RegExp(
     r'(?:\s|<br\s*/?>)*\[headline\]([\s\S]*?)\[/headline\](?:\s|<br\s*/?>)*',
     caseSensitive: false,
   );
-  static final _hltxtRegex = RegExp(
-    r'\[hltxt\]([\s\S]*?)\[/hltxt\]',
+  static final _hltxtTagRegex = RegExp(r'\[/?hltxt\]', caseSensitive: false);
+  static final _collapseRegex = RegExp(
+    r'\[collapse(?:=[^\]]*)?\][\s\S]*?\[/collapse\]',
+    caseSensitive: false,
+  );
+  static final _imageRegex = RegExp(
+    r'\[img\][^<>\r\n]+?\[/img\]',
     caseSensitive: false,
   );
 
@@ -510,14 +724,30 @@ class _HeadlineParser implements Parser {
     final matches = _headlineRegex.allMatches(content).toList();
     if (matches.isEmpty) return content;
 
+    final slides = StringBuffer();
     final items = StringBuffer();
     for (final match in matches) {
-      final item = (match.group(1) ?? '')
-          .replaceAllMapped(_hltxtRegex, (m) => '<b>${m.group(1)}</b>')
+      final item = (match.group(1) ?? '').replaceAll(_hltxtTagRegex, '');
+      // 折叠内容里的图片不进轮播。
+      final image = _imageRegex
+          .firstMatch(item.replaceAll(_collapseRegex, ''))
+          ?.group(0);
+      final text = (image == null ? item : item.replaceFirst(image, ''))
+          .replaceFirst(_leadingBreaksRegex, '')
           .trim();
-      if (item.isNotEmpty) items.write('<div>$item</div>');
+      if (image != null) {
+        slides.write(
+          '<nga_headline_slide>$image<div>$text</div></nga_headline_slide>',
+        );
+      } else if (text.isNotEmpty) {
+        items.write('<nga_headline_item>$text</nga_headline_item>');
+      }
     }
-    final block = items.isEmpty ? '' : '<nga_headline>$items</nga_headline>';
+    final block = slides.isEmpty && items.isEmpty
+        ? ''
+        : '<nga_headline>'
+              '${slides.isEmpty ? '' : '<nga_headline_slides>$slides</nga_headline_slides>'}'
+              '$items</nga_headline>';
 
     final result = StringBuffer();
     var cursor = 0;
@@ -621,7 +851,12 @@ class _TableParser implements Parser {
     r'<(/?(?:table|tbody|tr|td)(?:\s[^>]*)?)><br/>',
   );
   static final _brTagRegex = RegExp(
-    r'[ ]?<br/><(/?(?:table|tbody|tr|td)(?:\s[^>]*)?)>',
+    r'[ ]?<br/><(/?(?:table|tbody|tr|td)(?:\s[^>]*)?|div><table[^>]*)>',
+  );
+
+  /// 行、单元格之间的换行网页版全部去掉，留着会被挤到表格外面变成空行。
+  static final _structureBrRegex = RegExp(
+    r'(?:\s*<br/>)+\s*(?=<(?:tr|td|/tr|/tbody)[\s>])',
   );
 
   @override
@@ -724,6 +959,7 @@ class _TableParser implements Parser {
           (match) => match.group(0)!.contains(_flatRowMark) ? '<br/>' : ' ',
         )
         .replaceAllMapped(_tagBrRegex, (match) => '<${match.group(1)}>')
+        .replaceAll(_structureBrRegex, '')
         .replaceAllMapped(_brTagRegex, (match) => '<${match.group(1)}>');
   }
 
@@ -1320,9 +1556,8 @@ class _ContentParser implements Parser {
         'quote': (openTag: '<blockquote>', closeTag: '</blockquote>'),
       };
 
-  /// `[l]` / `[r]`：网页版输出 `display:block` 的 `.left` / `.right`（左右浮动）
-  /// 块，并吞掉标签两侧各一个换行；带参数的 `[l=…]` 保留原文。fwfh 不支持
-  /// 浮动，这里输出靠左 / 靠右对齐的块（不用 `<p>`，避免多出段落间距）。
+  /// `[l]` / `[r]`：左右浮动，并吞掉标签两侧各一个换行；带参数的 `[l=…]`
+  /// 保留原文。输出 `<nga_float>`，最后由 [groupNgaFloats] 圈出环绕的内容。
   /// 使用栈式单遍扫描由内到外配对，消除负向前瞻回溯。
   static final _lrTokenRegex = RegExp(r'\[(/?)([lr])\]', caseSensitive: false);
   static final _lrLeadingBreakRegex = RegExp(
@@ -1334,7 +1569,7 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
   static final _lrAfterCloseBreakRegex = RegExp(
-    r'(?:\s*<br\s*/?>)?\s*',
+    r'(?:\s*<br\s*/?>\s*)?',
     caseSensitive: false,
   );
   static final _hRegex = RegExp(r'\[h\]([\s\S]*?)\[/h\]', caseSensitive: false);
@@ -1358,6 +1593,16 @@ class _ContentParser implements Parser {
     'crimson', 'red', 'firebrick', 'darkred', 'green', 'limegreen', //
     'seagreen', 'teal', 'deeppink', 'tomato', 'coral', 'purple', 'indigo', //
     'burlywood', 'sandybrown', 'sienna', 'chocolate', 'silver', 'gray',
+  };
+
+  /// 网页版样式表里重新定义过的文字颜色，比同名的 CSS 颜色更易读；底色仍用 CSS
+  /// 颜色。网页版的 `gray` 是 `#555`，深色模式下看不清，保留 CSS 的灰色。
+  static const _webTextColors = {
+    'blue': '#0066bb',
+    'red': '#dd0000',
+    'orange': '#a06700',
+    'green': '#3d9f0e',
+    'silver': '#888888',
   };
   static final _namedColorRegex = RegExp(r'^[a-zA-Z]+$');
   static final _hexColorRegex = RegExp(
@@ -1802,12 +2047,30 @@ class _ContentParser implements Parser {
     return {for (final open in loose.values) ...open};
   }
 
+  /// 没有闭合的 `[sup]` / `[sub]`：网页版在遇到闭标签时才缩小文字，漏写闭标签
+  /// 时后面的文字按正常大小显示。
+  static Set<int> _unclosedScriptTags(List<RegExpMatch> matches) {
+    final open = <String, List<int>>{};
+    for (final match in matches) {
+      final tag = match.group(2)!.toLowerCase();
+      if (tag != 'sup' && tag != 'sub') continue;
+      final starts = open[tag] ??= [];
+      if (match.group(1)!.isEmpty) {
+        starts.add(match.start);
+      } else if (starts.isNotEmpty) {
+        starts.removeLast();
+      }
+    }
+    return {for (final starts in open.values) ...starts};
+  }
+
   static String _rewriteFormatSyntax(String input) {
     if (!input.contains('[')) return input;
     final matches = _formatTokenRegex.allMatches(input).toList();
     if (matches.isEmpty) return input;
 
     final plainText = _unclosedLooseTags(matches);
+    final unclosedScripts = _unclosedScriptTags(matches);
     final output = StringBuffer();
     final stack = <({String tag, String? closeTag})>[];
     var cursor = 0;
@@ -1831,7 +2094,9 @@ class _ContentParser implements Parser {
           }
         }
       } else {
-        final pair = _openFormatTag(tag, suffix);
+        final pair = unclosedScripts.contains(match.start)
+            ? _droppedFormatTag
+            : _openFormatTag(tag, suffix);
         if (pair == null) continue;
         output.write(input.substring(cursor, match.start));
         if (pair.openTag != null) {
@@ -1908,7 +2173,7 @@ class _ContentParser implements Parser {
           return "<span style='background-color:$bg;color:white;'>";
         }
       }
-      return "<span style='color:$lower;'>";
+      return "<span style='color:${_webTextColors[lower] ?? lower};'>";
     }
     if (_hexColorRegex.hasMatch(value) || _rgbColorRegex.hasMatch(value)) {
       return "<span style='color:$value;'>";
@@ -1954,8 +2219,8 @@ class _ContentParser implements Parser {
           _lrLeadingBreakRegex,
           _lrTrailingBreakRegex,
         );
-        final align = tag == 'l' ? 'left' : 'right';
-        parent.appendProtected("<div style='text-align:$align;'>$body</div>");
+        final side = tag == 'l' ? 'left' : 'right';
+        parent.appendProtected("<nga_float side='$side'>$body</nga_float>");
         matchedAny = true;
 
         final trailingMatch = _lrAfterCloseBreakRegex.matchAsPrefix(
@@ -1994,7 +2259,7 @@ class _ContentParser implements Parser {
 
   static String _hReplacer(Match m) {
     final title = m.group(1)!;
-    return title.isEmpty ? '<hr/>' : '<h3>$title</h3>';
+    return title.trim().isEmpty ? '<hr/>' : '<h3>$title</h3>';
   }
 
   static String _titleReplacer(Match m) {
@@ -2002,11 +2267,8 @@ class _ContentParser implements Parser {
     final title = (m.group(2) ?? m.group(3)!)
         .replaceAll(isEqual ? _equalTrimRegex : _dashTrimRegex, '')
         .trim();
-    final html = switch ((isEqual, title.isEmpty)) {
-      (true, true) => '<hr/>',
-      (true, false) => '<h3>$title</h3>',
-      (false, _) => '<h5>$title</h5>',
-    };
+    final tag = isEqual ? 'h3' : 'h5';
+    final html = title.isEmpty ? '<hr/>' : '<$tag>$title</$tag>';
     return '${m.group(1)}$html';
   }
 
@@ -2095,8 +2357,28 @@ class _ContentParser implements Parser {
     return '${number.clamp(0, 400)}%';
   }
 
+  /// 网页版 `[font]` 支持的西文字体，以及系统没有该字体时的替代。
+  static const _webFonts = {
+    'arial': 'Arial, sans-serif',
+    'arial black': 'Arial Black, Arial, sans-serif',
+    'book antiqua': 'Book Antiqua, Palatino, serif',
+    'century gothic': 'Century Gothic, Arial, sans-serif',
+    'comic sans ms': 'Comic Sans MS, cursive',
+    'courier new': 'Courier New, monospace',
+    'georgia': 'Georgia, serif',
+    'impact': 'Impact, sans-serif',
+    'lucida console': 'Lucida Console, monospace',
+    'script mt bold': 'Script MT Bold, cursive',
+    'stencil': 'Stencil, serif',
+    'tahoma': 'Tahoma, sans-serif',
+    'times new roman': 'Times New Roman, serif',
+    'trebuchet ms': 'Trebuchet MS, sans-serif',
+    'verdana': 'Verdana, sans-serif',
+  };
+
   static String _resolveFontFamily(String raw) {
     final value = raw.trim().toLowerCase();
+    if (_webFonts[value] case final family?) return family;
     if (value.contains('mono') || value.contains('courier')) {
       return 'monospace';
     }
@@ -2383,9 +2665,10 @@ class _DictionaryParser implements Parser {
 
 class _UnsupportedTagFallbackParser implements Parser {
   /// 此时其他标签已转成 HTML，匹配范围不能跨过 `<` / `>`，否则会把 HTML 当成文字
-  /// 转义；用户输入的 `<` / `>` 是占位符，不受影响。
+  /// 转义；用户输入的 `<` / `>` 是占位符，不受影响。标签名后面只能是 `=`、`,`
+  /// 或空白，`[NGA常用代码]`、`[a/b]` 是普通文字。
   static final _ubbTagRegex = RegExp(
-    r'\[/?([a-zA-Z_][a-zA-Z0-9_]*)[^\[\]<>]*\]',
+    r'\[/?([a-zA-Z_][a-zA-Z0-9_]*)(?:[=,\s][^\[\]<>]*)?\]',
   );
   static const _knownTags = <String>{
     'album',

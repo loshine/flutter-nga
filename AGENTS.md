@@ -62,13 +62,16 @@ macOS 构建：
 
 NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 
-`_decodeContent → LesserNuke → (Reply to 展开) → ReplyParser → DiceParser → Crypt → Template → RandomBlock → Album → Table → Headline → Content → Emoticon → Dictionary → UnsupportedTagFallback`
+`_decodeContent → LesserNuke → (Reply to 展开) → ReplyParser → DiceParser → Crypt → Template → RandomBlock → Game → Album → Table → Headline → Content → Emoticon → Dictionary → UnsupportedTagFallback`
 
-- `_CryptParser`（楼层参数）和 `_DictionaryParser`（取回注释里的代码块）每次新建；其余 Parser 无状态，复用 static 实例（`_ContentParser` 按 `noImg` 分两个）。
+- `_CryptParser`（楼层参数）和 `_DictionaryParser`（取回注释里的代码块）每次新建；其余 Parser 无状态，复用 static 实例（`_ContentParser`、`_GameParser` 按 `noImg` 分两个）。
 - 用户输入的 `<` / `>`（`&lt;` / `&gt;`）由 `_decodeContent` 换成占位符，解码后仍形如 `&lt;` 的原文（接口里是 `&amp;lt;`）其 `&` 也换成占位符，解析完再由 `_restoreMarks` 还原为转义文字；新增按字面处理正文的代码（如拼 URL）要先用 `_unmark` 换回真实字符。
 - `[code]` 由 `_CodeBlocks` 在 ReplyParser 之前取出并换成占位符，全部解析完再放回，代码内容不经过任何 Parser。
 - 标签规则以网页版 `js_bbscode_core.js`（`img4.nga.cn/common_res/`，GB18030 编码）为准，对照用例在 `test/utils/parser/web_parity_test.dart`；网页版没有的标签（如 `[noimg]`）按未知标签显示原文。
 - 有意与网页版不同：`[B 站]`、`[size M]` 这类空格后带内容的写法，没有对应闭标签时按原文显示（网页版会吞掉文字并让样式延续到末尾）。
+- `_GameParser` 处理游戏相关标签，规则以网页版 `ngabbs/nga_classic/js_bbscode_smiles.js` 和 `js_armory.js` 为准：数据库链接（`[item]`、`[wow,…]`）指向 `db.178.com`，该域名已停止解析，网页版同样打不开；每段最多 5 张角色卡片，多出的只显示名称。
+- `[l]` / `[r]` 输出 `<nga_float>`，解析的最后一步由 `float_groups.dart` 的 `groupNgaFloats()` 把它与环绕的内容包进 `<nga_floats>`（一行一个 `<div>`），遇到标题、分隔线、表格或父元素结束为止；有浮动的正文会重新序列化，属性变成双引号、`<br/>` 变成 `<br>`。
+- 文字颜色取网页版样式表的值（`_webTextColors`），底色仍用 CSS 颜色名。
 - Dice 需要 `authorId + tid + pid` 生成确定性伪随机结果，只有三者齐全时才执行。
 - `quoteBodyByPid`（由 `buildQuoteBodyCache` 从同页楼层构建）用于把「Reply to」展开为带原文的引用。
 - 表情映射在首次解析时从 `Data().emoticonRepository` 延迟加载；表情数据（`expression_repository.dart`）取自 NGA 网页版 `js_bbscode_core.js` 的 `ubbcode.smiles`，增删表情以官方表为准。
@@ -85,7 +88,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - 网页版的合集主题（`stid=-1`）和「发送动态给关注我的人」（`post_opt`）未实现：权限只在网页内联的 `__GP` 里，接口没有返回。
 - 需要填参数的标签用 `BbcodeFormDialog`，代码生成与校验写在 `utils/bbcode_builder.dart`（纯函数，返回 `code` 或 `error`）。
 - 选中文字填进表单时，结果替换选区；没有用到时插在选区之后，不能覆盖用户选中的内容。
-- `[customachieve]`、`[cnarmory]` 等人物信息只有网页版能渲染，App 内显示原始代码。
+- 暗黑 3 人物信息生成的是 `[url]` 链接，App 内按链接显示。
 - Markdown 模式在提交和预览时由 `utils/markdown_to_bbcode.dart` 把正文转换为 BBCode（网页版不渲染 Markdown）；编辑框始终保存原文，长度校验按转换后的内容计算。编辑旧帖时默认关闭，且不改动记住的选择（`PrefsKeys.publishMarkdownEnabled`）。
 - 转换前先用 `_protectRegex` 把 BBCode 换成占位符：`_verbatimTags` 连同内容保留，`_blockTags` / `_inlineTags` 只保留标签。解析器新增支持的标签要同步加入，否则标签附近的 `*`、`_`、`(` 会被当成 Markdown。
 - 与标准 Markdown 有意不同：单个换行与连续空行保留；引用后没有 `>` 的行不并入引用；`**注意：**这里` 生效；单个 `~`、不从 1 开始的编号、`[狗头](手动)`、下划线式标题、缩进代码块和任务列表的 `[ ]` / `[x]` 不转换；NGA 没有行内代码标签，同一行内成对的反引号连同内容原样保留（里面的 BBCode 仍生效）。转义的标签（`\[b\]`）在 `[` 后插入零宽空格显示原文；代码块里的 `[/code]` 插入普通空格，因为网页版会把代码块里的零宽空格显示成 `&#8203;`。
@@ -94,8 +97,11 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 ### HTML 渲染（lib/ui/widget/）
 
 - `NgaHtmlContentWidget` / `NgaHtmlCommentWidget` 通过 `NgaHtml`（`nga_html_extensions.dart`）用 flutter_widget_from_html_core 渲染解析结果；显式使用 `MaterialThemeMode.materialUi`，样式写在 `customStylesBuilder`，颜色取 material_ui 主题，链接经 `onTapUrl` 交给 `Routes.onLinkTap()`。
-- 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `_blockTags`。
-- `[code]` 由 `nga_code_block.dart` 渲染（解析器把语言名放进 `<pre data-lang>`），自带标题栏、复制和横向滚动，不走 fwfh 的 `<pre>`；标题栏不参与正文选择。
+- 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video`、`nga_achieve`、`nga_armory` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `float_groups.dart` 的 `ngaBlockTags` 和 `plain_text.dart` 的 `_blockTags`（复制与摘要用）。
+- `nga_floats` 由 `nga_float_layout.dart` 排版：Flutter 文字不能绕排，每行整体排在浮动旁边，放不下或反而更高时移到浮动下方。
+- `nga_armory` 由 `nga_armory_card.dart` 渲染，只有魔兽世界能从 NGA 的静态缓存（`ResourceRepository.getWowCharacter`）读到数据，其他游戏只显示服务器和名称。
+- `nga_achieve` 使用网页版的成就框图片，颜色固定，不随主题变化。
+- `[code]` 由 `nga_code_block.dart` 渲染（解析器把语言名放进 `<pre data-lang>`），自带标题栏、复制和横向滚动，不走 fwfh 的 `<pre>`；在表格里要求的宽度有上限，长代码不会挤窄旁边的列；标题栏不参与正文选择。
 - `[album]` 由 `nga_album.dart` 渲染：两张及以上的图片在 `_prepareAlbum` 中从正文移到网格，其余内容留在网格上方；格子用 `resolveNgaThumbUrl()` 的缩略图（与网页版封面一致，失败退回原图），点开后经 `Routes.openAlbumPreview` 在大图页内连续翻看。
 - 表格单元格会用无限宽度测量内容：要占满整行的块级标签用 `_fullWidthBlock()` 注册（自动包一层 `FiniteWidth`），也不要在里面用 `LayoutBuilder` / `GridView`（不支持自然尺寸查询）和 `AnimatedSize`（单元格每次按两种宽度排版，动画会不断重启）。
 - 为与旧版 flutter_html 外观一致：块元素后紧跟的第一个 `<br>` 不占行，`buildAsync` 关闭。

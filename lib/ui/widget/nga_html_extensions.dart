@@ -9,9 +9,13 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
 import 'package:flutter_nga/ui/widget/finite_width.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/nga_achieve_card.dart';
 import 'package:flutter_nga/ui/widget/nga_album.dart';
+import 'package:flutter_nga/ui/widget/nga_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_code_block.dart';
+import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
+import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/stretched_table.dart';
@@ -20,6 +24,7 @@ import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+import 'package:flutter_nga/utils/parser/float_groups.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
@@ -29,7 +34,7 @@ import 'package:flutter_nga/utils/route.dart';
 /// 负责把 `NgaContentParser` 的输出交给 flutter_widget_from_html_core：
 /// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
 ///   `nga_crypt` / `nga_audio` / `nga_video` / `nga_dict` / `nga_emoticon` /
-///   `nga_img_button`）
+///   `nga_img_button` / `nga_floats` / `nga_achieve` / `nga_armory`）
 ///   由 [NgaHtmlWidgetFactory] 与 [_buildEmoticonWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
 /// - 链接点击交给 [Routes.onLinkTap]。
@@ -114,6 +119,48 @@ class NgaHtml extends StatelessWidget {
               'margin': '8px 0',
               'border-top':
                   '1px solid ${cssColor(isApple ? theme.dividerColor : colorScheme.outlineVariant)}',
+            };
+          case 'h3' || 'h5':
+            // 与网页版一致，标题下面带一条分隔线。
+            return {
+              'font-size': '1.17em',
+              'margin': '12px 0 8px',
+              'padding-bottom': '4px',
+              'border-bottom':
+                  '1px solid ${cssColor(isApple ? theme.dividerColor : colorScheme.outlineVariant)}',
+            };
+          case 'sup' || 'sub':
+            return {'font-size': '0.7em'};
+          case 'ul' || 'ol':
+            return {'padding-inline-start': '24px'};
+          case 'a' when _isHeadlineCaption(element):
+            return {
+              'color': cssColor(NgaHeadlineCarousel.captionColor),
+              'text-decoration': 'none',
+            };
+          case 'nga_headline_slide':
+            return {
+              'color': cssColor(NgaHeadlineCarousel.captionColor),
+              'font-size': '18px',
+              'font-weight': 'bold',
+            };
+          case 'nga_achieve':
+            return {
+              'text-align': 'center',
+              'font-size': '12px',
+              'line-height': '1.4',
+              'color': cssColor(NgaAchieveCard.textColor),
+            };
+          case 'div' when element.parent?.localName == 'nga_achieve':
+            if (!element.classes.contains('title')) return null;
+            return {
+              'color': cssColor(NgaAchieveCard.titleColor),
+              'font-size': '14px',
+              'line-height': '22px',
+              'font-weight': 'bold',
+              // 窄屏放不下时换行，第二行超出图片的深色标题条，靠阴影衬托。
+              'text-shadow': '0 0 3px #000000',
+              'margin-bottom': '5px',
             };
           case 'pre':
             return {
@@ -234,6 +281,14 @@ class _BleedColumnMode extends RenderMode {
 /// `[table noborder]` 生成的表格。
 bool _isNoBorderTable(dom.Element? table) =>
     table != null && table.classes.contains('noborder');
+
+/// 链接是否写在头条图片的标题里。
+bool _isHeadlineCaption(dom.Element element) {
+  for (var e = element.parent; e != null; e = e.parent) {
+    if (e.localName == 'nga_headline_slide') return true;
+  }
+  return false;
+}
 
 /// 外面还套着几层引用（`[quote]` 或回复引用卡），最外层为 0。
 int _quoteDepth(dom.Element element) {
@@ -447,6 +502,12 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _diceOp;
   BuildOp? _collapseOp;
   BuildOp? _headlineOp;
+  BuildOp? _headlineSlideOp;
+  BuildOp? _headlineItemOp;
+  BuildOp? _floatsOp;
+  BuildOp? _floatOp;
+  BuildOp? _achieveOp;
+  BuildOp? _armoryOp;
   BuildOp? _codeOp;
   BuildOp? _cryptOp;
   BuildOp? _audioOp;
@@ -532,6 +593,19 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     hide(breaks);
   }
 
+  /// 取出每条头条的图片地址，图片由 [NgaHeadlineCarousel] 显示，不再留在标题里；
+  /// 有条目没有图片（无图模式）时返回 null。
+  static List<String>? _takeSlideImages(dom.Element slides) {
+    final images = [
+      for (final slide in slides.children) slide.querySelector('img'),
+    ].nonNulls.toList();
+    if (images.isEmpty || images.length != slides.children.length) return null;
+    for (final image in images) {
+      image.remove();
+    }
+    return [for (final image in images) image.attributes['src'] ?? ''];
+  }
+
   static const _transparentContainers = {
     'html',
     'body',
@@ -567,8 +641,12 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     return _bleedContainerCache[element] = false;
   }
 
-  bool _isTopLevelTable(dom.Element element) {
-    if (element.localName != 'table') return false;
+  bool _isTopLevelTable(dom.Element element) =>
+      element.localName == 'table' && _hasTransparentAncestors(element);
+
+  /// 外面没有引用、列表等自带边距的容器；在它们里面的表格与旁边的文字对齐，
+  /// 不需要单独处理左右留白。
+  bool _hasTransparentAncestors(dom.Element element) {
     var parent = element.parent;
     while (parent != null && parent.localName != 'root') {
       if (!_isTransparentContainer(parent)) return false;
@@ -593,7 +671,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   void parse(BuildTree tree) {
     if (_albumHidden[tree.element] == true) return;
     if (horizontalPadding > 0 &&
-        (_isTopLevelTable(tree.element) || _isBleedContainer(tree.element))) {
+        (_isTopLevelTable(tree.element) ||
+            _isBleedContainer(tree.element) &&
+                _hasTransparentAncestors(tree.element))) {
       tree.register(
         _bleedMarkerOp ??= BuildOp(
           priority: 1 << 30,
@@ -692,8 +772,94 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         tree.register(
           _headlineOp ??= _fullWidthBlock(
             'nga_headline',
-            (tree, placeholder) => _NgaHeadline(body: placeholder),
+            (tree, placeholder) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: placeholder,
+            ),
           ),
+        );
+      case 'nga_headline_slides':
+        final images = _takeSlideImages(tree.element);
+        // 无图模式下没有图片，标题和图片链接按普通内容显示。
+        if (images != null) {
+          tree.register(
+            BuildOp(
+              debugLabel: 'nga_headline_slides',
+              onRenderBlock: (_, placeholder) => placeholder,
+              onRenderedChildren: (_, children) => WidgetPlaceholder(
+                child: NgaHeadlineCarousel(
+                  images: images,
+                  captions: children.toList(),
+                ),
+              ),
+            ),
+          );
+        }
+      case 'nga_headline_slide':
+        tree.register(
+          _headlineSlideOp ??= BuildOp(
+            debugLabel: 'nga_headline_slide',
+            onRenderBlock: (_, placeholder) => SizedBox(child: placeholder),
+          ),
+        );
+      case 'nga_headline_item':
+        tree.register(
+          _headlineItemOp ??= _fullWidthBlock(
+            'nga_headline_item',
+            (tree, placeholder) => NgaHeadlineItem(
+              isOdd:
+                  tree.element.parent?.children.indexOf(tree.element).isOdd ??
+                  false,
+              child: placeholder,
+            ),
+          ),
+        );
+      case 'nga_floats':
+        tree.register(
+          _floatsOp ??= BuildOp(
+            debugLabel: 'nga_floats',
+            onRenderBlock: (_, placeholder) => placeholder,
+            onRenderedChildren: (_, children) => WidgetPlaceholder(
+              child: NgaFloatLayout(children: children.toList()),
+            ),
+          ),
+        );
+      case 'nga_float':
+        tree.register(
+          _floatOp ??= BuildOp(
+            debugLabel: 'nga_float',
+            onRenderBlock: (tree, placeholder) =>
+                tree.element.parent?.localName == 'nga_floats'
+                ? NgaFloat(
+                    side: tree.element.attributes['side'] == 'right'
+                        ? NgaFloatSide.right
+                        : NgaFloatSide.left,
+                    child: placeholder,
+                  )
+                : placeholder,
+          ),
+        );
+      case 'nga_achieve':
+        tree.register(
+          _achieveOp ??= BuildOp(
+            debugLabel: 'nga_achieve',
+            onRenderBlock: (tree, placeholder) => NgaAchieveCard(
+              iconUrl: tree.element.attributes['icon'],
+              body: placeholder,
+            ),
+          ),
+        );
+      case 'nga_armory':
+        tree.register(
+          _armoryOp ??= _fullWidthBlock('nga_armory', (tree, _) {
+            final attributes = tree.element.attributes;
+            return NgaArmoryCard(
+              game: attributes['game'] ?? '',
+              region: attributes['region'] ?? '',
+              realm: attributes['realm'] ?? '',
+              name: attributes['name'] ?? '',
+            );
+          }),
         );
       case 'nga_crypt':
         // 解密后的正文要按当前位置的文字样式渲染，所以把样式解析器传下去。
@@ -913,47 +1079,6 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   static const _widthAttribute = 'data-width';
   static final _widthDecl = RegExp(r'(?<![-\w])width\s*:\s*([\d.]*)[^;]*;?');
 
-  static const _blockTags = {
-    'address',
-    'album',
-    'article',
-    'aside',
-    'blockquote',
-    'body',
-    'center',
-    'collapse',
-    'dd',
-    'details',
-    'div',
-    'dl',
-    'dt',
-    'figure',
-    'footer',
-    'h1',
-    'h2',
-    'h3',
-    'h4',
-    'h5',
-    'h6',
-    'header',
-    'hr',
-    'li',
-    'main',
-    'nav',
-    'nga_audio',
-    'nga_crypt',
-    'nga_dice',
-    'nga_headline',
-    'nga_quote',
-    'nga_video',
-    'ol',
-    'p',
-    'pre',
-    'section',
-    'table',
-    'ul',
-  };
-
   /// [node] 之前（文档顺序、跳过空白文本，并穿过以它开头的行内父元素）
   /// 最近的节点是否为块元素。
   static bool _followsBlockElement(dom.Node node) {
@@ -969,10 +1094,10 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           index--;
           continue;
         }
-        return prev is dom.Element && _blockTags.contains(prev.localName);
+        return prev is dom.Element && ngaBlockTags.contains(prev.localName);
       }
       // 是父元素的首个内容：父元素为行内元素时继续向外找。
-      if (parent is! dom.Element || _blockTags.contains(parent.localName)) {
+      if (parent is! dom.Element || ngaBlockTags.contains(parent.localName)) {
         return false;
       }
       current = parent;
@@ -1276,53 +1401,6 @@ class _NgaPreviewableImage extends StatelessWidget {
           onTap: () => Routes.openPhotoPreview(context, url),
           child: child,
         ),
-      ),
-    );
-  }
-}
-
-/// 帖子头条 `[headline]`：网页版是带图片的轮播，这里按顺序列出每条的图片和
-/// 标题链接。
-class _NgaHeadline extends StatelessWidget {
-  const _NgaHeadline({required this.body});
-
-  final Widget body;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isApple = context.isAppleStyle;
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(isApple ? 8 : Dimen.radiusM),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.newspaper,
-                size: 16,
-                color: colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '头条',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          body,
-        ],
       ),
     );
   }

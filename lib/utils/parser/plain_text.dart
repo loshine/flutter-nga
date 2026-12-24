@@ -76,7 +76,12 @@ const _blockTags = {
   'h5',
   'h6',
   'li',
+  'nga_achieve',
+  'nga_float',
+  'nga_floats',
   'nga_headline',
+  'nga_headline_item',
+  'nga_headline_slide',
   'ol',
   'p',
   'pre',
@@ -120,6 +125,16 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
     case 'nga_crypt':
       _newLine(buffer);
       buffer.write('[加密内容]');
+      _newLine(buffer);
+      return;
+    case 'nga_armory':
+      _newLine(buffer);
+      buffer.write(
+        [
+          element.attributes['realm'] ?? '',
+          element.attributes['name'] ?? '',
+        ].where((text) => text.isNotEmpty).join(' '),
+      );
       _newLine(buffer);
       return;
     case 'nga_dice':
