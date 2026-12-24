@@ -16,6 +16,13 @@ const _blockMark = '\uE011';
 const _markEnd = '\uE012';
 final _markRegex = RegExp('[$_inlineMark$_blockMark](\\d+)$_markEnd');
 
+/// 表格行最后一个 `|` 后面的块级标签。超出表头列数的单元格会被丢弃，所以
+/// `|甲|[/quote]` 里的闭标签要另起一行。
+final _rowEndRegex = RegExp(
+  '^([ \\t>]*\\|[^\\n]*\\|)[ \\t]*($_blockMark\\d+$_markEnd[^|\\n]*)\$',
+  multiLine: true,
+);
+
 /// 整段保留的标签，内容不当作 Markdown。
 const _verbatimTags =
     r'code|img-?\d{0,3}|flash|media|attach|iframe|crypt|dice|album|'
@@ -30,16 +37,27 @@ const _inlineTags = 'b|i|u|del|sup|sub|upup|color|size|font|hltxt|stripbr';
 /// 标签参数：`[size=120%]`、`[size 120%]`、`[td20]`。
 const _tagArgument = r'(?:[=\s\d][^\[\]\n]*)?';
 
+/// 链接括号里的地址：`https://…`、`./…`、`read.php…`、`a.com…`。
+const _addressStart =
+    r'\s*<?(?:https?://|mailto:|\.?/|[\w-]+\.php|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,})';
+
+/// 不含引用标签的文字。
+const _unquoted = r'(?:(?!\[/?quote)[\s\S])*';
+
 final _protectRegex = RegExp(
   // Markdown 代码块、转义先占住位置，里面的 BBCode 不算标签。
   r'(?<markdown>'
   r'^(?:[ \t]|>)*(?<fence>`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n'
   r'[\s\S]*?(?:^(?:[ \t]|>)*\k<fence>[`~]*[ \t]*$|(?![\s\S]))'
-  r'|\\[!-/:-@\[-`{-~])'
+  r'|\\[!-/:-@\[-`{-~]'
+  // 链接的目标地址会被编码，里面不能有占位符。
+  '|(?<=\\])\\((?=$_addressStart)(?:[^\\s()]|\\([^\\s()]*\\))*(?=[\\s)])'
+  r'|<https?://[^\s<>]*>)'
   // 同一行内成对的反引号，连同内容原样保留。
   r'|(?<!`)(?<tick>`+)(?!`)[^\n]*?(?<!`)\k<tick>(?!`)'
-  // 引用、回复别人时带入的原文。
-  r'|(?<cited>\[quote\]\[(?:pid|tid)=[\s\S]*?\[/quote\])'
+  // 引用、回复别人时带入的原文，其中可能还有一层引用。
+  '|(?<cited>\\[quote\\]\\[(?:pid|tid)=$_unquoted'
+  '(?:\\[quote[^\\]]*\\]$_unquoted\\[/quote\\]$_unquoted)*\\[/quote\\])'
   r'|^\[b\]Reply to \[(?:pid|tid)=[^\n]*?\[/b\]'
   '|(?<verbatim>'
   '\\[(?<tag>$_verbatimTags)(?:[=\\s][^\\[\\]\\n]*)?\\]'
@@ -49,9 +67,9 @@ final _protectRegex = RegExp(
   r'|\[@[^\]\n]{2,20}\]|\[s:[^\]\n]{1,20}\]'
   r'|\[(?:cn|tw|us|eu)armory [^\]\n]+\]'
   // `[狗头](手动)` 括号里不是地址，不当链接。
-  r'|\](?=\((?!\s*<?(?:https?://|mailto:|\.?/|[\w-]+\.php|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,})))'
+  '|\\](?=\\((?!$_addressStart))'
   // 裸地址里的 `_`、`*` 不是强调。
-  r'|(?<!\]\(\s*<?)(?<!<)https?://[^\s\[\]<>()|`\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+(?<![*_~])',
+  r'|https?://[^\s\[\]<>()|`\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+(?<![*_~])',
   multiLine: true,
   caseSensitive: false,
 );
@@ -103,7 +121,13 @@ String convertMarkdownToBbcode(String source) {
   });
 
   // 解析会丢掉末尾的空白，单独留出来。
-  final body = text.trimRight();
+  final trimmed = text.trimRight();
+  final body = trimmed.replaceAllMapped(
+    _rowEndRegex,
+    (m) => restore(m.group(2)!).startsWith('[/')
+        ? '${m.group(1)}\n${m.group(2)}'
+        : m.group(0)!,
+  );
   final nodes = Document(
     encodeHtml: false,
     withDefaultBlockSyntaxes: false,
@@ -133,7 +157,7 @@ String convertMarkdownToBbcode(String source) {
     ],
   ).parse(body);
   return restore(_BbcodeWriter(restore).blocks(nodes)) +
-      text.substring(body.length);
+      text.substring(trimmed.length);
 }
 
 /// 保留空行，连续的空行也不合并。
@@ -216,7 +240,8 @@ class _ListSyntax extends ListSyntax {
   }
 }
 
-/// 含块级标签的行单独成段，避免 `[/quote]` 被并入前面的列表项。
+/// 含块级标签的行单独成段，避免 `[/quote]` 被并入前面的列表项或表格；单元格
+/// 里的标签除外。
 class _TaggedLineSyntax extends BlockSyntax {
   const _TaggedLineSyntax();
 
@@ -226,7 +251,9 @@ class _TaggedLineSyntax extends BlockSyntax {
   RegExp get pattern => _pattern;
 
   @override
-  bool canEndBlock(BlockParser parser) => parser.currentSyntax is! TableSyntax;
+  bool canEndBlock(BlockParser parser) =>
+      parser.currentSyntax is! TableSyntax ||
+      !parser.current.content.contains('|');
 
   @override
   Node? parse(BlockParser parser) {

@@ -149,6 +149,8 @@ void main() {
           '[pid=1,2,1]Reply[/pid] [b]Post by [uid=3]丙[/uid] '
           '(2024-02-17 10:00):[/b]';
       _expectConverted({
+        '[quote]$header\n[quote]甲[/quote]\n2*3*4=24[/quote]\n**我**':
+            '[quote]$header\n[quote]甲[/quote]\n2*3*4=24[/quote]\n[b]我[/b]',
         '[quote]$header\n\n- 他写的 **星号**\n1. a\n[/quote]\n\n**我**':
             '[quote]$header\n\n- 他写的 **星号**\n1. a\n[/quote]\n\n[b]我[/b]',
       });
@@ -188,6 +190,31 @@ void main() {
         '> ```\n> [/code]\n> ```': '[quote][code][ /code][/code][/quote]',
       });
     });
+  });
+
+  test('表格后面的块级标签不会被并入表格', () {
+    const table =
+        '[table]\n[tr][td][b]甲[/b][/td][/tr]\n[tr][td]1[/td][/tr]\n[/table]';
+    _expectConverted({
+      '[quote]\n|甲|\n|--|\n|1|\n[/quote]\n后文': '[quote]\n$table\n[/quote]\n后文',
+      '[collapse=乙]\n|甲|\n|--|\n|1|[/collapse]后文':
+          '[collapse=乙]\n$table\n[/collapse]后文',
+      '|甲|\n|--|\n|[align=center]1[/align]|':
+          '[table]\n[tr][td][b]甲[/b][/td][/tr]\n'
+          '[tr][td][align=center]1[/align][/td][/tr]\n[/table]',
+    });
+  });
+
+  test('地址里带有另一个地址', () {
+    const url = 'https://a.com/go?url=https://b.com/x_y_';
+    _expectConverted({
+      '[甲]($url)后文 *乙*': '[url=$url]甲[/url]后文 [i]乙[/i]',
+      '![甲]($url)': '[img]$url[/img]',
+      '<$url>': '[url]$url[/url]',
+      '[甲](/read.php?u=https://b.com)':
+          '[url=/read.php?u=https://b.com]甲[/url]',
+    });
+    _expectUnchanged([url]);
   });
 
   test('反引号之间的内容原样保留', () {
