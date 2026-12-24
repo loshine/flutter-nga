@@ -17,6 +17,7 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/ui/page/publish/publish_page.dart';
+import 'package:flutter_nga/ui/widget/font_style_widget.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/text_undo_service.dart';
@@ -960,6 +961,152 @@ void main() {
     TextUndoService.dispatchToPrimaryFocus(UndoDirection.redo);
     await tester.pump();
     expect(field.controller?.text, '测试正文[b][/b]');
+  });
+
+  group('格式面板插入 BBCode', () {
+    Future<TextEditingController> openFormatPanel(
+      WidgetTester tester, {
+      required String text,
+      TextSelection? selection,
+    }) async {
+      _setPhoneViewport(tester);
+      await _openPublishPage(tester);
+      final controller = tester.widget<TextField>(_contentField).controller!;
+      controller.value = TextEditingValue(
+        text: text,
+        selection: selection ?? TextSelection.collapsed(offset: text.length),
+      );
+      await tester.tap(find.byTooltip('格式'));
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    Future<void> tapAction(WidgetTester tester, String label) async {
+      final finder = find.text(label);
+      await tester.scrollUntilVisible(
+        finder,
+        80,
+        scrollable: find.descendant(
+          of: find.byType(FontStyleWidget),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('链接表单带入选中文字，并用结果替换选区', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: '请看官网哦',
+        selection: const TextSelection(baseOffset: 2, extentOffset: 4),
+      );
+      await tapAction(tester, '链接');
+
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(find.text('请输入链接地址'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, '链接地址'),
+        'https://nga.cn',
+      );
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '请看[url=https://nga.cn]官网[/url]哦');
+    });
+
+    testWidgets('表单没有用到选中文字时，插在选区之后而不覆盖', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: '投一次吧',
+        selection: const TextSelection(baseOffset: 0, extentOffset: 3),
+      );
+      await tapAction(tester, '骰子');
+      await tester.enterText(find.widgetWithText(TextField, '骰子'), 'd100');
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '投一次[dice]d100[/dice]吧');
+    });
+
+    testWidgets('用结果替换选区时保留首尾的空格和换行', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: 'see item\nnext',
+        selection: const TextSelection(baseOffset: 3, extentOffset: 9),
+      );
+      await tapAction(tester, '列表');
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'see [list]\n[*]item\n[/list]\nnext');
+    });
+
+    testWidgets('选中文字与单选项默认值相同时也不覆盖', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: 'cn',
+        selection: const TextSelection(baseOffset: 0, extentOffset: 2),
+      );
+      await tapAction(tester, '魔兽人物');
+      await tester.enterText(find.widgetWithText(TextField, '服务器名'), '死亡之翼');
+      await tester.enterText(find.widgetWithText(TextField, '玩家名'), '张三');
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'cn[cnarmory 死亡之翼 张三]');
+      expect(controller.selection.baseOffset, controller.text.length);
+    });
+
+    testWidgets('分隔线独占一行且不覆盖选中文字', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: '上文下文',
+        selection: const TextSelection(baseOffset: 0, extentOffset: 2),
+      );
+      await tapAction(tester, '分隔线');
+      expect(controller.text, '上文\n======\n下文');
+      expect(controller.selection.baseOffset, '上文\n======\n'.length);
+    });
+
+    testWidgets('折叠填写提要后包裹选中文字，取消时正文不变', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: '结局',
+        selection: const TextSelection(baseOffset: 0, extentOffset: 2),
+      );
+      await tapAction(tester, '折叠');
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '结局');
+
+      await tapAction(tester, '折叠');
+      await tester.enterText(find.widgetWithText(TextField, '提要（可不填）'), '剧透');
+      await tester.tap(find.text('插入'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '[collapse=剧透]结局[/collapse]');
+    });
+
+    testWidgets('代码标签紧贴选中内容，不额外换行', (tester) async {
+      final controller = await openFormatPanel(
+        tester,
+        text: 'var a = 1;',
+        selection: const TextSelection(baseOffset: 0, extentOffset: 10),
+      );
+      await tapAction(tester, '代码');
+      await tester.tap(find.text('JavaScript'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '[code=js]var a = 1;[/code]');
+    });
+
+    testWidgets('从选项列表选择对齐方式', (tester) async {
+      final controller = await openFormatPanel(tester, text: '');
+      await tapAction(tester, '对齐');
+      await tester.tap(find.text('居中'));
+      await tester.pumpAndSettle();
+      expect(controller.text, '[align=center][/align]');
+      expect(controller.selection.baseOffset, '[align=center]'.length);
+    });
   });
 
   testWidgets('聚焦输入框时再次点击已展开的底部面板按钮会收起面板并重新打开键盘', (tester) async {

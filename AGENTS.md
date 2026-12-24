@@ -75,6 +75,13 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - `[crypt]` 的密文以十六进制放进 `<nga_crypt data>`，由渲染层输入密码后用 `nga_crypt.dart`（网页版 RC4 + 自定义转义）解密，明文再走一遍 `parse()`。
 - 结果缓存最多 256 条，key 含 dice 参数、`noImg` 和引用缓存摘要；新增影响输出的参数时必须同步加入 cache key。
 
+### 发帖编辑器（lib/ui/page/publish/, lib/ui/widget/font_style_widget.dart）
+
+- 格式面板的按钮与网页版编辑器一致，来源是 `js_bbscode_core.js` 的 `ubbcode.codeHelpCommon` 和 `ngabbs/nga_classic/js_bbscode_smiles.js` 的 `ubbcode.codeHelpSpecial`，在 `FontStyleWidget._actions` 中增删。
+- 需要填参数的标签用 `BbcodeFormDialog`，代码生成与校验写在 `utils/bbcode_builder.dart`（纯函数，返回 `code` 或 `error`）。
+- 选中文字填进表单时，结果替换选区；没有用到时插在选区之后，不能覆盖用户选中的内容。
+- `[customachieve]`、`[cnarmory]` 等人物信息只有网页版能渲染，App 内显示原始代码。
+
 ### HTML 渲染（lib/ui/widget/）
 
 - `NgaHtmlContentWidget` / `NgaHtmlCommentWidget` 通过 `NgaHtml`（`nga_html_extensions.dart`）用 flutter_widget_from_html_core 渲染解析结果；显式使用 `MaterialThemeMode.materialUi`，样式写在 `customStylesBuilder`，颜色取 material_ui 主题，链接经 `onTapUrl` 交给 `Routes.onLinkTap()`。
