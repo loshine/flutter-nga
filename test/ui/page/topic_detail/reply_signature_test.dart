@@ -41,10 +41,10 @@ Reply _reply(String content) => Reply(
 
 void main() {
   group('shouldShowSignature', () {
-    bool visible(User user, {int? currentUid, int contentLength = 21}) =>
+    bool visible(User user, {bool isOwn = false, int contentLength = 21}) =>
         shouldShowSignature(
           user,
-          currentUid: currentUid,
+          isOwn: isOwn,
           contentLength: () => contentLength,
         );
 
@@ -55,17 +55,14 @@ void main() {
     });
 
     test('自己的楼层不受正文长度和发帖数限制', () {
-      expect(
-        visible(_user(postNum: 0), currentUid: 42, contentLength: 0),
-        isTrue,
-      );
+      expect(visible(_user(postNum: 0), isOwn: true, contentLength: 0), isTrue);
     });
 
     test('没有签名、匿名或被锁定的账号不显示', () {
       expect(visible(_user(signature: ' ')), isFalse);
       expect(visible(_user(signature: null)), isFalse);
-      expect(visible(_user(uid: -1), currentUid: -1), isFalse);
-      expect(visible(_user(yz: -1), currentUid: 42), isFalse);
+      expect(visible(_user(uid: -1), isOwn: true), isFalse);
+      expect(visible(_user(yz: -1), isOwn: true), isFalse);
     });
   });
 

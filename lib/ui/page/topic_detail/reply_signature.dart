@@ -17,13 +17,14 @@ import 'package:flutter_nga/utils/parser/plain_text.dart';
 /// 要求正文最外层文字（见 [ngaTopLevelTextLength]）多于 20 字，且发帖数多于 20。
 bool shouldShowSignature(
   User user, {
-  required int? currentUid,
+  required bool isOwn,
   required int Function() contentLength,
 }) {
-  final uid = user.uid ?? 0;
-  if (uid <= 0 || (user.signature ?? '').trim().isEmpty) return false;
+  if ((user.uid ?? 0) <= 0 || (user.signature ?? '').trim().isEmpty) {
+    return false;
+  }
   if ((user.yz ?? 0) < 0) return false;
-  if (uid == currentUid) return true;
+  if (isOwn) return true;
   return (user.postNum ?? 0) > 20 && contentLength() > 20;
 }
 
@@ -53,7 +54,10 @@ class ReplySignature extends ConsumerWidget {
 
     final visible = shouldShowSignature(
       user,
-      currentUid: ref.watch(currentLoginUidProvider).asData?.value,
+      // 只订阅比较结果，登录状态加载完成时其他人的楼层不必重建、重新解析正文。
+      isOwn: ref.watch(
+        currentLoginUidProvider.select((uid) => uid.asData?.value == user.uid),
+      ),
       contentLength: () => ngaTopLevelTextLength(
         NgaContentParser.parse(
           reply.content,
@@ -105,6 +109,14 @@ class _CollapsibleSignature extends StatefulWidget {
   /// 网页版 `postDispSign` 的最大高度。
   static const _maxHeight = 300.0;
   static const _fadeHeight = 48.0;
+
+  /// 只在内容超高时使用，此时遮罩高度固定为 [_maxHeight]。
+  static const _fadeMask = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Colors.black, Colors.transparent],
+    stops: [1 - _fadeHeight / _maxHeight, 1],
+  );
 
   final Object storageKey;
   final Widget child;
@@ -182,12 +194,7 @@ class _CollapsibleSignatureState extends State<_CollapsibleSignature> {
         if (faded)
           ShaderMask(
             blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) => LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: const [Colors.black, Colors.transparent],
-              stops: [1 - _CollapsibleSignature._fadeHeight / bounds.height, 1],
-            ).createShader(bounds),
+            shaderCallback: _CollapsibleSignature._fadeMask.createShader,
             child: content,
           )
         else

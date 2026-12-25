@@ -120,13 +120,11 @@ class NgaContentParser {
         if (hasBracket) apply(_headlineParser);
       }
 
-      apply(
-        noImg
-            ? _noImgContentParser
-            : isSignature
-            ? _signatureContentParser
-            : _contentParser,
-      );
+      apply(switch ((noImg, isSignature)) {
+        (true, _) => _noImgContentParser,
+        (_, true) => _signatureContentParser,
+        _ => _contentParser,
+      });
 
       if (hasBracket) apply(_emoticonParser);
       if (hasBracket) apply(_DictionaryParser(codeBlocks));
