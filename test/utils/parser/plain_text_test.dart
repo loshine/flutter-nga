@@ -82,6 +82,10 @@ void main() {
     expect(ngaContentToPlainText('[l]左[/l]正文[r]右[/r]'), '左\n右\n正文');
   });
 
+  test('主题链接后面的按钮不出现在文字里', () {
+    expect(ngaContentToPlainText('看[tid=1]主题[/tid]吧'), '看主题吧');
+  });
+
   test('empty content yields empty string', () {
     expect(ngaContentToPlainText(''), '');
     expect(ngaContentToPlainText(null), '');

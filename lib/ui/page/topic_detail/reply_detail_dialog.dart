@@ -21,26 +21,31 @@ import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 
+/// 弹窗显示一层楼的内容：传 [pid] 时为该回复，只传 [tid] 时为主题的主楼。
 class ReplyDetailDialog extends HookConsumerWidget {
   final int? pid;
 
-  /// 回复所在主题，传入时显示「进入主题」按钮。
+  /// 所在主题，传入时显示「进入主题」按钮。
   final int? tid;
 
   const ReplyDetailDialog({super.key, this.pid, this.tid});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tid = this.tid;
+    final provider = pid == null && tid != null
+        ? topicMainPostProvider(tid)
+        : topicReplyProvider(pid);
     void loadReply() {
       ref
-          .read(topicReplyProvider(pid).notifier)
+          .read(provider.notifier)
           .load()
           .catchError((_) => const TopicReplyState());
     }
 
-    usePostFrameEffect(loadReply, [pid]);
+    usePostFrameEffect(loadReply, [provider]);
 
-    final state = ref.watch(topicReplyProvider(pid));
+    final state = ref.watch(provider);
     // 避免 AlertDialog 对 HTML 内嵌引用卡执行固有宽度测量。
     final dialogWidth = (MediaQuery.sizeOf(context).width - 80).clamp(
       0.0,
@@ -150,7 +155,7 @@ class ReplyDetailDialog extends HookConsumerWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              '加载回复失败',
+              pid == null ? '加载主题失败' : '加载回复失败',
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: colorScheme.onSurfaceVariant),
             ),

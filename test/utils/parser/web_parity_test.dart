@@ -283,7 +283,8 @@ void main() {
     test('tid / pid without an argument use the text as the id', () {
       expect(
         parse('[tid]12345[/tid]'),
-        "<a href='https://bbs.nga.cn/read.php?tid=12345'>主题12345</a>",
+        "<a href='https://bbs.nga.cn/read.php?tid=12345'>主题12345</a>"
+        "<nga_topic_button tid='12345'></nga_topic_button>",
       );
       expect(
         parse('[pid]678[/pid]'),
@@ -515,7 +516,8 @@ void main() {
     expect(parse('[tid]123,456[/tid]'), '$reply回复123,456</a>');
     expect(
       parse('[tid=123,0,1]x[/tid]'),
-      "<a href='https://bbs.nga.cn/read.php?tid=123'>x</a>",
+      "<a href='https://bbs.nga.cn/read.php?tid=123'>x</a>"
+      "<nga_topic_button tid='123'></nga_topic_button>",
     );
   });
 

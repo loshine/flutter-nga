@@ -40,6 +40,9 @@ abstract class TopicRepository {
 
   Future<TopicDetailData> getTopicReplies(int? pid);
 
+  /// 只取主题的主楼，用于弹窗快速浏览。
+  Future<TopicDetailData> getTopicMainPost(int tid);
+
   /// 探测指定 [pid] 在原帖中的真实 `tid` 与 1-based `page`。
   ///
   /// 对齐官方网页 `read.php?pid=<pid>&to=1` 服务端 302 重定向机制，
@@ -451,6 +454,10 @@ class TopicDataRepository implements TopicRepository {
   Future<TopicDetailData> getTopicReplies(int? pid) async {
     return _detailFetcher.fetchTopicReplies(pid: pid);
   }
+
+  @override
+  Future<TopicDetailData> getTopicMainPost(int tid) =>
+      _detailFetcher.fetchTopicMainPost(tid: tid);
 
   @override
   Future<LocatedReplyTarget?> locateReplyPage(int pid) async {

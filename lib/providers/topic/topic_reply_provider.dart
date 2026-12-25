@@ -1,10 +1,12 @@
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart' show protected;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 
 class TopicReplyState {
@@ -45,10 +47,14 @@ class TopicReplyNotifier extends Notifier<TopicReplyState> {
   @override
   TopicReplyState build() => TopicReplyState.initial();
 
+  @protected
+  Future<TopicDetailData> fetch(TopicRepository repository) =>
+      repository.getTopicReplies(pid);
+
   Future<TopicReplyState> load() async {
     state = const TopicReplyState(isLoading: true);
     try {
-      final data = await ref.read(topicRepositoryProvider).getTopicReplies(pid);
+      final data = await fetch(ref.read(topicRepositoryProvider));
       final next = TopicReplyState(
         topic: data.topic,
         replyList: data.replyList.values.toList(),
@@ -71,3 +77,18 @@ class TopicReplyNotifier extends Notifier<TopicReplyState> {
 
 final topicReplyProvider = NotifierProvider.autoDispose
     .family<TopicReplyNotifier, TopicReplyState, int?>(TopicReplyNotifier.new);
+
+/// 主题的主楼，以 tid 为参数。
+class TopicMainPostNotifier extends TopicReplyNotifier {
+  TopicMainPostNotifier(this.tid) : super(null);
+  final int tid;
+
+  @override
+  Future<TopicDetailData> fetch(TopicRepository repository) =>
+      repository.getTopicMainPost(tid);
+}
+
+final topicMainPostProvider = NotifierProvider.autoDispose
+    .family<TopicReplyNotifier, TopicReplyState, int>(
+      TopicMainPostNotifier.new,
+    );

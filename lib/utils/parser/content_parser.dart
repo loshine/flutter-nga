@@ -1709,13 +1709,17 @@ class _ContentParser implements Parser {
     // 同时给出主题和回复 ID 时，与网页版一样取较大的作为回复 ID。
     final second = ids.length > 1 ? int.tryParse(ids[1]) ?? 0 : 0;
     final isReply = isPid || second > 0;
-    return _idLink(
+    final link = _idLink(
       isReply
           ? '/read.php?searchpost=1&pid=${max(first, second)}'
           : '/read.php?tid=$first',
       title: arg.isEmpty ? '${isReply ? '回复' : '主题'}$text' : text,
       emptyTitle: isPid ? 'Reply' : 'Topic',
     );
+    // 网页版在主题、回复链接后面都带快速浏览的按钮；App 里点回复链接本来就弹窗。
+    return isReply
+        ? link
+        : "$link<nga_topic_button tid='$first'></nga_topic_button>";
   }
 
   /// [title] 可能包含已转换的图片等 HTML，不再转义。

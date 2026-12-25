@@ -295,6 +295,25 @@ void main() {
       expect(fetcher.cachedStrategyFor('pid:4001'), TopicFetchStrategy.webHtml);
     });
 
+    test('requests only the main post for quick view', () async {
+      final adapter = RecordingHttpClientAdapter(
+        (_) => ResponseBody.fromBytes(
+          gbk.encode(_validOutput8Json(subject: '主题', pid: 0)),
+          200,
+        ),
+      );
+      final dio = _createDio(
+        adapter,
+        user: CacheUser('1', 'cid', 'tester', true),
+      );
+      final data = await TopicDetailFetcher(dio).fetchTopicMainPost(tid: 5001);
+      expect(data.replyList, hasLength(1));
+      expect(
+        adapter.requests.single.uri.toString(),
+        endsWith('read.php?__output=8&tid=5001&pid=0&opt=2'),
+      );
+    });
+
     test('falls back on non-Map data ([], false, empty string) without replacing shared Dio adapter', () async {
       for (final badPayload in [
         '{"data":[]}',

@@ -844,7 +844,13 @@ void main() {
           '</nga_headline_slide></nga_headline_slides><nga_headline_item>',
         ),
       );
-      expect(parsed, contains("read.php?tid=123'>标题二</a></nga_headline_item>"));
+      expect(
+        parsed,
+        contains(
+          "read.php?tid=123'>标题二</a>"
+          "<nga_topic_button tid='123'></nga_topic_button></nga_headline_item>",
+        ),
+      );
       // 折叠内容里的图片不进轮播。
       expect(
         parsed,

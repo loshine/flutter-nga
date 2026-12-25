@@ -16,6 +16,7 @@ import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_code_block.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
+import 'package:flutter_nga/ui/widget/nga_topic_button.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/stretched_table.dart';
@@ -34,8 +35,8 @@ import 'package:flutter_nga/utils/route.dart';
 /// 负责把 `NgaContentParser` 的输出交给 flutter_widget_from_html_core：
 /// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
 ///   `nga_crypt` / `nga_audio` / `nga_video` / `nga_dict` / `nga_emoticon` /
-///   `nga_img_button` / `nga_floats` / `nga_achieve` / `nga_armory`）
-///   由 [NgaHtmlWidgetFactory] 与 [_buildEmoticonWidget] 处理；
+///   `nga_img_button` / `nga_topic_button` / `nga_floats` / `nga_achieve` /
+///   `nga_armory`）由 [NgaHtmlWidgetFactory] 与 [_buildEmoticonWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
 /// - 链接点击交给 [Routes.onLinkTap]。
 ///
@@ -509,6 +510,12 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           storageKey: _scopedStorageKey('nga_manual_img', element),
         ),
       );
+    }
+    if (element.localName == 'nga_topic_button') {
+      final tid = int.tryParse(element.attributes['tid'] ?? '');
+      if (tid != null) {
+        return InlineCustomWidget(child: NgaTopicButton(tid: tid));
+      }
     }
     return _buildEmoticonWidget(element, devicePixelRatio: devicePixelRatio) ??
         super.customWidgetBuilder(element);
