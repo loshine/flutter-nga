@@ -6,12 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/ui/widget/topic_row_background.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/topic_misc.dart';
 
 /// 帖子标题富文本：统一渲染 `topic_misc` 亮暗配色与字形、已读弱化、涂抹/删除线屏蔽、
-/// 子版块徽章以及 `[锁定]` / `[合集]` 标记，供帖子列表与浏览历史列表共用。
+/// 子版块徽章以及 `[锁定]` / `[合集]` / [TopicMiscTag] 标记，供帖子列表与浏览历史列表共用。
 class TopicTitleText extends StatelessWidget {
   const TopicTitleText({
     super.key,
@@ -63,10 +64,8 @@ class TopicTitleText extends StatelessWidget {
               ? FontWeight.w600
               : (appleCompact ? FontWeight.w500 : FontWeight.normal),
           fontStyle: miscStyle.isItalic ? FontStyle.italic : FontStyle.normal,
-          decoration: isDeleteBlockMode
+          decoration: isDeleteBlockMode || miscStyle.isStrikethrough
               ? TextDecoration.lineThrough
-              : miscStyle.isUnderline
-              ? TextDecoration.underline
               : null,
           height: lineHeight.size,
         ),
@@ -74,6 +73,8 @@ class TopicTitleText extends StatelessWidget {
           if (parentName?.isNotEmpty == true)
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
+              // 标题的删除线不延伸到徽章
+              style: const TextStyle(decoration: TextDecoration.none),
               child: Padding(
                 padding: const EdgeInsets.only(left: 8),
                 child: Container(
@@ -98,21 +99,14 @@ class TopicTitleText extends StatelessWidget {
                 ),
               ),
             ),
-          if (locked)
-            TextSpan(
-              text: " [锁定]",
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.error,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-          if (isAssemble)
-            TextSpan(
-              text: " [合集]",
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.tertiary,
-                fontWeight: FontWeight.normal,
-              ),
+          if (locked) _buildTagSpan('锁定', colorScheme.error),
+          if (isAssemble) _buildTagSpan('合集', colorScheme.tertiary),
+          for (final tag in miscStyle.tags(isAssemble: isAssemble))
+            _buildTagSpan(
+              tag.label,
+              tag.restrictive
+                  ? colorScheme.error
+                  : colorScheme.onSurfaceVariant,
             ),
         ],
       ),
@@ -126,6 +120,16 @@ class TopicTitleText extends StatelessWidget {
       child: titleText,
     );
   }
+
+  /// 标题后的 `[标签]`，不继承标题的删除线。
+  TextSpan _buildTagSpan(String label, Color color) => TextSpan(
+    text: ' [$label]',
+    style: textTheme.labelMedium?.copyWith(
+      color: color,
+      fontWeight: FontWeight.normal,
+      decoration: TextDecoration.none,
+    ),
+  );
 }
 
 /// 将 `RenderParagraph.getBoxesForSelection` 返回的各字体回退分段边界框按视觉行合并为
@@ -290,6 +294,7 @@ class M3SelectableTopicRow extends StatelessWidget {
     this.onLongPress,
     this.trailing,
     this.opacity = 1.0,
+    this.backgroundImageUrl,
     required this.builder,
   });
 
@@ -298,6 +303,9 @@ class M3SelectableTopicRow extends StatelessWidget {
   final GestureLongPressCallback? onLongPress;
   final Widget? trailing;
   final double opacity;
+
+  /// 行背景图地址，见 [TopicRowBackground]。
+  final String? backgroundImageUrl;
   final Widget Function(
     ColorScheme effectiveColorScheme,
     TextTheme effectiveTextTheme,
@@ -370,10 +378,13 @@ class M3SelectableTopicRow extends StatelessWidget {
                 ? BorderRadius.circular(Dimen.radiusL)
                 : BorderRadius.zero,
             clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              onLongPress: onLongPress,
-              child: padded,
+            child: TopicRowBackground(
+              imageUrl: backgroundImageUrl,
+              child: InkWell(
+                onTap: onTap,
+                onLongPress: onLongPress,
+                child: padded,
+              ),
             ),
           ),
         ),

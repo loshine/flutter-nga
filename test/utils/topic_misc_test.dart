@@ -54,7 +54,7 @@ void main() {
       expect(unpadded.subjectColor, TopicSubjectColor.orange);
       expect(unpadded.isBold, isTrue);
       expect(unpadded.isItalic, isTrue);
-      expect(unpadded.isUnderline, isFalse);
+      expect(unpadded.isStrikethrough, isFalse);
     });
 
     test(
@@ -67,7 +67,7 @@ void main() {
             value:
                 TopicSubjectColor.orange.mask |
                 TopicMiscStyle.boldMask |
-                TopicMiscStyle.underlineMask,
+                TopicMiscStyle.strikethroughMask,
           ),
         ], pad: false);
 
@@ -75,7 +75,7 @@ void main() {
         expect(parsed.subjectColor, TopicSubjectColor.orange);
         expect(parsed.isBold, isTrue);
         expect(parsed.isItalic, isFalse);
-        expect(parsed.isUnderline, isTrue);
+        expect(parsed.isStrikethrough, isTrue);
       },
     );
 
@@ -94,6 +94,43 @@ void main() {
         expect(parsed.isBold, isTrue);
       },
     );
+
+    test('reads the background image flag from a real topic_misc', () {
+      final style = TopicMiscStyle.parse('AQQAAAA');
+      expect(style.hasBackgroundImage, isTrue);
+      expect(style.subjectColor, isNull);
+      expect(style.isBold, isFalse);
+      expect(TopicMiscStyle.parse('AgDBn4s').hasBackgroundImage, isFalse);
+    });
+
+    test('lists tags visible to every user in the web order', () {
+      TopicMiscStyle styleOf(int value) => TopicMiscStyle.parse(
+        encodeTopicMiscRecords([(type: 1, value: value)]),
+      );
+
+      // 取值与网页版 js_commonui.js 的 TMB 表一致
+      final all = styleOf(
+        131072 | 2097152 | 33554432 | 1073741824 | 65536 | 262144,
+      );
+      expect(all.tags(isAssemble: true).map((t) => t.label), [
+        '全锁',
+        '全匿',
+        '全隐',
+        '单帖',
+        '直播',
+        '倒序',
+      ]);
+      // 「全锁」只对合集生效
+      expect(
+        all.tags(isAssemble: false),
+        isNot(contains(TopicMiscTag.allLocked)),
+      );
+      // 开放、下沉、折叠、带图只有版主可见
+      expect(
+        styleOf(256 | 524288 | 16777216 | 67108864).tags(isAssemble: true),
+        isEmpty,
+      );
+    });
 
     test('handles URL-safe base64 characters', () {
       // 0xFB 0xFF 含 + / 字符，转 URL-safe - _ 后应能正常解析

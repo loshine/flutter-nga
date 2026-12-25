@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/constant.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/topic_misc.dart';
 
@@ -31,6 +32,9 @@ Future<void> _pumpTopicItem(
   String? lastPoster = _anonymousReplier,
   String subject = '窄屏测试标题',
   int replies = 9999,
+  int type = 0,
+  TopicParent? parent,
+  String? topicMisc,
   BlockMode? blockMode,
   AppDesignStyle style = AppDesignStyle.material,
   double width = 320,
@@ -71,7 +75,9 @@ Future<void> _pumpTopicItem(
                     postDate: _samplePostDateSec,
                     lastPost: _sampleLastPostSec,
                     replies: replies,
-                    type: 0,
+                    type: type,
+                    parent: parent,
+                    topicMisc: topicMisc,
                   ),
                 ),
               ),
@@ -141,6 +147,77 @@ void main() {
     expect(displayName, isNot(_anonymousAuthor));
     expect(find.text(displayName), findsOneWidget);
     expect(find.text(_anonymousAuthor), findsNothing);
+  });
+
+  testWidgets('draws the web `_FONT_U` flag as a strikethrough', (
+    tester,
+  ) async {
+    await _pumpTopicItem(
+      tester,
+      subject: '删除线标题',
+      type: TOPIC_MASK_TYPE_LOCK,
+      parent: const TopicParent('子版块'),
+      topicMisc: encodeTopicMiscRecords([
+        (type: 1, value: TopicMiscStyle.strikethroughMask),
+      ]),
+    );
+
+    expect(
+      findRichTitleStyle(tester, '删除线标题')?.decoration,
+      TextDecoration.lineThrough,
+    );
+    // 删除线不延伸到徽章和标签
+    final root = tester
+        .widget<RichText>(find.textContaining('删除线标题', findRichText: true))
+        .text;
+    final title = (root as TextSpan).children!.single as TextSpan;
+    expect(title.children, hasLength(2));
+    for (final span in title.children!) {
+      expect(span.style?.decoration, TextDecoration.none);
+    }
+  });
+
+  testWidgets('shows topic_misc tags after the title', (tester) async {
+    final topicMisc = encodeTopicMiscRecords([
+      (type: 1, value: TopicMiscTag.hiddenReply.mask | TopicMiscTag.live.mask),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                TopicListItemWidget(
+                  topic: Topic(
+                    tid: 1,
+                    fid: 10,
+                    author: '作者',
+                    subject: '主题列表',
+                    lastPost: 0,
+                    replies: 0,
+                    type: 0,
+                    topicMisc: topicMisc,
+                  ),
+                ),
+                TopicHistoryListItemWidget(
+                  topicHistory: TopicHistory(
+                    tid: 1,
+                    fid: 10,
+                    author: '作者',
+                    subject: '浏览历史',
+                    type: 0,
+                    topicMisc: topicMisc,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('主题列表 [全隐] [直播]', findRichText: true), findsOneWidget);
+    expect(find.text('浏览历史 [全隐] [直播]', findRichText: true), findsOneWidget);
   });
 
   testWidgets('topic list item renders the block mode it is given', (

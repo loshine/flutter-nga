@@ -1,4 +1,5 @@
 import 'package:flutter_nga/data/entity/child_forum.dart';
+import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/constant.dart';
@@ -93,6 +94,7 @@ class Topic {
     this.page,
     this.parent,
     this.reply,
+    this.backgroundImageUrl,
   }) : _parsedMiscStyle = null,
        _unescapedSubject = null;
 
@@ -119,6 +121,7 @@ class Topic {
     this.page,
     this.parent,
     this.reply,
+    this.backgroundImageUrl,
   });
 
   final int? tid;
@@ -142,6 +145,9 @@ class Topic {
 
   final TopicParent? parent;
   final TopicReply? reply;
+
+  /// 列表行的背景图地址，只有版主为主题开启「带图」时才有。
+  final String? backgroundImageUrl;
   final TopicMiscStyle? _parsedMiscStyle;
   final String? _unescapedSubject;
 
@@ -152,8 +158,9 @@ class Topic {
     final reply = rawReply is Map
         ? TopicReply.fromJson(asJsonMap(rawReply, 'Topic.__P'))
         : null;
+    final miscStyle = TopicMiscStyle.parse(topicMisc);
     return Topic._(
-      TopicMiscStyle.parse(topicMisc),
+      miscStyle,
       code_utils.unescapeHtml(subject),
       tid: asJsonInt(map["tid"]),
       fid: asJsonInt(map["fid"]),
@@ -177,7 +184,20 @@ class Topic {
       page: asJsonInt(map["page"]),
       parent: TopicParent.parse(map["parent"]),
       reply: reply,
+      backgroundImageUrl: miscStyle.hasBackgroundImage
+          ? _firstImageAttachmentUrl(map["attachs"])
+          : null,
     );
+  }
+
+  static String? _firstImageAttachmentUrl(dynamic attachs) {
+    if (attachs is! Map && attachs is! List) return null;
+    for (final value in asJsonIndexedMap(attachs, 'Topic.attachs').values) {
+      if (value is! Map) continue;
+      final attachment = Attachment.fromJson(asJsonMap(value, 'Topic.attachs'));
+      if (attachment.isImage) return attachment.realUrl;
+    }
+    return null;
   }
 
   bool hasAttachment() {
