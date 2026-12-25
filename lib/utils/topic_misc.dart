@@ -29,14 +29,16 @@ enum TopicSubjectColor {
 ///
 /// NGA `topic_misc` 为 Base64 编码的多段 5 字节记录拼接：
 /// 每段由 1 字节类型（`type`）+ 4 字节大端无符号整数（`value`）组成：
-/// - `type == 1`：标题样式与主题属性位掩码（低 8 位为颜色与粗/斜/下划线）；
+/// - `type == 1`：标题样式与主题属性位掩码（低 8 位为颜色与粗/斜/删除线）；
 /// - `type == 2`（所属合集 `_STID`）及其他 5 字节段在解析样式时会被自动跳过。
 class TopicMiscStyle {
   const TopicMiscStyle({this.bits = 0});
 
   static const int boldMask = 0x20;
   static const int italicMask = 0x40;
-  static const int underlineMask = 0x80;
+
+  /// 网页版常量名为 `_FONT_U`，但主题列表（`js_forum.js`）画的是删除线。
+  static const int strikethroughMask = 0x80;
 
   /// 「带图」：主题列表用第一张附件图作背景（网页版 `TMB` 表的 67108864）。
   static const int backgroundImageMask = 0x04000000;
@@ -49,7 +51,7 @@ class TopicMiscStyle {
 
   bool get isItalic => (bits & italicMask) != 0;
 
-  bool get isUnderline => (bits & underlineMask) != 0;
+  bool get isStrikethrough => (bits & strikethroughMask) != 0;
 
   bool get hasBackgroundImage => (bits & backgroundImageMask) != 0;
 

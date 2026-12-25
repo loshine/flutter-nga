@@ -54,7 +54,7 @@ void main() {
       expect(unpadded.subjectColor, TopicSubjectColor.orange);
       expect(unpadded.isBold, isTrue);
       expect(unpadded.isItalic, isTrue);
-      expect(unpadded.isUnderline, isFalse);
+      expect(unpadded.isStrikethrough, isFalse);
     });
 
     test(
@@ -67,7 +67,7 @@ void main() {
             value:
                 TopicSubjectColor.orange.mask |
                 TopicMiscStyle.boldMask |
-                TopicMiscStyle.underlineMask,
+                TopicMiscStyle.strikethroughMask,
           ),
         ], pad: false);
 
@@ -75,7 +75,7 @@ void main() {
         expect(parsed.subjectColor, TopicSubjectColor.orange);
         expect(parsed.isBold, isTrue);
         expect(parsed.isItalic, isFalse);
-        expect(parsed.isUnderline, isTrue);
+        expect(parsed.isStrikethrough, isTrue);
       },
     );
 

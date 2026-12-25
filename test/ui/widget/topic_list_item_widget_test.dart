@@ -143,6 +143,38 @@ void main() {
     expect(find.text(_anonymousAuthor), findsNothing);
   });
 
+  testWidgets('draws the web `_FONT_U` flag as a strikethrough', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: TopicListItemWidget(
+              topic: Topic(
+                tid: 1,
+                fid: 10,
+                author: '作者',
+                subject: '删除线标题',
+                lastPost: 0,
+                replies: 0,
+                type: 0,
+                topicMisc: encodeTopicMiscRecords([
+                  (type: 1, value: TopicMiscStyle.strikethroughMask),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      findRichTitleStyle(tester, '删除线标题')?.decoration,
+      TextDecoration.lineThrough,
+    );
+  });
+
   testWidgets('topic list item renders the block mode it is given', (
     tester,
   ) async {

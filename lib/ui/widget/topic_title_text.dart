@@ -64,10 +64,8 @@ class TopicTitleText extends StatelessWidget {
               ? FontWeight.w600
               : (appleCompact ? FontWeight.w500 : FontWeight.normal),
           fontStyle: miscStyle.isItalic ? FontStyle.italic : FontStyle.normal,
-          decoration: isDeleteBlockMode
+          decoration: isDeleteBlockMode || miscStyle.isStrikethrough
               ? TextDecoration.lineThrough
-              : miscStyle.isUnderline
-              ? TextDecoration.underline
               : null,
           height: lineHeight.size,
         ),
