@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 /// 主题链接 `[tid]` 后面的「T」按钮：点击弹窗显示主楼内容，不离开当前页面。
 class NgaTopicButton extends StatelessWidget {
@@ -22,24 +23,20 @@ class NgaTopicButton extends StatelessWidget {
             context: context,
             builder: (_) => ReplyDetailDialog(tid: tid),
           ),
-          child: Padding(
+          child: Container(
             // 色块很小，左右多留一些点击范围。
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colorScheme.primary,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  'T',
-                  style: TextStyle(
-                    color: colorScheme.onPrimary,
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
-                ),
+            margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: colorScheme.primary,
+              borderRadius: BorderRadius.circular(Dimen.radiusXS),
+            ),
+            child: Text(
+              'T',
+              style: TextStyle(
+                color: colorScheme.onPrimary,
+                fontSize: 13,
+                height: 1.4,
               ),
             ),
           ),

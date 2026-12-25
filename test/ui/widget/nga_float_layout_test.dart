@@ -147,14 +147,9 @@ void main() {
       ]);
       for (var i = 0; i < 3; i++) {
         for (var j = 0; j < floatCount; j++) {
-          final float = rect('float$j');
           final overlap = rect('text$i').intersect(
-            Rect.fromLTRB(
-              float.left - 8,
-              float.top,
-              float.right + 8,
-              float.bottom,
-            ),
+            const EdgeInsets.symmetric(horizontal: 8)
+                .inflateRect(rect('float$j')),
           );
           expect(
             overlap.width > 0.01 && overlap.height > 0.01,
