@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_nga/data/entity/d3_armory.dart';
+import 'package:flutter_nga/data/entity/jn_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
 import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
@@ -11,6 +12,7 @@ typedef WowCharacterKey = ({String region, String realm, String name});
 typedef D3ArmoryKey = ({String region, String battleTag, String hero});
 typedef OwArmoryKey = ({String region, String battleTag});
 typedef WotArmoryKey = ({String realm, String name});
+typedef JnArmoryKey = ({String realm, String uid});
 
 /// 正文角色卡片的魔兽世界角色，没有数据时为 null。
 final wowCharacterProvider = FutureProvider.autoDispose
@@ -64,6 +66,18 @@ final wotArmoryProvider = FutureProvider.autoDispose
         () => ref
             .read(resourceRepositoryProvider)
             .getWotArmory(realm: key.realm, name: key.name),
+      ),
+      retry: (_, _) => null,
+    );
+
+/// 正文角色卡片的战舰少女提督，没有数据时为 null。
+final jnArmoryProvider = FutureProvider.autoDispose
+    .family<JnArmory?, JnArmoryKey>(
+      (ref, key) => _keepWhenLoaded(
+        ref,
+        () => ref
+            .read(resourceRepositoryProvider)
+            .getJnArmory(realm: key.realm, uid: key.uid),
       ),
       retry: (_, _) => null,
     );

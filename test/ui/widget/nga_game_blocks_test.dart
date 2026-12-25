@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
+import 'package:flutter_nga/data/entity/jn_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
 import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
@@ -449,6 +450,71 @@ void main() {
       });
     }
 
+    for (final inTable in [false, true]) {
+      testWidgets('按网页版布局显示战舰少女提督${inTable ? '（表格中）' : ''}', (tester) async {
+        const icon = 'https://a.com/i.png';
+        const ship = JnShip(name: '胡德', iconUrl: icon);
+        final container = containerWith(
+          _FakeResourceRepository(
+            () async => null,
+            jn: JnArmory(
+              name: '提督名',
+              expeditions: '12',
+              exercises: '34',
+              secretaryUrl: icon,
+              fleetRows: const [
+                [
+                  [ship, JnShip(name: '声望')],
+                  [JnShip(name: '列克星敦')],
+                ],
+                [
+                  [JnShip(name: '逸仙'), JnShip()],
+                ],
+              ],
+              updatedAt: DateTime(2015, 5),
+            ),
+          ),
+        );
+        const ubb = '[jnarmory 1 10086]';
+        await pumpCard(
+          tester,
+          container,
+          child: NgaHtml(
+            NgaContentParser.parse(
+              inTable ? '[table][tr][td]$ubb[/td][td]旁[/td][/tr][/table]' : ubb,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          _richText('提督 [提督名] 远征12次 演习34次 [zj.p1p1game.com]'),
+          findsOneWidget,
+        );
+        expect(find.text('数据日期 2015-05-01'), findsOneWidget);
+        double top(String name) => tester.getTopLeft(find.byTooltip(name)).dy;
+        expect(top('声望'), top('胡德'));
+        expect(top('逸仙'), greaterThan(top('列克星敦')));
+
+        await tester.tap(find.byTooltip('逸仙'));
+        await tester.pump();
+        expect(find.text('逸仙'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 2));
+      });
+    }
+
+    testWidgets('战舰少女没有数据时显示服务器和玩家编号', (tester) async {
+      await pumpCard(
+        tester,
+        containerWith(_FakeResourceRepository(() async => null)),
+        child: NgaHtml(NgaContentParser.parse('[jnarmory 1 10086]')),
+      );
+      await tester.pump();
+      expect(find.text('战舰少女 · 国服 · 1'), findsOneWidget);
+      expect(find.text('10086'), findsOneWidget);
+      expect(find.text('没有这个角色的数据'), findsOneWidget);
+    });
+
     testWidgets('守望先锋卡片随机选中的英雄在页面内不变', (tester) async {
       final container = containerWith(
         _FakeResourceRepository(
@@ -621,12 +687,13 @@ void main() {
 }
 
 class _FakeResourceRepository extends Fake implements ResourceRepository {
-  _FakeResourceRepository(this._load, {this.d3, this.ow, this.wot});
+  _FakeResourceRepository(this._load, {this.d3, this.ow, this.wot, this.jn});
 
   final Future<WowCharacter?> Function() _load;
   final D3Armory? d3;
   final OwArmory? ow;
   final WotArmory? wot;
+  final JnArmory? jn;
   var calls = 0;
 
   @override
@@ -647,6 +714,12 @@ class _FakeResourceRepository extends Fake implements ResourceRepository {
     required String realm,
     required String name,
   }) async => wot;
+
+  @override
+  Future<JnArmory?> getJnArmory({
+    required String realm,
+    required String uid,
+  }) async => jn;
 
   @override
   Future<WowCharacter?> getWowCharacter({

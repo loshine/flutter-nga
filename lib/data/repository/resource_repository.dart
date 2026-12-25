@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
+import 'package:flutter_nga/data/entity/jn_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
 import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
@@ -91,6 +92,9 @@ abstract class ResourceRepository {
     required String realm,
     required String name,
   });
+
+  /// 读取 NGA 缓存的战舰少女提督数据，没有时返回 null。
+  Future<JnArmory?> getJnArmory({required String realm, required String uid});
 }
 
 class ResourceDataRepository implements ResourceRepository {
@@ -198,6 +202,17 @@ class ResourceDataRepository implements ResourceRepository {
       WotArmory.cacheUrl(realm: realm, name: name),
     );
     return script == null ? null : WotArmory.fromScript(script);
+  }
+
+  @override
+  Future<JnArmory?> getJnArmory({
+    required String realm,
+    required String uid,
+  }) async {
+    final script = await _loadArmoryScript(
+      JnArmory.cacheUrl(realm: realm, uid: uid),
+    );
+    return script == null ? null : JnArmory.fromScript(script);
   }
 
   /// 读取英雄榜缓存文件，不存在时返回 null。

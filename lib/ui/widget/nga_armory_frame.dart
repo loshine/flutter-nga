@@ -7,10 +7,18 @@ import 'package:flutter_nga/utils/route.dart';
 /// 人物卡片的公共外观，取自网页版 `js_armory.js` 的 `armorychr_v2`：黑底，左侧
 /// 头像，右侧内容。颜色固定，不随主题变化。
 class NgaArmoryFrame extends StatelessWidget {
-  const NgaArmoryFrame({super.key, this.portrait, required this.children});
+  const NgaArmoryFrame({
+    super.key,
+    this.portrait,
+    this.contentLeft = portraitWidth,
+    required this.children,
+  });
 
-  /// 头像，一般是 [Positioned]；内容从 [portraitWidth] 开始。
+  /// 头像，一般是 [Positioned]。
   final Widget? portrait;
+
+  /// 内容的左边距。
+  final double contentLeft;
   final List<Widget> children;
 
   static const portraitWidth = 130.0;
@@ -51,7 +59,7 @@ class NgaArmoryFrame extends StatelessWidget {
           ?portrait,
           Container(
             constraints: const BoxConstraints(minHeight: 92),
-            padding: const EdgeInsets.fromLTRB(portraitWidth, 4, 4, 4),
+            padding: EdgeInsets.fromLTRB(contentLeft, 4, 4, 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 4,

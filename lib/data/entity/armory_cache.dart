@@ -15,10 +15,14 @@ abstract final class ArmoryCache {
       fileUrl(directory: 'cache_${region}wowarmory_new_2', path: path);
 
   /// 缓存文件的地址：文件名是英雄榜接口路径 [path] 的 MD5。
-  static String fileUrl({required String directory, required String path}) {
+  static String fileUrl({
+    required String directory,
+    required String path,
+    String extension = 'js',
+  }) {
     final hash = md5.convert(utf8.encode(path)).toString();
     return '$ngaImage4Origin/proxy/$directory/'
-        '${hash.substring(0, 2)}/${hash.substring(2, 4)}/$hash.js';
+        '${hash.substring(0, 2)}/${hash.substring(2, 4)}/$hash.$extension';
   }
 
   /// 解析缓存文件 `window.script_muti_get_var_store = [{数据}, '时间戳']`；
