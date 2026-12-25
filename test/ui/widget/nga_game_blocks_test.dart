@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/data/repository/resource_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
@@ -392,6 +393,62 @@ void main() {
       });
     }
 
+    for (final inTable in [false, true]) {
+      testWidgets('按网页版布局显示坦克世界玩家${inTable ? '（表格中）' : ''}', (tester) async {
+        const icon = 'https://a.com/i.png';
+        final container = containerWith(
+          _FakeResourceRepository(
+            () async => null,
+            wot: WotArmory(
+              name: '玩家',
+              clan: '军团',
+              rank: '少校',
+              backgroundUrl: icon,
+              ratings: const [
+                (label: '综合效率', description: '', value: '131'),
+                (label: 'HT', description: '重型坦克', value: ''),
+              ],
+              tanks: const [
+                WotTank(
+                  rating: '117',
+                  seasonBattles: '9',
+                  summary: '虎王 详细数据',
+                  iconUrl: icon,
+                  masterUrl: icon,
+                ),
+                WotTank(rating: '190', seasonBattles: '3', summary: '其他坦克'),
+              ],
+              updatedAt: DateTime(2016, 5),
+            ),
+          ),
+        );
+        const ubb = '[cnwotarmory n 玩家]';
+        await pumpCard(
+          tester,
+          container,
+          child: NgaHtml(
+            NgaContentParser.parse(
+              inTable ? '[table][tr][td]$ubb[/td][td]旁[/td][/tr][/table]' : ubb,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        for (final text in ['(cn) 北区 军团 少校 [玩家]', '综合效率 131', 'HT ']) {
+          expect(_richText(text), findsOneWidget, reason: text);
+        }
+        for (final text in ['数据日期 2016-05-01', '117', '9', '190', '3']) {
+          expect(find.text(text), findsOneWidget, reason: text);
+        }
+        expect(find.byTooltip('重型坦克'), findsOneWidget);
+
+        await tester.tap(find.text('117'));
+        await tester.pump();
+        expect(find.text('虎王 详细数据'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 2));
+      });
+    }
+
     testWidgets('守望先锋卡片随机选中的英雄在页面内不变', (tester) async {
       final container = containerWith(
         _FakeResourceRepository(
@@ -564,11 +621,12 @@ void main() {
 }
 
 class _FakeResourceRepository extends Fake implements ResourceRepository {
-  _FakeResourceRepository(this._load, {this.d3, this.ow});
+  _FakeResourceRepository(this._load, {this.d3, this.ow, this.wot});
 
   final Future<WowCharacter?> Function() _load;
   final D3Armory? d3;
   final OwArmory? ow;
+  final WotArmory? wot;
   var calls = 0;
 
   @override
@@ -583,6 +641,12 @@ class _FakeResourceRepository extends Fake implements ResourceRepository {
     required String region,
     required String battleTag,
   }) async => ow;
+
+  @override
+  Future<WotArmory?> getWotArmory({
+    required String realm,
+    required String name,
+  }) async => wot;
 
   @override
   Future<WowCharacter?> getWowCharacter({

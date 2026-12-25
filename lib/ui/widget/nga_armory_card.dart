@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/armory_provider.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_ow_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_wot_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -16,8 +18,8 @@ import 'package:flutter_nga/utils/route.dart';
 /// 游戏角色 `[cnarmory 服务器 角色]` 等：显示游戏、服务器和角色名。
 ///
 /// 能从 NGA 的缓存读到人物时，魔兽世界改用 [NgaWowArmoryCard]，暗黑 3 改用
-/// [NgaD3ArmoryCard]，守望先锋改用 [NgaOwArmoryCard]；暗黑 3 只读到账号时列出
-/// 角色。其他游戏只显示名称。
+/// [NgaD3ArmoryCard]，守望先锋改用 [NgaOwArmoryCard]，坦克世界改用
+/// [NgaWotArmoryCard]；暗黑 3 只读到账号时列出角色。其他游戏只显示名称。
 class NgaArmoryCard extends ConsumerWidget {
   const NgaArmoryCard({
     super.key,
@@ -62,12 +64,14 @@ class NgaArmoryCard extends ConsumerWidget {
         d3ArmoryProvider((region: region, battleTag: realm, hero: name)),
       ),
       'ow' => ref.watch(owArmoryProvider((region: region, battleTag: name))),
+      'wot' => ref.watch(wotArmoryProvider((realm: realm, name: name))),
       _ => null,
     };
     final data = loading?.value;
     final profileUrl = switch (game) {
       'd3' => D3Armory.profileUrl(region: region, battleTag: realm, hero: name),
       'ow' => OwArmory.profileUrl(region: region, battleTag: name),
+      'wot' => WotArmory.profileUrl(name),
       _ => null,
     };
     if (data is WowCharacter) {
@@ -75,6 +79,9 @@ class NgaArmoryCard extends ConsumerWidget {
     }
     if (data is OwArmory) {
       return NgaOwArmoryCard(region: region, battleTag: name, armory: data);
+    }
+    if (data is WotArmory) {
+      return NgaWotArmoryCard(region: region, realm: realm, armory: data);
     }
     if (data case D3Armory(character: final character?, :final updatedAt)) {
       return NgaD3ArmoryCard(

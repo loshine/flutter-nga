@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 
 typedef WowCharacterKey = ({String region, String realm, String name});
 typedef D3ArmoryKey = ({String region, String battleTag, String hero});
 typedef OwArmoryKey = ({String region, String battleTag});
+typedef WotArmoryKey = ({String realm, String name});
 
 /// 正文角色卡片的魔兽世界角色，没有数据时为 null。
 final wowCharacterProvider = FutureProvider.autoDispose
@@ -50,6 +52,18 @@ final owArmoryProvider = FutureProvider.autoDispose
         () => ref
             .read(resourceRepositoryProvider)
             .getOwArmory(region: key.region, battleTag: key.battleTag),
+      ),
+      retry: (_, _) => null,
+    );
+
+/// 正文角色卡片的坦克世界玩家，没有数据时为 null。
+final wotArmoryProvider = FutureProvider.autoDispose
+    .family<WotArmory?, WotArmoryKey>(
+      (ref, key) => _keepWhenLoaded(
+        ref,
+        () => ref
+            .read(resourceRepositoryProvider)
+            .getWotArmory(realm: key.realm, name: key.name),
       ),
       retry: (_, _) => null,
     );

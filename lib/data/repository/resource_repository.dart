@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
@@ -83,6 +84,12 @@ abstract class ResourceRepository {
   Future<OwArmory?> getOwArmory({
     required String region,
     required String battleTag,
+  });
+
+  /// 读取 NGA 缓存的坦克世界玩家数据，没有时返回 null。
+  Future<WotArmory?> getWotArmory({
+    required String realm,
+    required String name,
   });
 }
 
@@ -180,6 +187,17 @@ class ResourceDataRepository implements ResourceRepository {
       OwArmory.cacheUrl(region: region, battleTag: battleTag),
     );
     return script == null ? null : OwArmory.fromScript(script);
+  }
+
+  @override
+  Future<WotArmory?> getWotArmory({
+    required String realm,
+    required String name,
+  }) async {
+    final script = await _loadArmoryScript(
+      WotArmory.cacheUrl(realm: realm, name: name),
+    );
+    return script == null ? null : WotArmory.fromScript(script);
   }
 
   /// 读取英雄榜缓存文件，不存在时返回 null。
