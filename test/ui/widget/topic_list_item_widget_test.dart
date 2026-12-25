@@ -32,6 +32,9 @@ Future<void> _pumpTopicItem(
   String? lastPoster = _anonymousReplier,
   String subject = '窄屏测试标题',
   int replies = 9999,
+  int type = 0,
+  TopicParent? parent,
+  String? topicMisc,
   BlockMode? blockMode,
   AppDesignStyle style = AppDesignStyle.material,
   double width = 320,
@@ -72,7 +75,9 @@ Future<void> _pumpTopicItem(
                     postDate: _samplePostDateSec,
                     lastPost: _sampleLastPostSec,
                     replies: replies,
-                    type: 0,
+                    type: type,
+                    parent: parent,
+                    topicMisc: topicMisc,
                   ),
                 ),
               ),
@@ -147,28 +152,14 @@ void main() {
   testWidgets('draws the web `_FONT_U` flag as a strikethrough', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: TopicListItemWidget(
-              topic: Topic(
-                tid: 1,
-                fid: 10,
-                author: '作者',
-                subject: '删除线标题',
-                lastPost: 0,
-                replies: 0,
-                type: TOPIC_MASK_TYPE_LOCK,
-                parent: const TopicParent('子版块'),
-                topicMisc: encodeTopicMiscRecords([
-                  (type: 1, value: TopicMiscStyle.strikethroughMask),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ),
+    await _pumpTopicItem(
+      tester,
+      subject: '删除线标题',
+      type: TOPIC_MASK_TYPE_LOCK,
+      parent: const TopicParent('子版块'),
+      topicMisc: encodeTopicMiscRecords([
+        (type: 1, value: TopicMiscStyle.strikethroughMask),
+      ]),
     );
 
     expect(

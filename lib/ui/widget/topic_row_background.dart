@@ -16,7 +16,11 @@ class TopicRowBackground extends StatelessWidget {
 
   static const double _widthFactor = 0.65;
   static const double _maxWidth = 420;
-  static const double _maxOpacity = 0.4;
+
+  /// 图片的淡入遮罩：最右侧不透明度为 40%。
+  static const _fadeMask = LinearGradient(
+    colors: [Color(0x00000000), Color(0x66000000)],
+  );
 
   /// 为 null 时只显示 [child]。
   final String? imageUrl;
@@ -64,16 +68,9 @@ class TopicRowBackground extends StatelessWidget {
         // 画面停在第一帧，滚动后图片才出现。
         imageBuilder: (_, imageProvider) => ShaderMask(
           blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) => LinearGradient(
-            colors: [
-              Colors.black.withValues(alpha: 0),
-              Colors.black.withValues(alpha: _maxOpacity),
-            ],
-          ).createShader(bounds),
+          shaderCallback: _fadeMask.createShader,
           child: Image(
             image: imageProvider,
-            width: double.infinity,
-            height: double.infinity,
             fit: BoxFit.cover,
             alignment: Alignment.centerRight,
           ),

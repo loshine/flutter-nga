@@ -1,5 +1,5 @@
-import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/entity/child_forum.dart';
+import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/constant.dart';
@@ -190,17 +190,12 @@ class Topic {
     );
   }
 
-  static final _imageExtension = RegExp(
-    r'\.(?:gif|jpe?g|png|bmp|webp)$',
-    caseSensitive: false,
-  );
-
   static String? _firstImageAttachmentUrl(dynamic attachs) {
     if (attachs is! Map && attachs is! List) return null;
-    for (final attach in asJsonIndexedMap(attachs, 'Topic.attachs').values) {
-      if (attach is! Map) continue;
-      final path = asJsonText(attach['attachurl']);
-      if (_imageExtension.hasMatch(path)) return '$ngaAttachmentBase/$path';
+    for (final value in asJsonIndexedMap(attachs, 'Topic.attachs').values) {
+      if (value is! Map) continue;
+      final attachment = Attachment.fromJson(asJsonMap(value, 'Topic.attachs'));
+      if (attachment.isImage) return attachment.realUrl;
     }
     return null;
   }
