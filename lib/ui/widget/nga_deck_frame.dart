@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
+import 'package:flutter_nga/ui/widget/shrink_to_width.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 /// 炉石、符文之地卡组的公共外观，取自网页版的样式表：米黄色底，颜色固定，不随
@@ -20,6 +21,9 @@ class NgaDeckFrame extends StatelessWidget {
   final List<Widget> children;
 
   static const _padding = 8.0;
+
+  /// 再窄时整体缩小，否则一行里放不下名称。
+  static const _minWidth = 240.0;
   static const _textStyle = TextStyle(
     color: Color(0xFF10273F),
     fontSize: 13,
@@ -33,30 +37,33 @@ class NgaDeckFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      heightFactor: 1,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: maxTableWidth + _padding * 2),
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            color: Color(0xFFFFF0CD),
-            borderRadius: BorderRadius.all(Radius.circular(5)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(_padding),
-            // 每行的高度固定，文字不随系统字号放大。
-            child: MediaQuery.withNoTextScaling(
-              child: DefaultTextStyle(
-                style: _textStyle,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 6,
-                  children: children,
+    return ShrinkToWidth(
+      minWidth: _minWidth,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        heightFactor: 1,
+        child: Container(
+          constraints: BoxConstraints(maxWidth: maxTableWidth + _padding * 2),
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              color: Color(0xFFFFF0CD),
+              borderRadius: BorderRadius.all(Radius.circular(5)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(_padding),
+              // 每行的高度固定，文字不随系统字号放大。
+              child: MediaQuery.withNoTextScaling(
+                child: DefaultTextStyle(
+                  style: _textStyle,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 6,
+                    children: children,
+                  ),
                 ),
               ),
             ),
@@ -67,12 +74,12 @@ class NgaDeckFrame extends StatelessWidget {
   }
 }
 
-/// 牌表的一行：费用、插画、名称、数量。
+/// 牌表的一行：费用、插画、名称、数量；无图模式只有文字。
 class NgaDeckRow extends StatelessWidget {
   const NgaDeckRow({
     super.key,
     required this.cost,
-    required this.art,
+    this.art,
     required this.artOpacity,
     required this.name,
     required this.nameColor,
@@ -83,8 +90,9 @@ class NgaDeckRow extends StatelessWidget {
 
   final int cost;
 
-  /// 放在 [Stack] 里的插画，一般是 [Positioned]，超出边框的部分不显示。
-  final Widget art;
+  /// 放在 [Stack] 里的插画，一般是 [Positioned]，超出边框的部分不显示；无图模式为
+  /// null，同时不显示费用前的图标。
+  final Widget? art;
   final double artOpacity;
   final String name;
   final Color? nameColor;
@@ -121,26 +129,28 @@ class NgaDeckRow extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SizedBox(
-                width: 17,
-                height: 14,
-                child: NgaArmoryImage(
-                  '$ngaImage4Origin/ngabbs/nga_classic/costdot.png',
-                  fit: BoxFit.none,
+              if (art != null)
+                const SizedBox(
+                  width: 17,
+                  height: 14,
+                  child: NgaArmoryImage(
+                    '$ngaImage4Origin/ngabbs/nga_classic/costdot.png',
+                    fit: BoxFit.none,
+                  ),
                 ),
-              ),
               Text('$cost', style: NgaDeckFrame.numberStyle),
             ],
           ),
-          Opacity(
-            opacity: artOpacity,
-            child: Container(
-              width: 67,
-              height: 18,
-              foregroundDecoration: BoxDecoration(border: Border.all()),
-              child: Stack(children: [art]),
+          if (art case final art?)
+            Opacity(
+              opacity: artOpacity,
+              child: Container(
+                width: 67,
+                height: 18,
+                foregroundDecoration: BoxDecoration(border: Border.all()),
+                child: Stack(children: [art]),
+              ),
             ),
-          ),
           Flexible(
             child: switch (url) {
               final url? => NgaDeckLink(url: url, child: title),

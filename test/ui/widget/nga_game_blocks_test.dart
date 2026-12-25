@@ -15,9 +15,13 @@ import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_hs_deck_card.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
+import 'package:flutter_nga/ui/widget/nga_jn_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_lor_deck_card.dart';
+import 'package:flutter_nga/ui/widget/nga_ow_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_skzy_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_wot_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
+import 'package:flutter_nga/ui/widget/shrink_to_width.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -789,6 +793,110 @@ void main() {
       await tester.pump();
       expect(repository.calls, 2);
     });
+  });
+
+  // 卡片有固定尺寸的部件，宽度不够时整体缩小而不是溢出，[pump] 会检查异常。
+  group('窄处不溢出', () {
+    const hero = D3Hero(id: 1, name: '角色名', level: 70);
+    final repository = _FakeResourceRepository(
+      () async => const WowCharacter(name: '角色', level: 110, className: '法师'),
+      d3: const D3Armory(character: D3Character(hero: hero)),
+      ow: const OwArmory(level: 100, heroes: [OwHero(name: '天使')]),
+      wot: const WotArmory(name: '玩家', clan: '军团', rank: '少校'),
+      jn: const JnArmory(name: '提督名'),
+      skzy: SkzyArmory(
+        name: '昵称',
+        heroCount: 8,
+        heroAvatars: List.filled(8, null),
+      ),
+    );
+
+    for (final (name, ubb, card) in [
+      ('魔兽世界', '[cnarmory 服务器 角色]', NgaWowArmoryCard),
+      ('暗黑 3', '[twd3armory 昵称#1 1]', NgaD3ArmoryCard),
+      ('守望先锋', '[cnowarmory 昵称#1]', NgaOwArmoryCard),
+      ('坦克世界', '[cnwotarmory n 玩家]', NgaWotArmoryCard),
+      ('战舰少女', '[jnarmory 1 1]', NgaJnArmoryCard),
+      ('深空之眼', '[skzy-armory-4ffd0634]', NgaSkzyArmoryCard),
+      ('炉石', '[hsdeck]1,希尔瓦娜斯,EX1_016,10,5,2[/hsdeck]', NgaHsDeckCard),
+      ('符文之地', '[lordeck]CMAAAAIBAMETMBABAQNQ[/lordeck]', NgaLorDeckCard),
+    ]) {
+      testWidgets(name, (tester) async {
+        final container = ProviderContainer(
+          overrides: [resourceRepositoryProvider.overrideWithValue(repository)],
+        );
+        addTearDown(container.dispose);
+        for (final (width, content) in [
+          for (final width in [0.0, 24.0, 112.0, 160.0, 240.0, 288.0])
+            (width, ubb),
+          (320.0, '${'[quote]' * 12}$ubb${'[/quote]' * 12}'),
+          (320.0, '[table][tr][td]$ubb[/td][td]旁边[/td][/tr][/table]'),
+          (320.0, '[l][size=500%]浮动[/size][/l]$ubb'),
+        ]) {
+          await pump(
+            tester,
+            UncontrolledProviderScope(
+              container: container,
+              child: NgaHtml(NgaContentParser.parse(content, authorId: 7)),
+            ),
+            width: width,
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$width $content');
+          expect(find.byType(card), findsOneWidget);
+        }
+      });
+    }
+
+    testWidgets('缩小后仍能点击', (tester) async {
+      var taps = 0;
+      await pump(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: ShrinkToWidth(
+            minWidth: 200,
+            child: Align(
+              alignment: Alignment.topRight,
+              heightFactor: 1,
+              child: GestureDetector(
+                onTap: () => taps++,
+                child: const ColoredBox(
+                  color: Colors.red,
+                  child: SizedBox.square(dimension: 40),
+                ),
+              ),
+            ),
+          ),
+        ),
+        width: 100,
+      );
+      expect(tester.getSize(find.byType(ShrinkToWidth)), const Size(100, 20));
+      expect(
+        tester.getRect(find.byType(ColoredBox).last),
+        const Rect.fromLTRB(80, 0, 100, 20),
+      );
+      await tester.tapAt(const Offset(85, 15));
+      expect(taps, 1);
+      await tester.tapAt(const Offset(75, 15));
+      expect(taps, 1);
+    });
+  });
+
+  testWidgets('无图模式的牌表只有文字', (tester) async {
+    for (final (ubb, name) in [
+      ('[hsdeck]1,希尔瓦娜斯,EX1_016,6,5,1[/hsdeck]', '[希尔瓦娜斯]'),
+      ('[lordeck]CMAAAAIBAMETMBABAQNQ[/lordeck]', '['),
+    ]) {
+      for (final noImg in [false, true]) {
+        await pump(tester, NgaHtml(NgaContentParser.parse(ubb, noImg: noImg)));
+        expect(find.textContaining(name), findsWidgets);
+        expect(
+          find.byType(NgaArmoryImage),
+          noImg ? findsNothing : findsWidgets,
+        );
+      }
+    }
   });
 
   group('炉石卡组', () {

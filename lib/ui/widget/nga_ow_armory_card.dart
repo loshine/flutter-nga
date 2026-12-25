@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/ow_armory.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
+import 'package:flutter_nga/ui/widget/shrink_to_width.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 /// 守望先锋生涯卡片，布局和颜色取自网页版 `owarmory.proc`：左侧英雄头像，中间
@@ -21,6 +22,8 @@ class NgaOwArmoryCard extends HookWidget {
   final String battleTag;
   final OwArmory armory;
 
+  /// 再窄时整体缩小，否则头像和等级之间放不下数据。
+  static const _minWidth = 260.0;
   static const _sideSize = 62.0;
   static const _levelIconSize = 84.0;
 
@@ -57,50 +60,56 @@ class NgaOwArmoryCard extends HookWidget {
       armory,
     ]);
     final abilities = hero?.abilities ?? const [];
-    final card = Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: _backgroundColor,
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                _buildPortrait(hero),
-                Expanded(
-                  child: Column(
-                    spacing: 4,
-                    children: [
-                      _buildTotal(context),
-                      if (hero != null) _buildHero(hero),
-                    ],
-                  ),
-                ),
-                _buildLevel(),
-              ],
-            ),
-          ),
-          if (isExpanded.value)
-            Container(
-              color: _abilitiesColor,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Wrap(
-                spacing: 12,
+    final card = ShrinkToWidth(
+      minWidth: _minWidth,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: _backgroundColor,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
                 children: [
-                  for (final (:label, :value) in abilities)
-                    _stat(label, value, style: _totalStyle),
+                  _buildPortrait(hero),
+                  Expanded(
+                    child: Column(
+                      spacing: 4,
+                      children: [
+                        _buildTotal(context),
+                        if (hero != null) _buildHero(hero),
+                      ],
+                    ),
+                  ),
+                  _buildLevel(),
                 ],
               ),
             ),
-        ],
+            if (isExpanded.value)
+              Container(
+                color: _abilitiesColor,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                child: Wrap(
+                  spacing: 12,
+                  children: [
+                    for (final (:label, :value) in abilities)
+                      _stat(label, value, style: _totalStyle),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
     if (abilities.isEmpty) return card;

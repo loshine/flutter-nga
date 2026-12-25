@@ -68,6 +68,7 @@ final _protectRegex = RegExp(
   r'|\[@[^\]\n]{2,20}\]|\[s:[^\]\n]{1,20}\]'
   r'|\[(?:(?:cn|tw|us|eu)(?:d3)?|(?:cn|us|kr|eu|xb|ps)ow|cnwot|(?:cn)?jn)'
   r'armory [^\]\n]+\]'
+  r'|\[skzy-?armory-?[a-z0-9]{1,32}\]'
   // 数据库链接：`[wow,item,cn[名称]]`、`[item=1234[名称]]`。
   r'|\[(?:wow|wowdb|lol|hscard|d3db|crdb|item|spell|quest|npc|achieve)'
   r'(?:[=,][^\[\]\n]*)?\[[^\[\]\n]+\]\]'

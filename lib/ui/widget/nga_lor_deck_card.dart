@@ -9,10 +9,18 @@ import 'package:flutter_nga/ui/widget/nga_deck_frame.dart';
 ///
 /// 网页版固定分列，这里宽度不够时排成一列。
 class NgaLorDeckCard extends StatelessWidget {
-  const NgaLorDeckCard({super.key, required this.code, required this.cards});
+  const NgaLorDeckCard({
+    super.key,
+    required this.code,
+    required this.cards,
+    this.noImg = false,
+  });
 
   final String code;
   final List<LorDeckCard> cards;
+
+  /// 只显示文字。
+  final bool noImg;
 
   /// 放得下八个字的名称。
   static const _minColumnWidth = 236.0;
@@ -60,9 +68,11 @@ class NgaLorDeckCard extends StatelessWidget {
             for (final card in groups.expand((group) => group))
               NgaDeckRow(
                 cost: card.cost,
-                art: Positioned.fill(
-                  child: NgaArmoryImage(card.imageUrl, fit: BoxFit.cover),
-                ),
+                art: noImg
+                    ? null
+                    : Positioned.fill(
+                        child: NgaArmoryImage(card.imageUrl, fit: BoxFit.cover),
+                      ),
                 artOpacity: 0.8,
                 name: card.name,
                 nameColor: _factionColor(card.faction),

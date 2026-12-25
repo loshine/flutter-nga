@@ -57,6 +57,18 @@ void main() {
     });
   });
 
+  test('大量没有闭合的游戏标签不会反复扫描正文', () {
+    for (final tag in ['hsdeck', 'lordeck', 'customachieve']) {
+      final count = 64000 ~/ (tag.length + 2);
+      final content = '${'[$tag]' * count}[/b]';
+      final sw = Stopwatch()..start();
+      final result = NgaContentParser.parse(content);
+      sw.stop();
+      expect('[$tag]'.allMatches(result), hasLength(count));
+      expect(sw.elapsedMilliseconds, lessThan(500), reason: tag);
+    }
+  });
+
   group('NgaContentParser true LRU cache and targeted quote key', () {
     test('evicts least-recently-used entry instead of FIFO oldest', () {
       NgaContentParser.clearCache();

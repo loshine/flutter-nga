@@ -64,13 +64,14 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 
 `_decodeContent → LesserNuke → (Reply to 展开) → ReplyParser → DiceParser → Crypt → Template → RandomBlock → Game → Album → Table → Headline → Content → Emoticon → Dictionary → UnsupportedTagFallback`
 
-- `_CryptParser`（楼层参数）和 `_DictionaryParser`（取回注释里的代码块）每次新建；其余 Parser 无状态，复用 static 实例（`_ContentParser`、`_GameParser` 按 `noImg` 分两个）。
+- `_CryptParser`（楼层参数）、`_GameParser`（楼层作者、`noImg`）和 `_DictionaryParser`（取回注释里的代码块）每次新建；其余 Parser 无状态，复用 static 实例（`_ContentParser` 按 `noImg` 分两个）。
 - 用户输入的 `<` / `>`（`&lt;` / `&gt;`）由 `_decodeContent` 换成占位符，解码后仍形如 `&lt;` 的原文（接口里是 `&amp;lt;`）其 `&` 也换成占位符，解析完再由 `_restoreMarks` 还原为转义文字；新增按字面处理正文的代码（如拼 URL）要先用 `_unmark` 换回真实字符。
 - `[code]` 由 `_CodeBlocks` 在 ReplyParser 之前取出并换成占位符，全部解析完再放回，代码内容不经过任何 Parser。
 - 标签规则以网页版 `js_bbscode_core.js`（`img4.nga.cn/common_res/`，GB18030 编码）为准，对照用例在 `test/utils/parser/web_parity_test.dart`；网页版没有的标签（如 `[noimg]`）按未知标签显示原文。
 - `[tid]` 主题链接后面输出 `<nga_topic_button>`（网页版的「T」），点击弹窗显示主楼；网页版在 `[pid]` 后面也有「R」，App 里点回复链接本来就弹窗，不另加。
 - 有意与网页版不同：`[B 站]`、`[size M]` 这类空格后带内容的写法，没有对应闭标签时按原文显示（网页版会吞掉文字并让样式延续到末尾）。
-- `_GameParser` 处理游戏相关标签，规则以网页版 `ngabbs/nga_classic/js_bbscode_smiles.js` 和 `js_armory.js` 为准：数据库链接（`[item]`、`[wow,…]`）指向 `db.178.com`，该域名已停止解析，网页版同样打不开；每段最多 5 张角色卡片，多出的只显示名称。
+- `_GameParser` 处理游戏相关标签，规则以网页版 `ngabbs/nga_classic/js_bbscode_smiles.js` 和 `js_armory.js` 为准：数据库链接（`[item]`、`[wow,…]`）指向 `db.178.com`，该域名已停止解析，网页版同样打不开；每段最多 5 张角色卡片（所有游戏合计，按出现顺序），多出的只显示名称，深空之眼保留原文；卡组每套最多 60 种牌、每段合计 600 种，超出的保留原文。`noImg` 时角色只显示名称、不请求数据，牌表只有文字。
+- 正文不可信，标签正则不能每个开始标签都扫到正文末尾：成对的标签用 `_GameParser._replacePaired()` 扫描一遍；也不要以 `\s*` 开头，长空白会很慢。
 - `[l]` / `[r]` 输出 `<nga_float>`，解析的最后一步由 `float_groups.dart` 的 `groupNgaFloats()` 把它与环绕的内容包进 `<nga_floats>`（一行一个 `<div>`），遇到标题、分隔线、表格或父元素结束为止；有浮动的正文会重新序列化，属性变成双引号、`<br/>` 变成 `<br>`。
 - 文字颜色取网页版样式表的值（`_webTextColors`），底色仍用 CSS 颜色名。
 - Dice 需要 `authorId + tid + pid` 生成确定性伪随机结果，只有三者齐全时才执行。
@@ -101,7 +102,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video`、`nga_achieve`、`nga_armory`、`nga_hs_deck`、`nga_lor_deck` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon`、`nga_topic_button` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `float_groups.dart` 的 `ngaBlockTags`（复制与摘要也用它）。
 - `nga_floats` 由 `nga_float_layout.dart` 排版：Flutter 文字不能绕排，每行整体排在浮动旁边，放不下或反而更高时移到浮动下方；浮动与旁边内容之间留 8 的间距，浮动之间不留；避让按内容的整个高度判断，不能只看起始位置，否则会压到放不进同一行、排在下面的另一个浮动。浮动旁边的引用框和折叠框由 `NgaFloatBackdrop` 把底色、边线画满整行，浮动画在最上层，只有文字避让（网页版同样如此）；引用框里有分隔线或表格时整块排到浮动下方。跨过浮动底边的内容每次布局要量多次，所以最多嵌套 4 层浮动，里面的折叠块也不用 `AnimatedSize`。
 - `nga_armory` 由 `nga_armory_card.dart` 渲染，数据来自 NGA 的静态缓存，深空之眼除外（`armory_provider.dart`，读过的在本次运行中保留，失败的下次显示时重试），读不到时只显示服务器和名称。缓存最晚停在 2018 年（守望先锋和坦克世界为 2016 年），App 照常显示并标明日期（网页版只对魔兽世界照常显示，其他游戏的数据过期后提示读取失败）。
-- 人物卡片的布局和颜色取自网页版 `js_armory.js`，颜色固定，不随主题变化，公共外观在 `nga_armory_frame.dart`；网页版的图片地址多已失效，换成官方仍在提供的同一批图片。
+- 人物卡片的布局和颜色取自网页版 `js_armory.js`，颜色固定，不随主题变化，公共外观在 `nga_armory_frame.dart`；有固定尺寸部件的卡片和卡组外层包 `ShrinkToWidth`，宽度不够（多层引用、浮动旁边）时整体缩小；网页版的图片地址多已失效，换成官方仍在提供的同一批图片。
   - 魔兽世界（`nga_wow_armory_card.dart`）：缓存有 `profile` 分组（旧，网页版 `proc_v2`）和平铺（`proc_v3`）两种格式，都由 `WowCharacter.fromJson` 解析；图标和头像用 `render.worldofwarcraft.com`。国服新格式没有性别，角色头像也已删除，显示职业图标。标题链接改到现在的官网：国服 `wow.blizzard.cn/worldsoul/armory/#/{服务器英文名}/{角色名}`，外服 `worldofwarcraft.blizzard.com`；暗黑 3 国服官网没有人物页，不加链接。
   - 暗黑 3（`nga_d3_armory_card.dart`，网页版 `d3armory.proc`）：图标用 `assets.diablo3.blizzard.com`，网页版用的 `media.blizzard.com` 不支持 https。
   - 守望先锋（`nga_ow_armory_card.dart`，网页版 `owarmory.proc`）：图片地址仍有效；与网页版一样从时长前三的英雄里随机显示一个，选中的记在当前页面的 `PageStorage`，滚动时不变；链接保留网页版的 `ow.766.com`，该网站已停止服务。

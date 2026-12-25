@@ -11,9 +11,12 @@ import 'package:flutter_nga/ui/widget/nga_deck_frame.dart';
 ///
 /// 网页版固定分三列，这里按宽度分一到三列。
 class NgaHsDeckCard extends StatelessWidget {
-  const NgaHsDeckCard({super.key, required this.cards});
+  const NgaHsDeckCard({super.key, required this.cards, this.noImg = false});
 
   final List<HsDeckCard> cards;
+
+  /// 只显示文字。
+  final bool noImg;
 
   static const _maxColumns = 3;
 
@@ -52,13 +55,15 @@ class NgaHsDeckCard extends StatelessWidget {
             for (final card in cards)
               NgaDeckRow(
                 cost: card.cost,
-                art: Positioned(
-                  left: _artOffset.dx,
-                  top: _artOffset.dy,
-                  width: _artSize,
-                  height: _artSize,
-                  child: NgaArmoryImage(card.imageUrl),
-                ),
+                art: noImg
+                    ? null
+                    : Positioned(
+                        left: _artOffset.dx,
+                        top: _artOffset.dy,
+                        width: _artSize,
+                        height: _artSize,
+                        child: NgaArmoryImage(card.imageUrl),
+                      ),
                 artOpacity: 0.5,
                 name: card.name,
                 nameColor: _rarityColor(card.rarity),

@@ -910,9 +910,8 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
           _hsDeckOp ??= _fullWidthBlock(
             'nga_hs_deck',
             (tree, _) => NgaHsDeckCard(
-              cards: HsDeckCard.parseAll(
-                tree.element.attributes['cards'] ?? '',
-              ),
+              cards: HsDeckCard.decode(tree.element.attributes['cards'] ?? ''),
+              noImg: tree.element.attributes.containsKey('noimg'),
             ),
           ),
         );
@@ -923,6 +922,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
             return NgaLorDeckCard(
               code: code,
               cards: LorDeck.decode(code) ?? const [],
+              noImg: tree.element.attributes.containsKey('noimg'),
             );
           }),
         );

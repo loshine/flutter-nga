@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/skzy_armory.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
+import 'package:flutter_nga/ui/widget/shrink_to_width.dart';
 
 /// 深空之眼玩家卡片，布局和颜色取自网页版 `ubbcode.skzyArmory`：左侧是玩家信息，
 /// 右侧是等级最高的几个修正者。
 ///
-/// 网页版在宽度不足 500 时只显示标签原文，这里改为上下两段。
+/// 网页版在宽度不足 500 时只显示标签原文，这里改为上下两段，放不下玩家信息时再
+/// 整体缩小。
 class NgaSkzyArmoryCard extends StatelessWidget {
   const NgaSkzyArmoryCard({super.key, required this.armory});
 
@@ -18,36 +20,39 @@ class NgaSkzyArmoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      heightFactor: 1,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: _maxWidth),
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        color: const Color(0xFF55565E),
-        child: ClipRect(
-          // 各部分的尺寸与背景图对应，文字不随系统字号放大。
-          child: MediaQuery.withNoTextScaling(
-            child: CustomMultiChildLayout(
-              delegate: _SkzyLayout(armory.heroAvatars.length),
-              children: [
-                LayoutId(
-                  id: _Slot.background,
-                  child: const NgaArmoryImage(
-                    '${SkzyArmory.imageBase}.jpg',
-                    fit: BoxFit.fill,
+    return ShrinkToWidth(
+      minWidth: _SkzyLayout.infoWidth,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        heightFactor: 1,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: _maxWidth),
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          color: const Color(0xFF55565E),
+          child: ClipRect(
+            // 各部分的尺寸与背景图对应，文字不随系统字号放大。
+            child: MediaQuery.withNoTextScaling(
+              child: CustomMultiChildLayout(
+                delegate: _SkzyLayout(armory.heroAvatars.length),
+                children: [
+                  LayoutId(
+                    id: _Slot.background,
+                    child: const NgaArmoryImage(
+                      '${SkzyArmory.imageBase}.jpg',
+                      fit: BoxFit.fill,
+                    ),
                   ),
-                ),
-                LayoutId(
-                  id: _Slot.decoration,
-                  child: const NgaArmoryImage(
-                    '${SkzyArmory.imageBase}_sub3.png',
+                  LayoutId(
+                    id: _Slot.decoration,
+                    child: const NgaArmoryImage(
+                      '${SkzyArmory.imageBase}_sub3.png',
+                    ),
                   ),
-                ),
-                LayoutId(id: _Slot.info, child: _buildInfo()),
-                for (final (index, url) in armory.heroAvatars.indexed)
-                  LayoutId(id: index, child: _HeroAvatar(url)),
-              ],
+                  LayoutId(id: _Slot.info, child: _buildInfo()),
+                  for (final (index, url) in armory.heroAvatars.indexed)
+                    LayoutId(id: index, child: _HeroAvatar(url)),
+                ],
+              ),
             ),
           ),
         ),
@@ -223,7 +228,7 @@ class _SkzyLayout extends MultiChildLayoutDelegate {
 
   static const gap = 5.0;
   static const _height = 120.0;
-  static const _infoWidth = 260.0;
+  static const infoWidth = 260.0;
   static const _padding = 6.0;
   static const _innerHeight = _height - _padding * 2;
 
@@ -263,7 +268,7 @@ class _SkzyLayout extends MultiChildLayoutDelegate {
     // 表格询问自然宽度时没有上限，按上下两段的宽度回答。
     final width = constraints.hasBoundedWidth
         ? constraints.maxWidth
-        : _infoWidth;
+        : infoWidth;
     var height = _height;
     if (!_isWide(width) && heroCount > 0) {
       final layout = _heroLayout(width - _padding);
@@ -295,12 +300,12 @@ class _SkzyLayout extends MultiChildLayoutDelegate {
     );
     layoutChild(
       _Slot.info,
-      BoxConstraints.tight(const Size(_infoWidth, _height)),
+      BoxConstraints.tight(const Size(infoWidth, _height)),
     );
     positionChild(_Slot.info, Offset.zero);
 
     final origin = isWide
-        ? const Offset(_infoWidth, _padding)
+        ? const Offset(infoWidth, _padding)
         : const Offset(_padding, _height);
     final layout = _heroLayout(size.width - origin.dx);
     for (var i = 0; i < heroCount; i++) {

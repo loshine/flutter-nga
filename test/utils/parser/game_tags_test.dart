@@ -137,6 +137,49 @@ void main() {
       expect(parsed, endsWith('<b>&#91;甲 乙&#93;</b>'));
     });
 
+    test('深空之眼与其他游戏共用 5 张的上限，超出的保留原文', () {
+      final parsed = NgaContentParser.parse(
+        '${'[cnarmory 甲 乙]' * 4}[skzy-armory-a][skzy-armory-b][cnarmory 丙 丁]',
+        authorId: 7,
+      );
+      expect('<nga_armory '.allMatches(parsed), hasLength(5));
+      expect(parsed, contains(card('skzy', '', 'a', '7')));
+      expect(parsed, endsWith('[skzy-armory-b] <b>&#91;丙 丁&#93;</b>'));
+    });
+
+    test('去掉标签前的空白和一个换行', () {
+      final html = card('wow', 'cn', '甲', '乙');
+      for (final lineBreak in ['<br/>', '<br      />', '<BR>']) {
+        expect(
+          parse('前<br/>$lineBreak  \n [cnarmory 甲 乙]<br/>后'),
+          '前<br/>$html<br/>后',
+        );
+      }
+      expect(parse('前 [cnarmory 甲 乙] [cnarmory 甲 乙]'), '前$html$html');
+    });
+
+    test('参数里有代码块时不生成卡片', () {
+      for (final tag in [
+        '[cnarmory [code=js]x[/code] 乙]',
+        '[cnowarmory [code=js]x[/code]]',
+      ]) {
+        final parsed = parse(tag);
+        expect(parsed, isNot(contains('nga_armory')));
+        expect(parsed, contains("<pre data-lang='js'>"));
+      }
+    });
+
+    test('无图模式只显示名称，不生成要读取数据的卡片', () {
+      expect(
+        NgaContentParser.parse(
+          '[cnarmory 甲 乙][skzy-armory-a]',
+          authorId: 7,
+          noImg: true,
+        ),
+        ' <b>&#91;甲 乙&#93;</b>[skzy-armory-a]',
+      );
+    });
+
     test('深空之眼按楼层作者读取数据，不知道作者时保留原文', () {
       for (final tag in ['skzy-armory-4ffd0634', 'skzyarmory4ffd0634']) {
         expect(
@@ -170,6 +213,81 @@ void main() {
       );
     });
 
+    test('空的或没有闭合的标签不会吞掉后面的正文', () {
+      const deck = "<nga_hs_deck cards='1,甲,A_1,2,1,2'></nga_hs_deck>";
+      expect(
+        parse('[hsdeck][/hsdeck]中间[hsdeck]1,甲,A_1,2,1,2[/hsdeck]'),
+        '中间$deck',
+      );
+      expect(
+        parse('[hsdeck]中间[HSDECK]1,甲,A_1,2,1,2[/hsdeck]后'),
+        "<span class='ubb-unknown'>[hsdeck]</span>中间$deck后",
+      );
+    });
+
+    test('名称带尖括号时复制不丢失', () {
+      expect(
+        ngaContentToPlainText('[hsdeck]1,英雄&lt;金&gt;,A_1,2,1,2[/hsdeck]'),
+        '2 英雄<金> x2',
+      );
+    });
+
+    test('名称里的代码块还原后不会改变牌的数量', () {
+      final many = [for (var i = 0; i < 61; i++) '1,甲,A_$i,1,1,1'].join(';');
+      for (final code in [
+        '[code]x;$many;y[/code]',
+        '[code=js]x;1,a,b[/code]',
+      ]) {
+        final ubb = '[hsdeck]1,$code,A,1,1,1<br/>2,乙,B_2,2,1,1[/hsdeck]';
+        expect(parse(ubb), "<nga_hs_deck cards='2,乙,B_2,2,1,1'></nga_hs_deck>");
+        expect(ngaContentToPlainText(ubb), '2 乙 x1');
+      }
+    });
+
+    test('读取坏数据时不抛异常，也不超过上限', () {
+      expect(HsDeckCard.decode('1,甲,A,1,b,x;1,2').single.count, 0);
+      expect(
+        HsDeckCard.decode(List.filled(61, '1,甲,A,1,1,1').join(';')),
+        hasLength(HsDeckCard.maxCards),
+      );
+    });
+
+    test('名称经过后续解析后原样读回', () {
+      for (final name in [
+        'http://a.com/b',
+        '===甲===',
+        "a'b\"c",
+        '&#59',
+        '@甲',
+      ]) {
+        expect(
+          ngaContentToPlainText('[hsdeck]1,$name,A_1,2,1,2[/hsdeck]'),
+          '2 $name x2',
+        );
+      }
+    });
+
+    test('牌太多时保留原文', () {
+      String deck(int count) =>
+          '[hsdeck]${[for (var i = 0; i < count; i++) '$i,牌,A_$i,1,1,1'].join('<br/>')}[/hsdeck]';
+      expect(parse(deck(60)), startsWith('<nga_hs_deck '));
+      expect(
+        parse(deck(61)),
+        allOf(contains('60,牌,A_60'), isNot(contains('<nga_hs_deck'))),
+      );
+      // 每段合计最多 600 种。
+      final parsed = parse(deck(60) * 11);
+      expect('<nga_hs_deck '.allMatches(parsed), hasLength(10));
+      expect(parsed, contains('</nga_hs_deck><span'));
+    });
+
+    test('无图模式带上标记', () {
+      expect(
+        NgaContentParser.parse('[hsdeck]1,甲,A_1,2,1,2[/hsdeck]', noImg: true),
+        "<nga_hs_deck noimg cards='1,甲,A_1,2,1,2'></nga_hs_deck>",
+      );
+    });
+
     test('没有牌时只去掉标签', () {
       expect(parse('[hsdeck]AAECAZICAA==[/hsdeck]'), 'AAECAZICAA==');
     });
@@ -186,7 +304,7 @@ void main() {
     test('模拟器地址带上每种牌的数量，费用按大小排列', () {
       final cards = HsDeckCard.parseAll(
         '3,丙,C_3,10,5,1;1,甲,A_1,2,1,2;2,乙,B_2,2,1,1',
-      );
+      ).toList();
       expect(
         HsDeckCard.deckUrl(cards),
         'http://db.178.com/hs/deck/#1^3:1,1:2,2:1',

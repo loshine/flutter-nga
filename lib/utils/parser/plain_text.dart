@@ -118,7 +118,7 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
       return;
     case 'nga_hs_deck':
       _newLine(buffer);
-      final cards = HsDeckCard.parseAll(element.attributes['cards'] ?? '');
+      final cards = HsDeckCard.decode(element.attributes['cards'] ?? '');
       for (final card in cards) {
         buffer.writeln('${card.cost} ${card.name} x${card.count}');
       }

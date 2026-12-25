@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/ui/widget/shrink_to_width.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 /// 人物卡片的公共外观，取自网页版 `js_armory.js` 的 `armorychr_v2`：黑底，左侧
@@ -22,6 +23,9 @@ class NgaArmoryFrame extends StatelessWidget {
   final List<Widget> children;
 
   static const portraitWidth = 130.0;
+
+  /// 再窄时整体缩小，否则头像旁边放不下内容。
+  static const _minWidth = 280.0;
   static const spacing = 3.0;
 
   static const textColor = Color(0xFFDDD5BE);
@@ -46,27 +50,30 @@ class NgaArmoryFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Colors.black,
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Stack(
-        children: [
-          ?portrait,
-          Container(
-            constraints: const BoxConstraints(minHeight: 92),
-            padding: EdgeInsets.fromLTRB(contentLeft, 4, 4, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: children,
+    return ShrinkToWidth(
+      minWidth: _minWidth,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: Colors.black,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Stack(
+          children: [
+            ?portrait,
+            Container(
+              constraints: const BoxConstraints(minHeight: 92),
+              padding: EdgeInsets.fromLTRB(contentLeft, 4, 4, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: children,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
