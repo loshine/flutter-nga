@@ -24,6 +24,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
+import 'package:flutter_nga/ui/widget/check_in_button.dart';
 import 'package:flutter_nga/ui/widget/custom_forum_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -767,6 +768,8 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                     ),
                                                   ),
                                                 ),
+                                                if (userInfo != null)
+                                                  const CheckInIconButton(),
                                                 IconButton(
                                                   tooltip: '偏好设置 (⌘,)',
                                                   icon: Icon(

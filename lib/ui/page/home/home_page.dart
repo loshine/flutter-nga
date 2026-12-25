@@ -13,6 +13,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
+import 'package:flutter_nga/providers/user/check_in_provider.dart';
 import 'package:flutter_nga/ui/page/bookmark/reply_bookmark_list_page.dart';
 import 'package:flutter_nga/ui/page/forum_group/forum_group_tabs.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
@@ -23,6 +24,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/check_in_button.dart';
 import 'package:flutter_nga/ui/widget/custom_forum_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -53,6 +55,13 @@ class HomePage extends HookConsumerWidget {
           ref.read(unreadCountProvider.notifier).refresh();
         }
       });
+    });
+    // 启动和切换账号时，等读到当前账号后再自动签到
+    ref.listen(checkInProvider.select((state) => state.user?.uid), (_, uid) {
+      if (uid != null) runAutoCheckIn(ref);
+    });
+    useOnAppLifecycleStateChange((_, current) {
+      if (current == AppLifecycleState.resumed) runAutoCheckIn(ref);
     });
     return const _HomePageContent();
   }

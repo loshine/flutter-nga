@@ -1,12 +1,15 @@
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/data/entity/check_in.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/user/check_in_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
+import 'package:flutter_nga/ui/widget/check_in_button.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -164,6 +167,11 @@ class _UserHeaderCard extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isLoggedIn = userInfo != null;
+    final checkInDays = isLoggedIn
+        ? ref.watch(
+            checkInProvider.select((s) => _checkInDaysText(s.todayRecord)),
+          )
+        : null;
     final isApple = context.isAppleStyle;
 
     return Padding(
@@ -206,9 +214,21 @@ class _UserHeaderCard extends ConsumerWidget {
                           color: colorScheme.onSurfaceVariant,
                         ),
                       ),
+                      if (checkInDays != null)
+                        Text(
+                          checkInDays,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                     ],
                   ),
                 ),
+                if (isLoggedIn) ...[
+                  const SizedBox(width: Dimen.spacingS),
+                  const CheckInButton(),
+                  const SizedBox(width: Dimen.spacingXS),
+                ],
                 Icon(
                   AppIcons.chevronRight(context),
                   color: colorScheme.onSurfaceVariant,
@@ -220,6 +240,14 @@ class _UserHeaderCard extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// 在别处签过时接口不返回天数，此时不显示。
+  static String? _checkInDaysText(CheckInRecord? record) {
+    final continued = record?.continuedDays;
+    final total = record?.totalDays;
+    if (continued == null || total == null) return null;
+    return '连续 $continued 天 · 累计 $total 天';
   }
 
   void _onTap(BuildContext context, WidgetRef ref, bool isLoggedIn) {
