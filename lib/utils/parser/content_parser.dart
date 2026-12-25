@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/emoticon.dart';
+import 'package:flutter_nga/data/entity/hs_deck.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dice_roller.dart';
@@ -555,6 +556,11 @@ class _GameParser implements Parser {
   };
   static const _linkLanguages = {'cn', 'tw', 'en', 'us'};
 
+  static final _hsDeckRegex = RegExp(
+    r'\[hsdeck\]([\s\S]+?)\[/hsdeck\]',
+    caseSensitive: false,
+  );
+
   static final _armoryRegex = RegExp(
     r'(?:<br\s*/?>)?\s*\[(?:'
     r'(us|cn|tw|eu)(armory) ([^\[\]<>]{1,50}?) ([^\s\[\]<>]{1,50})'
@@ -587,7 +593,8 @@ class _GameParser implements Parser {
               arguments: [m.group(1)!, ...?m.group(2)?.split(',')],
               name: m.group(3)!,
             ),
-          );
+          )
+          .replaceAllMapped(_hsDeckRegex, _hsDeckReplacer);
     }
     if (result.contains(']]')) {
       result = result.replaceAllMapped(_nestedLinkRegex, (m) {
@@ -620,6 +627,15 @@ class _GameParser implements Parser {
         : " icon='${_escapeHtmlAttribute(_ContentParser._normalizeAttachmentUrl(icon))}'";
     return "<nga_achieve$attribute><div class='title'>$title</div>"
         '<div>$text</div></nga_achieve>';
+  }
+
+  /// 网页版按 `<br>` 分行，但新版解析核心已把换行换成别的字符，现在只显示第一张
+  /// 牌；这里显示整套卡组。没有一张牌时与网页版一样只去掉标签。
+  static String _hsDeckReplacer(Match m) {
+    final cards = HsDeckCard.parseAll(m.group(1)!);
+    if (cards.isEmpty) return m.group(1)!;
+    return "<nga_hs_deck cards='${_escapeHtmlAttribute(cards.join(';'))}'>"
+        '</nga_hs_deck>';
   }
 
   /// 网页版 `commonui.dbLinkGen.linkGen`；拼不出地址时返回 [source]。

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
+import 'package:flutter_nga/data/entity/hs_deck.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/float_groups.dart';
 
@@ -113,6 +114,13 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
             : [realm, name].where((text) => text.isNotEmpty).join(' '),
       );
       _newLine(buffer);
+      return;
+    case 'nga_hs_deck':
+      _newLine(buffer);
+      final cards = HsDeckCard.parseAll(element.attributes['cards'] ?? '');
+      for (final card in cards) {
+        buffer.writeln('${card.cost} ${card.name} x${card.count}');
+      }
       return;
     case 'nga_dice':
       final original = element.attributes['original'] ?? '';

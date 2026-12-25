@@ -1,3 +1,4 @@
+import 'package:flutter_nga/data/entity/hs_deck.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/plain_text.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -153,6 +154,46 @@ void main() {
       expect(
         ngaContentToPlainText('[skzy-armory-4ffd0634]', authorId: 7),
         '[skzy-armory-4ffd0634]',
+      );
+    });
+  });
+
+  group('炉石卡组', () {
+    test('费用为 NaN 的是 0 费牌，无关的行忽略', () {
+      expect(
+        parse(
+          '前[hsdeck]<br/>297149,激活,EX1_169,0,2,2<br/>说明<br/>'
+          '29444,背刺,CS2_072,NaN,2,2<br/>[/hsdeck]后',
+        ),
+        "前<nga_hs_deck cards='297149,激活,EX1_169,0,2,2;"
+        "29444,背刺,CS2_072,0,2,2'></nga_hs_deck>后",
+      );
+    });
+
+    test('没有牌时只去掉标签', () {
+      expect(parse('[hsdeck]AAECAZICAA==[/hsdeck]'), 'AAECAZICAA==');
+    });
+
+    test('复制时每种牌一行', () {
+      expect(
+        ngaContentToPlainText(
+          '前[hsdeck]1,激活,EX1_169,0,2,2<br/>2,伊瑟拉,EX1_572,9,5,1[/hsdeck]后',
+        ),
+        '前\n0 激活 x2\n9 伊瑟拉 x1\n后',
+      );
+    });
+
+    test('模拟器地址带上每种牌的数量，费用按大小排列', () {
+      final cards = HsDeckCard.parseAll(
+        '3,丙,C_3,10,5,1;1,甲,A_1,2,1,2;2,乙,B_2,2,1,1',
+      );
+      expect(
+        HsDeckCard.deckUrl(cards),
+        'http://db.178.com/hs/deck/#1^3:1,1:2,2:1',
+      );
+      expect(
+        HsDeckCard.countByCost(cards).entries.map((e) => (e.key, e.value)),
+        [(2, 3), (10, 1)],
       );
     });
   });

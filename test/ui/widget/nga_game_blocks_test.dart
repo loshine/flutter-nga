@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
+import 'package:flutter_nga/ui/widget/nga_hs_deck_card.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/nga_skzy_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
@@ -786,6 +787,59 @@ void main() {
       await pumpCard(tester, container);
       await tester.pump();
       expect(repository.calls, 2);
+    });
+  });
+
+  group('炉石卡组', () {
+    String deck(int count) => [
+      '[hsdeck]',
+      for (var i = 0; i < count; i++) '$i,牌$i,EX1_$i,${i ~/ 2},5,1',
+      '[/hsdeck]',
+    ].join('<br/>');
+
+    /// 每种牌所在的列和行。
+    List<(int, int)> cells(WidgetTester tester, int count) {
+      final offsets = [
+        for (var i = 0; i < count; i++) tester.getTopLeft(find.text('[牌$i]')),
+      ];
+      final columns = {for (final offset in offsets) offset.dx}.toList();
+      final rows = {for (final offset in offsets) offset.dy}.toList();
+      return [
+        for (final Offset(:dx, :dy) in offsets)
+          (columns.indexOf(dx), rows.indexOf(dy)),
+      ];
+    }
+
+    for (final (width, columns) in [(360.0, 1), (600.0, 2), (900.0, 3)]) {
+      testWidgets('宽 ${width.toInt()} 时分 $columns 列，先排满一列', (tester) async {
+        await pump(
+          tester,
+          NgaHtml(NgaContentParser.parse(deck(7))),
+          width: width,
+        );
+        final rows = (7 / columns).ceil();
+        expect(cells(tester, 7), [
+          for (var i = 0; i < 7; i++) (i ~/ rows, i % rows),
+        ]);
+        expect(find.text('0 x 2'), findsOneWidget);
+        expect(find.text('3 x 1'), findsOneWidget);
+        expect(find.text('[卡组模拟]'), findsOneWidget);
+      });
+    }
+
+    testWidgets('费用种类多、名称长时不溢出，也能放进表格', (tester) async {
+      final long = deck(24).replaceAll('牌3', '特别长的卡牌名称' * 4);
+      for (final content in [
+        long,
+        '[table][tr][td]$long[/td][td]旁边[/td][/tr][/table]',
+      ]) {
+        await pump(
+          tester,
+          NgaHtml(NgaContentParser.parse(content)),
+          width: 320,
+        );
+        expect(find.byType(NgaHsDeckCard), findsOneWidget);
+      }
     });
   });
 }
