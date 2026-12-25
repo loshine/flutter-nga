@@ -5,7 +5,7 @@ import 'package:flutter_nga/data/core/nga_domains.dart';
 
 /// NGA 对各游戏英雄榜接口的静态缓存（网页版 `js_armory.js`）。
 ///
-/// 缓存已停止更新，网页版会丢弃超过 7 天的数据，这里照常使用并由界面标明日期。
+/// 缓存停在 2018 年，这里照常使用并由界面标明日期；网页版会丢弃超过 7 天的暗黑 3 数据。
 abstract final class ArmoryCache {
   static final _timestampRegex = RegExp(r'\d{9,}');
 

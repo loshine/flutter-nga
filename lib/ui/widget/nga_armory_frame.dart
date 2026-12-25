@@ -1,0 +1,153 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_nga/utils/route.dart';
+
+/// 人物卡片的公共外观，取自网页版 `js_armory.js` 的 `armorychr_v2`：黑底，左侧
+/// 头像，右侧内容。颜色固定，不随主题变化。
+class NgaArmoryFrame extends StatelessWidget {
+  const NgaArmoryFrame({super.key, this.portrait, required this.children});
+
+  /// 头像，一般是 [Positioned]；内容从 [portraitWidth] 开始。
+  final Widget? portrait;
+  final List<Widget> children;
+
+  static const portraitWidth = 130.0;
+  static const spacing = 3.0;
+
+  static const textColor = Color(0xFFDDD5BE);
+  static const nameColor = Color(0xFFFFF6DC);
+  static const labelColor = Color(0xFFC09A67);
+  static const textStyle = TextStyle(
+    color: textColor,
+    fontSize: 12,
+    height: 1.4,
+  );
+  static const nameStyle = TextStyle(
+    color: nameColor,
+    fontSize: 14,
+    fontWeight: FontWeight.bold,
+  );
+  static const noteStyle = TextStyle(color: labelColor, fontSize: 10);
+
+  static final _dateFormat = DateFormat('yyyy-MM-dd');
+
+  /// 缓存已停止更新，标明数据的日期。
+  static String dateLabel(DateTime date) => '数据日期 ${_dateFormat.format(date)}';
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Stack(
+        children: [
+          ?portrait,
+          Container(
+            constraints: const BoxConstraints(minHeight: 92),
+            padding: const EdgeInsets.fromLTRB(portraitWidth, 4, 4, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: children,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 卡片标题；[url] 不为 null 时点击打开官方人物页。
+class NgaArmoryTitle extends StatelessWidget {
+  const NgaArmoryTitle({super.key, required this.spans, this.url});
+
+  final List<InlineSpan> spans;
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Text.rich(
+      TextSpan(children: spans),
+      style: NgaArmoryFrame.textStyle,
+    );
+    final url = this.url;
+    if (url == null) return title;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => Routes.onLinkTap(context, url),
+        child: title,
+      ),
+    );
+  }
+}
+
+/// 带边框的装备、技能图标，点按（电脑上为悬停）显示 [name]。
+class NgaArmoryIcon extends StatelessWidget {
+  const NgaArmoryIcon({
+    super.key,
+    required this.name,
+    required this.url,
+    required this.size,
+    required this.borderColor,
+    this.backgroundColor = Colors.black,
+  });
+
+  final String name;
+  final String url;
+  final Size size;
+  final Color borderColor;
+  final Color backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Container(
+      width: size.width,
+      height: size.height,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        border: Border.all(color: borderColor),
+      ),
+      child: NgaArmoryImage(url),
+    );
+    if (name.isEmpty) return icon;
+    return Tooltip(
+      message: name,
+      triggerMode: TooltipTriggerMode.tap,
+      child: icon,
+    );
+  }
+}
+
+/// 加载中留空的图片，失败时显示 [fallback]。
+class NgaArmoryImage extends StatelessWidget {
+  const NgaArmoryImage(
+    this.url, {
+    super.key,
+    this.fit = BoxFit.contain,
+    this.alignment = Alignment.center,
+    this.fallback = const SizedBox.shrink(),
+  });
+
+  final String url;
+  final BoxFit fit;
+  final Alignment alignment;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) => CachedNetworkImage(
+    imageUrl: url,
+    fit: fit,
+    alignment: alignment,
+    fadeInDuration: Duration.zero,
+    placeholder: (_, _) => const SizedBox.shrink(),
+    errorWidget: (_, _, _) => fallback,
+  );
+}

@@ -22,13 +22,16 @@ void main() {
     )!;
     expect(character.name, '角色');
     expect(character.guild, '公会');
-    expect(character.talent, '冰霜');
+    expect(character.spec, '冰霜');
+    expect(character.classId, 8);
+    expect(character.insetUrl, isNull);
+    expect(character.classIconUrl, endsWith('/classicon_mage.jpg'));
     expect(character.itemLevel, 915);
     expect(character.stats, [
       (label: '生命', value: '4286100'),
       (label: '爆击', value: '31.9'),
     ]);
-    expect(character.professions, [(label: '裁缝', value: '800')]);
+    expect(character.professions, [(label: '裁缝', value: '800', recipes: '')]);
     expect(character.updatedAt?.toUtc().year, 2017);
   });
 
@@ -48,7 +51,134 @@ void main() {
       ],
     })!;
     expect((character.race, character.className), ('血精灵', '牧师'));
-    expect(character.talent, 'Shadow');
+    expect(character.spec, 'Shadow');
+  });
+
+  test('外服数据的头衔、天赋、装备与专业', () {
+    final character = WowCharacter.fromJson(const {
+      'name': '角色',
+      'titleSelected': '『头衔』%s',
+      'race': 5,
+      'gender': 1,
+      'class': 4,
+      'thumbnail': 'crystalpine-stinger/34/35333410-avatar.jpg',
+      'talents': [
+        {
+          'selected': true,
+          'spec': {'name': '敏銳'},
+          'talents': [
+            null,
+            {
+              'spell': {'name': '夜巡者', 'icon': 'ability_stealth'},
+            },
+          ],
+          'glyphs': {
+            'major': [
+              {'name': '雕文', 'icon': 'glyph'},
+            ],
+          },
+        },
+        {
+          'spec': {'name': '刺殺'},
+        },
+      ],
+      'items': {
+        'averageItemLevelEquipped': 935,
+        'head': {'name': '头盔', 'icon': 'inv_helm', 'quality': 4},
+      },
+      'professions': {
+        'primary': [
+          {'name': '附魔', 'icon': 'x', 'rank': 800, 'recipesCount': 307},
+        ],
+        'secondary': [
+          {'name': '釣魚', 'icon': 'trade_fishing', 'rank': 800},
+        ],
+      },
+    }, region: 'tw')!;
+    const render = 'https://render.worldofwarcraft.com';
+    expect(character.titleFormat, '『头衔』%s');
+    expect(
+      character.insetUrl,
+      '$render/tw/character/crystalpine-stinger/34/35333410-inset.jpg',
+    );
+    expect(character.avatarUrl, '$render/shadow/avatar/5-1.jpg');
+    final talents = character.talents.single;
+    expect(talents.specs, [
+      (name: '敏銳', isSelected: true),
+      (name: '刺殺', isSelected: false),
+    ]);
+    expect(talents.icons.single.name, '夜巡者');
+    expect(talents.glyphs.single.name, '雕文');
+    expect(character.items, [
+      (name: '头盔', url: '$render/icons/56/inv_helm.jpg', quality: 4),
+    ]);
+    expect(character.professions, [
+      (label: '附魔', value: '800', recipes: '307'),
+    ]);
+  });
+
+  test('解析按 profile 分组的旧格式', () {
+    WowCharacter parse(Object statAdv) => WowCharacter.fromJson({
+      'profile': const {
+        'name': 'Foo',
+        'title': '破碎残阳的',
+        'guild': '公会',
+        'level': '86',
+        'race': '亡灵',
+        'achievements': '7350',
+        'avatar': 'http://a.com/1-avatar.jpg?alt=/2d/avatar/5-0.jpg',
+        'spec': '神圣',
+        'realm': '服务器',
+        'className': '牧师',
+      },
+      'item': const {
+        '0': ['4', '76358', 'g0=1', 'inv_helm.jpg'],
+        '1': ['78364', 's=1', 'inv_neck.jpg'],
+        'length': 2,
+        'avgLevel': '396',
+      },
+      'talent': const {
+        '神圣': {
+          'talent': [
+            ['a.jpg', '虚空触须'],
+          ],
+          'glyphs': [
+            ['b.jpg', '恢复雕文'],
+          ],
+        },
+        '平衡': ['31', '2', '8'],
+        '空': {'talent': null},
+      },
+      'statAdv': statAdv,
+      'profession': const {'炼金术': '99'},
+    })!;
+    final character = parse(const {
+      'Base': {'智力': '6137'},
+      'Other': {'急速': '9.75%'},
+    });
+    expect(character.titleFormat, '%s 破碎残阳的');
+    expect((character.realm, character.guild), ('服务器', '公会'));
+    expect((character.level, character.classId), (86, 5));
+    expect(character.avatarUrl, endsWith('/shadow/avatar/5-0.jpg'));
+    expect(character.items.map((item) => item.quality), [4, null]);
+    expect(character.items.last.url, endsWith('/icons/56/inv_neck.jpg'));
+    expect(character.itemLevel, 396);
+    expect(character.achievementPoints, 7350);
+    expect(character.talents, hasLength(2));
+    expect(character.talents.first.glyphs.single.name, '恢复雕文');
+    expect(character.talents.last.points, '31/2/8');
+    expect(character.stats, [
+      (label: '智力', value: '6137'),
+      (label: '急速', value: '9.75%'),
+    ]);
+    expect(character.professions.single.label, '炼金术');
+    // 有的缓存抓错了位置，属性只有一个空分组。
+    expect(
+      parse(const {
+        '': {'概况': '智力'},
+      }).stats,
+      isEmpty,
+    );
   });
 
   test('没有角色数据时返回 null', () {

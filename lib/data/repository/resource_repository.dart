@@ -137,7 +137,9 @@ class ResourceDataRepository implements ResourceRepository {
     final script = await _loadArmoryScript(
       WowCharacter.cacheUrl(region: region, realm: realm, name: name),
     );
-    return script == null ? null : WowCharacter.fromScript(script);
+    return script == null
+        ? null
+        : WowCharacter.fromScript(script, region: region);
   }
 
   @override

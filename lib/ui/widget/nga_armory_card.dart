@@ -1,20 +1,20 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/armory_provider.dart';
+import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 /// 游戏角色 `[cnarmory 服务器 角色]` 等：显示游戏、服务器和角色名。
 ///
-/// 魔兽世界再从 NGA 的缓存读取等级、装等和属性；暗黑 3 读到人物时改用
-/// [NgaD3ArmoryCard]，只读到账号时列出角色；其他游戏的数据源网页版也已经取不到，
-/// 只显示名称。
+/// 能从 NGA 的缓存读到人物时，魔兽世界改用 [NgaWowArmoryCard]，暗黑 3 改用
+/// [NgaD3ArmoryCard]；暗黑 3 只读到账号时列出角色。其他游戏只显示名称。
 class NgaArmoryCard extends ConsumerWidget {
   const NgaArmoryCard({
     super.key,
@@ -29,8 +29,6 @@ class NgaArmoryCard extends ConsumerWidget {
   final String region;
   final String realm;
   final String name;
-
-  static final _dateFormat = DateFormat('yyyy-MM-dd');
 
   static const _games = {
     'wow': '魔兽世界',
@@ -66,6 +64,9 @@ class NgaArmoryCard extends ConsumerWidget {
     final profileUrl = game == 'd3'
         ? D3Armory.profileUrl(region: region, battleTag: realm, hero: name)
         : null;
+    if (data is WowCharacter) {
+      return NgaWowArmoryCard(region: region, character: data);
+    }
     if (data case D3Armory(character: final character?, :final updatedAt)) {
       return NgaD3ArmoryCard(
         region: region,
@@ -75,8 +76,6 @@ class NgaArmoryCard extends ConsumerWidget {
         profileUrl: profileUrl,
       );
     }
-    final character = data is WowCharacter ? data : null;
-    final heroes = data is D3Armory ? data.heroes : const <D3Hero>[];
     final (title, subtitle) = switch ((game, realm)) {
       // 暗黑 3 的参数是「战网昵称 角色编号」，昵称才是能认出来的名字。
       ('d3', final tag) => (tag, name.isEmpty ? '' : '角色 $name'),
@@ -87,10 +86,9 @@ class NgaArmoryCard extends ConsumerWidget {
     final secondary = theme.textTheme.bodySmall?.copyWith(
       color: colorScheme.onSurfaceVariant,
     );
-    final details = character == null ? const <String>[] : _details(character);
-    final updatedAt = switch (data) {
-      WowCharacter(:final updatedAt) || D3Armory(:final updatedAt) => updatedAt,
-      _ => null,
+    final (heroes, updatedAt) = switch (data) {
+      D3Armory(:final heroes, :final updatedAt) => (heroes, updatedAt),
+      _ => (const <D3Hero>[], null),
     };
     final card = Container(
       width: double.infinity,
@@ -115,31 +113,12 @@ class NgaArmoryCard extends ConsumerWidget {
             style: secondary,
           ),
           Text(
-            character?.name ?? title,
+            title,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
               color: colorScheme.onSurface,
             ),
           ),
-          for (final detail in details)
-            Text(
-              detail,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurface,
-              ),
-            ),
-          if (character != null && character.stats.isNotEmpty)
-            Wrap(
-              spacing: 12,
-              runSpacing: 2,
-              children: [
-                for (final (:label, :value) in [
-                  ...character.stats,
-                  ...character.professions,
-                ])
-                  Text('$label $value', style: secondary),
-              ],
-            ),
           if (heroes.isNotEmpty)
             Wrap(
               spacing: 12,
@@ -156,7 +135,7 @@ class NgaArmoryCard extends ConsumerWidget {
               _ => '正在读取角色信息…',
             }, style: secondary),
           if (updatedAt != null)
-            Text('数据日期 ${_dateFormat.format(updatedAt)}', style: secondary),
+            Text(NgaArmoryFrame.dateLabel(updatedAt), style: secondary),
         ],
       ),
     );
@@ -166,18 +145,4 @@ class NgaArmoryCard extends ConsumerWidget {
       child: card,
     );
   }
-
-  static List<String> _details(WowCharacter character) => [
-    [
-      if (character.level case final level?) '$level 级',
-      character.race,
-      character.talent,
-      character.className,
-    ].where((text) => text.isNotEmpty).join(' '),
-    if (character.guild.isNotEmpty) '公会 ${character.guild}',
-    [
-      if (character.itemLevel case final level?) '装等 $level',
-      if (character.achievementPoints case final points?) '成就 $points',
-    ].join(' · '),
-  ].where((text) => text.isNotEmpty).toList();
 }

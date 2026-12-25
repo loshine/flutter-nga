@@ -9,6 +9,7 @@ import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
+import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -236,14 +237,83 @@ void main() {
       await pumpCard(tester, container);
       expect(find.text('正在读取角色信息…'), findsOneWidget);
       await tester.pump();
-      expect(find.text('110 级 法师'), findsOneWidget);
+      expect(_richText('[lv110 法师]'), findsOneWidget);
 
       await pumpCard(tester, container, child: const SizedBox());
       await tester.pump();
       await pumpCard(tester, container);
-      expect(find.text('110 级 法师'), findsOneWidget);
+      expect(_richText('[lv110 法师]'), findsOneWidget);
       expect(repository.calls, 1);
     });
+
+    for (final inTable in [false, true]) {
+      testWidgets('按网页版布局显示魔兽世界角色${inTable ? '（表格中）' : ''}', (tester) async {
+        const icon = 'https://a.com/i.jpg';
+        final container = containerWith(
+          _FakeResourceRepository(
+            () async => WowCharacter(
+              name: '角色',
+              titleFormat: '『头衔』%s',
+              realm: '服务器',
+              guild: '公会',
+              level: 110,
+              race: '亡灵',
+              className: '潜行者',
+              classId: 4,
+              spec: '敏锐',
+              insetUrl: icon,
+              avatarUrl: icon,
+              talents: const [
+                WowTalents(
+                  specs: [
+                    (name: '敏锐', isSelected: true),
+                    (name: '刺杀', isSelected: false),
+                  ],
+                  icons: [(name: '天赋', url: icon, quality: null)],
+                  glyphs: [(name: '雕文', url: icon, quality: null)],
+                ),
+              ],
+              items: const [
+                (name: '头盔', url: icon, quality: 4),
+                (name: '', url: icon, quality: null),
+              ],
+              itemLevel: 935,
+              achievementPoints: 20300,
+              stats: const [(label: '生命', value: '4765920')],
+              professions: const [(label: '附魔', value: '800', recipes: '307')],
+              updatedAt: DateTime(2017, 8),
+            ),
+          ),
+        );
+        const ubb = '[cnarmory 服务器 角色]';
+        await pumpCard(
+          tester,
+          container,
+          child: NgaHtml(
+            NgaContentParser.parse(
+              inTable ? '[table][tr][td]$ubb[/td][td]旁[/td][/tr][/table]' : ubb,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(NgaWowArmoryCard), findsOneWidget);
+        expect(
+          _richText(
+            '(cn) [服务器] [公会] [lv110 亡灵 敏锐 潜行者] [『头衔』角色] 数据日期 2017-08-01',
+          ),
+          findsOneWidget,
+        );
+        expect(_richText('敏锐 / 刺杀: '), findsOneWidget);
+        expect(_richText('装等:935'), findsOneWidget);
+        expect(_richText('生命:4765920'), findsOneWidget);
+        expect(_richText('附魔:800 307'), findsOneWidget);
+        expect(_richText(' 20300'), findsOneWidget);
+        for (final name in ['天赋', '雕文', '头盔']) {
+          expect(find.byTooltip(name), findsOneWidget);
+        }
+      });
+    }
 
     testWidgets('同一角色同时出现多次只请求一次', (tester) async {
       final repository = _FakeResourceRepository(() async => null);
