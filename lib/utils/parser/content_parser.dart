@@ -29,6 +29,7 @@ typedef _ParseCacheKey = ({
   int? tid,
   int? pid,
   bool noImg,
+  bool isSignature,
   String? quotedSnippet,
 });
 
@@ -44,6 +45,9 @@ class NgaContentParser {
   static final Parser _emoticonParser = _EmoticonParser();
   static final Parser _contentParser = _ContentParser();
   static final Parser _noImgContentParser = _ContentParser(noImg: true);
+  static final Parser _signatureContentParser = _ContentParser(
+    isSignature: true,
+  );
   static final Parser _fallbackParser = _UnsupportedTagFallbackParser();
 
   // 真 LRU 缓存（Dart Map 默认为 LinkedHashMap，命中时移到队尾，超限淘汰队首）
@@ -74,6 +78,7 @@ class NgaContentParser {
     int? tid,
     int? pid,
     bool noImg = false,
+    bool isSignature = false,
   }) {
     final codeBlocks = _CodeBlocks();
     for (var i = 0; i < sections.length; i++) {
@@ -115,7 +120,13 @@ class NgaContentParser {
         if (hasBracket) apply(_headlineParser);
       }
 
-      apply(noImg ? _noImgContentParser : _contentParser);
+      apply(
+        noImg
+            ? _noImgContentParser
+            : isSignature
+            ? _signatureContentParser
+            : _contentParser,
+      );
 
       if (hasBracket) apply(_emoticonParser);
       if (hasBracket) apply(_DictionaryParser(codeBlocks));
@@ -178,6 +189,7 @@ class NgaContentParser {
     }
   }
 
+  /// [isSignature] 为用户签名：对齐网页版，`.gif` 图片换成点击后加载的按钮。
   static String parse(
     String? content, {
     int? authorId,
@@ -185,6 +197,7 @@ class NgaContentParser {
     int? pid,
     Map<int, String>? quoteBodyByPid,
     bool noImg = false,
+    bool isSignature = false,
   }) {
     if (content == null || content.isEmpty) return '';
 
@@ -204,6 +217,7 @@ class NgaContentParser {
       tid: authorId != null ? tid : null,
       pid: authorId != null ? pid : null,
       noImg: noImg,
+      isSignature: isSignature,
       quotedSnippet: snippet,
     );
     final cached = _readCache(cacheKey);
@@ -228,6 +242,7 @@ class NgaContentParser {
       tid: tid,
       pid: pid,
       noImg: noImg,
+      isSignature: isSignature,
     );
     final parseContent = groupNgaFloats(
       _restoreMarks(
@@ -257,6 +272,7 @@ class NgaContentParser {
       tid: authorId != null ? tid : null,
       pid: authorId != null ? pid : null,
       noImg: false,
+      isSignature: false,
       quotedSnippet: null,
     );
     final cached = _readCache(cacheKey);
@@ -1630,8 +1646,9 @@ class _CommentParser implements Parser {
 class _ContentParser implements Parser {
   static const _ngaAttachmentBase = ngaAttachmentBase;
   final bool noImg;
+  final bool isSignature;
 
-  _ContentParser({this.noImg = false});
+  _ContentParser({this.noImg = false, this.isSignature = false});
 
   /// `[stripbr]`：只在 `[fixsize]` 排版里生效，去掉标签及其后的换行。
   static final _stripBrRegex = RegExp(
@@ -2080,7 +2097,7 @@ class _ContentParser implements Parser {
         isInternalAttachment: isInternalAttachment,
       );
     }
-    if (imgOpt == 0) {
+    if (imgOpt == 0 || (isSignature && mediaUrl.endsWith('.gif'))) {
       final sizeLabel = parseNgaAttachmentMeta(mediaUrl)?.formatSizeLabel();
       final sizeAttr = sizeLabel == null
           ? ''

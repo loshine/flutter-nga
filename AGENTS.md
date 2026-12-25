@@ -117,6 +117,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - `[code]` 由 `nga_code_block.dart` 渲染（解析器把语言名放进 `<pre data-lang>`），自带标题栏、复制和横向滚动，不走 fwfh 的 `<pre>`；在表格里要求的宽度有上限，长代码不会挤窄旁边的列；标题栏不参与正文选择。
 - `[album]` 由 `nga_album.dart` 渲染：两张及以上的图片在 `_prepareAlbum` 中从正文移到网格，其余内容留在网格上方；格子用 `resolveNgaThumbUrl()` 的缩略图（与网页版封面一致，失败退回原图），点开后经 `Routes.openAlbumPreview` 在大图页内连续翻看。
 - 表格单元格会用无限宽度测量内容：要占满整行的块级标签用 `_fullWidthBlock()` 注册（自动包一层 `FiniteWidth`），也不要在里面用 `LayoutBuilder` / `GridView`（不支持自然尺寸查询）和 `AnimatedSize`（单元格每次按两种宽度排版，动画会不断重启）。
+- 用户签名由 `reply_signature.dart` 显示在楼层附件之后，受「显示用户签名」控制（默认关闭，网页版默认开启）。显示条件与网页版 `js_read.js` 的 `postDisp` 一致：`yz < 0` 的账号不显示，自己的楼层总是显示，其他人要求发帖数和正文最外层文字（不计引用、加粗等标签里的）都超过 20；匿名、贴条和被屏蔽的楼层也不显示。高度超过 300 时折叠，用按钮展开（网页版是双击）。解析时传 `isSignature: true`，`.gif` 换成点击后加载的按钮。
 - 为与旧版 flutter_html 外观一致：块元素后紧跟的第一个 `<br>` 不占行，`buildAsync` 关闭。
 - 表格宽度对齐网页电脑版：默认占满一行，`[table 60]` / `[td20]` 按百分比（解析器输出 `data-width` / `width`），由 `stretched_table.dart` 按内容比例分配列宽；内容放不下时忽略列宽并横向滚动，嵌套表格按内容收缩。
 - `HtmlTable` 对每个单元格排版两次，耗时随表格嵌套层数翻倍，所以 `_TableParser` 最多保留 5 层嵌套，更深的表格展开成文字（每行一行，单元格以空格隔开）；网页版没有这个限制。

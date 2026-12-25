@@ -76,8 +76,15 @@ void main() {
       container.read(interfaceSettingsProvider).pullUpAutoNextPage,
       isTrue,
     );
+    expect(container.read(interfaceSettingsProvider).showSignature, isFalse);
 
-    for (final label in const ['楼层底栏快捷操作', '用户名首字彩色背景', '左右滑动翻页', '上拉自动翻页']) {
+    for (final label in const [
+      '楼层底栏快捷操作',
+      '用户名首字彩色背景',
+      '显示用户签名',
+      '左右滑动翻页',
+      '上拉自动翻页',
+    ]) {
       await tester.scrollUntilVisible(find.text(label), 200);
       await tester.pumpAndSettle();
       await tester.tap(find.text(label));
@@ -102,6 +109,7 @@ void main() {
       container.read(interfaceSettingsProvider).pullUpAutoNextPage,
       isFalse,
     );
+    expect(container.read(interfaceSettingsProvider).showSignature, isTrue);
 
     // 新建容器模拟冷启动，确认从 SharedPreferencesWithCache 恢复。
     final fresh = ProviderContainer();
@@ -117,6 +125,7 @@ void main() {
     );
     expect(fresh.read(interfaceSettingsProvider).swipePageTurnEnabled, isTrue);
     expect(fresh.read(interfaceSettingsProvider).pullUpAutoNextPage, isFalse);
+    expect(fresh.read(interfaceSettingsProvider).showSignature, isTrue);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('回复打开方式设置持久化并可通过 ensureInitialized 恢复', (tester) async {

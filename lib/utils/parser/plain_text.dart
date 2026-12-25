@@ -65,6 +65,14 @@ String htmlToPlainText(String html) {
       .trim();
 }
 
+/// [NgaContentParser] 输出的 HTML 中最外层文字的长度，不计引用、加粗等标签里的
+/// 文字，与网页版 `postDispCalcContentLength` 一致。
+int ngaTopLevelTextLength(String html) => html_parser
+    .parseFragment(html)
+    .nodes
+    .whereType<dom.Text>()
+    .fold(0, (length, node) => length + node.data.length);
+
 const _skippedTags = {'nga_quote', 'script', 'style'};
 
 void _write(List<dom.Node> nodes, StringBuffer buffer) {
