@@ -1501,8 +1501,11 @@ class _ContentParser implements Parser {
     r'\[url\](?:\s*<br\s*/?>)*(?!\s*<br\s*/?>)([^<>]*?)(?:<br\s*/?>\s*)*\[/url\]',
     caseSensitive: false,
   );
+
+  /// 地址不能跨过换行等 HTML，否则正文里单独写的 `[attach]` 会一直匹配到后面的
+  /// 闭标签，吞掉中间的内容。
   static final _attachRegex = RegExp(
-    r'\[attach\]([\s\S]*?)\[/attach\]',
+    r'\[attach\]([^<>]*?)\[/attach\]',
     caseSensitive: false,
   );
 
@@ -1512,16 +1515,16 @@ class _ContentParser implements Parser {
     caseSensitive: false,
   );
 
-  /// `[iframe]` / `[iframe=高,宽]`：App 里不嵌入网页，降级成链接。
+  /// `[iframe]` / `[iframe=高,宽]`：App 里不嵌入网页，降级成链接。与网页版一样，
+  /// 标签后面必须是网址，否则按原文显示。
   static final _iframeRegex = RegExp(
-    r'\[iframe(?:=[\d,]*)?\]([\s\S]*?)\[/iframe\]',
+    r'\[iframe(?:=[\d,]*)?\]\s*(https?://[^\s<>]+?)\s*\[/iframe\]',
     caseSensitive: false,
   );
   static final _bareHostRegex = RegExp(
     r'^[^\s/?#:@.]+(?:\.[^\s/?#:@.]+)+(?::\d+)?(?:[/?#]|$)',
   );
   static final _relativePageRegex = RegExp(r'^\w+\.php\b');
-  static final _httpUrlRegex = RegExp(r'^https?://\S+$', caseSensitive: false);
 
   /// 引用、折叠内容首尾各去掉一个换行，否则标签独占一行时会多出空行。
   static final _blockOpenBreakRegex = RegExp(
@@ -1706,13 +1709,17 @@ class _ContentParser implements Parser {
     // 同时给出主题和回复 ID 时，与网页版一样取较大的作为回复 ID。
     final second = ids.length > 1 ? int.tryParse(ids[1]) ?? 0 : 0;
     final isReply = isPid || second > 0;
-    return _idLink(
+    final link = _idLink(
       isReply
           ? '/read.php?searchpost=1&pid=${max(first, second)}'
           : '/read.php?tid=$first',
       title: arg.isEmpty ? '${isReply ? '回复' : '主题'}$text' : text,
       emptyTitle: isPid ? 'Reply' : 'Topic',
     );
+    // 网页版在主题、回复链接后面都带快速浏览的按钮；App 里点回复链接本来就弹窗。
+    return isReply
+        ? link
+        : "$link<nga_topic_button tid='$first'></nga_topic_button>";
   }
 
   /// [title] 可能包含已转换的图片等 HTML，不再转义。
@@ -1808,8 +1815,7 @@ class _ContentParser implements Parser {
   }
 
   static String _iframeReplacer(Match m) {
-    final raw = (m.group(1) ?? '').trim();
-    if (!_httpUrlRegex.hasMatch(raw)) return _escapeHtmlText(raw);
+    final raw = m.group(1)!;
     final url = _normalizeGeneralUrl(raw);
     return "<a href='${_escapeHtmlAttribute(url)}'>[网页] ${_escapeHtmlText(raw)}</a>";
   }

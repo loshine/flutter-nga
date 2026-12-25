@@ -844,7 +844,13 @@ void main() {
           '</nga_headline_slide></nga_headline_slides><nga_headline_item>',
         ),
       );
-      expect(parsed, contains("read.php?tid=123'>标题二</a></nga_headline_item>"));
+      expect(
+        parsed,
+        contains(
+          "read.php?tid=123'>标题二</a>"
+          "<nga_topic_button tid='123'></nga_topic_button></nga_headline_item>",
+        ),
+      );
       // 折叠内容里的图片不进轮播。
       expect(
         parsed,
@@ -892,8 +898,25 @@ void main() {
         parsed,
         contains("<a href='https://b.com'>[网页] https://b.com</a>"),
       );
-      expect(parsed, endsWith(' javascript:x'));
-      expect(parsed, isNot(contains('[iframe')));
+      expect(parsed, endsWith(' [iframe]javascript:x[/iframe]'));
+    });
+
+    test('a tag name in a heading does not pair with a later closing tag', () {
+      const url = 'http://wow.178.com/legion700/';
+      final iframe = NgaContentParser.parse(
+        '[quote][size=150%][b][iframe]嵌 入[/b][/size]<br/>[h][/h]<br/>示例<br/>'
+        '[collapse=点此查看][iframe=300,1200]$url[/iframe][/collapse][/quote]',
+      );
+      expect(iframe, contains('[iframe]嵌 入'));
+      expect(iframe, contains('[网页] $url</a>'));
+      expect(iframe, isNot(contains('&lt;')));
+
+      final attach = NgaContentParser.parse(
+        '[b][attach]附 件[/b]<br/>示例<br/>[attach]./mon_200001/01/a.zip[/attach]',
+      );
+      expect(attach, startsWith('<b>[attach]附 件</b><br/>示例<br/>'));
+      expect(attach, contains("class='nga-attach'"));
+      expect(attach, contains('/mon_200001/01/a.zip'));
     });
 
     test('l / r float beside the line they are written in', () {

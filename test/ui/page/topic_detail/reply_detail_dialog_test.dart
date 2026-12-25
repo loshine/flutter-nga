@@ -164,6 +164,56 @@ void main() {
     expect(find.text('重试'), findsOneWidget);
   });
 
+  testWidgets('主题链接后面的 T 按钮弹窗显示主楼', (tester) async {
+    final state = TopicReplyState(
+      replyList: [
+        Reply(
+          content: '主楼正文',
+          subject: '主题标题',
+          tid: 456,
+          pid: 0,
+          postDate: '2026-12-25 09:00',
+          commentList: [],
+          attachmentList: [],
+        ),
+      ],
+      userList: [User(uid: 1, username: '楼主')],
+      hasLoaded: true,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          topicMainPostProvider(456)
+              .overrideWith(() => _FakeTopicReplyNotifier(null, state)),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: NgaHtmlContentWidget(
+              content: '[headline][tid=456]头条[/tid][/headline]',
+            ),
+          ),
+        ),
+      ),
+    );
+    final link = tester.getRect(
+      find.textContaining('头条', findRichText: true).first,
+    );
+    final button = tester.getRect(find.text('T'));
+    expect(button.top, greaterThanOrEqualTo(link.top));
+    expect(button.bottom, lessThanOrEqualTo(link.bottom));
+
+    await tester.tap(find.text('T'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('主题标题'), findsOneWidget);
+    expect(find.textContaining('主楼正文', findRichText: true), findsOneWidget);
+    expect(find.text('进入主题'), findsOneWidget);
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('主题标题'), findsNothing);
+  });
+
   testWidgets('matches reply author by authorId instead of userList[0]', (
     tester,
   ) async {

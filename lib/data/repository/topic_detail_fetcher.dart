@@ -77,6 +77,17 @@ class TopicDetailFetcher {
     );
   }
 
+  /// 只获取主题的主楼，与网页版快速浏览的请求一致；网页兜底时可能返回整页楼层，
+  /// 主楼排在第一个。
+  Future<TopicDetailData> fetchTopicMainPost({required int tid}) {
+    return _fetchWithFallback(
+      cacheKey: 'tid:$tid',
+      baseQuery: 'tid=$tid&pid=0&opt=2',
+      requestedPage: null,
+      authorid: null,
+    );
+  }
+
   Future<TopicDetailData> _fetchWithFallback({
     required String cacheKey,
     required String baseQuery,

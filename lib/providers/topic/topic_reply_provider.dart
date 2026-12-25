@@ -39,8 +39,11 @@ class TopicReplyState {
 }
 
 class TopicReplyNotifier extends Notifier<TopicReplyState> {
-  TopicReplyNotifier(this.pid);
+  TopicReplyNotifier(this.pid, {this.tid});
   final int? pid;
+
+  /// 传入时加载该主题的主楼，忽略 [pid]。
+  final int? tid;
 
   @override
   TopicReplyState build() => TopicReplyState.initial();
@@ -48,7 +51,11 @@ class TopicReplyNotifier extends Notifier<TopicReplyState> {
   Future<TopicReplyState> load() async {
     state = const TopicReplyState(isLoading: true);
     try {
-      final data = await ref.read(topicRepositoryProvider).getTopicReplies(pid);
+      final repository = ref.read(topicRepositoryProvider);
+      final tid = this.tid;
+      final data = await (tid == null
+          ? repository.getTopicReplies(pid)
+          : repository.getTopicMainPost(tid));
       final next = TopicReplyState(
         topic: data.topic,
         replyList: data.replyList.values.toList(),
@@ -71,3 +78,9 @@ class TopicReplyNotifier extends Notifier<TopicReplyState> {
 
 final topicReplyProvider = NotifierProvider.autoDispose
     .family<TopicReplyNotifier, TopicReplyState, int?>(TopicReplyNotifier.new);
+
+/// 主题的主楼，以 tid 为参数。
+final topicMainPostProvider = NotifierProvider.autoDispose
+    .family<TopicReplyNotifier, TopicReplyState, int>(
+      (tid) => TopicReplyNotifier(null, tid: tid),
+    );

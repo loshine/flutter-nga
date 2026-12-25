@@ -128,6 +128,9 @@ class _RenderNgaFloatLayout extends RenderBox
   /// 浮动下方，避免浮动很多时反复测量。
   static const _maxBesideAttempts = 3;
 
+  /// 浮动与旁边内容之间的间距；浮动之间不留。
+  static const _spacing = 8.0;
+
   @override
   void setupParentData(RenderBox child) {
     if (child.parentData is! NgaFloatParentData) {
@@ -155,15 +158,18 @@ class _RenderNgaFloatLayout extends RenderBox
   double computeMaxIntrinsicWidth(double height) {
     var floats = 0.0;
     var flow = 0.0;
+    final sides = <NgaFloatSide>{};
     for (final child in _children) {
       final width = child.getMaxIntrinsicWidth(double.infinity);
-      if (_dataOf(child).side == null) {
+      final side = _dataOf(child).side;
+      if (side == null) {
         flow = math.max(flow, width);
       } else {
         floats += width.ceilToDouble();
+        sides.add(side);
       }
     }
-    return floats + flow;
+    return floats + (flow > 0 ? flow + sides.length * _spacing : 0);
   }
 
   @override
@@ -224,11 +230,12 @@ class _RenderNgaFloatLayout extends RenderBox
     var y = 0.0;
 
     // 从 top 往下 height 高的范围内，左右浮动之间的空隙；bottom 为其中最先结束的
-    // 浮动的底边，没有浮动时为 null。
+    // 浮动的底边，没有浮动时为 null。spacing 为与两侧浮动保持的间距。
     ({double left, double right, double? bottom}) gapAt(
-      double top, [
+      double top, {
       double height = 0,
-    ]) {
+      double spacing = _spacing,
+    }) {
       var left = 0.0;
       var right = maxWidth;
       double? bottom;
@@ -236,9 +243,9 @@ class _RenderNgaFloatLayout extends RenderBox
         if (rect.bottom <= top) continue;
         if (rect.top > top && rect.top >= top + height) continue;
         if (side == NgaFloatSide.left) {
-          left = math.max(left, rect.right);
+          left = math.max(left, rect.right + spacing);
         } else {
-          right = math.min(right, rect.left);
+          right = math.min(right, rect.left - spacing);
         }
         bottom = math.min(bottom ?? rect.bottom, rect.bottom);
       }
@@ -256,10 +263,10 @@ class _RenderNgaFloatLayout extends RenderBox
         );
         final childSize = layoutChild(child, childConstraints);
         var top = math.max(y, floatsTop);
-        var gap = gapAt(top);
+        var gap = gapAt(top, spacing: 0);
         while (gap.bottom != null && gap.right - gap.left < childSize.width) {
           top = gap.bottom!;
-          gap = gapAt(top);
+          gap = gapAt(top, spacing: 0);
         }
         final offset = Offset(
           side == NgaFloatSide.left ? gap.left : gap.right - childSize.width,
@@ -290,7 +297,7 @@ class _RenderNgaFloatLayout extends RenderBox
       var childSize = layoutChild(child, childConstraints);
       for (var attempt = 1; ; attempt++) {
         // 放不进同一行的浮动会排到下面，内容往下碰到它时收窄，太窄就再下移。
-        final spanned = gapAt(top, childSize.height);
+        final spanned = gapAt(top, height: childSize.height);
         if (spanned.left <= gap.left && spanned.right >= gap.right) break;
         if (attempt < _maxBesideAttempts) {
           gap = spanned;

@@ -62,19 +62,20 @@ void main() {
     return (String id) => tester.getRect(find.byKey(ValueKey<String>(id)));
   }
 
+  // 浮动与旁边内容之间留 8 的间距。
   testWidgets('左右浮动同行，内容排在中间，超出浮动高度后恢复整行', (tester) async {
     final rect = await pump(tester, [
       _float(NgaFloatSide.left, 'left', 100, 60),
       _float(NgaFloatSide.right, 'right', 80, 40),
-      const _Text('beside', area: 220 * 40),
-      const _Text('second', area: 300 * 20),
+      const _Text('beside', area: 204 * 40),
+      const _Text('second', area: 292 * 20),
       const _Text('below', area: 400 * 30),
     ]);
     expect(rect('left'), const Rect.fromLTWH(0, 0, 100, 60));
     expect(rect('right'), const Rect.fromLTWH(320, 0, 80, 40));
-    expect(rect('beside'), const Rect.fromLTWH(100, 0, 220, 40));
+    expect(rect('beside'), const Rect.fromLTWH(108, 0, 204, 40));
     // 右浮动已经结束，只避开左浮动。
-    expect(rect('second'), const Rect.fromLTWH(100, 40, 300, 20));
+    expect(rect('second'), const Rect.fromLTWH(108, 40, 292, 20));
     expect(rect('below'), const Rect.fromLTWH(0, 60, 400, 30));
     expect(tester.getSize(find.byType(NgaFloatLayout)), const Size(400, 90));
   });
@@ -95,7 +96,7 @@ void main() {
       _box('short', 40, 20),
       _box('long', 300, 20),
     ]);
-    expect(rect('short').topLeft, const Offset(330, 0));
+    expect(rect('short').topLeft, const Offset(338, 0));
     expect(rect('long').topLeft, const Offset(0, 50));
   });
 
@@ -122,10 +123,10 @@ void main() {
       _float(NgaFloatSide.left, 'left', 100, 200),
       _float(NgaFloatSide.right, 'top', 150, 40),
       _float(NgaFloatSide.right, 'next', 170, 40),
-      const _Text('text', area: 150 * 60),
+      const _Text('text', area: 114 * 60),
     ]);
     expect(rect('next').top, 40);
-    expect(rect('text'), const Rect.fromLTRB(100, 0, 230, 9000 / 130));
+    expect(rect('text'), const Rect.fromLTRB(108, 0, 222, 60));
   });
 
   testWidgets('各种尺寸的浮动都不会盖住内容', (tester) async {
@@ -146,7 +147,10 @@ void main() {
       ]);
       for (var i = 0; i < 3; i++) {
         for (var j = 0; j < floatCount; j++) {
-          final overlap = rect('text$i').intersect(rect('float$j'));
+          final overlap = rect('text$i').intersect(
+            const EdgeInsets.symmetric(horizontal: 8)
+                .inflateRect(rect('float$j')),
+          );
           expect(
             overlap.width > 0.01 && overlap.height > 0.01,
             isFalse,
