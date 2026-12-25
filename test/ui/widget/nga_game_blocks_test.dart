@@ -305,7 +305,7 @@ void main() {
           findsOneWidget,
         );
         expect(_richText('敏锐 / 刺杀: '), findsOneWidget);
-        expect(_richText('装等:935'), findsOneWidget);
+        expect(_richText('Avg lv: 935'), findsOneWidget);
         expect(_richText('生命:4765920'), findsOneWidget);
         expect(_richText('附魔:800 307'), findsOneWidget);
         expect(_richText(' 20300'), findsOneWidget);

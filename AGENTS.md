@@ -102,7 +102,7 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - `nga_floats` 由 `nga_float_layout.dart` 排版：Flutter 文字不能绕排，每行整体排在浮动旁边，放不下或反而更高时移到浮动下方；浮动与旁边内容之间留 8 的间距，浮动之间不留；避让按内容的整个高度判断，不能只看起始位置，否则会压到放不进同一行、排在下面的另一个浮动。浮动旁边的引用框和折叠框由 `NgaFloatBackdrop` 把底色、边线画满整行，浮动画在最上层，只有文字避让（网页版同样如此）；引用框里有分隔线或表格时整块排到浮动下方。跨过浮动底边的内容每次布局要量多次，所以最多嵌套 4 层浮动，里面的折叠块也不用 `AnimatedSize`。
 - `nga_armory` 由 `nga_armory_card.dart` 渲染，魔兽世界和暗黑 3 能从 NGA 的静态缓存读到数据（`armory_provider.dart`，读过的在本次运行中保留，失败的下次显示时重试），其他游戏只显示服务器和名称。缓存已停在 2018 年，App 照常显示并标明日期（网页版会丢弃过期的暗黑 3 数据并提示读取失败，魔兽世界不受限）。
 - 人物卡片的布局和颜色取自网页版 `js_armory.js`，颜色固定，不随主题变化，公共外观在 `nga_armory_frame.dart`；网页版的图片地址多已失效，换成官方仍在提供的同一批图片。
-  - 魔兽世界（`nga_wow_armory_card.dart`）：缓存有 `profile` 分组（旧，网页版 `proc_v2`）和平铺（`proc_v3`）两种格式，都由 `WowCharacter.fromJson` 解析；图标和头像用 `render.worldofwarcraft.com`。国服新格式没有性别，角色头像也已删除，显示职业图标。
+  - 魔兽世界（`nga_wow_armory_card.dart`）：缓存有 `profile` 分组（旧，网页版 `proc_v2`）和平铺（`proc_v3`）两种格式，都由 `WowCharacter.fromJson` 解析；图标和头像用 `render.worldofwarcraft.com`。国服新格式没有性别，角色头像也已删除，显示职业图标。标题链接改到现在的官网：国服 `wow.blizzard.cn/worldsoul/armory/#/{服务器英文名}/{角色名}`，外服 `worldofwarcraft.blizzard.com`；暗黑 3 国服官网没有人物页，不加链接。
   - 暗黑 3（`nga_d3_armory_card.dart`，网页版 `d3armory.proc`）：图标用 `assets.diablo3.blizzard.com`，网页版用的 `media.blizzard.com` 不支持 https。
 - `nga_achieve` 使用网页版的成就框图片，颜色固定，不随主题变化。
 - `[code]` 由 `nga_code_block.dart` 渲染（解析器把语言名放进 `<pre data-lang>`），自带标题栏、复制和横向滚动，不走 fwfh 的 `<pre>`；在表格里要求的宽度有上限，长代码不会挤窄旁边的列；标题栏不参与正文选择。

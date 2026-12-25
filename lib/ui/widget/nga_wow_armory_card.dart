@@ -81,7 +81,8 @@ class NgaWowArmoryCard extends StatelessWidget {
         if (character.items.isNotEmpty || character.itemLevel != null)
           _iconRow([
             for (final item in character.items) _icon(item),
-            if (character.itemLevel case final level?) _stat('装等', '$level'),
+            if (character.itemLevel case final level?)
+              _stat('Avg lv', ' $level'),
           ]),
         Wrap(
           spacing: 8,

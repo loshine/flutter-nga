@@ -56,7 +56,7 @@ class WowCharacter {
   /// 种族与性别的通用头像。
   final String? avatarUrl;
 
-  /// 官方人物页，国服没有。
+  /// 官方人物页，缓存里没有服务器英文名时为 null。
   final String? profileUrl;
 
   final List<WowTalents> talents;
@@ -86,6 +86,7 @@ class WowCharacter {
       '$_renderBase/icons/56/${icon.replaceFirst(_jpgRegex, '')}.jpg';
 
   static final _jpgRegex = RegExp(r'\.jpg$');
+  static final _realmSlugRegex = RegExp(r'/static-render/\w+/([^/]+)/');
   static final _raceGenderRegex = RegExp(r'/(\d+-\d+)\.jpg$');
 
   static const _races = {
@@ -145,13 +146,14 @@ class WowCharacter {
     String region = 'cn',
     DateTime? updatedAt,
   }) => switch (json['profile']) {
-    final Map profile => _fromGrouped(json, profile, updatedAt),
+    final Map profile => _fromGrouped(json, profile, region, updatedAt),
     _ => _fromFlat(json, region, updatedAt),
   };
 
   static WowCharacter? _fromGrouped(
     Map<String, dynamic> json,
     Map profile,
+    String region,
     DateTime? updatedAt,
   ) {
     final name = _text(profile['name']);
@@ -160,10 +162,9 @@ class WowCharacter {
     final className = _text(profile['className']);
     final items = json['item'];
     final stats = json['statAdv'];
-    // 头像地址的末尾带有「种族-性别」。
-    final raceGender = _raceGenderRegex
-        .firstMatch(_text(profile['avatar']))
-        ?.group(1);
+    // 头像地址里有服务器的英文名，末尾是「种族-性别」。
+    final avatar = _text(profile['avatar']);
+    final raceGender = _raceGenderRegex.firstMatch(avatar)?.group(1);
     return WowCharacter(
       name: name,
       titleFormat: title.isEmpty ? '%s' : '%s $title',
@@ -175,6 +176,11 @@ class WowCharacter {
       classId: asJsonInt(profile['classId']) ?? _classIdOf(className),
       spec: _text(profile['spec']),
       avatarUrl: raceGender == null ? null : _avatarUrl(raceGender),
+      profileUrl: _profileUrl(
+        region: region,
+        realmSlug: _realmSlugRegex.firstMatch(avatar)?.group(1),
+        name: name,
+      ),
       talents: [
         if (json['talent'] case final Map groups)
           for (final MapEntry(:key, :value) in groups.entries)
@@ -270,10 +276,11 @@ class WowCharacter {
           ? null
           : _avatarUrl('$raceId-$gender'),
       // 头像地址的第一段是服务器的英文名。
-      profileUrl: region == 'cn' || !thumbnail.contains('/')
-          ? null
-          : 'https://worldofwarcraft.blizzard.com/zh-tw/character/$region/'
-                '${thumbnail.split('/').first}/${Uri.encodeComponent(name)}',
+      profileUrl: _profileUrl(
+        region: region,
+        realmSlug: thumbnail.contains('/') ? thumbnail.split('/').first : null,
+        name: name,
+      ),
       talents: [?talents],
       items: [
         if (items is Map)
@@ -292,9 +299,8 @@ class WowCharacter {
       stats: [
         if (stats is Map)
           for (final MapEntry(:key, value: label) in _statLabels.entries)
-            // 国服的数值是字符串；0 和缺失的属性对这个职业没有意义。
-            if (_text(stats[key]) case final value
-                when (num.tryParse(value) ?? 0) != 0)
+            // 外服数据没有攻强等几项，网页版显示为 undefined。
+            if (_text(stats[key]) case final value when value.isNotEmpty)
               (label: label, value: value),
       ],
       professions: _flatProfessions(json['professions']),
@@ -354,6 +360,18 @@ class WowCharacter {
                 recipes: _text(profession['recipesCount']),
               ),
   ];
+
+  static String? _profileUrl({
+    required String region,
+    required String? realmSlug,
+    required String name,
+  }) {
+    if (realmSlug == null) return null;
+    final path = '$realmSlug/${Uri.encodeComponent(name)}';
+    return region == 'cn'
+        ? 'https://wow.blizzard.cn/worldsoul/armory/#/$path'
+        : 'https://worldofwarcraft.blizzard.com/zh-tw/character/$region/$path';
+  }
 
   static String _avatarUrl(String raceGender) =>
       '$_renderBase/shadow/avatar/$raceGender.jpg';

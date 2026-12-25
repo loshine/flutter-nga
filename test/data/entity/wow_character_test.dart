@@ -10,7 +10,7 @@ void main() {
     );
   });
 
-  test('解析国服数据，忽略末尾的时间戳写法和为 0 的属性', () {
+  test('解析国服数据，忽略末尾的时间戳写法', () {
     final character = WowCharacter.fromScript(
       'window.script_muti_get_var_store = [{"name":"角色","realm":"服务器",'
       '"guild":{"name":"公会"},"level":110,"race":"血精灵","class":"法师",'
@@ -29,10 +29,44 @@ void main() {
     expect(character.itemLevel, 915);
     expect(character.stats, [
       (label: '生命', value: '4286100'),
+      (label: '敏', value: '0'),
+      (label: '攻强', value: '0'),
       (label: '爆击', value: '31.9'),
     ]);
     expect(character.professions, [(label: '裁缝', value: '800', recipes: '')]);
     expect(character.updatedAt?.toUtc().year, 2017);
+  });
+
+  test('官方人物页按地区区分，没有服务器英文名时为 null', () {
+    String? flat(String region, String? thumbnail) => WowCharacter.fromJson({
+      'name': '角色',
+      'thumbnail': thumbnail,
+    }, region: region)!.profileUrl;
+    const thumbnail = 'crystalpine-stinger/34/35333410-avatar.jpg';
+    final name = Uri.encodeComponent('角色');
+    expect(
+      flat('cn', thumbnail),
+      'https://wow.blizzard.cn/worldsoul/armory/#/crystalpine-stinger/$name',
+    );
+    expect(
+      flat('tw', thumbnail),
+      'https://worldofwarcraft.blizzard.com/zh-tw/character/tw/'
+      'crystalpine-stinger/$name',
+    );
+    expect(flat('cn', null), isNull);
+
+    // 旧格式的服务器英文名在完整的头像地址里。
+    String? grouped(String avatar) => WowCharacter.fromJson({
+      'profile': {'name': '角色', 'avatar': avatar},
+    })!.profileUrl;
+    expect(
+      grouped(
+        'http://www.battlenet.com.cn/static-render/cn/turalyon/10/'
+        '46553610-avatar.jpg?alt=/wow/static/images/2d/avatar/5-0.jpg',
+      ),
+      'https://wow.blizzard.cn/worldsoul/armory/#/turalyon/$name',
+    );
+    expect(grouped(''), isNull);
   });
 
   test('外服数据的种族、职业是编号', () {
