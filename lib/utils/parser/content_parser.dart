@@ -500,7 +500,8 @@ class _CryptParser implements Parser {
 /// - `[customachieve]`：自定义成就框，标题和说明缺一个时按原文显示。
 /// - `[item=1234]名称[/item]`、`[wow,item,cn[名称]]` 等：数据库链接
 ///   （`commonui.dbLinkGen`），地址里有编号时指向条目，否则指向搜索页。
-/// - `[cnarmory 服务器 角色]` 等：角色卡片，每帖最多 5 张，多出的只显示名称。
+/// - `[cnarmory 服务器 角色]` 等，以及 `#armory` 结尾的暗黑 3 人物页 `[url]`：
+///   角色卡片，每帖最多 5 张，多出的只显示名称。
 class _GameParser implements Parser {
   _GameParser({this.noImg = false});
 
@@ -558,7 +559,13 @@ class _GameParser implements Parser {
     r'|(us|cn|kr|eu|xb|ps)(owarmory) ([^\[\]<>]{1,50}?)'
     r'|(cn)(wotarmory) ([^\[\]<>]{1,100}?)'
     r'|(cn)?(jnarmory) ([^\[\]<>]{1,100}?)'
-    r')\s*\]',
+    r')\s*\]'
+    // 暗黑 3 人物页，网页版只认 http 地址。
+    r'|(?:<br\s*/?>)?\s*\[url\]http://(?:'
+    r'www\.diablo3\.com\.(cn)/profile/([^\-/\s\[\]<>]+-\d+)/(\d+)'
+    r'|(tw|eu|us|cn)\.battle\.net/d3/[^/\s\[\]<>]+'
+    r'/profile/([^\-/\s\[\]<>]+-\d+)/hero/(\d+)'
+    r')#armory\[/url\]',
     caseSensitive: false,
   );
 
@@ -589,7 +596,7 @@ class _GameParser implements Parser {
         );
       });
     }
-    if (result.toLowerCase().contains('armory ')) {
+    if (result.toLowerCase().contains('armory')) {
       var count = 0;
       result = result.replaceAllMapped(
         _armoryRegex,
@@ -661,7 +668,18 @@ class _GameParser implements Parser {
   }
 
   static String _armoryCard(Match m, {required bool collapsed}) {
-    // 每种游戏在正则里占一组连续的捕获：地区、标签名、参数。
+    for (final start in const [17, 20]) {
+      if (m.group(start) case final region?) {
+        return _armoryHtml(
+          game: 'd3',
+          region: region.toLowerCase(),
+          realm: _decodeBattleTag(m.group(start + 1)!),
+          name: m.group(start + 2)!,
+          collapsed: collapsed,
+        );
+      }
+    }
+    // 每种游戏的标签在正则里占一组连续的捕获：地区、标签名、参数。
     final start = const [
       1,
       5,
@@ -682,13 +700,44 @@ class _GameParser implements Parser {
     } else {
       final argument = m.group(start + 2)!.trim();
       final space = argument.indexOf(' ');
-      // 守望先锋只有战网昵称，其余是「服务器 / 战网昵称 + 角色」。
-      final hasRealm = game != 'ow' && space > 0;
-      realm = hasRealm ? argument.substring(0, space) : '';
-      name = hasRealm ? argument.substring(space + 1).trim() : argument;
+      // 守望先锋只有战网昵称，其余是「服务器 / 战网昵称 + 角色」；暗黑 3 可以
+      // 不写角色。
+      if (game != 'ow' && space > 0) {
+        realm = argument.substring(0, space);
+        name = argument.substring(space + 1).trim();
+      } else {
+        (realm, name) = game == 'd3' ? (argument, '') : ('', argument);
+      }
     }
+    return _armoryHtml(
+      game: game,
+      region: region,
+      realm: realm,
+      name: name,
+      collapsed: collapsed,
+    );
+  }
+
+  /// 地址里的战网昵称一般经过 URL 编码，编码不合法时按原文显示。
+  static String _decodeBattleTag(String text) {
+    try {
+      return Uri.decodeComponent(text);
+    } on ArgumentError {
+      return text;
+    } on FormatException {
+      return text;
+    }
+  }
+
+  static String _armoryHtml({
+    required String game,
+    required String region,
+    required String realm,
+    required String name,
+    required bool collapsed,
+  }) {
     if (collapsed) {
-      final label = [if (realm.isNotEmpty) realm, name].join(' ');
+      final label = [realm, name].where((text) => text.isNotEmpty).join(' ');
       return ' <b>&#91;${_escapeUbbText(label)}&#93;</b>';
     }
     return "<nga_armory game='$game' region='$region'"

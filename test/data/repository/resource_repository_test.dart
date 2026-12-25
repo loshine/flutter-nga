@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -10,6 +11,7 @@ import 'package:gal/gal_platform_interface.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/repository/resource_repository.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart'
     show TAG_CID, TAG_UID;
@@ -112,6 +114,53 @@ GalException _galException(GalExceptionType type) => GalException(
 );
 
 void main() {
+  group('getD3Armory', () {
+    const heroScript = 'x = [{"id":2,"name":"乙"},\'1535667106\']';
+    const profileScript =
+        'x = [{"甲":[{"id":1,"name":"甲"}],"乙":[{"id":2,"name":"乙"}]},'
+        "'1535667106']";
+
+    Future<D3Armory?> load(String hero, Map<String?, String> scripts) {
+      final byUrl = {
+        for (final MapEntry(key: id, value: script) in scripts.entries)
+          D3Armory.cacheUrl(region: 'cn', battleTag: 'Foo#57', heroId: id):
+              script,
+      };
+      return ResourceDataRepository(
+        Dio(),
+        downloadBytes: (url) async {
+          final script = byUrl[url];
+          if (script != null) return utf8.encode(script);
+          final options = RequestOptions(path: url);
+          throw DioException(
+            requestOptions: options,
+            response: Response(requestOptions: options, statusCode: 404),
+          );
+        },
+      ).getD3Armory(region: 'cn', battleTag: 'Foo#57', hero: hero);
+    }
+
+    test('按编号直接读取角色', () async {
+      final armory = await load('2', {'2': heroScript});
+      expect(armory?.character?.hero.name, '乙');
+      expect(await load('3', {'2': heroScript}), isNull);
+    });
+
+    test('按名称先从账号查出编号', () async {
+      final armory = await load('乙', {null: profileScript, '2': heroScript});
+      expect(armory?.character?.hero.id, 2);
+    });
+
+    test('没有指定、找不到或没有缓存的角色返回账号的角色列表', () async {
+      for (final hero in ['', '丙', '甲']) {
+        final armory = await load(hero, {null: profileScript});
+        expect(armory?.character, isNull, reason: hero);
+        expect(armory?.heroes, hasLength(2), reason: hero);
+      }
+      expect(await load('', {}), isNull);
+    });
+  });
+
   late _FakeGalPlatform gal;
 
   setUp(() {

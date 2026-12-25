@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
+import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
@@ -66,6 +67,15 @@ abstract class ResourceRepository {
     required String region,
     required String realm,
     required String name,
+  });
+
+  /// 从 NGA 缓存的英雄榜数据读取暗黑 3 人物，没有缓存时返回 null。
+  ///
+  /// [hero] 是角色编号或角色名；为空或找不到时返回账号下的角色列表。
+  Future<D3Armory?> getD3Armory({
+    required String region,
+    required String battleTag,
+    required String hero,
   });
 }
 
@@ -124,10 +134,38 @@ class ResourceDataRepository implements ResourceRepository {
     required String realm,
     required String name,
   }) async {
-    final url = WowCharacter.cacheUrl(region: region, realm: realm, name: name);
+    final script = await _loadArmoryScript(
+      WowCharacter.cacheUrl(region: region, realm: realm, name: name),
+    );
+    return script == null ? null : WowCharacter.fromScript(script);
+  }
+
+  @override
+  Future<D3Armory?> getD3Armory({
+    required String region,
+    required String battleTag,
+    required String hero,
+  }) async {
+    Future<D3Armory?> loadHero(String id) async {
+      final script = await _loadArmoryScript(
+        D3Armory.cacheUrl(region: region, battleTag: battleTag, heroId: id),
+      );
+      return script == null ? null : D3Armory.fromHeroScript(script);
+    }
+
+    if (D3Armory.isHeroId(hero)) return loadHero(hero);
+    final script = await _loadArmoryScript(
+      D3Armory.cacheUrl(region: region, battleTag: battleTag),
+    );
+    final profile = script == null ? null : D3Armory.fromProfileScript(script);
+    final match = profile?.heroes.where((h) => h.name == hero).firstOrNull;
+    return (match == null ? null : await loadHero('${match.id}')) ?? profile;
+  }
+
+  /// 读取英雄榜缓存文件，不存在时返回 null。
+  Future<String?> _loadArmoryScript(String url) async {
     try {
-      final bytes = await _downloadBytes(url);
-      return WowCharacter.fromScript(utf8.decode(bytes, allowMalformed: true));
+      return utf8.decode(await _downloadBytes(url), allowMalformed: true);
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) return null;
       rethrow;

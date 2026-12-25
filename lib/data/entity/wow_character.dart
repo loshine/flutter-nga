@@ -1,7 +1,4 @@
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
-import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/data/entity/armory_cache.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/json_cast.dart';
 
@@ -56,7 +53,7 @@ class WowCharacter {
     'mastery': '精通',
   };
 
-  /// 缓存文件的地址：路径是英雄榜接口路径的 MD5，与网页版 `armory.get` 一致。
+  /// 缓存文件的地址，与网页版 `armory.get` 一致。
   static String cacheUrl({
     required String region,
     required String realm,
@@ -64,37 +61,19 @@ class WowCharacter {
   }) {
     final character =
         '${Uri.encodeComponent(realm)}/${Uri.encodeComponent(name)}';
-    final path = region == 'cn'
-        ? 'wow/zh/character/$character/advanced'
-        : 'wow/character/$character'
-              '?fields=guild,items,professions,stats,talents,titles,stats';
-    final hash = md5.convert(utf8.encode(path)).toString();
-    return '$ngaImage4Origin/proxy/cache_${region}wowarmory_new_2/'
-        '${hash.substring(0, 2)}/${hash.substring(2, 4)}/$hash.js';
+    return ArmoryCache.url(
+      region: region,
+      path: region == 'cn'
+          ? 'wow/zh/character/$character/advanced'
+          : 'wow/character/$character'
+                '?fields=guild,items,professions,stats,talents,titles,stats',
+    );
   }
 
-  /// 解析缓存文件 `window.script_muti_get_var_store = [{角色}, '时间戳']`；
-  /// 没有角色数据时返回 null。
+  /// 解析缓存文件，没有角色数据时返回 null。
   static WowCharacter? fromScript(String script) {
-    final start = script.indexOf('[');
-    final end = script.lastIndexOf('}');
-    if (start < 0 || end < start) return null;
-    final Object? json;
-    try {
-      json = jsonDecode(script.substring(start + 1, end + 1));
-    } on FormatException {
-      return null;
-    }
-    if (json is! Map) return null;
-    final seconds = RegExp(r'\d{9,}')
-        .firstMatch(script.substring(end + 1))
-        ?.group(0);
-    return fromJson(
-      Map<String, dynamic>.from(json),
-      updatedAt: seconds == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(int.parse(seconds) * 1000),
-    );
+    final data = ArmoryCache.parse(script);
+    return data == null ? null : fromJson(data.json, updatedAt: data.updatedAt);
   }
 
   static WowCharacter? fromJson(

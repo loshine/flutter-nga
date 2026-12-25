@@ -1,9 +1,11 @@
 import 'package:dio/dio.dart';
+import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/data/repository/resource_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/ui/widget/nga_achieve_card.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
@@ -256,13 +258,91 @@ void main() {
       expect(repository.calls, 1);
     });
 
-    testWidgets('暗黑 3 以战网昵称为标题', (tester) async {
-      await pump(
-        tester,
-        NgaHtml(NgaContentParser.parse('[cnd3armory 昵称#57 109]')),
+    group('暗黑 3', () {
+      Future<void> pumpUbb(
+        WidgetTester tester,
+        String ubb,
+        D3Armory? armory,
+      ) async {
+        await pumpCard(
+          tester,
+          containerWith(_FakeResourceRepository(() async => null, d3: armory)),
+          child: NgaHtml(NgaContentParser.parse(ubb)),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+
+      const character = D3Character(
+        hero: D3Hero(
+          id: 109,
+          name: '角色名',
+          classSlug: 'wizard',
+          level: 70,
+          paragonLevel: 813,
+          isSeasonal: true,
+        ),
+        activeSkills: [D3Skill(name: '技能 / 符文', iconUrl: 'https://a.com/s')],
+        items: [
+          D3Item(slot: 'leftFinger', name: '戒指', iconUrl: 'https://a.com/r'),
+          D3Item(slot: 'head', name: '头盔', iconUrl: 'https://a.com/h'),
+          D3Item(slot: 'waist', name: '腰带', iconUrl: 'https://a.com/w'),
+        ],
       );
-      expect(find.text('昵称#57'), findsOneWidget);
-      expect(find.text('暗黑破坏神 III · 国服 · 角色 109'), findsOneWidget);
+      final armory = D3Armory(
+        character: character,
+        updatedAt: DateTime(2016, 7, 25),
+      );
+
+      testWidgets('没有数据时以战网昵称为标题', (tester) async {
+        await pumpUbb(tester, '[cnd3armory 昵称#57 109]', null);
+        expect(find.text('昵称#57'), findsOneWidget);
+        expect(find.text('暗黑破坏神 III · 国服 · 角色 109'), findsOneWidget);
+        expect(find.text('没有这个角色的数据'), findsOneWidget);
+      });
+
+      for (final ubb in [
+        '[cnd3armory 昵称#57 109]',
+        '[url]http://tw.battle.net/d3/zh/profile/Foo-57/hero/109#armory[/url]',
+        // 表格会用无限宽度测量内容。
+        '[table][tr][td][cnd3armory 昵称#57 109][/td][td]旁[/td][/tr][/table]',
+      ]) {
+        testWidgets('有数据时按网页版布局显示：$ubb', (tester) async {
+          await pumpUbb(tester, ubb, armory);
+          expect(find.byType(NgaD3ArmoryCard), findsOneWidget);
+          expect(_richText('[lv70/813 魔法师] [ 角色名 / '), findsOneWidget);
+          expect(_richText('[赛季]'), findsOneWidget);
+          expect(_richText('数据日期 2016-07-25'), findsOneWidget);
+          final belt = tester.getTopLeft(find.byTooltip('腰带'));
+          final ring = tester.getTopLeft(find.byTooltip('戒指'));
+          expect(belt.dy, ring.dy);
+          expect(belt.dx, lessThan(ring.dx));
+        });
+      }
+
+      testWidgets('点按图标显示名称', (tester) async {
+        await pumpUbb(tester, '[cnd3armory 昵称#57 109]', armory);
+        await tester.tap(find.byTooltip('技能 / 符文'));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('技能 / 符文'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      });
+
+      testWidgets('没有指定角色时列出账号下的角色', (tester) async {
+        await pumpUbb(
+          tester,
+          '[cnd3armory 昵称#57]',
+          const D3Armory(
+            heroes: [
+              D3Hero(id: 1, name: '甲', classSlug: 'monk', level: 70),
+              D3Hero(id: 2, name: '乙', level: 1),
+            ],
+          ),
+        );
+        expect(find.text('暗黑破坏神 III · 国服'), findsOneWidget);
+        expect(find.text('甲 lv70/0 武僧'), findsOneWidget);
+        expect(find.text('乙 lv1/0'), findsOneWidget);
+      });
     });
 
     testWidgets('请求失败保留角色名，下次显示时重试', (tester) async {
@@ -285,10 +365,18 @@ void main() {
 }
 
 class _FakeResourceRepository extends Fake implements ResourceRepository {
-  _FakeResourceRepository(this._load);
+  _FakeResourceRepository(this._load, {this.d3});
 
   final Future<WowCharacter?> Function() _load;
+  final D3Armory? d3;
   var calls = 0;
+
+  @override
+  Future<D3Armory?> getD3Armory({
+    required String region,
+    required String battleTag,
+    required String hero,
+  }) async => d3;
 
   @override
   Future<WowCharacter?> getWowCharacter({

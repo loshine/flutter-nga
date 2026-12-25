@@ -98,12 +98,36 @@ void main() {
       ('前<br/>[cnarmory 米奈希尔 角色]', '前${card('wow', 'cn', '米奈希尔', '角色')}'),
       ('[usarmory Area 52 Foo]', card('wow', 'us', 'Area 52', 'Foo')),
       ('[cnd3armory 昵称#57 109]', card('d3', 'cn', '昵称#57', '109')),
+      ('[cnd3armory 昵称#57]', card('d3', 'cn', '昵称#57', '')),
+      (
+        '前<br/>[url]http://tw.battle.net/d3/zh/profile/Foo-57/hero/109#armory[/url]',
+        '前${card('d3', 'tw', 'Foo-57', '109')}',
+      ),
+      (
+        '[url]http://www.diablo3.com.cn/profile/%E6%98%B5%E7%A7%B0-57/109#armory[/url]',
+        card('d3', 'cn', '昵称-57', '109'),
+      ),
+      (
+        '[url]http://us.battle.net/d3/en/profile/%E6-57/hero/109#armory[/url]',
+        card('d3', 'us', '%E6-57', '109'),
+      ),
+      (
+        '[url]http://eu.battle.net/d3/en/profile/%3Cb%3E-57/hero/1#armory[/url]',
+        card('d3', 'eu', '&lt;b&gt;-57', '1'),
+      ),
       ('[cnwotarmory s 玩家]', card('wot', 'cn', 's', '玩家')),
       ('[xbowarmory Foo Bar]', card('ow', 'xb', '', 'Foo Bar')),
       ('[jnarmory 1 角色]', card('jn', 'cn', '1', '角色')),
     ]) {
       test(ubb, () => expect(parse(ubb), expected));
     }
+
+    test('人物页地址没有以 #armory 结尾时仍是链接', () {
+      expect(
+        parse('[url]http://tw.battle.net/d3/zh/profile/Foo-57/hero/109[/url]'),
+        allOf(contains('<a '), isNot(contains('nga_armory'))),
+      );
+    });
 
     test('超过 5 个的只显示名称', () {
       final parsed = parse('[cnarmory 甲 乙]' * 6);
