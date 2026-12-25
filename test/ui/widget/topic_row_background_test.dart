@@ -86,6 +86,21 @@ void main() {
     );
   }
 
+  testWidgets('masks the image inside the fade-in animation', (tester) async {
+    await _pump(tester);
+    final image = find.byType(CachedNetworkImage);
+    // 遮罩包在淡入动画外面时，画面会停在动画的第一帧
+    expect(
+      find.ancestor(of: image, matching: find.byType(ShaderMask)),
+      findsNothing,
+    );
+    final built = tester.widget<CachedNetworkImage>(image).imageBuilder!(
+      tester.element(image),
+      const AssetImage('unused'),
+    );
+    expect(built, isA<ShaderMask>());
+  });
+
   testWidgets('hides the image for blocked topics', (tester) async {
     for (final mode in BlockMode.values) {
       await _pump(tester, blockMode: mode);

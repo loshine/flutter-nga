@@ -51,27 +51,34 @@ class TopicRowBackground extends StatelessWidget {
 
   Widget _buildImage(BuildContext context, String imageUrl) {
     return ExcludeSemantics(
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (bounds) => LinearGradient(
-          colors: [
-            Colors.black.withValues(alpha: 0),
-            Colors.black.withValues(alpha: _maxOpacity),
-          ],
-        ).createShader(bounds),
-        child: CachedNetworkImage(
-          imageUrl: imageUrl,
-          width: double.infinity,
-          height: double.infinity,
-          fit: BoxFit.cover,
-          alignment: Alignment.centerRight,
-          memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-            _maxWidth,
-            MediaQuery.devicePixelRatioOf(context),
-            url: imageUrl,
-          ),
-          errorWidget: (_, _, _) => const SizedBox.shrink(),
+      child: CachedNetworkImage(
+        imageUrl: imageUrl,
+        width: double.infinity,
+        height: double.infinity,
+        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+          _maxWidth,
+          MediaQuery.devicePixelRatioOf(context),
+          url: imageUrl,
         ),
+        // 遮罩要放在图片加载后的淡入动画里面：反过来时动画不会让遮罩重画，
+        // 画面停在第一帧，滚动后图片才出现。
+        imageBuilder: (_, imageProvider) => ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => LinearGradient(
+            colors: [
+              Colors.black.withValues(alpha: 0),
+              Colors.black.withValues(alpha: _maxOpacity),
+            ],
+          ).createShader(bounds),
+          child: Image(
+            image: imageProvider,
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.cover,
+            alignment: Alignment.centerRight,
+          ),
+        ),
+        errorWidget: (_, _, _) => const SizedBox.shrink(),
       ),
     );
   }
