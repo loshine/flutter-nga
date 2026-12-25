@@ -73,6 +73,8 @@ class TopicTitleText extends StatelessWidget {
           if (parentName?.isNotEmpty == true)
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
+              // 标题的删除线不延伸到徽章
+              style: const TextStyle(decoration: TextDecoration.none),
               child: Padding(
                 padding: const EdgeInsets.only(left: 8),
                 child: Container(
@@ -97,31 +99,14 @@ class TopicTitleText extends StatelessWidget {
                 ),
               ),
             ),
-          if (locked)
-            TextSpan(
-              text: " [锁定]",
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.error,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-          if (isAssemble)
-            TextSpan(
-              text: " [合集]",
-              style: textTheme.labelMedium?.copyWith(
-                color: colorScheme.tertiary,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
+          if (locked) _buildTagSpan('锁定', colorScheme.error),
+          if (isAssemble) _buildTagSpan('合集', colorScheme.tertiary),
           for (final tag in miscStyle.tags(isAssemble: isAssemble))
-            TextSpan(
-              text: " [${tag.label}]",
-              style: textTheme.labelMedium?.copyWith(
-                color: tag.restrictive
-                    ? colorScheme.error
-                    : colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.normal,
-              ),
+            _buildTagSpan(
+              tag.label,
+              tag.restrictive
+                  ? colorScheme.error
+                  : colorScheme.onSurfaceVariant,
             ),
         ],
       ),
@@ -135,6 +120,16 @@ class TopicTitleText extends StatelessWidget {
       child: titleText,
     );
   }
+
+  /// 标题后的 `[标签]`，不继承标题的删除线。
+  TextSpan _buildTagSpan(String label, Color color) => TextSpan(
+    text: ' [$label]',
+    style: textTheme.labelMedium?.copyWith(
+      color: color,
+      fontWeight: FontWeight.normal,
+      decoration: TextDecoration.none,
+    ),
+  );
 }
 
 /// 将 `RenderParagraph.getBoxesForSelection` 返回的各字体回退分段边界框按视觉行合并为

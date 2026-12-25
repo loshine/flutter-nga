@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/constant.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/topic_misc.dart';
 
@@ -158,7 +159,8 @@ void main() {
                 subject: '删除线标题',
                 lastPost: 0,
                 replies: 0,
-                type: 0,
+                type: TOPIC_MASK_TYPE_LOCK,
+                parent: const TopicParent('子版块'),
                 topicMisc: encodeTopicMiscRecords([
                   (type: 1, value: TopicMiscStyle.strikethroughMask),
                 ]),
@@ -173,6 +175,15 @@ void main() {
       findRichTitleStyle(tester, '删除线标题')?.decoration,
       TextDecoration.lineThrough,
     );
+    // 删除线不延伸到徽章和标签
+    final root = tester
+        .widget<RichText>(find.textContaining('删除线标题', findRichText: true))
+        .text;
+    final title = (root as TextSpan).children!.single as TextSpan;
+    expect(title.children, hasLength(2));
+    for (final span in title.children!) {
+      expect(span.style?.decoration, TextDecoration.none);
+    }
   });
 
   testWidgets('shows topic_misc tags after the title', (tester) async {
