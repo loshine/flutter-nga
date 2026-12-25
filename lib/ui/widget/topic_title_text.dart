@@ -12,7 +12,7 @@ import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/topic_misc.dart';
 
 /// 帖子标题富文本：统一渲染 `topic_misc` 亮暗配色与字形、已读弱化、涂抹/删除线屏蔽、
-/// 子版块徽章以及 `[锁定]` / `[合集]` 标记，供帖子列表与浏览历史列表共用。
+/// 子版块徽章以及 `[锁定]` / `[合集]` / [TopicMiscTag] 标记，供帖子列表与浏览历史列表共用。
 class TopicTitleText extends StatelessWidget {
   const TopicTitleText({
     super.key,
@@ -110,6 +110,16 @@ class TopicTitleText extends StatelessWidget {
               text: " [合集]",
               style: textTheme.labelMedium?.copyWith(
                 color: colorScheme.tertiary,
+                fontWeight: FontWeight.normal,
+              ),
+            ),
+          for (final tag in miscStyle.tags(isAssemble: isAssemble))
+            TextSpan(
+              text: " [${tag.label}]",
+              style: textTheme.labelMedium?.copyWith(
+                color: tag.restrictive
+                    ? colorScheme.error
+                    : colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.normal,
               ),
             ),

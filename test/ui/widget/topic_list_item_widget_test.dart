@@ -175,6 +175,49 @@ void main() {
     );
   });
 
+  testWidgets('shows topic_misc tags after the title', (tester) async {
+    final topicMisc = encodeTopicMiscRecords([
+      (type: 1, value: TopicMiscTag.hiddenReply.mask | TopicMiscTag.live.mask),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                TopicListItemWidget(
+                  topic: Topic(
+                    tid: 1,
+                    fid: 10,
+                    author: '作者',
+                    subject: '主题列表',
+                    lastPost: 0,
+                    replies: 0,
+                    type: 0,
+                    topicMisc: topicMisc,
+                  ),
+                ),
+                TopicHistoryListItemWidget(
+                  topicHistory: TopicHistory(
+                    tid: 1,
+                    fid: 10,
+                    author: '作者',
+                    subject: '浏览历史',
+                    type: 0,
+                    topicMisc: topicMisc,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('主题列表 [全隐] [直播]', findRichText: true), findsOneWidget);
+    expect(find.text('浏览历史 [全隐] [直播]', findRichText: true), findsOneWidget);
+  });
+
   testWidgets('topic list item renders the block mode it is given', (
     tester,
   ) async {

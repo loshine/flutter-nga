@@ -25,6 +25,29 @@ enum TopicSubjectColor {
       brightness == Brightness.dark ? dark : light;
 }
 
+/// `topic_misc` 中所有用户可见的主题属性，顺序与文字取自网页版 `js_commonui.js` 的
+/// `TMB` 表；表中只对版主显示的（开放、下沉、折叠、带图）不在此列。
+enum TopicMiscTag {
+  allLocked(mask: 0x00020000, label: '全锁', restrictive: true),
+  anonymousReply(mask: 0x00200000, label: '全匿', restrictive: true),
+  hiddenReply(mask: 0x02000000, label: '全隐', restrictive: true),
+  replyOnce(mask: 0x40000000, label: '单帖'),
+  live(mask: 0x00010000, label: '直播'),
+  newestFirst(mask: 0x00040000, label: '倒序', restrictive: true);
+
+  const TopicMiscTag({
+    required this.mask,
+    required this.label,
+    this.restrictive = false,
+  });
+
+  final int mask;
+  final String label;
+
+  /// 网页版用红底（`#C58080`）标出的属性，其余为灰底。
+  final bool restrictive;
+}
+
 /// 解析后的 NGA `topic_misc` 主题标题样式。
 ///
 /// NGA `topic_misc` 为 Base64 编码的多段 5 字节记录拼接：
@@ -54,6 +77,14 @@ class TopicMiscStyle {
   bool get isStrikethrough => (bits & strikethroughMask) != 0;
 
   bool get hasBackgroundImage => (bits & backgroundImageMask) != 0;
+
+  /// 标题后显示的主题属性；「全锁」只对合集生效。
+  List<TopicMiscTag> tags({required bool isAssemble}) => [
+    for (final tag in TopicMiscTag.values)
+      if ((bits & tag.mask) != 0 &&
+          (isAssemble || tag != TopicMiscTag.allLocked))
+        tag,
+  ];
 
   TopicSubjectColor? get subjectColor {
     for (final color in TopicSubjectColor.values) {
