@@ -156,14 +156,10 @@ class ResourceDataRepository implements ResourceRepository {
     required String region,
     required String realm,
     required String name,
-  }) async {
-    final script = await _loadArmoryScript(
-      WowCharacter.cacheUrl(region: region, realm: realm, name: name),
-    );
-    return script == null
-        ? null
-        : WowCharacter.fromScript(script, region: region);
-  }
+  }) => _loadArmory(
+    WowCharacter.cacheUrl(region: region, realm: realm, name: name),
+    (script) => WowCharacter.fromScript(script, region: region),
+  );
 
   @override
   Future<D3Armory?> getD3Armory({
@@ -171,18 +167,16 @@ class ResourceDataRepository implements ResourceRepository {
     required String battleTag,
     required String hero,
   }) async {
-    Future<D3Armory?> loadHero(String id) async {
-      final script = await _loadArmoryScript(
-        D3Armory.cacheUrl(region: region, battleTag: battleTag, heroId: id),
-      );
-      return script == null ? null : D3Armory.fromHeroScript(script);
-    }
+    Future<D3Armory?> loadHero(String id) => _loadArmory(
+      D3Armory.cacheUrl(region: region, battleTag: battleTag, heroId: id),
+      D3Armory.fromHeroScript,
+    );
 
     if (D3Armory.isHeroId(hero)) return loadHero(hero);
-    final script = await _loadArmoryScript(
+    final profile = await _loadArmory(
       D3Armory.cacheUrl(region: region, battleTag: battleTag),
+      D3Armory.fromProfileScript,
     );
-    final profile = script == null ? null : D3Armory.fromProfileScript(script);
     final match = profile?.heroes.where((h) => h.name == hero).firstOrNull;
     return (match == null ? null : await loadHero('${match.id}')) ?? profile;
   }
@@ -191,34 +185,26 @@ class ResourceDataRepository implements ResourceRepository {
   Future<OwArmory?> getOwArmory({
     required String region,
     required String battleTag,
-  }) async {
-    final script = await _loadArmoryScript(
-      OwArmory.cacheUrl(region: region, battleTag: battleTag),
-    );
-    return script == null ? null : OwArmory.fromScript(script);
-  }
+  }) => _loadArmory(
+    OwArmory.cacheUrl(region: region, battleTag: battleTag),
+    OwArmory.fromScript,
+  );
 
   @override
   Future<WotArmory?> getWotArmory({
     required String realm,
     required String name,
-  }) async {
-    final script = await _loadArmoryScript(
-      WotArmory.cacheUrl(realm: realm, name: name),
-    );
-    return script == null ? null : WotArmory.fromScript(script);
-  }
+  }) => _loadArmory(
+    WotArmory.cacheUrl(realm: realm, name: name),
+    WotArmory.fromScript,
+  );
 
   @override
-  Future<JnArmory?> getJnArmory({
-    required String realm,
-    required String uid,
-  }) async {
-    final script = await _loadArmoryScript(
-      JnArmory.cacheUrl(realm: realm, uid: uid),
-    );
-    return script == null ? null : JnArmory.fromScript(script);
-  }
+  Future<JnArmory?> getJnArmory({required String realm, required String uid}) =>
+      _loadArmory(
+        JnArmory.cacheUrl(realm: realm, uid: uid),
+        JnArmory.fromScript,
+      );
 
   @override
   Future<SkzyArmory?> getSkzyArmory({
@@ -234,10 +220,14 @@ class ResourceDataRepository implements ResourceRepository {
     return SkzyArmory.fromData(response.data);
   }
 
-  /// 读取英雄榜缓存文件，不存在时返回 null。
-  Future<String?> _loadArmoryScript(String url) async {
+  /// 读取英雄榜缓存文件并用 [parse] 解析，文件不存在时返回 null。
+  Future<T?> _loadArmory<T>(
+    String url,
+    T? Function(String script) parse,
+  ) async {
     try {
-      return utf8.decode(await _downloadBytes(url), allowMalformed: true);
+      final bytes = await _downloadBytes(url);
+      return parse(utf8.decode(bytes, allowMalformed: true));
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) return null;
       rethrow;

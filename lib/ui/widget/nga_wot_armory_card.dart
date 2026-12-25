@@ -99,26 +99,23 @@ class NgaWotArmoryCard extends StatelessWidget {
   static Widget _buildRating(
     ({String label, String description, String value}) rating,
   ) {
-    final text = Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: '${rating.label} ',
-            style: const TextStyle(color: NgaArmoryFrame.labelColor),
-          ),
-          TextSpan(
-            text: rating.value,
-            style: TextStyle(color: _ratingColor(rating.value)),
-          ),
-        ],
-      ),
-      style: NgaArmoryFrame.textStyle,
-    );
-    if (rating.description.isEmpty) return text;
-    return Tooltip(
+    return NgaArmoryTooltip(
       message: rating.description,
-      triggerMode: TooltipTriggerMode.tap,
-      child: text,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '${rating.label} ',
+              style: const TextStyle(color: NgaArmoryFrame.labelColor),
+            ),
+            TextSpan(
+              text: rating.value,
+              style: TextStyle(color: _ratingColor(rating.value)),
+            ),
+          ],
+        ),
+        style: NgaArmoryFrame.textStyle,
+      ),
     );
   }
 
@@ -128,9 +125,8 @@ class NgaWotArmoryCard extends StatelessWidget {
       fontSize: 12,
       height: 1.2,
     );
-    return Tooltip(
+    return NgaArmoryTooltip(
       message: tank.summary,
-      triggerMode: TooltipTriggerMode.tap,
       child: Container(
         width: _tankSize.width,
         height: _tankSize.height,

@@ -76,7 +76,7 @@ class WotArmory {
     final player = json['player'];
     if (player is! Map) return null;
     // 查不到的玩家也有记录，各项都是空字符串。
-    final name = _text(player['username']);
+    final name = asJsonText(player['username']);
     if (name.isEmpty) return null;
     final tanks = switch (json['ratinglist']) {
       final List list => list.whereType<Map>().toList(),
@@ -86,11 +86,15 @@ class WotArmory {
     final country = _countries[tanks.firstOrNull?['country']];
     return WotArmory(
       name: name,
-      clan: _text(player['clanname']),
-      rank: _text(player['levelname']),
+      clan: asJsonText(player['clanname']),
+      rank: asJsonText(player['levelname']),
       ratings: [
         for (final (label, description, key) in _ratings)
-          (label: label, description: description, value: _text(player[key])),
+          (
+            label: label,
+            description: description,
+            value: asJsonText(player[key]),
+          ),
       ],
       tanks: tanks.map(WotTank.fromJson).toList(),
       backgroundUrl: country == null ? null : '$_imageBase/c$country.jpg',
@@ -119,15 +123,15 @@ class WotTank {
       return value == value.truncate() ? '${value.truncate()}' : '$value';
     }
 
-    final rating = _text(json['effrate']);
-    final seasonBattles = _text(json['seasonbattles']);
+    final rating = asJsonText(json['effrate']);
+    final seasonBattles = asJsonText(json['seasonbattles']);
     return WotTank(
       rating: rating,
       seasonBattles: seasonBattles,
       summary: [
-        _text(json['vname']),
-        _text(json['vtype']),
-        '${_text(json['vlevel'])}级',
+        asJsonText(json['vname']),
+        asJsonText(json['vtype']),
+        '${asJsonText(json['vlevel'])}级',
         '当前版本场次$seasonBattles',
         '效率$rating',
         '胜率${perBattle(_number(json['wins']) * 100)}',
@@ -156,6 +160,4 @@ class WotTank {
   final String? masterUrl;
 }
 
-String _text(Object? value) => value == null ? '' : '$value'.trim();
-
-num _number(Object? value) => num.tryParse(_text(value)) ?? 0;
+num _number(Object? value) => num.tryParse(asJsonText(value)) ?? 0;

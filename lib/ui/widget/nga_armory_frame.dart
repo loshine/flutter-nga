@@ -94,14 +94,48 @@ class NgaArmoryTitle extends StatelessWidget {
     );
     final url = this.url;
     if (url == null) return title;
+    return NgaArmoryLink(url: url, child: title);
+  }
+}
+
+/// 点击 [child] 打开 [url]，电脑上显示手形光标。
+class NgaArmoryLink extends StatelessWidget {
+  const NgaArmoryLink({super.key, required this.url, required this.child});
+
+  final String url;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () => Routes.onLinkTap(context, url),
-        child: title,
+        child: child,
       ),
     );
   }
+}
+
+/// 点按（电脑上为悬停）[child] 时显示 [message]，没有文字时不加提示。
+class NgaArmoryTooltip extends StatelessWidget {
+  const NgaArmoryTooltip({
+    super.key,
+    required this.message,
+    required this.child,
+  });
+
+  final String message;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => message.isEmpty
+      ? child
+      : Tooltip(
+          message: message,
+          triggerMode: TooltipTriggerMode.tap,
+          child: child,
+        );
 }
 
 /// 带边框的装备、技能图标，点按（电脑上为悬停）显示 [name]。
@@ -123,20 +157,17 @@ class NgaArmoryIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = Container(
-      width: size.width,
-      height: size.height,
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        border: Border.all(color: borderColor),
-      ),
-      child: NgaArmoryImage(url),
-    );
-    if (name.isEmpty) return icon;
-    return Tooltip(
+    return NgaArmoryTooltip(
       message: name,
-      triggerMode: TooltipTriggerMode.tap,
-      child: icon,
+      child: Container(
+        width: size.width,
+        height: size.height,
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          border: Border.all(color: borderColor),
+        ),
+        child: NgaArmoryImage(url),
+      ),
     );
   }
 }

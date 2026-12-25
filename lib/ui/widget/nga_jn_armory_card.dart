@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/jn_armory.dart';
-import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 
 /// 战舰少女提督卡片，布局和颜色取自网页版 `jnArmory.proc`：左侧秘书舰，右侧是
 /// 远征、演习次数和各舰队的舰娘。
@@ -85,18 +85,15 @@ class NgaJnArmoryCard extends StatelessWidget {
   static Widget _buildShip(JnShip ship, double size) {
     // 部分图片没有缓存下来，留一个底色格子表示这里有舰娘。
     const missing = ColoredBox(color: Color(0xFF333333));
-    final icon = SizedBox.square(
-      dimension: size,
-      child: switch (ship.iconUrl) {
-        final url? => NgaArmoryImage(url, fallback: missing),
-        _ => missing,
-      },
-    );
-    if (ship.name.isEmpty) return icon;
-    return Tooltip(
+    return NgaArmoryTooltip(
       message: ship.name,
-      triggerMode: TooltipTriggerMode.tap,
-      child: icon,
+      child: SizedBox.square(
+        dimension: size,
+        child: switch (ship.iconUrl) {
+          final url? => NgaArmoryImage(url, fallback: missing),
+          _ => missing,
+        },
+      ),
     );
   }
 }

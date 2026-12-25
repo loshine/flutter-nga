@@ -91,7 +91,7 @@ class NgaHsDeckCard extends StatelessWidget {
                   ),
               ],
             ),
-            NgaDeckLink(
+            NgaArmoryLink(
               url: HsDeckCard.deckUrl(cards),
               child: const Text(
                 '[卡组模拟]',

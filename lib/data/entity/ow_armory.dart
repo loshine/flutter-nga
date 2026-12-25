@@ -95,7 +95,9 @@ class OwRecord {
     int percent(num part, num whole) => whole > 0 ? part * 100 ~/ whole : 0;
     return OwRecord(
       games: games,
-      playTime: seconds > 0 ? _text(game['游戏总时间']).replaceAll(' ', '') : '',
+      playTime: seconds > 0
+          ? asJsonText(game['游戏总时间']).replaceAll(' ', '')
+          : '',
       seconds: seconds,
       // 单个英雄有现成的胜率，合计只有胜场。
       winRate: game['胜率'] == null
@@ -122,7 +124,7 @@ class OwRecord {
 
   /// 时长有「52 小时」「2,148」（秒）和 `03:38:09` 几种写法。
   static num _seconds(Object? value) {
-    final text = _text(value);
+    final text = asJsonText(value);
     if (_clockRegex.hasMatch(text)) {
       return text.split(':').fold(0, (sum, part) => sum * 60 + int.parse(part));
     }
@@ -149,15 +151,15 @@ class OwHero {
   });
 
   factory OwHero.fromJson(Map json) {
-    final id = _text(json['selectId']);
+    final id = asJsonText(json['selectId']);
     final sections = _sections(json);
     final record = OwRecord.fromJson(_section(sections, '游戏'));
     final average = _section(sections, '平均');
     final gold = _number(_section(sections, '对战奖励')['金牌']);
     String averageOf(String key) =>
-        average[key] == null ? '0' : _text(average[key]);
+        average[key] == null ? '0' : asJsonText(average[key]);
     return OwHero(
-      name: _text(json['selectName']),
+      name: asJsonText(json['selectName']),
       iconUrl: _idRegex.hasMatch(id) ? '$_iconBase/$id.png' : null,
       record: record,
       average: averageOf(id == _mercyId ? '平均治疗量' : '平均伤害量')
@@ -168,8 +170,8 @@ class OwHero {
         for (final MapEntry(:key, :value) in _section(sections, '英雄特定').entries)
           if (key != _hiddenAbility)
             (
-              label: _text(key).replaceFirst(_countSuffixRegex, ''),
-              value: _text(value),
+              label: asJsonText(key).replaceFirst(_countSuffixRegex, ''),
+              value: asJsonText(value),
             ),
       ],
     );
@@ -212,8 +214,8 @@ Map _section(Map map, String key) => switch (map[key]) {
   _ => const <String, dynamic>{},
 };
 
-String _text(Object? value) => value == null ? '' : '$value'.trim();
+final _numberMarkRegex = RegExp('[,%]');
 
 /// 数值带千位分隔符，有的还带百分号。
 num _number(Object? value) =>
-    num.tryParse(_text(value).replaceAll(RegExp('[,%]'), '')) ?? 0;
+    num.tryParse(asJsonText(value).replaceAll(_numberMarkRegex, '')) ?? 0;

@@ -54,4 +54,11 @@ void main() {
       );
     });
   });
+
+  test('asJsonText 去掉首尾空白，空值返回默认值', () {
+    expect(asJsonText(' a '), 'a');
+    expect(asJsonText(12), '12');
+    expect(asJsonText(null), '');
+    expect(asJsonText(' ', '0'), '0');
+  });
 }

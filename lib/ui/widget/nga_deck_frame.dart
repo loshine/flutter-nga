@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/shrink_to_width.dart';
-import 'package:flutter_nga/utils/route.dart';
 
 /// 炉石、符文之地卡组的公共外观，取自网页版的样式表：米黄色底，颜色固定，不随
 /// 主题变化。
@@ -153,30 +152,12 @@ class NgaDeckRow extends StatelessWidget {
             ),
           Flexible(
             child: switch (url) {
-              final url? => NgaDeckLink(url: url, child: title),
+              final url? => NgaArmoryLink(url: url, child: title),
               _ => title,
             },
           ),
           Text(count, style: NgaDeckFrame.numberStyle),
         ],
-      ),
-    );
-  }
-}
-
-class NgaDeckLink extends StatelessWidget {
-  const NgaDeckLink({super.key, required this.url, required this.child});
-
-  final String url;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => Routes.onLinkTap(context, url),
-        child: child,
       ),
     );
   }

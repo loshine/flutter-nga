@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/shrink_to_width.dart';
-import 'package:flutter_nga/utils/route.dart';
 
 /// 守望先锋生涯卡片，布局和颜色取自网页版 `owarmory.proc`：左侧英雄头像，中间
 /// 是合计与常用英雄的数据，右侧等级；点击展开英雄专属数据。
@@ -84,7 +83,7 @@ class NgaOwArmoryCard extends HookWidget {
                     child: Column(
                       spacing: 4,
                       children: [
-                        _buildTotal(context),
+                        _buildTotal(),
                         if (hero != null) _buildHero(hero),
                       ],
                     ),
@@ -178,7 +177,7 @@ class NgaOwArmoryCard extends HookWidget {
     ),
   );
 
-  Widget _buildTotal(BuildContext context) {
+  Widget _buildTotal() {
     final total = armory.total;
     const bright = TextStyle(color: _brightColor);
     final player = _wrap([
@@ -203,15 +202,9 @@ class NgaOwArmoryCard extends HookWidget {
       Text('[ow.766.com]', style: _totalStyle.copyWith(fontSize: 10)),
     ]);
     return _wrap([
-      MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: () => Routes.onLinkTap(
-            context,
-            OwArmory.profileUrl(region: region, battleTag: battleTag),
-          ),
-          child: player,
-        ),
+      NgaArmoryLink(
+        url: OwArmory.profileUrl(region: region, battleTag: battleTag),
+        child: player,
       ),
       Text.rich(
         TextSpan(

@@ -50,13 +50,13 @@ class JnArmory {
   }
 
   static JnArmory? fromJson(Map<String, dynamic> json, {DateTime? updatedAt}) {
-    final name = _text(json['rolename']);
+    final name = asJsonText(json['rolename']);
     if (name.isEmpty) return null;
     final secretary = json['secretary'];
     return JnArmory(
       name: name,
-      expeditions: _count(json['explore']),
-      exercises: _count(json['pvp']),
+      expeditions: asJsonText(json['explore'], '0'),
+      exercises: asJsonText(json['pvp'], '0'),
       fleetRows: _fleetRows(json['fleets']),
       secretaryUrl: secretary is Map
           ? _imageUrl('nga_ship/Nga_ship', secretary['id'])
@@ -103,17 +103,10 @@ class JnShip {
   const JnShip({this.name = '', this.iconUrl});
 
   factory JnShip.fromJson(Map json) => JnShip(
-    name: _text(json['title']),
+    name: asJsonText(json['title']),
     iconUrl: JnArmory._imageUrl('nga_shipwar/Nga_shipwar', json['id']),
   );
 
   final String name;
   final String? iconUrl;
-}
-
-String _text(Object? value) => value == null ? '' : '$value'.trim();
-
-String _count(Object? value) {
-  final text = _text(value);
-  return text.isEmpty ? '0' : text;
 }

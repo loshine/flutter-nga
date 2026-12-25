@@ -53,7 +53,7 @@ class SkzyArmory {
       _ => null,
     };
     if (profile is! Map) return null;
-    final name = _text(profile['nick_name']);
+    final name = asJsonText(profile['nick_name']);
     if (name.isEmpty) return null;
     final heroes = switch (profile['current_hero_info_list']) {
       final List list => list.whereType<Map>().toList(),
@@ -70,10 +70,10 @@ class SkzyArmory {
     });
     return SkzyArmory(
       name: name,
-      uid: _text(profile['skzy_uid']),
-      level: _text(profile['current_level']),
-      days: _text(profile['game_day_count'], '0'),
-      achievements: _text(profile['current_achievement'], '0'),
+      uid: asJsonText(profile['skzy_uid']),
+      level: asJsonText(profile['current_level']),
+      days: asJsonText(profile['game_day_count'], '0'),
+      achievements: asJsonText(profile['current_achievement'], '0'),
       avatarUrl: _imageUrl(profile['user_avatar']),
       heroCount: heroes.length,
       heroAvatars: [
@@ -85,9 +85,4 @@ class SkzyArmory {
 
   static String? _imageUrl(Object? value) =>
       value is String && value.startsWith('https://') ? value : null;
-
-  static String _text(Object? value, [String fallback = '']) {
-    final text = value == null ? '' : '$value'.trim();
-    return text.isEmpty ? fallback : text;
-  }
 }

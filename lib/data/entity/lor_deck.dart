@@ -31,6 +31,7 @@ class LorDeckCard {
 /// 符文之地传说的卡组代码：Base32 编码的一串变长整数，算法与网页版
 /// `LoRDeck.encode`（官方 LoRDeckCodes）一致。
 abstract final class LorDeck {
+  static final _ignoredRegex = RegExp(r'-|=+$');
   static const _digits = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
   /// 下标是代码里的地区编号，空的是网页版也不认识的地区。
@@ -86,7 +87,7 @@ abstract final class LorDeck {
 
   /// 第一个字节是格式和版本，不返回。
   static List<int> _decodeBase32(String code) {
-    final text = code.trim().replaceAll(RegExp('-|=+\$'), '').toUpperCase();
+    final text = code.trim().replaceAll(_ignoredRegex, '').toUpperCase();
     final bytes = <int>[];
     var buffer = 0;
     var bits = 0;
