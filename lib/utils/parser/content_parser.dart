@@ -6,6 +6,7 @@ import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/emoticon.dart';
 import 'package:flutter_nga/data/entity/hs_deck.dart';
+import 'package:flutter_nga/data/entity/lor_deck.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dice_roller.dart';
@@ -561,6 +562,12 @@ class _GameParser implements Parser {
     caseSensitive: false,
   );
 
+  static final _lorDeckRegex = RegExp(
+    r'\[lordeck\](?:\s|<br\s*/?>)*([a-z2-7=\-]{1,500})(?:\s|<br\s*/?>)*'
+    r'\[/lordeck\]',
+    caseSensitive: false,
+  );
+
   static final _armoryRegex = RegExp(
     r'(?:<br\s*/?>)?\s*\[(?:'
     r'(us|cn|tw|eu)(armory) ([^\[\]<>]{1,50}?) ([^\s\[\]<>]{1,50})'
@@ -594,7 +601,8 @@ class _GameParser implements Parser {
               name: m.group(3)!,
             ),
           )
-          .replaceAllMapped(_hsDeckRegex, _hsDeckReplacer);
+          .replaceAllMapped(_hsDeckRegex, _hsDeckReplacer)
+          .replaceAllMapped(_lorDeckRegex, _lorDeckReplacer);
     }
     if (result.contains(']]')) {
       result = result.replaceAllMapped(_nestedLinkRegex, (m) {
@@ -636,6 +644,13 @@ class _GameParser implements Parser {
     if (cards.isEmpty) return m.group(1)!;
     return "<nga_hs_deck cards='${_escapeHtmlAttribute(cards.join(';'))}'>"
         '</nga_hs_deck>';
+  }
+
+  /// 代码有误或有不认识的牌时，网页版什么都不显示，这里保留标签原文。
+  static String _lorDeckReplacer(Match m) {
+    final code = m.group(1)!;
+    if (LorDeck.decode(code) == null) return m.group(0)!;
+    return "<nga_lor_deck code='$code'></nga_lor_deck>";
   }
 
   /// 网页版 `commonui.dbLinkGen.linkGen`；拼不出地址时返回 [source]。

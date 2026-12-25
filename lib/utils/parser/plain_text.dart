@@ -3,6 +3,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
 import 'package:flutter_nga/data/entity/hs_deck.dart';
+import 'package:flutter_nga/data/entity/lor_deck.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/float_groups.dart';
 
@@ -119,6 +120,14 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
       _newLine(buffer);
       final cards = HsDeckCard.parseAll(element.attributes['cards'] ?? '');
       for (final card in cards) {
+        buffer.writeln('${card.cost} ${card.name} x${card.count}');
+      }
+      return;
+    case 'nga_lor_deck':
+      _newLine(buffer);
+      final code = element.attributes['code'] ?? '';
+      buffer.writeln(code);
+      for (final card in LorDeck.decode(code) ?? const <LorDeckCard>[]) {
         buffer.writeln('${card.cost} ${card.name} x${card.count}');
       }
       return;

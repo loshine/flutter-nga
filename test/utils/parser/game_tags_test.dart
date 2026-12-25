@@ -197,4 +197,28 @@ void main() {
       );
     });
   });
+
+  group('符文之地卡组', () {
+    const code = 'CEBAGAIDAQPSCBYBAEBQOCYWEYUTAAYBAEBTKAICAEBAGAIBAQPCUAA';
+
+    test('代码前后可以有换行，复制时带上代码和每种牌', () {
+      expect(
+        parse('前[lordeck]<br/>$code<br/>[/lordeck]后'),
+        "前<nga_lor_deck code='$code'></nga_lor_deck>后",
+      );
+      final lines = ngaContentToPlainText('[lordeck]$code[/lordeck]')
+          .split('\n');
+      expect(lines.first, code);
+      expect(lines[1], matches(r'^\d+ \S+ x\d$'));
+    });
+
+    test('代码有误时保留原文', () {
+      for (final text in ['代码', 'CEBAGAID', 'AAAA']) {
+        final parsed = parse('[lordeck]$text[/lordeck]');
+        expect(parsed, contains(text));
+        expect(parsed, contains('[lordeck]'));
+        expect(parsed, isNot(contains('nga_lor_deck')));
+      }
+    });
+  });
 }

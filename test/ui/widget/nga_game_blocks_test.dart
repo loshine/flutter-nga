@@ -15,6 +15,7 @@ import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_hs_deck_card.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
+import 'package:flutter_nga/ui/widget/nga_lor_deck_card.dart';
 import 'package:flutter_nga/ui/widget/nga_skzy_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
@@ -840,6 +841,74 @@ void main() {
         );
         expect(find.byType(NgaHsDeckCard), findsOneWidget);
       }
+    });
+  });
+
+  group('符文之地卡组', () {
+    const code =
+        'CEBAEAQFBAFAMAQGEUTSYLZVHABQCAQGDUAQEBIHAUAQKGI5FAXDMAQBAIDAKAICAUBQ';
+    const withoutChampions =
+        'CECQCAYCCMAQCAQQAEBAEBIDAMAQEBAIAYAQCAYHBMKCCMQBAEAQCKQCAEAQCKIBAIBAS';
+
+    Future<List<Offset>> pumpDeck(
+      WidgetTester tester,
+      String code,
+      double width,
+      List<String> names,
+    ) async {
+      await pump(
+        tester,
+        NgaHtml(NgaContentParser.parse('[lordeck]$code[/lordeck]')),
+        width: width,
+      );
+      expect(find.text(code), findsOneWidget);
+      return [
+        for (final name in names) tester.getTopLeft(find.text('[$name]')),
+      ];
+    }
+
+    testWidgets('宽屏时英雄、随从、法术各占一列', (tester) async {
+      final [champion, follower, spell] = await pumpDeck(tester, code, 800, [
+        '茂凯',
+        '残渣疏浚工',
+        '投弃',
+      ]);
+      expect({champion.dy, follower.dy, spell.dy}, hasLength(1));
+      expect(champion.dx, lessThan(follower.dx));
+      expect(follower.dx, lessThan(spell.dx));
+    });
+
+    testWidgets('没有英雄时不留空列', (tester) async {
+      final [follower, spell] = await pumpDeck(tester, withoutChampions, 520, [
+        '阿瓦罗萨哨兵',
+        '巨魔诵调',
+      ]);
+      expect(follower.dx, lessThan(150));
+      expect(spell.dy, follower.dy);
+    });
+
+    testWidgets('窄屏时依次排成一列', (tester) async {
+      final [champion, follower, spell] = await pumpDeck(tester, code, 320, [
+        '诺提勒斯',
+        '残渣疏浚工',
+        '投弃',
+      ]);
+      expect({champion.dx, follower.dx, spell.dx}, hasLength(1));
+      expect(champion.dy, lessThan(follower.dy));
+      expect(follower.dy, lessThan(spell.dy));
+    });
+
+    testWidgets('表格中能正常排版', (tester) async {
+      await pump(
+        tester,
+        NgaHtml(
+          NgaContentParser.parse(
+            '[table][tr][td][lordeck]$code[/lordeck][/td][td]旁边[/td][/tr][/table]',
+          ),
+        ),
+        width: 320,
+      );
+      expect(find.byType(NgaLorDeckCard), findsOneWidget);
     });
   });
 }

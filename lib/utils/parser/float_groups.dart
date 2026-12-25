@@ -41,6 +41,7 @@ const ngaBlockTags = {
   'nga_headline_slide',
   'nga_headline_slides',
   'nga_hs_deck',
+  'nga_lor_deck',
   'nga_quote',
   'nga_video',
   'ol',

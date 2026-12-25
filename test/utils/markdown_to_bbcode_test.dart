@@ -23,6 +23,7 @@ void main() {
       '[xbowarmory *Foo* _Bar_]',
       '[cnd3armory 昵称#57 _109_]',
       '[hsdeck]\n1,*激活*,KAR_030_a,0,2,2\n[/hsdeck]',
+      '[lordeck]*代码*[/lordeck]',
     ]);
   });
 
