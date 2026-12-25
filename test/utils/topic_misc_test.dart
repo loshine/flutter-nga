@@ -95,6 +95,14 @@ void main() {
       },
     );
 
+    test('reads the background image flag from a real topic_misc', () {
+      final style = TopicMiscStyle.parse('AQQAAAA');
+      expect(style.hasBackgroundImage, isTrue);
+      expect(style.subjectColor, isNull);
+      expect(style.isBold, isFalse);
+      expect(TopicMiscStyle.parse('AgDBn4s').hasBackgroundImage, isFalse);
+    });
+
     test('handles URL-safe base64 characters', () {
       // 0xFB 0xFF 含 + / 字符，转 URL-safe - _ 后应能正常解析
       final std = encodeTopicMiscRecords([

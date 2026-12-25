@@ -32,25 +32,30 @@ enum TopicSubjectColor {
 /// - `type == 1`：标题样式与主题属性位掩码（低 8 位为颜色与粗/斜/下划线）；
 /// - `type == 2`（所属合集 `_STID`）及其他 5 字节段在解析样式时会被自动跳过。
 class TopicMiscStyle {
-  const TopicMiscStyle({this.fontBits = 0});
+  const TopicMiscStyle({this.bits = 0});
 
   static const int boldMask = 0x20;
   static const int italicMask = 0x40;
   static const int underlineMask = 0x80;
 
+  /// 「带图」：主题列表用第一张附件图作背景（网页版 `TMB` 表的 67108864）。
+  static const int backgroundImageMask = 0x04000000;
+
   static const empty = TopicMiscStyle();
 
-  final int fontBits;
+  final int bits;
 
-  bool get isBold => (fontBits & boldMask) != 0;
+  bool get isBold => (bits & boldMask) != 0;
 
-  bool get isItalic => (fontBits & italicMask) != 0;
+  bool get isItalic => (bits & italicMask) != 0;
 
-  bool get isUnderline => (fontBits & underlineMask) != 0;
+  bool get isUnderline => (bits & underlineMask) != 0;
+
+  bool get hasBackgroundImage => (bits & backgroundImageMask) != 0;
 
   TopicSubjectColor? get subjectColor {
     for (final color in TopicSubjectColor.values) {
-      if ((fontBits & color.mask) != 0) return color;
+      if ((bits & color.mask) != 0) return color;
     }
     return null;
   }
@@ -69,16 +74,16 @@ class TopicMiscStyle {
     }
     if (bytes.length < 5) return empty;
 
-    var fontBits = 0;
+    var bits = 0;
     for (var offset = 0; offset + 5 <= bytes.length; offset += 5) {
       if (bytes[offset] != 1) continue;
-      fontBits |=
+      bits |=
           (bytes[offset + 1] << 24) |
           (bytes[offset + 2] << 16) |
           (bytes[offset + 3] << 8) |
           bytes[offset + 4];
     }
 
-    return fontBits == 0 ? empty : TopicMiscStyle(fontBits: fontBits);
+    return bits == 0 ? empty : TopicMiscStyle(bits: bits);
   }
 }

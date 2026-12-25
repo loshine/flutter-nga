@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/ui/widget/topic_row_background.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/topic_misc.dart';
@@ -290,6 +291,7 @@ class M3SelectableTopicRow extends StatelessWidget {
     this.onLongPress,
     this.trailing,
     this.opacity = 1.0,
+    this.backgroundImageUrl,
     required this.builder,
   });
 
@@ -298,6 +300,9 @@ class M3SelectableTopicRow extends StatelessWidget {
   final GestureLongPressCallback? onLongPress;
   final Widget? trailing;
   final double opacity;
+
+  /// 行背景图地址，见 [TopicRowBackground]。
+  final String? backgroundImageUrl;
   final Widget Function(
     ColorScheme effectiveColorScheme,
     TextTheme effectiveTextTheme,
@@ -370,10 +375,13 @@ class M3SelectableTopicRow extends StatelessWidget {
                 ? BorderRadius.circular(Dimen.radiusL)
                 : BorderRadius.zero,
             clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              onLongPress: onLongPress,
-              child: padded,
+            child: TopicRowBackground(
+              imageUrl: backgroundImageUrl,
+              child: InkWell(
+                onTap: onTap,
+                onLongPress: onLongPress,
+                child: padded,
+              ),
             ),
           ),
         ),

@@ -10,6 +10,7 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
+import 'package:flutter_nga/ui/widget/topic_row_background.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
@@ -101,6 +102,7 @@ class TopicListItemWidget extends ConsumerWidget {
       onLongPress: onLongPress,
       trailing: trailing,
       opacity: alpha,
+      backgroundImageUrl: _backgroundImageUrl,
       builder: (effectiveColorScheme, effectiveTextTheme) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -134,6 +136,10 @@ class TopicListItemWidget extends ConsumerWidget {
       ),
     );
   }
+
+  /// 被屏蔽的主题不显示背景图。
+  String? get _backgroundImageUrl =>
+      blockMode == null ? topic.backgroundImageUrl : null;
 
   Widget _withTrailing(Widget content) {
     final trailing = this.trailing;
@@ -278,10 +284,13 @@ class TopicListItemWidget extends ConsumerWidget {
                 color: selected ? selectedBg : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => _handleTap(context, topic, ref),
-                  onLongPress: onLongPress,
-                  child: rowBody,
+                child: TopicRowBackground(
+                  imageUrl: _backgroundImageUrl,
+                  child: InkWell(
+                    onTap: () => _handleTap(context, topic, ref),
+                    onLongPress: onLongPress,
+                    child: rowBody,
+                  ),
                 ),
               ),
             ),
@@ -308,10 +317,13 @@ class TopicListItemWidget extends ConsumerWidget {
               : (d) => showContextMenu(d.globalPosition),
           child: Material(
             color: selected ? selectedBg : Colors.transparent,
-            child: InkWell(
-              onTap: () => _handleTap(context, topic, ref),
-              onLongPress: onLongPress,
-              child: rowBody,
+            child: TopicRowBackground(
+              imageUrl: _backgroundImageUrl,
+              child: InkWell(
+                onTap: () => _handleTap(context, topic, ref),
+                onLongPress: onLongPress,
+                child: rowBody,
+              ),
             ),
           ),
         ),
