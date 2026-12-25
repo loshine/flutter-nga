@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
+import 'package:flutter_nga/data/entity/ow_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/data/repository/resource_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
@@ -315,6 +316,134 @@ void main() {
       });
     }
 
+    for (final inTable in [false, true]) {
+      testWidgets('守望先锋卡片点击展开英雄专属数据${inTable ? '（表格中）' : ''}', (tester) async {
+        const icon = 'https://a.com/i.png';
+        final container = containerWith(
+          _FakeResourceRepository(
+            () async => null,
+            ow: OwArmory(
+              level: 62,
+              levelIconUrl: icon,
+              total: const OwRecord(
+                games: 417,
+                playTime: '52小时',
+                winRate: 50,
+                onFireRate: 9,
+              ),
+              heroes: const [
+                OwHero(
+                  name: '麦克雷',
+                  iconUrl: icon,
+                  record: OwRecord(games: 174, playTime: '21小时', winRate: 51),
+                  average: '4,658',
+                  finalBlows: '10.42',
+                  goldMedals: 0.5,
+                  abilities: [(label: '连射消灭', value: '1,229')],
+                ),
+              ],
+              updatedAt: DateTime(2016, 8),
+            ),
+          ),
+        );
+        const ubb = '[cnowarmory 玩家#5493]';
+        await pumpCard(
+          tester,
+          container,
+          child: NgaHtml(
+            NgaContentParser.parse(
+              inTable ? '[table][tr][td]$ubb[/td][td]旁[/td][/tr][/table]' : ubb,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        for (final text in [
+          '玩家#5493',
+          'PC CN',
+          '数据日期 2016-08-01',
+          '62',
+          '麦克雷',
+        ]) {
+          expect(find.text(text), findsOneWidget, reason: text);
+        }
+        for (final text in [
+          '总计对战417场 共52小时',
+          '胜率50% 火力全开9%',
+          '对战174场',
+          '共21小时',
+          '胜率51%',
+          '火力全开0%',
+          '场均4,658',
+          '击杀10.42',
+          '金牌0.5',
+        ]) {
+          expect(_richText(text), findsOneWidget, reason: text);
+        }
+
+        expect(_richText('连射消灭1,229'), findsNothing);
+        await tester.tap(find.text('麦克雷'));
+        await tester.pump();
+        expect(_richText('连射消灭1,229'), findsOneWidget);
+        await tester.tap(find.text('麦克雷'));
+        await tester.pump();
+        expect(_richText('连射消灭1,229'), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('守望先锋卡片随机选中的英雄在页面内不变', (tester) async {
+      final container = containerWith(
+        _FakeResourceRepository(
+          () async => null,
+          ow: const OwArmory(
+            level: 1,
+            heroes: [
+              OwHero(name: '甲'),
+              OwHero(name: '乙'),
+              OwHero(name: '丙'),
+            ],
+          ),
+        ),
+      );
+      const card = NgaArmoryCard(
+        game: 'ow',
+        region: 'cn',
+        realm: '',
+        name: '玩家',
+      );
+      String hero() => [
+        '甲',
+        '乙',
+        '丙',
+      ].singleWhere((name) => find.text(name).evaluate().isNotEmpty);
+
+      await pumpCard(tester, container, child: card);
+      await tester.pump();
+      final first = hero();
+      for (var i = 0; i < 20; i++) {
+        await pumpCard(tester, container, child: const SizedBox());
+        await pumpCard(tester, container, child: card);
+        expect(hero(), first);
+      }
+
+      // 换一个页面后重新随机，20 次都相同的概率可以忽略。
+      final seen = {first};
+      for (var i = 0; i < 20; i++) {
+        await pumpCard(
+          tester,
+          container,
+          child: PageStorage(
+            key: UniqueKey(),
+            bucket: PageStorageBucket(),
+            child: card,
+          ),
+        );
+        seen.add(hero());
+      }
+      expect(seen.length, greaterThan(1));
+    });
+
     testWidgets('同一角色同时出现多次只请求一次', (tester) async {
       final repository = _FakeResourceRepository(() async => null);
       final container = containerWith(repository);
@@ -435,10 +564,11 @@ void main() {
 }
 
 class _FakeResourceRepository extends Fake implements ResourceRepository {
-  _FakeResourceRepository(this._load, {this.d3});
+  _FakeResourceRepository(this._load, {this.d3, this.ow});
 
   final Future<WowCharacter?> Function() _load;
   final D3Armory? d3;
+  final OwArmory? ow;
   var calls = 0;
 
   @override
@@ -447,6 +577,12 @@ class _FakeResourceRepository extends Fake implements ResourceRepository {
     required String battleTag,
     required String hero,
   }) async => d3;
+
+  @override
+  Future<OwArmory?> getOwArmory({
+    required String region,
+    required String battleTag,
+  }) async => ow;
 
   @override
   Future<WowCharacter?> getWowCharacter({

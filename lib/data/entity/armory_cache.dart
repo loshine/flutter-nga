@@ -5,14 +5,19 @@ import 'package:flutter_nga/data/core/nga_domains.dart';
 
 /// NGA 对各游戏英雄榜接口的静态缓存（网页版 `js_armory.js`）。
 ///
-/// 缓存停在 2018 年，这里照常使用并由界面标明日期；网页版会丢弃超过 7 天的暗黑 3 数据。
+/// 缓存最晚停在 2018 年，这里照常使用并由界面标明日期；网页版会丢弃超过 7 天的
+/// 暗黑 3 和守望先锋数据。
 abstract final class ArmoryCache {
   static final _timestampRegex = RegExp(r'\d{9,}');
 
+  /// 魔兽世界与暗黑 3 共用的缓存目录。
+  static String url({required String region, required String path}) =>
+      fileUrl(directory: 'cache_${region}wowarmory_new_2', path: path);
+
   /// 缓存文件的地址：文件名是英雄榜接口路径 [path] 的 MD5。
-  static String url({required String region, required String path}) {
+  static String fileUrl({required String directory, required String path}) {
     final hash = md5.convert(utf8.encode(path)).toString();
-    return '$ngaImage4Origin/proxy/cache_${region}wowarmory_new_2/'
+    return '$ngaImage4Origin/proxy/$directory/'
         '${hash.substring(0, 2)}/${hash.substring(2, 4)}/$hash.js';
   }
 

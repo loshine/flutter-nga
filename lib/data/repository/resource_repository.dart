@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
+import 'package:flutter_nga/data/entity/ow_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
@@ -76,6 +77,12 @@ abstract class ResourceRepository {
     required String region,
     required String battleTag,
     required String hero,
+  });
+
+  /// 读取 NGA 缓存的守望先锋生涯数据，没有时返回 null。
+  Future<OwArmory?> getOwArmory({
+    required String region,
+    required String battleTag,
   });
 }
 
@@ -162,6 +169,17 @@ class ResourceDataRepository implements ResourceRepository {
     final profile = script == null ? null : D3Armory.fromProfileScript(script);
     final match = profile?.heroes.where((h) => h.name == hero).firstOrNull;
     return (match == null ? null : await loadHero('${match.id}')) ?? profile;
+  }
+
+  @override
+  Future<OwArmory?> getOwArmory({
+    required String region,
+    required String battleTag,
+  }) async {
+    final script = await _loadArmoryScript(
+      OwArmory.cacheUrl(region: region, battleTag: battleTag),
+    );
+    return script == null ? null : OwArmory.fromScript(script);
   }
 
   /// 读取英雄榜缓存文件，不存在时返回 null。
