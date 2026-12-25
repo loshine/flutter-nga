@@ -4,6 +4,8 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/data/entity/hs_deck.dart';
+import 'package:flutter_nga/data/entity/lor_deck.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
@@ -16,6 +18,8 @@ import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_code_block.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
+import 'package:flutter_nga/ui/widget/nga_hs_deck_card.dart';
+import 'package:flutter_nga/ui/widget/nga_lor_deck_card.dart';
 import 'package:flutter_nga/ui/widget/nga_topic_button.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
@@ -36,7 +40,7 @@ import 'package:flutter_nga/utils/route.dart';
 /// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
 ///   `nga_crypt` / `nga_audio` / `nga_video` / `nga_dict` / `nga_emoticon` /
 ///   `nga_img_button` / `nga_topic_button` / `nga_floats` / `nga_achieve` /
-///   `nga_armory`）由 [NgaHtmlWidgetFactory] 与 [_buildEmoticonWidget] 处理；
+///   `nga_armory` / `nga_hs_deck` / `nga_lor_deck`）由 [NgaHtmlWidgetFactory] 与 [_buildEmoticonWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
 /// - 链接点击交给 [Routes.onLinkTap]。
 ///
@@ -532,6 +536,8 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _floatOp;
   BuildOp? _achieveOp;
   BuildOp? _armoryOp;
+  BuildOp? _hsDeckOp;
+  BuildOp? _lorDeckOp;
   BuildOp? _codeOp;
   BuildOp? _cryptOp;
   BuildOp? _audioOp;
@@ -896,6 +902,27 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               region: attributes['region'] ?? '',
               realm: attributes['realm'] ?? '',
               name: attributes['name'] ?? '',
+            );
+          }),
+        );
+      case 'nga_hs_deck':
+        tree.register(
+          _hsDeckOp ??= _fullWidthBlock(
+            'nga_hs_deck',
+            (tree, _) => NgaHsDeckCard(
+              cards: HsDeckCard.decode(tree.element.attributes['cards'] ?? ''),
+              noImg: tree.element.attributes.containsKey('noimg'),
+            ),
+          ),
+        );
+      case 'nga_lor_deck':
+        tree.register(
+          _lorDeckOp ??= _fullWidthBlock('nga_lor_deck', (tree, _) {
+            final code = tree.element.attributes['code'] ?? '';
+            return NgaLorDeckCard(
+              code: code,
+              cards: LorDeck.decode(code) ?? const [],
+              noImg: tree.element.attributes.containsKey('noimg'),
             );
           }),
         );

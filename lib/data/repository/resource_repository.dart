@@ -12,6 +12,11 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
+import 'package:flutter_nga/data/entity/d3_armory.dart';
+import 'package:flutter_nga/data/entity/jn_armory.dart';
+import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/skzy_armory.dart';
+import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
@@ -67,6 +72,34 @@ abstract class ResourceRepository {
     required String realm,
     required String name,
   });
+
+  /// 从 NGA 缓存的英雄榜数据读取暗黑 3 人物，没有缓存时返回 null。
+  ///
+  /// [hero] 是角色编号或角色名；为空或找不到时返回账号下的角色列表。
+  Future<D3Armory?> getD3Armory({
+    required String region,
+    required String battleTag,
+    required String hero,
+  });
+
+  /// 读取 NGA 缓存的守望先锋生涯数据，没有时返回 null。
+  Future<OwArmory?> getOwArmory({
+    required String region,
+    required String battleTag,
+  });
+
+  /// 读取 NGA 缓存的坦克世界玩家数据，没有时返回 null。
+  Future<WotArmory?> getWotArmory({
+    required String realm,
+    required String name,
+  });
+
+  /// 读取 NGA 缓存的战舰少女提督数据，没有时返回 null。
+  Future<JnArmory?> getJnArmory({required String realm, required String uid});
+
+  /// 读取用户 [userId] 绑定的深空之眼账号数据，没有时返回 null；[key] 是标签里
+  /// 的参数。
+  Future<SkzyArmory?> getSkzyArmory({required int userId, required String key});
 }
 
 class ResourceDataRepository implements ResourceRepository {
@@ -123,11 +156,78 @@ class ResourceDataRepository implements ResourceRepository {
     required String region,
     required String realm,
     required String name,
+  }) => _loadArmory(
+    WowCharacter.cacheUrl(region: region, realm: realm, name: name),
+    (script) => WowCharacter.fromScript(script, region: region),
+  );
+
+  @override
+  Future<D3Armory?> getD3Armory({
+    required String region,
+    required String battleTag,
+    required String hero,
   }) async {
-    final url = WowCharacter.cacheUrl(region: region, realm: realm, name: name);
+    Future<D3Armory?> loadHero(String id) => _loadArmory(
+      D3Armory.cacheUrl(region: region, battleTag: battleTag, heroId: id),
+      D3Armory.fromHeroScript,
+    );
+
+    if (D3Armory.isHeroId(hero)) return loadHero(hero);
+    final profile = await _loadArmory(
+      D3Armory.cacheUrl(region: region, battleTag: battleTag),
+      D3Armory.fromProfileScript,
+    );
+    final match = profile?.heroes.where((h) => h.name == hero).firstOrNull;
+    return (match == null ? null : await loadHero('${match.id}')) ?? profile;
+  }
+
+  @override
+  Future<OwArmory?> getOwArmory({
+    required String region,
+    required String battleTag,
+  }) => _loadArmory(
+    OwArmory.cacheUrl(region: region, battleTag: battleTag),
+    OwArmory.fromScript,
+  );
+
+  @override
+  Future<WotArmory?> getWotArmory({
+    required String realm,
+    required String name,
+  }) => _loadArmory(
+    WotArmory.cacheUrl(realm: realm, name: name),
+    WotArmory.fromScript,
+  );
+
+  @override
+  Future<JnArmory?> getJnArmory({required String realm, required String uid}) =>
+      _loadArmory(
+        JnArmory.cacheUrl(realm: realm, uid: uid),
+        JnArmory.fromScript,
+      );
+
+  @override
+  Future<SkzyArmory?> getSkzyArmory({
+    required int userId,
+    required String key,
+  }) async {
+    // 参数放在地址里时接口返回「请求错误」。
+    final response = await _dio.post<Object?>(
+      'nuke.php?__lib=auth_ys4fun&__act=get_game_info&__output=8',
+      data: {'uid': userId, 'key': key, 'game_id': SkzyArmory.gameId},
+      options: Options(contentType: Headers.formUrlEncodedContentType),
+    );
+    return SkzyArmory.fromData(response.data);
+  }
+
+  /// 读取英雄榜缓存文件并用 [parse] 解析，文件不存在时返回 null。
+  Future<T?> _loadArmory<T>(
+    String url,
+    T? Function(String script) parse,
+  ) async {
     try {
       final bytes = await _downloadBytes(url);
-      return WowCharacter.fromScript(utf8.decode(bytes, allowMalformed: true));
+      return parse(utf8.decode(bytes, allowMalformed: true));
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) return null;
       rethrow;

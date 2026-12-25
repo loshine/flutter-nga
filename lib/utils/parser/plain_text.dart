@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
+import 'package:flutter_nga/data/entity/hs_deck.dart';
+import 'package:flutter_nga/data/entity/lor_deck.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/parser/float_groups.dart';
 
@@ -104,13 +106,30 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
       return;
     case 'nga_armory':
       _newLine(buffer);
+      final realm = element.attributes['realm'] ?? '';
+      final name = element.attributes['name'] ?? '';
       buffer.write(
-        [
-          element.attributes['realm'] ?? '',
-          element.attributes['name'] ?? '',
-        ].where((text) => text.isNotEmpty).join(' '),
+        // 深空之眼的参数是密钥和用户编号，没有可读的名字，保留标签原文。
+        element.attributes['game'] == 'skzy'
+            ? '[skzy-armory-$realm]'
+            : [realm, name].where((text) => text.isNotEmpty).join(' '),
       );
       _newLine(buffer);
+      return;
+    case 'nga_hs_deck':
+      _newLine(buffer);
+      final cards = HsDeckCard.decode(element.attributes['cards'] ?? '');
+      for (final card in cards) {
+        buffer.writeln('${card.cost} ${card.name} x${card.count}');
+      }
+      return;
+    case 'nga_lor_deck':
+      _newLine(buffer);
+      final code = element.attributes['code'] ?? '';
+      buffer.writeln(code);
+      for (final card in LorDeck.decode(code) ?? const <LorDeckCard>[]) {
+        buffer.writeln('${card.cost} ${card.name} x${card.count}');
+      }
       return;
     case 'nga_dice':
       final original = element.attributes['original'] ?? '';

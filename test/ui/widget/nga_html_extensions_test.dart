@@ -1433,7 +1433,7 @@ void main() {
         ),
         (
           'nga_armory',
-          "<nga_armory game='ow' region='cn' realm='' name='玩家#1'></nga_armory>",
+          "<nga_armory game='other' region='cn' realm='服务器' name='玩家#1'></nga_armory>",
           '玩家#1',
         ),
         (

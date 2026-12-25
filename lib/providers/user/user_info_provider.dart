@@ -154,7 +154,7 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
       },
       signature: code_utils.isStringEmpty(userInfo.sign)
           ? "暂无签名"
-          : NgaContentParser.parse(userInfo.sign),
+          : NgaContentParser.parse(userInfo.sign, authorId: userInfo.uid),
       moderatorForums: moderatorForumsMap,
       reputationMap: reputationMap,
       personalForum: personalForumMap,

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/emoticon.dart';
+import 'package:flutter_nga/data/entity/hs_deck.dart';
+import 'package:flutter_nga/data/entity/lor_deck.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dice_roller.dart';
@@ -36,8 +38,6 @@ class NgaContentParser {
   static final Parser _commentParser = _CommentParser();
   static final Parser _templateParser = _TemplateParser();
   static final Parser _randomBlockParser = _RandomBlockParser();
-  static final Parser _gameParser = _GameParser();
-  static final Parser _noImgGameParser = _GameParser(noImg: true);
   static final Parser _albumParser = _AlbumParser();
   static final Parser _tableParser = _TableParser();
   static final Parser _headlineParser = _HeadlineParser();
@@ -109,7 +109,7 @@ class NgaContentParser {
         );
         if (hasBracket) apply(_templateParser);
         if (hasBracket) apply(_randomBlockParser);
-        if (hasBracket) apply(noImg ? _noImgGameParser : _gameParser);
+        if (hasBracket) apply(_GameParser(noImg: noImg, authorId: authorId));
         if (hasBracket) apply(_albumParser);
         if (hasBracket) apply(_tableParser);
         if (hasBracket) apply(_headlineParser);
@@ -500,16 +500,26 @@ class _CryptParser implements Parser {
 /// - `[customachieve]`：自定义成就框，标题和说明缺一个时按原文显示。
 /// - `[item=1234]名称[/item]`、`[wow,item,cn[名称]]` 等：数据库链接
 ///   （`commonui.dbLinkGen`），地址里有编号时指向条目，否则指向搜索页。
-/// - `[cnarmory 服务器 角色]` 等：角色卡片，每帖最多 5 张，多出的只显示名称。
+/// - `[cnarmory 服务器 角色]` 等，以及 `#armory` 结尾的暗黑 3 人物页 `[url]`：
+///   角色卡片，每段最多 5 张，多出的只显示名称。
+/// - `[skzy-armory-密钥]`：深空之眼玩家卡片，与上面共用 5 张的上限。数据由楼层
+///   作者的用户编号决定，不知道作者或超出上限时按原文显示。
+/// - `[hsdeck]` / `[lordeck]`：卡组的牌表，牌太多时按原文显示。
+///
+/// [noImg] 时不显示图片，也不为角色卡片请求数据：角色只显示名称，牌表只有文字。
 class _GameParser implements Parser {
-  _GameParser({this.noImg = false});
+  const _GameParser({this.noImg = false, this.authorId});
 
   final bool noImg;
+  final int? authorId;
 
   static const _maxArmories = 5;
 
-  static final _achieveRegex = RegExp(
-    r'\[customachieve\]([\s\S]+?)\[/customachieve\]',
+  /// 每段正文的所有卡组合计最多显示多少种牌，避免一次创建过多的行。
+  static const _maxTotalDeckCards = 600;
+
+  static final _achieveTagRegex = RegExp(
+    r'\[(/?)(customachieve)\]',
     caseSensitive: false,
   );
   static final _achieveTitleRegex = RegExp(
@@ -551,14 +561,37 @@ class _GameParser implements Parser {
   };
   static const _linkLanguages = {'cn', 'tw', 'en', 'us'};
 
+  static final _deckTagRegex = RegExp(
+    r'\[(/?)(hsdeck|lordeck)\]',
+    caseSensitive: false,
+  );
+  static final _lorDeckCodeRegex = RegExp(
+    r'^(?:\s|<br\s*/?>)*([a-z2-7=\-]{1,500})(?:\s|<br\s*/?>)*$',
+    caseSensitive: false,
+  );
+
+  // 不匹配前面的空白：正则从每个空格开始各试一次，空白很长时非常慢。标签前的
+  // 换行由 [_trimBeforeCard] 去掉。参数里不能有 [_CodeBlocks] 的占位符（`\uE000`、
+  // `\uE001`）：它们最后还原成代码块，会撑坏属性。
   static final _armoryRegex = RegExp(
-    r'(?:<br\s*/?>)?\s*\[(?:'
-    r'(us|cn|tw|eu)(armory) ([^\[\]<>]{1,50}?) ([^\s\[\]<>]{1,50})'
-    r'|(us|cn|tw|eu)(d3armory) ([^\[\]<>]{1,50}?)'
-    r'|(us|cn|kr|eu|xb|ps)(owarmory) ([^\[\]<>]{1,50}?)'
-    r'|(cn)(wotarmory) ([^\[\]<>]{1,100}?)'
-    r'|(cn)?(jnarmory) ([^\[\]<>]{1,100}?)'
-    r')\s*\]',
+    r'\[(?:'
+    r'(us|cn|tw|eu)(armory) ([^\[\]<>\uE000\uE001]{1,50}?) ([^\s\[\]<>\uE000\uE001]{1,50})'
+    r'|(us|cn|tw|eu)(d3armory) ([^\[\]<>\uE000\uE001]{1,50}?)'
+    r'|(us|cn|kr|eu|xb|ps)(owarmory) ([^\[\]<>\uE000\uE001]{1,50}?)'
+    r'|(cn)(wotarmory) ([^\[\]<>\uE000\uE001]{1,100}?)'
+    r'|(cn)?(jnarmory) ([^\[\]<>\uE000\uE001]{1,100}?)'
+    r')\s*\]'
+    // 暗黑 3 人物页，网页版只认 http 地址。
+    r'|\[url\]http://(?:'
+    r'www\.diablo3\.com\.(cn)/profile/([^\-/\s\[\]<>\uE000\uE001]+-\d+)/(\d+)'
+    r'|(tw|eu|us|cn)\.battle\.net/d3/[^/\s\[\]<>\uE000\uE001]+'
+    r'/profile/([^\-/\s\[\]<>\uE000\uE001]+-\d+)/hero/(\d+)'
+    r')#armory\[/url\]'
+    r'|\[skzy-?armory-?([a-z0-9]{1,32})\]',
+    caseSensitive: false,
+  );
+  static final _trailingBreakRegex = RegExp(
+    r'<br\s*/?>$',
     caseSensitive: false,
   );
 
@@ -567,17 +600,29 @@ class _GameParser implements Parser {
     if (content == null || content.isEmpty) return '';
     var result = content;
     if (result.contains('[/')) {
-      result = result
-          .replaceAllMapped(_achieveRegex, _achieveReplacer)
-          .replaceAllMapped(
-            _pairedLinkRegex,
-            (m) => _databaseLink(
-              source: m.group(0)!,
-              database: 'wow',
-              arguments: [m.group(1)!, ...?m.group(2)?.split(',')],
-              name: m.group(3)!,
-            ),
-          );
+      result = _replacePaired(
+        result,
+        _achieveTagRegex,
+        (_, body) => _achieve(body),
+      );
+      result = result.replaceAllMapped(
+        _pairedLinkRegex,
+        (m) => _databaseLink(
+          source: m.group(0)!,
+          database: 'wow',
+          arguments: [m.group(1)!, ...?m.group(2)?.split(',')],
+          name: m.group(3)!,
+        ),
+      );
+      var remaining = _maxTotalDeckCards;
+      result = _replacePaired(result, _deckTagRegex, (tag, body) {
+        final limit = min(remaining, HsDeckCard.maxCards);
+        final (html, count) = tag == 'hsdeck'
+            ? _hsDeck(body, limit)
+            : _lorDeck(body, limit);
+        remaining -= count;
+        return html;
+      });
     }
     if (result.contains(']]')) {
       result = result.replaceAllMapped(_nestedLinkRegex, (m) {
@@ -589,27 +634,123 @@ class _GameParser implements Parser {
         );
       });
     }
-    if (result.toLowerCase().contains('armory ')) {
-      var count = 0;
-      result = result.replaceAllMapped(
-        _armoryRegex,
-        (m) => _armoryCard(m, collapsed: ++count > _maxArmories),
-      );
+    if (result.toLowerCase().contains('armory')) {
+      result = _replaceArmories(result);
     }
     return result;
   }
 
-  String _achieveReplacer(Match m) {
-    final body = m.group(1)!;
+  /// 把成对的标签换成 [replace] 的结果，返回 null 时保留原文。
+  ///
+  /// [tagRegex] 匹配开始和结束标签，两组捕获是 `/` 和标签名。只扫描一遍，结束标签
+  /// 与离它最近的开始标签配对；用 `开始([\s\S]+?)结束` 这样的正则时，每个没有闭合
+  /// 的开始标签都会扫到正文末尾。
+  static String _replacePaired(
+    String content,
+    RegExp tagRegex,
+    String? Function(String tag, String body) replace,
+  ) {
+    final buffer = StringBuffer();
+    var copied = 0;
+    Match? open;
+    for (final m in tagRegex.allMatches(content)) {
+      if (m.group(1)!.isEmpty) {
+        open = m;
+        continue;
+      }
+      final tag = m.group(2)!.toLowerCase();
+      if (open == null || open.group(2)!.toLowerCase() != tag) continue;
+      final html = replace(tag, content.substring(open.end, m.start));
+      if (html != null) {
+        buffer
+          ..write(content.substring(copied, open.start))
+          ..write(html);
+        copied = m.end;
+      }
+      open = null;
+    }
+    if (copied == 0) return content;
+    buffer.write(content.substring(copied));
+    return buffer.toString();
+  }
+
+  String? _achieve(String body) {
     final title = _achieveTitleRegex.firstMatch(body)?.group(1);
     final text = _achieveTextRegex.firstMatch(body)?.group(1);
-    if (title == null || text == null) return m.group(0)!;
+    if (title == null || text == null) return null;
     final icon = noImg ? null : _achieveIconRegex.firstMatch(body)?.group(1);
     final attribute = icon == null
         ? ''
         : " icon='${_escapeHtmlAttribute(_ContentParser._normalizeAttachmentUrl(icon))}'";
     return "<nga_achieve$attribute><div class='title'>$title</div>"
         '<div>$text</div></nga_achieve>';
+  }
+
+  String get _noImgAttribute => noImg ? ' noimg' : '';
+
+  /// 返回牌表和牌的种数，超过 [limit] 种时返回 null 和 0。
+  ///
+  /// 网页版按 `<br>` 分行，但新版解析核心已把换行换成别的字符，现在只显示第一张
+  /// 牌；这里显示整套卡组。没有一张牌时与网页版一样只去掉标签。
+  (String?, int) _hsDeck(String body, int limit) {
+    final cards = HsDeckCard.parseAll(body).take(limit + 1).toList();
+    if (cards.isEmpty) return (body, 0);
+    if (cards.length > limit) return (null, 0);
+    final attribute = _escapeHtmlAttribute(HsDeckCard.encode(cards));
+    return (
+      "<nga_hs_deck$_noImgAttribute cards='$attribute'></nga_hs_deck>",
+      cards.length,
+    );
+  }
+
+  /// 代码有误或有不认识的牌时，网页版什么都不显示，这里保留标签原文。
+  (String?, int) _lorDeck(String body, int limit) {
+    final code = _lorDeckCodeRegex.firstMatch(body)?.group(1);
+    final cards = code == null ? null : LorDeck.decode(code);
+    if (cards == null || cards.length > limit) return (null, 0);
+    return (
+      "<nga_lor_deck$_noImgAttribute code='$code'></nga_lor_deck>",
+      cards.length,
+    );
+  }
+
+  String _replaceArmories(String content) {
+    final buffer = StringBuffer();
+    var copied = 0;
+    var count = 0;
+    for (final m in _armoryRegex.allMatches(content)) {
+      final skzyKey = m.group(23);
+      final String html;
+      if (skzyKey != null) {
+        final userId = authorId ?? 0;
+        if (noImg || userId <= 0 || ++count > _maxArmories) continue;
+        html = _armoryHtml(
+          game: 'skzy',
+          region: '',
+          realm: skzyKey,
+          name: '$userId',
+          collapsed: false,
+        );
+      } else {
+        html = _armoryCard(m, collapsed: noImg || ++count > _maxArmories);
+      }
+      buffer
+        ..write(
+          content.substring(copied, _trimBeforeCard(content, copied, m.start)),
+        )
+        ..write(html);
+      copied = m.end;
+    }
+    if (copied == 0) return content;
+    buffer.write(content.substring(copied));
+    return buffer.toString();
+  }
+
+  /// 去掉 [end] 前面的空白和至多一个换行，不越过 [start]，返回新的结束位置。
+  static int _trimBeforeCard(String content, int start, int end) {
+    final trimmed = content.substring(start, end).trimRight();
+    final lineBreak = _trailingBreakRegex.firstMatch(trimmed);
+    return start + (lineBreak?.start ?? trimmed.length);
   }
 
   /// 网页版 `commonui.dbLinkGen.linkGen`；拼不出地址时返回 [source]。
@@ -661,7 +802,18 @@ class _GameParser implements Parser {
   }
 
   static String _armoryCard(Match m, {required bool collapsed}) {
-    // 每种游戏在正则里占一组连续的捕获：地区、标签名、参数。
+    for (final start in const [17, 20]) {
+      if (m.group(start) case final region?) {
+        return _armoryHtml(
+          game: 'd3',
+          region: region.toLowerCase(),
+          realm: _decodeBattleTag(m.group(start + 1)!),
+          name: m.group(start + 2)!,
+          collapsed: collapsed,
+        );
+      }
+    }
+    // 每种游戏的标签在正则里占一组连续的捕获：地区、标签名、参数。
     final start = const [
       1,
       5,
@@ -682,13 +834,44 @@ class _GameParser implements Parser {
     } else {
       final argument = m.group(start + 2)!.trim();
       final space = argument.indexOf(' ');
-      // 守望先锋只有战网昵称，其余是「服务器 / 战网昵称 + 角色」。
-      final hasRealm = game != 'ow' && space > 0;
-      realm = hasRealm ? argument.substring(0, space) : '';
-      name = hasRealm ? argument.substring(space + 1).trim() : argument;
+      // 守望先锋只有战网昵称，其余是「服务器 / 战网昵称 + 角色」；暗黑 3 可以
+      // 不写角色。
+      if (game != 'ow' && space > 0) {
+        realm = argument.substring(0, space);
+        name = argument.substring(space + 1).trim();
+      } else {
+        (realm, name) = game == 'd3' ? (argument, '') : ('', argument);
+      }
     }
+    return _armoryHtml(
+      game: game,
+      region: region,
+      realm: realm,
+      name: name,
+      collapsed: collapsed,
+    );
+  }
+
+  /// 地址里的战网昵称一般经过 URL 编码，编码不合法时按原文显示。
+  static String _decodeBattleTag(String text) {
+    try {
+      return Uri.decodeComponent(text);
+    } on ArgumentError {
+      return text;
+    } on FormatException {
+      return text;
+    }
+  }
+
+  static String _armoryHtml({
+    required String game,
+    required String region,
+    required String realm,
+    required String name,
+    required bool collapsed,
+  }) {
     if (collapsed) {
-      final label = [if (realm.isNotEmpty) realm, name].join(' ');
+      final label = [realm, name].where((text) => text.isNotEmpty).join(' ');
       return ' <b>&#91;${_escapeUbbText(label)}&#93;</b>';
     }
     return "<nga_armory game='$game' region='$region'"

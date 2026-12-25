@@ -1,16 +1,30 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/data/entity/d3_armory.dart';
+import 'package:flutter_nga/data/entity/jn_armory.dart';
+import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/skzy_armory.dart';
+import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
-import 'package:flutter_nga/providers/topic/wow_character_provider.dart';
+import 'package:flutter_nga/providers/topic/armory_provider.dart';
+import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
+import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_jn_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_ow_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_skzy_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_wot_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/route.dart';
 
 /// 游戏角色 `[cnarmory 服务器 角色]` 等：显示游戏、服务器和角色名。
 ///
-/// 魔兽世界再从 NGA 的缓存读取等级、装等和属性；其他游戏的数据源网页版也已经
-/// 取不到，只显示名称。
+/// 能从 NGA 的缓存读到人物时，魔兽世界改用 [NgaWowArmoryCard]，暗黑 3 改用
+/// [NgaD3ArmoryCard]，守望先锋改用 [NgaOwArmoryCard]，坦克世界改用
+/// [NgaWotArmoryCard]，战舰少女改用 [NgaJnArmoryCard]，深空之眼改用
+/// [NgaSkzyArmoryCard]；暗黑 3 只读到账号时列出角色。读不到时只显示名称。
 class NgaArmoryCard extends ConsumerWidget {
   const NgaArmoryCard({
     super.key,
@@ -20,19 +34,19 @@ class NgaArmoryCard extends ConsumerWidget {
     required this.name,
   });
 
-  /// 标签里的游戏：`wow` / `d3` / `ow` / `wot` / `jn`。
+  /// 标签里的游戏：`wow` / `d3` / `ow` / `wot` / `jn` / `skzy`。
   final String game;
   final String region;
   final String realm;
   final String name;
-
-  static final _dateFormat = DateFormat('yyyy-MM-dd');
 
   static const _games = {
     'wow': '魔兽世界',
     'd3': '暗黑破坏神 III',
     'ow': '守望先锋',
     'wot': '坦克世界',
+    'jn': '战舰少女',
+    'skzy': '深空之眼',
   };
 
   static const _regions = {
@@ -49,25 +63,65 @@ class NgaArmoryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final loading = game == 'wow'
-        ? ref.watch(
-            wowCharacterProvider((region: region, realm: realm, name: name)),
-          )
-        : null;
-    final character = loading?.value;
+    final AsyncValue<Object?>? loading = switch (game) {
+      'wow' => ref.watch(
+        wowCharacterProvider((region: region, realm: realm, name: name)),
+      ),
+      'd3' => ref.watch(
+        d3ArmoryProvider((region: region, battleTag: realm, hero: name)),
+      ),
+      'ow' => ref.watch(owArmoryProvider((region: region, battleTag: name))),
+      'wot' => ref.watch(wotArmoryProvider((realm: realm, name: name))),
+      'jn' => ref.watch(jnArmoryProvider((realm: realm, uid: name))),
+      // 深空之眼的参数是「标签里的密钥 / 发帖人的用户编号」。
+      'skzy' => ref.watch(
+        skzyArmoryProvider((userId: int.tryParse(name) ?? 0, key: realm)),
+      ),
+      _ => null,
+    };
+    final data = loading?.value;
+    final profileUrl = switch (game) {
+      'd3' => D3Armory.profileUrl(region: region, battleTag: realm, hero: name),
+      'ow' => OwArmory.profileUrl(region: region, battleTag: name),
+      'wot' => WotArmory.profileUrl(name),
+      _ => null,
+    };
+    if (data is WowCharacter) {
+      return NgaWowArmoryCard(region: region, character: data);
+    }
+    if (data is OwArmory) {
+      return NgaOwArmoryCard(region: region, battleTag: name, armory: data);
+    }
+    if (data is WotArmory) {
+      return NgaWotArmoryCard(region: region, realm: realm, armory: data);
+    }
+    if (data is JnArmory) return NgaJnArmoryCard(armory: data);
+    if (data is SkzyArmory) return NgaSkzyArmoryCard(armory: data);
+    if (data case D3Armory(character: final character?, :final updatedAt)) {
+      return NgaD3ArmoryCard(
+        region: region,
+        battleTag: realm,
+        character: character,
+        updatedAt: updatedAt,
+        profileUrl: profileUrl,
+      );
+    }
     final (title, subtitle) = switch ((game, realm)) {
       // 暗黑 3 的参数是「战网昵称 角色编号」，昵称才是能认出来的名字。
-      ('d3', final tag) when tag.isNotEmpty => (tag, '角色 $name'),
+      ('d3', final tag) => (tag, name.isEmpty ? '' : '角色 $name'),
       ('wot', 'n') => (name, '北区'),
       ('wot', 's') => (name, '南区'),
+      ('skzy', _) => ('用户 $name', ''),
       _ => (name, realm),
     };
     final secondary = theme.textTheme.bodySmall?.copyWith(
       color: colorScheme.onSurfaceVariant,
     );
-    final details = character == null ? const <String>[] : _details(character);
-    final updatedAt = character?.updatedAt;
-    return Container(
+    final (heroes, updatedAt) = switch (data) {
+      D3Armory(:final heroes, :final updatedAt) => (heroes, updatedAt),
+      _ => (const <D3Hero>[], null),
+    };
+    final card = Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -90,55 +144,36 @@ class NgaArmoryCard extends ConsumerWidget {
             style: secondary,
           ),
           Text(
-            character?.name ?? title,
+            title,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
               color: colorScheme.onSurface,
             ),
           ),
-          for (final detail in details)
-            Text(
-              detail,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurface,
-              ),
-            ),
-          if (character != null && character.stats.isNotEmpty)
+          if (heroes.isNotEmpty)
             Wrap(
               spacing: 12,
               runSpacing: 2,
               children: [
-                for (final (:label, :value) in [
-                  ...character.stats,
-                  ...character.professions,
-                ])
-                  Text('$label $value', style: secondary),
+                for (final hero in heroes)
+                  Text('${hero.name} ${hero.summary}', style: secondary),
               ],
             ),
-          if (loading != null && character == null)
+          if (loading != null && data == null)
             Text(switch (loading) {
               AsyncError() => '读取失败',
               AsyncData() => '没有这个角色的数据',
               _ => '正在读取角色信息…',
             }, style: secondary),
           if (updatedAt != null)
-            Text('数据日期 ${_dateFormat.format(updatedAt)}', style: secondary),
+            Text(NgaArmoryFrame.dateLabel(updatedAt), style: secondary),
         ],
       ),
     );
+    if (profileUrl == null) return card;
+    return GestureDetector(
+      onTap: () => Routes.onLinkTap(context, profileUrl),
+      child: card,
+    );
   }
-
-  static List<String> _details(WowCharacter character) => [
-    [
-      if (character.level case final level?) '$level 级',
-      character.race,
-      character.talent,
-      character.className,
-    ].where((text) => text.isNotEmpty).join(' '),
-    if (character.guild.isNotEmpty) '公会 ${character.guild}',
-    [
-      if (character.itemLevel case final level?) '装等 $level',
-      if (character.achievementPoints case final points?) '成就 $points',
-    ].join(' · '),
-  ].where((text) => text.isNotEmpty).toList();
 }

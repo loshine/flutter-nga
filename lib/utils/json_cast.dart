@@ -55,6 +55,12 @@ int? asJsonInt(dynamic value) {
   return null;
 }
 
+/// 弱类型文字转换，去掉首尾空白；值为 null 或空白时返回 [fallback]。
+String asJsonText(dynamic value, [String fallback = '']) {
+  final text = value == null ? '' : '$value'.trim();
+  return text.isEmpty ? fallback : text;
+}
+
 /// 记录一次 JSON 类型不符（字段路径 + 值预览），供解析代码在容错返回前留痕。
 void logJsonTypeMismatch(
   String path,
