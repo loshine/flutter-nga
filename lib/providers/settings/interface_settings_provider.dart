@@ -359,6 +359,9 @@ class InterfaceSettingsState {
   /// 用户名首字（UID 账号为末四位）是否显示彩色背景（默认开启；关闭后以纯文本显示）。
   final bool usernameInitialBackgroundEnabled;
 
+  /// 帖子楼层是否显示用户签名（默认关闭）。
+  final bool showSignature;
+
   /// 点击「发布的回复」或 `read.php?tid=...&pid=...` 链接时的打开方式。
   final ReplyOpenMode replyOpenMode;
 
@@ -380,6 +383,7 @@ class InterfaceSettingsState {
     this.pullUpAutoNextPage = true,
     this.replyBottomActionsEnabled = true,
     this.usernameInitialBackgroundEnabled = true,
+    this.showSignature = false,
     this.replyOpenMode = ReplyOpenMode.locateInTopic,
     this.bookmarkOpenMode = ReplyOpenMode.singleReply,
     this.readingResumeMode = ReadingResumeMode.prompt,
@@ -395,6 +399,7 @@ class InterfaceSettingsState {
     bool? pullUpAutoNextPage,
     bool? replyBottomActionsEnabled,
     bool? usernameInitialBackgroundEnabled,
+    bool? showSignature,
     ReplyOpenMode? replyOpenMode,
     ReplyOpenMode? bookmarkOpenMode,
     ReadingResumeMode? readingResumeMode,
@@ -412,6 +417,7 @@ class InterfaceSettingsState {
       usernameInitialBackgroundEnabled:
           usernameInitialBackgroundEnabled ??
           this.usernameInitialBackgroundEnabled,
+      showSignature: showSignature ?? this.showSignature,
       replyOpenMode: replyOpenMode ?? this.replyOpenMode,
       bookmarkOpenMode: bookmarkOpenMode ?? this.bookmarkOpenMode,
       readingResumeMode: readingResumeMode ?? this.readingResumeMode,
@@ -432,6 +438,7 @@ class InterfaceSettingsState {
           other.replyBottomActionsEnabled == replyBottomActionsEnabled &&
           other.usernameInitialBackgroundEnabled ==
               usernameInitialBackgroundEnabled &&
+          other.showSignature == showSignature &&
           other.replyOpenMode == replyOpenMode &&
           other.bookmarkOpenMode == bookmarkOpenMode &&
           other.readingResumeMode == readingResumeMode &&
@@ -447,6 +454,7 @@ class InterfaceSettingsState {
     pullUpAutoNextPage,
     replyBottomActionsEnabled,
     usernameInitialBackgroundEnabled,
+    showSignature,
     replyOpenMode,
     bookmarkOpenMode,
     readingResumeMode,
@@ -492,6 +500,7 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
         settings.getBool(PrefsKeys.uiReplyBottomActionsEnabled) ?? true;
     final usernameInitialBackgroundEnabled =
         settings.getBool(PrefsKeys.uiUsernameInitialBackgroundEnabled) ?? true;
+    final showSignature = settings.getBool(PrefsKeys.uiShowSignature) ?? false;
     final replyOpenMode = ReplyOpenMode.fromStorage(
       settings.getString(PrefsKeys.uiReplyOpenMode),
     );
@@ -523,6 +532,7 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
       pullUpAutoNextPage: pullUpAutoNextPage,
       replyBottomActionsEnabled: replyBottomActionsEnabled,
       usernameInitialBackgroundEnabled: usernameInitialBackgroundEnabled,
+      showSignature: showSignature,
       replyOpenMode: replyOpenMode,
       bookmarkOpenMode: bookmarkOpenMode,
       readingResumeMode: readingResumeMode,
@@ -601,6 +611,13 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
       PrefsKeys.uiUsernameInitialBackgroundEnabled,
       enabled,
     );
+  }
+
+  Future<void> setShowSignature(bool enabled) async {
+    if (enabled == state.showSignature) return;
+    state = state.copyWith(showSignature: enabled);
+    final settings = await _settings;
+    await settings.setBool(PrefsKeys.uiShowSignature, enabled);
   }
 
   Future<void> setReplyOpenMode(ReplyOpenMode mode) async {

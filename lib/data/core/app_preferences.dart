@@ -28,6 +28,7 @@ abstract final class PrefsKeys {
   static const uiReplyBottomActionsEnabled = 'ui_replyBottomActionsEnabled';
   static const uiUsernameInitialBackgroundEnabled =
       'ui_usernameInitialBackgroundEnabled';
+  static const uiShowSignature = 'ui_showSignature';
   static const uiReplyOpenMode = 'ui_replyOpenMode';
   static const uiBookmarkOpenMode = 'ui_bookmarkOpenMode';
   static const uiReadingResumeMode = 'ui_readingResumeMode';
@@ -60,6 +61,7 @@ abstract final class PrefsKeys {
     uiPullUpAutoNextPage,
     uiReplyBottomActionsEnabled,
     uiUsernameInitialBackgroundEnabled,
+    uiShowSignature,
     uiReplyOpenMode,
     uiBookmarkOpenMode,
     uiReadingResumeMode,

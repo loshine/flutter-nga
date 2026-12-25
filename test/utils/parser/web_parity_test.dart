@@ -14,6 +14,22 @@ void main() {
 
   String parse(String ubb) => NgaContentParser.parse(ubb);
 
+  test('签名里的 .gif 图片换成点击后加载的按钮，正文不受影响', () {
+    const gif = '[img]./mon_202405/24/a.gif[/img]';
+    const png = '[img]./mon_202405/24/a.png[/img]';
+    String signature(String ubb) =>
+        NgaContentParser.parse(ubb, isSignature: true);
+
+    expect(parse(gif), startsWith('<img '));
+    expect(signature(gif), startsWith('<nga_img_button '));
+    expect(signature(png), startsWith('<img '));
+  });
+
+  test('正文长度只计最外层文字', () {
+    expect(ngaTopLevelTextLength(parse('四个文字[b]加粗[/b][quote]引用[/quote]')), 4);
+    expect(ngaTopLevelTextLength(''), 0);
+  });
+
   group('inline styles', () {
     test('没有闭合的 [sup] / [sub] 不缩小后面的文字', () {
       expect(parse('其中[sup]为上角标，[sub]为下角标'), '其中为上角标，为下角标');

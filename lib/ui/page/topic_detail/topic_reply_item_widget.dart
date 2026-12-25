@@ -17,6 +17,7 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
+import 'package:flutter_nga/ui/page/topic_detail/reply_signature.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_comment_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -528,6 +529,15 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           _ReplyAttachmentsSection(
             attachments: widget.reply.attachmentList,
             storageKey: _attachmentsStorageKey,
+          ),
+        // 放在正文的 SelectionArea 之外，复制和划词引用不带签名。
+        if (!_isAnonymous &&
+            widget.blockMode == null &&
+            widget.commentSource == null)
+          ReplySignature(
+            reply: widget.reply,
+            user: widget.user!,
+            quoteBodyByPid: widget.quoteBodyByPid,
           ),
         Padding(
           padding: EdgeInsets.fromLTRB(8, 4, showBottomActions ? 4 : 16, 4),

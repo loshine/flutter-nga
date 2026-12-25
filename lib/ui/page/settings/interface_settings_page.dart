@@ -11,6 +11,7 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/dash.dart';
 import 'package:flutter_nga/ui/widget/line_height_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
@@ -237,6 +238,15 @@ class InterfaceSettingsPage extends HookConsumerWidget {
             onChanged: (enabled) {
               focusDetailPreview();
               notifier.setUsernameInitialBackgroundEnabled(enabled);
+            },
+          ),
+          M3SettingsSwitchTile(
+            title: "显示用户签名",
+            subtitle: "在楼层底部显示用户签名，过长的签名会折叠；与网页版一致，内容很短的楼层不显示",
+            value: state.showSignature,
+            onChanged: (enabled) {
+              focusDetailPreview();
+              notifier.setShowSignature(enabled);
             },
           ),
           if (!context.isMacDesktopAppleStyle)
@@ -657,6 +667,21 @@ class _TypographyPreviewCard extends StatelessWidget {
               ],
             ),
           ),
+          if (state.showSignature) ...[
+            const SizedBox(height: Dimen.spacingS),
+            const Dash(dashLength: 3),
+            const SizedBox(height: 4),
+            Text(
+              '为了艾泽拉斯！',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: Dimen.bodySmall * state.contentSizeMultiple,
+                height: state.lineHeight.size,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
           const SizedBox(height: Dimen.spacingS),
           Row(
             children: [
