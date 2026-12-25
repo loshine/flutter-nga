@@ -15,6 +15,7 @@ import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/jn_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/skzy_armory.dart';
 import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
@@ -95,6 +96,10 @@ abstract class ResourceRepository {
 
   /// 读取 NGA 缓存的战舰少女提督数据，没有时返回 null。
   Future<JnArmory?> getJnArmory({required String realm, required String uid});
+
+  /// 读取用户 [userId] 绑定的深空之眼账号数据，没有时返回 null；[key] 是标签里
+  /// 的参数。
+  Future<SkzyArmory?> getSkzyArmory({required int userId, required String key});
 }
 
 class ResourceDataRepository implements ResourceRepository {
@@ -213,6 +218,20 @@ class ResourceDataRepository implements ResourceRepository {
       JnArmory.cacheUrl(realm: realm, uid: uid),
     );
     return script == null ? null : JnArmory.fromScript(script);
+  }
+
+  @override
+  Future<SkzyArmory?> getSkzyArmory({
+    required int userId,
+    required String key,
+  }) async {
+    // 参数放在地址里时接口返回「请求错误」。
+    final response = await _dio.post<Object?>(
+      'nuke.php?__lib=auth_ys4fun&__act=get_game_info&__output=8',
+      data: {'uid': userId, 'key': key, 'game_id': SkzyArmory.gameId},
+      options: Options(contentType: Headers.formUrlEncodedContentType),
+    );
+    return SkzyArmory.fromData(response.data);
   }
 
   /// 读取英雄榜缓存文件，不存在时返回 null。

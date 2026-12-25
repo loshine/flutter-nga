@@ -104,11 +104,13 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
       return;
     case 'nga_armory':
       _newLine(buffer);
+      final realm = element.attributes['realm'] ?? '';
+      final name = element.attributes['name'] ?? '';
       buffer.write(
-        [
-          element.attributes['realm'] ?? '',
-          element.attributes['name'] ?? '',
-        ].where((text) => text.isNotEmpty).join(' '),
+        // 深空之眼的参数是密钥和用户编号，没有可读的名字，保留标签原文。
+        element.attributes['game'] == 'skzy'
+            ? '[skzy-armory-$realm]'
+            : [realm, name].where((text) => text.isNotEmpty).join(' '),
       );
       _newLine(buffer);
       return;

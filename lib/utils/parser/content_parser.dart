@@ -109,6 +109,9 @@ class NgaContentParser {
         );
         if (hasBracket) apply(_templateParser);
         if (hasBracket) apply(_randomBlockParser);
+        if (hasBracket && authorId != null) {
+          apply(_SkzyArmoryParser(authorId));
+        }
         if (hasBracket) apply(noImg ? _noImgGameParser : _gameParser);
         if (hasBracket) apply(_albumParser);
         if (hasBracket) apply(_tableParser);
@@ -743,6 +746,35 @@ class _GameParser implements Parser {
     return "<nga_armory game='$game' region='$region'"
         " realm='${_escapeHtmlAttribute(realm)}'"
         " name='${_escapeHtmlAttribute(name)}'></nga_armory>";
+  }
+}
+
+/// `[skzy-armory-密钥]`：深空之眼玩家卡片，数据由楼层作者的用户编号决定，所以
+/// 要传入 [authorId]；不知道作者时按原文显示。
+class _SkzyArmoryParser implements Parser {
+  const _SkzyArmoryParser(this.authorId);
+
+  final int authorId;
+
+  static final _tagRegex = RegExp(
+    r'(?:<br\s*/?>)?\s*\[skzy-?armory-?([a-z0-9]{1,32})\]',
+    caseSensitive: false,
+  );
+
+  @override
+  String parse(String? content) {
+    if (content == null || content.isEmpty) return '';
+    if (authorId <= 0) return content;
+    return content.replaceAllMapped(
+      _tagRegex,
+      (m) => _GameParser._armoryHtml(
+        game: 'skzy',
+        region: '',
+        realm: m.group(1)!,
+        name: '$authorId',
+        collapsed: false,
+      ),
+    );
   }
 }
 

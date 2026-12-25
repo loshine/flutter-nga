@@ -100,13 +100,14 @@ NGA 帖子使用 UBB 标签，`NgaContentParser.parse()` 将其转为 HTML：
 - `NgaHtmlContentWidget` / `NgaHtmlCommentWidget` 通过 `NgaHtml`（`nga_html_extensions.dart`）用 flutter_widget_from_html_core 渲染解析结果；显式使用 `MaterialThemeMode.materialUi`，样式写在 `customStylesBuilder`，颜色取 material_ui 主题，链接经 `onTapUrl` 交给 `Routes.onLinkTap()`。
 - 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video`、`nga_achieve`、`nga_armory` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon`、`nga_topic_button` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `float_groups.dart` 的 `ngaBlockTags`（复制与摘要也用它）。
 - `nga_floats` 由 `nga_float_layout.dart` 排版：Flutter 文字不能绕排，每行整体排在浮动旁边，放不下或反而更高时移到浮动下方；浮动与旁边内容之间留 8 的间距，浮动之间不留；避让按内容的整个高度判断，不能只看起始位置，否则会压到放不进同一行、排在下面的另一个浮动。浮动旁边的引用框和折叠框由 `NgaFloatBackdrop` 把底色、边线画满整行，浮动画在最上层，只有文字避让（网页版同样如此）；引用框里有分隔线或表格时整块排到浮动下方。跨过浮动底边的内容每次布局要量多次，所以最多嵌套 4 层浮动，里面的折叠块也不用 `AnimatedSize`。
-- `nga_armory` 由 `nga_armory_card.dart` 渲染，五种游戏都从 NGA 的静态缓存读取数据（`armory_provider.dart`，读过的在本次运行中保留，失败的下次显示时重试），读不到时只显示服务器和名称。缓存最晚停在 2018 年（守望先锋和坦克世界为 2016 年），App 照常显示并标明日期（网页版只对魔兽世界照常显示，其他游戏的数据过期后提示读取失败）。
+- `nga_armory` 由 `nga_armory_card.dart` 渲染，数据来自 NGA 的静态缓存，深空之眼除外（`armory_provider.dart`，读过的在本次运行中保留，失败的下次显示时重试），读不到时只显示服务器和名称。缓存最晚停在 2018 年（守望先锋和坦克世界为 2016 年），App 照常显示并标明日期（网页版只对魔兽世界照常显示，其他游戏的数据过期后提示读取失败）。
 - 人物卡片的布局和颜色取自网页版 `js_armory.js`，颜色固定，不随主题变化，公共外观在 `nga_armory_frame.dart`；网页版的图片地址多已失效，换成官方仍在提供的同一批图片。
   - 魔兽世界（`nga_wow_armory_card.dart`）：缓存有 `profile` 分组（旧，网页版 `proc_v2`）和平铺（`proc_v3`）两种格式，都由 `WowCharacter.fromJson` 解析；图标和头像用 `render.worldofwarcraft.com`。国服新格式没有性别，角色头像也已删除，显示职业图标。标题链接改到现在的官网：国服 `wow.blizzard.cn/worldsoul/armory/#/{服务器英文名}/{角色名}`，外服 `worldofwarcraft.blizzard.com`；暗黑 3 国服官网没有人物页，不加链接。
   - 暗黑 3（`nga_d3_armory_card.dart`，网页版 `d3armory.proc`）：图标用 `assets.diablo3.blizzard.com`，网页版用的 `media.blizzard.com` 不支持 https。
   - 守望先锋（`nga_ow_armory_card.dart`，网页版 `owarmory.proc`）：图片地址仍有效；与网页版一样从时长前三的英雄里随机显示一个，选中的记在当前页面的 `PageStorage`，滚动时不变；链接保留网页版的 `ow.766.com`，该网站已停止服务。
   - 坦克世界（`nga_wot_armory_card.dart`，网页版 `wotArmory.proc`）：坦克图标的编号对照表在 `wot_tank_icons.dart`；查不到的玩家在缓存里是各项为空的记录，按没有数据处理。标题链接到国服官网 `wotgame.cn` 的昵称搜索，缓存里的账号编号已失效。
   - 战舰少女（`nga_jn_armory_card.dart`，网页版 `jnArmory.proc`）：标签参数是服务器编号和玩家编号；游戏旧服 2016 年停运，没有找到实际使用过标签的帖子，数据格式由网页版代码推出，未用真实玩家数据验证。舰娘图片在 `cache_jn_res`，部分编号没有缓存。网页版自己的图片地址拼接有错，即使数据没过期也显示不出来。
+  - 深空之眼 `[skzy-armory-密钥]`（`nga_skzy_armory_card.dart`，网页版 `js_bbscode_smiles.js` 的 `ubbcode.skzyArmory`）：实时请求 `nuke.php?__lib=auth_ys4fun`，不需要登录，但参数必须用 POST 提交并带 Referer。数据由楼层作者的用户编号决定（密钥服务端不校验），解析时要传 `authorId`，否则保留原文。背景图在 `ngabbs/nga_classic/skzy_w_bg*`，网页版误写成 `127.0.0.1` 而显示不出来。网页版在宽度不足 500 时只显示标签原文，App 改为上下两段。
 - `nga_achieve` 使用网页版的成就框图片，颜色固定，不随主题变化。
 - `[code]` 由 `nga_code_block.dart` 渲染（解析器把语言名放进 `<pre data-lang>`），自带标题栏、复制和横向滚动，不走 fwfh 的 `<pre>`；在表格里要求的宽度有上限，长代码不会挤窄旁边的列；标题栏不参与正文选择。
 - `[album]` 由 `nga_album.dart` 渲染：两张及以上的图片在 `_prepareAlbum` 中从正文移到网格，其余内容留在网格上方；格子用 `resolveNgaThumbUrl()` 的缩略图（与网页版封面一致，失败退回原图），点开后经 `Routes.openAlbumPreview` 在大图页内连续翻看。

@@ -2,16 +2,19 @@ import 'package:dio/dio.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/jn_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/skzy_armory.dart';
 import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/data/repository/resource_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/ui/widget/nga_achieve_card.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
+import 'package:flutter_nga/ui/widget/nga_skzy_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,8 +30,12 @@ void main() {
     NgaContentParser.clearCache();
   });
 
-  Future<void> pump(WidgetTester tester, Widget child) async {
-    tester.view.physicalSize = const Size(400, 800);
+  Future<void> pump(
+    WidgetTester tester,
+    Widget child, {
+    double width = 400,
+  }) async {
+    tester.view.physicalSize = Size(width, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pumpContent(tester, child);
@@ -515,6 +522,103 @@ void main() {
       expect(find.text('没有这个角色的数据'), findsOneWidget);
     });
 
+    group('深空之眼', () {
+      const ubb = '[skzy-armory-4ffd0634]';
+
+      SkzyArmory armoryWith(int heroes) => SkzyArmory(
+        name: '昵称',
+        uid: '10086',
+        level: '60',
+        days: '1120',
+        achievements: '436',
+        heroCount: heroes,
+        heroAvatars: [for (var i = 0; i < heroes; i++) 'https://a.com/$i.png'],
+      );
+
+      Finder hero(int index) => find.byWidgetPredicate(
+        (widget) =>
+            widget is NgaArmoryImage &&
+            widget.url == 'https://a.com/$index.png',
+      );
+
+      Future<void> pumpWidth(
+        WidgetTester tester,
+        double width,
+        SkzyArmory? armory, {
+        String content = ubb,
+      }) async {
+        await pump(
+          tester,
+          UncontrolledProviderScope(
+            container: containerWith(
+              _FakeResourceRepository(() async => null, skzy: armory),
+            ),
+            child: NgaHtml(NgaContentParser.parse(content, authorId: 7)),
+          ),
+          width: width,
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+
+      testWidgets('宽屏左右排列，修正者交错成一行', (tester) async {
+        await pumpWidth(tester, 1000, armoryWith(8));
+        for (final text in ['昵称', 'lv60', 'UID:10086']) {
+          expect(find.text(text), findsOneWidget, reason: text);
+        }
+        for (final text in ['游戏天数', '成就达成', '修正者数量']) {
+          expect(find.textContaining(text), findsOneWidget, reason: text);
+        }
+        final first = tester.getRect(hero(0));
+        expect(first.left, greaterThan(tester.getRect(find.text('昵称')).right));
+        expect(tester.getRect(hero(1)).top - first.top, 27);
+        expect(tester.getRect(hero(2)).top, first.top);
+        expect(tester.getRect(hero(7)).right, lessThan(1000));
+      });
+
+      testWidgets('宽度不够一行时每行 4 个', (tester) async {
+        await pumpWidth(tester, 700, armoryWith(8));
+        final first = tester.getRect(hero(0));
+        expect(tester.getRect(hero(3)).top, first.top);
+        final fifth = tester.getRect(hero(4));
+        expect(fifth.top, greaterThan(first.top));
+        expect(fifth.left, greaterThan(first.left));
+        expect(fifth.left, lessThan(tester.getRect(hero(1)).left));
+      });
+
+      for (final heroes in [0, 1, 3, 5, 8]) {
+        testWidgets('窄屏上下排列：$heroes 个修正者', (tester) async {
+          await pumpWidth(tester, 360, armoryWith(heroes));
+          expect(find.text('昵称'), findsOneWidget);
+          final bottom = tester.getRect(find.textContaining('修正者数量')).bottom;
+          final card = tester.getRect(find.byType(NgaSkzyArmoryCard));
+          for (var i = 0; i < heroes; i++) {
+            final rect = tester.getRect(hero(i));
+            expect(rect.top, greaterThan(bottom));
+            expect(rect.bottom, lessThan(card.bottom));
+            expect(rect.right, lessThan(card.right));
+          }
+        });
+      }
+
+      testWidgets('表格中能正常排版', (tester) async {
+        await pumpWidth(
+          tester,
+          400,
+          armoryWith(8),
+          content: '[table][tr][td]$ubb[/td][td]旁[/td][/tr][/table]',
+        );
+        expect(find.text('昵称'), findsOneWidget);
+      });
+
+      testWidgets('没有绑定账号时显示提示', (tester) async {
+        await pumpWidth(tester, 400, null);
+        expect(find.text('深空之眼'), findsOneWidget);
+        expect(find.text('用户 7'), findsOneWidget);
+        expect(find.text('没有这个角色的数据'), findsOneWidget);
+      });
+    });
+
     testWidgets('守望先锋卡片随机选中的英雄在页面内不变', (tester) async {
       final container = containerWith(
         _FakeResourceRepository(
@@ -687,13 +791,21 @@ void main() {
 }
 
 class _FakeResourceRepository extends Fake implements ResourceRepository {
-  _FakeResourceRepository(this._load, {this.d3, this.ow, this.wot, this.jn});
+  _FakeResourceRepository(
+    this._load, {
+    this.d3,
+    this.ow,
+    this.wot,
+    this.jn,
+    this.skzy,
+  });
 
   final Future<WowCharacter?> Function() _load;
   final D3Armory? d3;
   final OwArmory? ow;
   final WotArmory? wot;
   final JnArmory? jn;
+  final SkzyArmory? skzy;
   var calls = 0;
 
   @override
@@ -720,6 +832,12 @@ class _FakeResourceRepository extends Fake implements ResourceRepository {
     required String realm,
     required String uid,
   }) async => jn;
+
+  @override
+  Future<SkzyArmory?> getSkzyArmory({
+    required int userId,
+    required String key,
+  }) async => userId == 7 && key == '4ffd0634' ? skzy : null;
 
   @override
   Future<WowCharacter?> getWowCharacter({

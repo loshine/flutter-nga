@@ -1,4 +1,5 @@
 import 'package:flutter_nga/utils/parser/content_parser.dart';
+import 'package:flutter_nga/utils/parser/plain_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 游戏相关标签，规则取自网页版 js_bbscode_smiles.js。
@@ -133,6 +134,26 @@ void main() {
       final parsed = parse('[cnarmory 甲 乙]' * 6);
       expect('<nga_armory '.allMatches(parsed), hasLength(5));
       expect(parsed, endsWith('<b>&#91;甲 乙&#93;</b>'));
+    });
+
+    test('深空之眼按楼层作者读取数据，不知道作者时保留原文', () {
+      for (final tag in ['skzy-armory-4ffd0634', 'skzyarmory4ffd0634']) {
+        expect(
+          NgaContentParser.parse('前<br/>[$tag]', authorId: 7),
+          '前${card('skzy', '', '4ffd0634', '7')}',
+        );
+        for (final parsed in [
+          parse('[$tag]'),
+          NgaContentParser.parse('[$tag]', authorId: 0),
+        ]) {
+          expect(parsed, contains('[$tag]'));
+          expect(parsed, isNot(contains('nga_armory')));
+        }
+      }
+      expect(
+        ngaContentToPlainText('[skzy-armory-4ffd0634]', authorId: 7),
+        '[skzy-armory-4ffd0634]',
+      );
     });
   });
 }

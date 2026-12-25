@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/d3_armory.dart';
 import 'package:flutter_nga/data/entity/jn_armory.dart';
 import 'package:flutter_nga/data/entity/ow_armory.dart';
+import 'package:flutter_nga/data/entity/skzy_armory.dart';
 import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -12,6 +13,7 @@ import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_jn_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_ow_armory_card.dart';
+import 'package:flutter_nga/ui/widget/nga_skzy_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_wot_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_wow_armory_card.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -21,8 +23,8 @@ import 'package:flutter_nga/utils/route.dart';
 ///
 /// 能从 NGA 的缓存读到人物时，魔兽世界改用 [NgaWowArmoryCard]，暗黑 3 改用
 /// [NgaD3ArmoryCard]，守望先锋改用 [NgaOwArmoryCard]，坦克世界改用
-/// [NgaWotArmoryCard]，战舰少女改用 [NgaJnArmoryCard]；暗黑 3 只读到账号时列出
-/// 角色。读不到时只显示名称。
+/// [NgaWotArmoryCard]，战舰少女改用 [NgaJnArmoryCard]，深空之眼改用
+/// [NgaSkzyArmoryCard]；暗黑 3 只读到账号时列出角色。读不到时只显示名称。
 class NgaArmoryCard extends ConsumerWidget {
   const NgaArmoryCard({
     super.key,
@@ -32,7 +34,7 @@ class NgaArmoryCard extends ConsumerWidget {
     required this.name,
   });
 
-  /// 标签里的游戏：`wow` / `d3` / `ow` / `wot` / `jn`。
+  /// 标签里的游戏：`wow` / `d3` / `ow` / `wot` / `jn` / `skzy`。
   final String game;
   final String region;
   final String realm;
@@ -44,6 +46,7 @@ class NgaArmoryCard extends ConsumerWidget {
     'ow': '守望先锋',
     'wot': '坦克世界',
     'jn': '战舰少女',
+    'skzy': '深空之眼',
   };
 
   static const _regions = {
@@ -70,6 +73,10 @@ class NgaArmoryCard extends ConsumerWidget {
       'ow' => ref.watch(owArmoryProvider((region: region, battleTag: name))),
       'wot' => ref.watch(wotArmoryProvider((realm: realm, name: name))),
       'jn' => ref.watch(jnArmoryProvider((realm: realm, uid: name))),
+      // 深空之眼的参数是「标签里的密钥 / 发帖人的用户编号」。
+      'skzy' => ref.watch(
+        skzyArmoryProvider((userId: int.tryParse(name) ?? 0, key: realm)),
+      ),
       _ => null,
     };
     final data = loading?.value;
@@ -89,6 +96,7 @@ class NgaArmoryCard extends ConsumerWidget {
       return NgaWotArmoryCard(region: region, realm: realm, armory: data);
     }
     if (data is JnArmory) return NgaJnArmoryCard(armory: data);
+    if (data is SkzyArmory) return NgaSkzyArmoryCard(armory: data);
     if (data case D3Armory(character: final character?, :final updatedAt)) {
       return NgaD3ArmoryCard(
         region: region,
@@ -103,6 +111,7 @@ class NgaArmoryCard extends ConsumerWidget {
       ('d3', final tag) => (tag, name.isEmpty ? '' : '角色 $name'),
       ('wot', 'n') => (name, '北区'),
       ('wot', 's') => (name, '南区'),
+      ('skzy', _) => ('用户 $name', ''),
       _ => (name, realm),
     };
     final secondary = theme.textTheme.bodySmall?.copyWith(
