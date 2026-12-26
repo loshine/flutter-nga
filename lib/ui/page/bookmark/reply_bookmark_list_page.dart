@@ -1,6 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:easy_refresh/easy_refresh.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -21,9 +20,9 @@ import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/app_snack_bar.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
-import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/link_actions.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -233,75 +232,77 @@ class ReplyBookmarkListPage extends HookConsumerWidget {
         ? subjectText
         : '主题 #${bookmark.tid}';
 
-    Future<void> handleAction(_BookmarkRowAction action) async {
-      final url = replyWebUrl(tid: bookmark.tid, pid: bookmark.pid);
+    Future<void> showMenu(Offset position) async {
+      final action = await showAppActionMenu<_BookmarkRowAction>(
+        context: context,
+        title: bookmark.lou != null
+            ? '$titleText · #${bookmark.lou} 楼'
+            : titleText,
+        globalPosition: position,
+        actions: [
+          AppMenuAction(
+            value: _BookmarkRowAction.openAlternate,
+            label: defaultOnlyPost ? '定位到原帖' : '仅看单条回复',
+            icon: defaultOnlyPost
+                ? AppIcons.article(context)
+                : (context.isAppleStyle
+                      ? CupertinoIcons.doc_plaintext
+                      : Icons.short_text_outlined),
+          ),
+          AppMenuAction(
+            value: _BookmarkRowAction.copyLink,
+            label: '复制楼层链接',
+            icon: AppIcons.link(context),
+          ),
+          AppMenuAction(
+            value: _BookmarkRowAction.openInBrowser,
+            label: '在浏览器中打开',
+            icon: AppIcons.browser(context),
+          ),
+          AppMenuAction(
+            value: _BookmarkRowAction.delete,
+            label: '移除书签',
+            icon: AppIcons.delete(context),
+            destructive: true,
+          ),
+        ],
+      );
+      if (action == null || !context.mounted) return;
+      final ReplyBookmark(:tid, :pid) = bookmark;
       switch (action) {
         case _BookmarkRowAction.openAlternate:
           onOpen(!defaultOnlyPost);
         case _BookmarkRowAction.copyLink:
-          await Clipboard.setData(ClipboardData(text: url));
-          AppToast.success('已复制楼层链接');
+          await copyLink(
+            replyWebUrl(tid: tid, pid: pid),
+            label: '楼层链接',
+          );
         case _BookmarkRowAction.openInBrowser:
-          final opened = await openInExternalBrowser(Uri.parse(url));
-          if (!opened) AppToast.error('无法打开浏览器');
+          await openLinkInBrowser(replyWebUrl(tid: tid, pid: pid));
         case _BookmarkRowAction.delete:
           onRemove();
       }
     }
 
-    final isApple = context.isAppleStyle;
-    return AppMoreMenuAnchor<_BookmarkRowAction>(
+    return _ReplyBookmarkItemWidget(
       key: ValueKey('bookmark-${bookmark.pid}'),
-      titleBuilder: () =>
-          bookmark.lou != null ? '$titleText · #${bookmark.lou} 楼' : titleText,
-      onSelected: handleAction,
-      actions: [
-        AppMenuAction(
-          value: _BookmarkRowAction.openAlternate,
-          label: defaultOnlyPost ? '定位到原帖' : '仅看单条回复',
-          icon: defaultOnlyPost
-              ? AppIcons.article(context)
-              : (isApple
-                    ? CupertinoIcons.doc_plaintext
-                    : Icons.short_text_outlined),
-        ),
-        AppMenuAction(
-          value: _BookmarkRowAction.copyLink,
-          label: '复制楼层链接',
-          icon: AppIcons.link(context),
-        ),
-        AppMenuAction(
-          value: _BookmarkRowAction.openInBrowser,
-          label: '在浏览器中打开',
-          icon: isApple ? CupertinoIcons.compass : Icons.open_in_browser,
-        ),
-        AppMenuAction(
-          value: _BookmarkRowAction.delete,
-          label: '移除书签',
-          icon: AppIcons.delete(context),
-          destructive: true,
-        ),
-      ],
-      builder: (context, showMenu, menuButton) => _ReplyBookmarkItemWidget(
-        bookmark: bookmark,
-        titleText: titleText,
-        selected: selected,
-        onTap: () => onOpen(defaultOnlyPost),
-        onLongPress: showMenu,
-        trailing: menuButton,
-      ),
+      bookmark: bookmark,
+      titleText: titleText,
+      selected: selected,
+      onTap: () => onOpen(defaultOnlyPost),
+      onShowMenu: showMenu,
     );
   }
 }
 
 class _ReplyBookmarkItemWidget extends ConsumerWidget {
   const _ReplyBookmarkItemWidget({
+    super.key,
     required this.bookmark,
     required this.titleText,
     required this.selected,
     required this.onTap,
-    this.onLongPress,
-    this.trailing,
+    required this.onShowMenu,
   });
 
   static final DateFormat _timeFormat = DateFormat('MM-dd HH:mm');
@@ -310,8 +311,7 @@ class _ReplyBookmarkItemWidget extends ConsumerWidget {
   final String titleText;
   final bool selected;
   final VoidCallback onTap;
-  final GestureLongPressCallback? onLongPress;
-  final Widget? trailing;
+  final ValueChanged<Offset> onShowMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -415,8 +415,7 @@ class _ReplyBookmarkItemWidget extends ConsumerWidget {
       return M3SelectableTopicRow(
         selected: selected,
         onTap: onTap,
-        onLongPress: onLongPress,
-        trailing: trailing,
+        onShowMenu: onShowMenu,
         builder: buildContent,
       );
     }
@@ -424,8 +423,7 @@ class _ReplyBookmarkItemWidget extends ConsumerWidget {
     return AppleSelectableTopicRow(
       selected: selected,
       onTap: onTap,
-      onLongPress: onLongPress,
-      trailing: trailing,
+      onShowMenu: onShowMenu,
       child: buildContent(theme.colorScheme, theme.textTheme),
     );
   }

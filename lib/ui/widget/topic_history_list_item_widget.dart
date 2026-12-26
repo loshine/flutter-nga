@@ -1,5 +1,3 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,13 +6,9 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
-import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
-import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
-import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 class TopicHistoryListItemWidget extends ConsumerWidget {
@@ -23,8 +17,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     this.topicHistory,
     this.onTap,
     this.selected = false,
-    this.onLongPress,
-    this.trailing,
+    this.onShowMenu,
   });
 
   final TopicHistory? topicHistory;
@@ -35,8 +28,8 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
   /// 是否在大屏双栏列表中处于当前选中状态
   final bool selected;
 
-  final GestureLongPressCallback? onLongPress;
-  final Widget? trailing;
+  /// 长按或右键时弹出菜单，参数为按下的位置。
+  final ValueChanged<Offset>? onShowMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,8 +67,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     return M3SelectableTopicRow(
       selected: selected,
       onTap: () => _handleTap(context, history, ref),
-      onLongPress: onLongPress,
-      trailing: trailing,
+      onShowMenu: onShowMenu,
       builder: (effectiveColorScheme, effectiveTextTheme) {
         final metaColor = effectiveColorScheme.onSurfaceVariant;
         return Column(
@@ -145,36 +137,6 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
       color: colorScheme.onSurfaceVariant,
     );
 
-    Future<void> showContextMenu(Offset position) async {
-      final tid = history.tid;
-      final action = await showAppActionMenu<String>(
-        context: context,
-        globalPosition: position,
-        title: subjectText,
-        actions: const [
-          AppMenuAction(
-            value: 'copy_link',
-            label: '复制帖子链接',
-            icon: CupertinoIcons.link,
-          ),
-          AppMenuAction(
-            value: 'open_browser',
-            label: '在浏览器中打开',
-            icon: CupertinoIcons.compass,
-          ),
-        ],
-      );
-      if (action == null) return;
-      final url = topicWebUrl(tid);
-      if (action == 'copy_link') {
-        await Clipboard.setData(ClipboardData(text: url));
-        AppToast.success('已复制帖子链接');
-      } else if (action == 'open_browser') {
-        final opened = await openInExternalBrowser(Uri.parse(url));
-        if (!opened) AppToast.error('无法打开浏览器');
-      }
-    }
-
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -220,11 +182,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     return AppleSelectableTopicRow(
       selected: selected,
       onTap: () => _handleTap(context, history, ref),
-      onLongPress: onLongPress,
-      onSecondaryTapDown: isMac
-          ? (d) => showContextMenu(d.globalPosition)
-          : null,
-      trailing: trailing,
+      onShowMenu: onShowMenu,
       child: content,
     );
   }

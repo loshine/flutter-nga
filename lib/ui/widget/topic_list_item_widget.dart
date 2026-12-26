@@ -1,5 +1,4 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,8 +11,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/topic_meta_rows.dart';
 import 'package:flutter_nga/ui/widget/topic_row_background.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
-import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/external_browser.dart';
+import 'package:flutter_nga/utils/link_actions.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -25,8 +23,7 @@ class TopicListItemWidget extends ConsumerWidget {
     this.blockMode,
     this.onTap,
     this.selected = false,
-    this.onLongPress,
-    this.trailing,
+    this.onShowMenu,
   });
 
   final Topic topic;
@@ -40,10 +37,8 @@ class TopicListItemWidget extends ConsumerWidget {
   /// 是否在大屏双栏列表中处于当前选中状态
   final bool selected;
 
-  final GestureLongPressCallback? onLongPress;
-
-  /// 行尾操作区（如「更多」菜单按钮），显示在标题右侧
-  final Widget? trailing;
+  /// 长按或右键时弹出菜单，参数为按下的位置；为空时 Apple 风格使用默认的链接菜单
+  final ValueChanged<Offset>? onShowMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,8 +94,7 @@ class TopicListItemWidget extends ConsumerWidget {
     return M3SelectableTopicRow(
       selected: selected,
       onTap: () => _handleTap(context, topic, ref),
-      onLongPress: onLongPress,
-      trailing: trailing,
+      onShowMenu: onShowMenu,
       opacity: alpha,
       backgroundImageUrl: _backgroundImageUrl,
       builder: (effectiveColorScheme, effectiveTextTheme) => Column(
@@ -140,18 +134,6 @@ class TopicListItemWidget extends ConsumerWidget {
   /// 被屏蔽的主题不显示背景图。
   String? get _backgroundImageUrl =>
       blockMode == null ? topic.backgroundImageUrl : null;
-
-  Widget _withTrailing(Widget content) {
-    final trailing = this.trailing;
-    if (trailing == null) return content;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: content),
-        trailing,
-      ],
-    );
-  }
 
   Widget _buildCollapsedCard(BuildContext context, ColorScheme colorScheme) {
     final isApple = context.isAppleStyle;
@@ -197,7 +179,7 @@ class TopicListItemWidget extends ConsumerWidget {
         ? colorScheme.primary.withValues(alpha: 0.14)
         : colorScheme.primary.withValues(alpha: 0.10);
 
-    Future<void> showContextMenu(Offset? position) async {
+    Future<void> showLinkMenu(Offset position) async {
       final tid = topic.tid;
       if (tid == null) return;
       final action = await showAppActionMenu<String>(
@@ -220,54 +202,51 @@ class TopicListItemWidget extends ConsumerWidget {
       if (action == null) return;
       final url = topicWebUrl(tid);
       if (action == 'copy_link') {
-        await Clipboard.setData(ClipboardData(text: url));
-        AppToast.success('已复制帖子链接');
+        await copyLink(url, label: '帖子链接');
       } else if (action == 'open_browser') {
-        final opened = await openInExternalBrowser(Uri.parse(url));
-        if (!opened) AppToast.error('无法打开浏览器');
+        await openLinkInBrowser(url);
       }
     }
 
+    final showMenu = onShowMenu ?? showLinkMenu;
     final rowBody = Opacity(
       opacity: alpha,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           isMac ? 10 : 16,
           isMac ? 9 : 12,
-          trailing == null ? (isMac ? 10 : 16) : 4,
+          isMac ? 10 : 16,
           isMac ? 9 : 12,
         ),
-        child: _withTrailing(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TopicTitleText(
-                subject: topicSubject,
-                miscStyle: topic.miscStyle,
-                titleSizeMultiple: titleSizeMultiple,
-                lineHeight: lineHeight,
-                textTheme: textTheme,
-                colorScheme: colorScheme,
-                parentName: topic.parent?.name,
-                locked: topic.locked(),
-                isAssemble: topic.isAssemble(),
-                isRead: isRead,
-                blockMode: blockMode,
-                appleCompact: isMac,
-              ),
-              SizedBox(height: isMac ? 5 : 6),
-              TopicMetaRows(
-                topic: topic,
-                layout: metaLayout,
-                timeConfig: timeConfig,
-                colorScheme: colorScheme,
-                textTheme: textTheme,
-                isApple: true,
-                appleCompact: isMac,
-                blockMode: blockMode,
-              ),
-            ],
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TopicTitleText(
+              subject: topicSubject,
+              miscStyle: topic.miscStyle,
+              titleSizeMultiple: titleSizeMultiple,
+              lineHeight: lineHeight,
+              textTheme: textTheme,
+              colorScheme: colorScheme,
+              parentName: topic.parent?.name,
+              locked: topic.locked(),
+              isAssemble: topic.isAssemble(),
+              isRead: isRead,
+              blockMode: blockMode,
+              appleCompact: isMac,
+            ),
+            SizedBox(height: isMac ? 5 : 6),
+            TopicMetaRows(
+              topic: topic,
+              layout: metaLayout,
+              timeConfig: timeConfig,
+              colorScheme: colorScheme,
+              textTheme: textTheme,
+              isApple: true,
+              appleCompact: isMac,
+              blockMode: blockMode,
+            ),
+          ],
         ),
       ),
     );
@@ -278,8 +257,8 @@ class TopicListItemWidget extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: GestureDetector(
-              onSecondaryTapDown: (d) => showContextMenu(d.globalPosition),
+            child: AppContextMenuRegion(
+              onShowMenu: showMenu,
               child: Material(
                 color: selected ? selectedBg : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
@@ -288,7 +267,6 @@ class TopicListItemWidget extends ConsumerWidget {
                   imageUrl: _backgroundImageUrl,
                   child: InkWell(
                     onTap: () => _handleTap(context, topic, ref),
-                    onLongPress: onLongPress,
                     child: rowBody,
                   ),
                 ),
@@ -310,18 +288,14 @@ class TopicListItemWidget extends ConsumerWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        GestureDetector(
-          onSecondaryTapDown: (d) => showContextMenu(d.globalPosition),
-          onLongPressStart: onLongPress != null
-              ? null
-              : (d) => showContextMenu(d.globalPosition),
+        AppContextMenuRegion(
+          onShowMenu: showMenu,
           child: Material(
             color: selected ? selectedBg : Colors.transparent,
             child: TopicRowBackground(
               imageUrl: _backgroundImageUrl,
               child: InkWell(
                 onTap: () => _handleTap(context, topic, ref),
-                onLongPress: onLongPress,
                 child: rowBody,
               ),
             ),

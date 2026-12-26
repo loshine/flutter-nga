@@ -25,6 +25,8 @@ import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/hooks/undo_snack_bar_hook.dart';
+import 'package:flutter_nga/utils/link_actions.dart';
+import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 class FavouriteTopicListPage extends HookConsumerWidget {
@@ -163,7 +165,7 @@ class FavouriteTopicListPage extends HookConsumerWidget {
   }
 }
 
-enum _FavouriteMenuAction { move, remove }
+enum _FavouriteMenuAction { move, copyLink, openInBrowser, remove }
 
 enum _FolderMenuAction { setDefault, rename, togglePublic, delete }
 
@@ -206,9 +208,6 @@ class _FavouriteFolderBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    void manage(FavouriteFolder folder, Offset position) =>
-        _manageFolder(context, ref, folder, position);
-
     // 撑满宽度，收藏夹较少时靠左而不是居中。
     return SizedBox(
       width: double.infinity,
@@ -222,14 +221,10 @@ class _FavouriteFolderBar extends ConsumerWidget {
           spacing: Dimen.spacingS,
           children: [
             for (final folder in folders)
-              GestureDetector(
+              AppContextMenuRegion(
                 key: ValueKey(folder.id),
-                onLongPressStart: (details) {
-                  Feedback.forLongPress(context);
-                  manage(folder, details.globalPosition);
-                },
-                onSecondaryTapDown: (details) =>
-                    manage(folder, details.globalPosition),
+                onShowMenu: (position) =>
+                    _manageFolder(context, ref, folder, position),
                 child: ChoiceChip(
                   avatar: folder.isDefault
                       ? Icon(
@@ -434,6 +429,53 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
       }
     }
 
+    Future<void> showTopicMenu(Topic topic, Offset position) async {
+      final action = await showAppActionMenu<_FavouriteMenuAction>(
+        context: context,
+        title: topic.unescapedSubject,
+        globalPosition: position,
+        actions: [
+          AppMenuAction(
+            value: _FavouriteMenuAction.move,
+            label: '移动到收藏夹',
+            icon: AppIcons.moveToFolder(context),
+          ),
+          AppMenuAction(
+            value: _FavouriteMenuAction.copyLink,
+            label: '复制帖子链接',
+            icon: AppIcons.link(context),
+          ),
+          AppMenuAction(
+            value: _FavouriteMenuAction.openInBrowser,
+            label: '在浏览器中打开',
+            icon: AppIcons.browser(context),
+          ),
+          AppMenuAction(
+            value: _FavouriteMenuAction.remove,
+            label: '取消收藏',
+            icon: AppIcons.delete(context),
+            destructive: true,
+          ),
+        ],
+      );
+      if (action == null || !context.mounted) return;
+      // 收藏的是单条回复时，链接指向该回复。
+      final (:tid, :pid) = topic.favouriteKey;
+      switch (action) {
+        case _FavouriteMenuAction.move:
+          await move(topic);
+        case _FavouriteMenuAction.copyLink:
+          await copyLink(
+            replyWebUrl(tid: tid, pid: pid),
+            label: '帖子链接',
+          );
+        case _FavouriteMenuAction.openInBrowser:
+          await openLinkInBrowser(replyWebUrl(tid: tid, pid: pid));
+        case _FavouriteMenuAction.remove:
+          remove(topic);
+      }
+    }
+
     return EasyRefresh(
       controller: refreshController,
       onRefresh: onRefresh,
@@ -450,33 +492,12 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
             itemCount: state.list.length,
             itemBuilder: (context, index) {
               final topic = state.list[index];
-              return AppMoreMenuAnchor<_FavouriteMenuAction>(
+              return TopicListItemWidget(
                 key: ValueKey(topic.favouriteKey),
-                titleBuilder: () => topic.unescapedSubject,
-                onSelected: (action) => switch (action) {
-                  _FavouriteMenuAction.move => move(topic),
-                  _FavouriteMenuAction.remove => remove(topic),
-                },
-                actions: [
-                  AppMenuAction(
-                    value: _FavouriteMenuAction.move,
-                    label: '移动到收藏夹',
-                    icon: AppIcons.moveToFolder(context),
-                  ),
-                  AppMenuAction(
-                    value: _FavouriteMenuAction.remove,
-                    label: '取消收藏',
-                    icon: AppIcons.delete(context),
-                    destructive: true,
-                  ),
-                ],
-                builder: (context, showMenu, menuButton) => TopicListItemWidget(
-                  topic: topic,
-                  selected: selectedTid != null && selectedTid == topic.tid,
-                  onTap: () => onTopicTap(topic),
-                  onLongPress: showMenu,
-                  trailing: menuButton,
-                ),
+                topic: topic,
+                selected: selectedTid != null && selectedTid == topic.tid,
+                onTap: () => onTopicTap(topic),
+                onShowMenu: (position) => showTopicMenu(topic, position),
               );
             },
           ),
