@@ -70,7 +70,7 @@ void main() {
       final parsed = NgaContentParser.parse(
         '[@吐槽能量爆发][@${br}AAaa13579][@mg6pro]',
       );
-      expect(parsed, contains('@吐槽能量爆发</a>[@${br}AAaa13579]<a '));
+      expect(parsed, contains('[@吐槽能量爆发]</a>[@${br}AAaa13579]<a '));
       expect(parsed, contains('username=mg6pro'));
     }
     expect(NgaContentParser.parse('[@A<br/>B]'), '[@A<br/>B]');
@@ -79,7 +79,7 @@ void main() {
   test('@ 提及中的普通小于号仍按用户名处理', () {
     final parsed = NgaContentParser.parse('[@A<bravo]');
     expect(parsed, contains('username=A%3Cbravo'));
-    expect(parsed, contains('@A&lt;bravo</a>'));
+    expect(parsed, contains('[@A&lt;bravo]</a>'));
   });
 
   test('P0 parser: media tags', () {

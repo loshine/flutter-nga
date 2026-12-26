@@ -703,6 +703,21 @@ void main() {
     );
   });
 
+  testWidgets('[@用户] 加粗且没有下划线，其他链接仍有下划线', (tester) async {
+    await _pumpHtml(
+      tester,
+      NgaContentParser.parse('[@3355501] [@张三] [url=https://a.com]普通链接[/url]'),
+    );
+
+    for (final text in ['[@3355501]', '[@张三]']) {
+      final style = _styleOf(tester, text);
+      expect(style?.fontWeight, FontWeight.bold);
+      expect(style?.decoration, TextDecoration.none);
+      expect(style?.color, _styleOf(tester, '普通链接')?.color);
+    }
+    expect(_styleOf(tester, '普通链接')?.decoration, TextDecoration.underline);
+  });
+
   group('nga_dict', () {
     testWidgets('term is styled as primary dotted underline', (tester) async {
       await _pumpHtml(

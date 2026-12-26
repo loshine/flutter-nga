@@ -7,7 +7,7 @@ void main() {
 
   test('mentions accept 2 to 20 UTF-16 code units without spanning tags', () {
     for (final name in ['用户', '名' * 20, '😀' * 10]) {
-      expect(parse('[@$name]'), contains('@$name</a>'));
+      expect(parse('[@$name]'), contains('[@$name]</a>'));
     }
     for (final name in ['甲', '名' * 21, '😀' * 11]) {
       expect(parse('[@$name][@用户]'), startsWith('[@$name]<a '));
