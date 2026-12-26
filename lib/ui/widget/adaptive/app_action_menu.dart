@@ -230,52 +230,36 @@ class AppMoreMenuButtonState<T> extends State<AppMoreMenuButton<T>> {
   }
 }
 
-/// 封装行尾 [AppMoreMenuButton] 及其 [GlobalKey]，供列表项长按与行尾按钮共享同一菜单。
-class AppMoreMenuAnchor<T> extends StatefulWidget {
-  const AppMoreMenuAnchor({
+/// 长按或右键时用按下的位置调用 [onShowMenu]，供列表项弹出 [showAppActionMenu]；
+/// [onShowMenu] 为 null 时不响应。
+class AppContextMenuRegion extends StatelessWidget {
+  const AppContextMenuRegion({
     super.key,
-    required this.actions,
-    required this.onSelected,
-    required this.builder,
-    this.tooltip = '更多操作',
-    this.icon,
-    this.title,
-    this.titleBuilder,
+    required this.onShowMenu,
+    required this.child,
   });
 
-  final List<AppMenuAction<T>> actions;
-  final ValueChanged<T> onSelected;
-  final Widget Function(
-    BuildContext context,
-    VoidCallback showMenu,
-    Widget menuButton,
-  )
-  builder;
-  final String tooltip;
-  final Widget? icon;
-  final String? title;
-  final String? Function()? titleBuilder;
-
-  @override
-  State<AppMoreMenuAnchor<T>> createState() => _AppMoreMenuAnchorState<T>();
-}
-
-class _AppMoreMenuAnchorState<T> extends State<AppMoreMenuAnchor<T>> {
-  final _menuKey = GlobalKey<AppMoreMenuButtonState<T>>();
-
-  void _showMenu() => _menuKey.currentState?.showMenu();
+  final ValueChanged<Offset>? onShowMenu;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final menuButton = AppMoreMenuButton<T>(
-      key: _menuKey,
-      tooltip: widget.tooltip,
-      icon: widget.icon,
-      title: widget.title,
-      titleBuilder: widget.titleBuilder,
-      onSelected: widget.onSelected,
-      actions: widget.actions,
+    final onShowMenu = this.onShowMenu;
+    if (onShowMenu == null) return child;
+    return GestureDetector(
+      onLongPressStart: (details) {
+        Feedback.forLongPress(context);
+        onShowMenu(_menuPosition(context, details.globalPosition));
+      },
+      onSecondaryTapDown: (details) => onShowMenu(details.globalPosition),
+      child: child,
     );
-    return widget.builder(context, _showMenu, menuButton);
+  }
+
+  /// 读屏触发的长按没有位置（为零点），改用组件中心。
+  static Offset _menuPosition(BuildContext context, Offset position) {
+    if (position != Offset.zero) return position;
+    final box = context.findRenderObject()! as RenderBox;
+    return box.localToGlobal(box.size.center(Offset.zero));
   }
 }

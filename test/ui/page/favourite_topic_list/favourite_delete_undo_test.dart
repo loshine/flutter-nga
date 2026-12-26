@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoActionSheet;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart'
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/utils/app_snack_bar.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
@@ -519,7 +521,7 @@ void main() {
         tester,
         repo: _FakeRepository()..folders = const [_defaultFolder, _otherFolder],
       );
-      await tester.tap(find.byTooltip('更多操作').first);
+      await tester.longPress(find.byType(TopicListItemWidget).first);
       await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
@@ -530,7 +532,7 @@ void main() {
       expect(repository.deletes, ['1@11']);
       expect(find.text('已取消收藏'), findsNothing);
 
-      await tester.tap(find.byTooltip('更多操作').first);
+      await tester.longPress(find.byType(TopicListItemWidget).first);
       await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
@@ -544,7 +546,7 @@ void main() {
         tester,
         repo: _FakeRepository()..folders = const [_defaultFolder, _otherFolder],
       );
-      await tester.tap(find.byTooltip('更多操作').at(1));
+      await tester.longPress(find.byType(TopicListItemWidget).at(1));
       await settleFrames(tester);
       await tester.tap(find.text('移动到收藏夹'));
       await settleFrames(tester);
@@ -572,7 +574,7 @@ void main() {
 
       Future<_FakeRepository> openDialog(WidgetTester tester) async {
         final repository = await pump(tester);
-        await tester.tap(find.byTooltip('更多操作').at(1));
+        await tester.longPress(find.byType(TopicListItemWidget).at(1));
         await settleFrames(tester);
         await tester.tap(find.text('移动到收藏夹'));
         await settleFrames(tester);
@@ -636,7 +638,7 @@ void main() {
         tester,
         repo: _FakeRepository()..folders = const [_defaultFolder, _otherFolder],
       );
-      await tester.tap(find.byTooltip('更多操作').first);
+      await tester.longPress(find.byType(TopicListItemWidget).first);
       await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
@@ -673,7 +675,7 @@ void main() {
       tester.view.physicalSize = const Size(500, 800);
       addTearDown(tester.view.reset);
       final repository = await pump(tester);
-      await tester.tap(find.byTooltip('更多操作').first);
+      await tester.longPress(find.byType(TopicListItemWidget).first);
       await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
@@ -698,7 +700,7 @@ void main() {
       addTearDown(tester.view.reset);
       final repository = await pump(tester);
       expect(find.byType(VerticalDivider), findsOneWidget);
-      await tester.tap(find.byTooltip('更多操作').first);
+      await tester.longPress(find.byType(TopicListItemWidget).first);
       await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
@@ -740,7 +742,7 @@ void main() {
     testWidgets('menu removal can be undone', (tester) async {
       final repository = await pump(tester);
 
-      await tester.tap(find.byTooltip('更多操作').at(1));
+      await tester.longPress(find.byType(TopicListItemWidget).at(1));
       await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
@@ -758,7 +760,7 @@ void main() {
     ) async {
       final repository = await pump(tester);
 
-      await tester.tap(find.byTooltip('更多操作').first);
+      await tester.longPress(find.byType(TopicListItemWidget).first);
       await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
@@ -787,9 +789,14 @@ void main() {
 
     testWidgets('long press opens menu to remove and undo', (tester) async {
       final repository = await pump(tester);
+      expect(find.byTooltip('更多操作'), findsNothing);
 
       await tester.longPress(find.text('收藏2'));
       await settleFrames(tester);
+      // 菜单在按下的位置附近弹出
+      final row = tester.getRect(find.text('收藏2'));
+      final menu = tester.getRect(find.text('移动到收藏夹'));
+      expect((menu.top - row.top).abs(), lessThan(120));
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
       expect(find.text('收藏2'), findsNothing);
@@ -804,7 +811,7 @@ void main() {
     testWidgets('leaving the page commits pending deletions', (tester) async {
       final repository = await pump(tester);
 
-      await tester.tap(find.byTooltip('更多操作').first);
+      await tester.longPress(find.byType(TopicListItemWidget).first);
       await settleFrames(tester);
       await tester.tap(find.text('取消收藏'));
       await settleFrames(tester);
@@ -845,8 +852,14 @@ void main() {
         );
 
         // 删除第一条后，紧凑胶囊位于左侧列表栏底部且宽度不超过 360
-        await tester.tap(find.byTooltip('更多操作').first);
+        // 右键弹出收藏的菜单，而不是普通主题列表的链接菜单
+        await tester.tap(
+          find.byType(TopicListItemWidget).first,
+          buttons: kSecondaryButton,
+        );
         await settleFrames(tester);
+        expect(find.text('移动到收藏夹'), findsOneWidget);
+        expect(find.text('复制帖子链接'), findsOneWidget);
         await tester.tap(find.text('取消收藏'));
         await settleFrames(tester);
 
@@ -858,7 +871,7 @@ void main() {
         expect(snackRect.right, lessThanOrEqualTo(400));
 
         // 连续删除第二条：第一条立刻提交，第二条仍可撤销
-        await tester.tap(find.byTooltip('更多操作').first);
+        await tester.longPress(find.byType(TopicListItemWidget).first);
         await settleFrames(tester);
         await tester.tap(find.text('取消收藏'));
         await settleFrames(tester);

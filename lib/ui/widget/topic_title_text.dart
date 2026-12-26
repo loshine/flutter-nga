@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/topic_row_background.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
@@ -285,14 +286,13 @@ class _RenderPaintBlockTextMask extends RenderProxyBox {
 }
 
 /// Material 风格主题/浏览历史共用行容器：
-/// 统一处理双栏选中态的 `secondaryContainer` 圆角胶囊、前景色覆盖、行尾图标着色与分割线显隐。
+/// 统一处理双栏选中态的 `secondaryContainer` 圆角胶囊、前景色覆盖与分割线显隐。
 class M3SelectableTopicRow extends StatelessWidget {
   const M3SelectableTopicRow({
     super.key,
     required this.selected,
     required this.onTap,
-    this.onLongPress,
-    this.trailing,
+    this.onShowMenu,
     this.opacity = 1.0,
     this.backgroundImageUrl,
     required this.builder,
@@ -300,8 +300,9 @@ class M3SelectableTopicRow extends StatelessWidget {
 
   final bool selected;
   final VoidCallback onTap;
-  final GestureLongPressCallback? onLongPress;
-  final Widget? trailing;
+
+  /// 长按或右键时弹出菜单，参数为按下的位置。
+  final ValueChanged<Offset>? onShowMenu;
   final double opacity;
 
   /// 行背景图地址，见 [TopicRowBackground]。
@@ -332,32 +333,14 @@ class M3SelectableTopicRow extends StatelessWidget {
           )
         : textTheme;
 
-    Widget rowContent = builder(effectiveColorScheme, effectiveTextTheme);
-    final trailingWidget = trailing;
-    if (trailingWidget != null) {
-      final styledTrailing = selected
-          ? IconTheme.merge(
-              data: IconThemeData(color: colorScheme.onSecondaryContainer),
-              child: trailingWidget,
-            )
-          : trailingWidget;
-      rowContent = Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: rowContent),
-          styledTrailing,
-        ],
-      );
-    }
-
     Widget padded = Padding(
       padding: EdgeInsets.fromLTRB(
         selected ? 8 : 16,
         selected ? 14 : 16,
-        trailingWidget == null ? (selected ? 8 : 16) : 4,
+        selected ? 8 : 16,
         selected ? 14 : 16,
       ),
-      child: rowContent,
+      child: builder(effectiveColorScheme, effectiveTextTheme),
     );
     if (opacity < 1.0) {
       padded = Opacity(opacity: opacity, child: padded);
@@ -370,20 +353,19 @@ class M3SelectableTopicRow extends StatelessWidget {
           padding: selected
               ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
               : EdgeInsets.zero,
-          child: Material(
-            color: selected
-                ? colorScheme.secondaryContainer
-                : Colors.transparent,
-            borderRadius: selected
-                ? BorderRadius.circular(Dimen.radiusL)
-                : BorderRadius.zero,
-            clipBehavior: Clip.antiAlias,
-            child: TopicRowBackground(
-              imageUrl: backgroundImageUrl,
-              child: InkWell(
-                onTap: onTap,
-                onLongPress: onLongPress,
-                child: padded,
+          child: AppContextMenuRegion(
+            onShowMenu: onShowMenu,
+            child: Material(
+              color: selected
+                  ? colorScheme.secondaryContainer
+                  : Colors.transparent,
+              borderRadius: selected
+                  ? BorderRadius.circular(Dimen.radiusL)
+                  : BorderRadius.zero,
+              clipBehavior: Clip.antiAlias,
+              child: TopicRowBackground(
+                imageUrl: backgroundImageUrl,
+                child: InkWell(onTap: onTap, child: padded),
               ),
             ),
           ),
@@ -402,17 +384,15 @@ class AppleSelectableTopicRow extends StatelessWidget {
     required this.selected,
     required this.child,
     this.onTap,
-    this.onLongPress,
-    this.onSecondaryTapDown,
-    this.trailing,
+    this.onShowMenu,
   });
 
   final bool selected;
   final Widget child;
   final VoidCallback? onTap;
-  final GestureLongPressCallback? onLongPress;
-  final GestureTapDownCallback? onSecondaryTapDown;
-  final Widget? trailing;
+
+  /// 长按或右键时弹出菜单，参数为按下的位置。
+  final ValueChanged<Offset>? onShowMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -426,39 +406,27 @@ class AppleSelectableTopicRow extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(
         isMac ? 10 : 16,
         isMac ? 9 : 12,
-        trailing == null ? (isMac ? 10 : 16) : 4,
+        isMac ? 10 : 16,
         isMac ? 9 : 12,
       ),
-      child: trailing == null
-          ? child
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: child),
-                trailing!,
-              ],
-            ),
+      child: child,
     );
 
     if (isMac) {
-      Widget item = Material(
-        color: selected ? selectedBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: onTap, onLongPress: onLongPress, child: rowBody),
-      );
-      if (onSecondaryTapDown != null) {
-        item = GestureDetector(
-          onSecondaryTapDown: onSecondaryTapDown,
-          child: item,
-        );
-      }
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: item,
+            child: AppContextMenuRegion(
+              onShowMenu: onShowMenu,
+              child: Material(
+                color: selected ? selectedBg : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(onTap: onTap, child: rowBody),
+              ),
+            ),
           ),
           if (!selected)
             Divider(
@@ -475,12 +443,11 @@ class AppleSelectableTopicRow extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Material(
-          color: selected ? selectedBg : Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            onLongPress: onLongPress,
-            child: rowBody,
+        AppContextMenuRegion(
+          onShowMenu: onShowMenu,
+          child: Material(
+            color: selected ? selectedBg : Colors.transparent,
+            child: InkWell(onTap: onTap, child: rowBody),
           ),
         ),
         Divider(

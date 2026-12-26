@@ -18,6 +18,10 @@ import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/hooks/undo_snack_bar_hook.dart';
+import 'package:flutter_nga/utils/link_actions.dart';
+import 'package:flutter_nga/utils/nga_links.dart';
+
+enum _HistoryMenuAction { copyLink, openInBrowser, delete }
 
 class TopicHistoryListPage extends HookConsumerWidget {
   const TopicHistoryListPage({
@@ -165,26 +169,13 @@ class TopicHistoryListPage extends HookConsumerWidget {
     ValueChanged<TopicHistory>? onSelect,
   }) {
     if (itemData is TopicHistory) {
-      return AppMoreMenuAnchor<String>(
+      return TopicHistoryListItemWidget(
         key: ValueKey('history-${itemData.id}'),
-        titleBuilder: () => code_utils.unescapeHtml(itemData.subject),
-        onSelected: (_) => onRemove(itemData),
-        actions: [
-          AppMenuAction(
-            value: 'delete',
-            label: '删除记录',
-            icon: AppIcons.delete(context),
-            destructive: true,
-          ),
-        ],
-        builder: (context, showMenu, menuButton) => TopicHistoryListItemWidget(
-          topicHistory: itemData,
-          selected:
-              selectedHistoryId != null && selectedHistoryId == itemData.id,
-          onTap: onSelect != null ? () => onSelect(itemData) : null,
-          onLongPress: showMenu,
-          trailing: menuButton,
-        ),
+        topicHistory: itemData,
+        selected: selectedHistoryId != null && selectedHistoryId == itemData.id,
+        onTap: onSelect != null ? () => onSelect(itemData) : null,
+        onShowMenu: (position) =>
+            _showHistoryMenu(context, itemData, position, onRemove),
       );
     } else {
       final theme = Theme.of(context);
@@ -198,6 +189,46 @@ class TopicHistoryListPage extends HookConsumerWidget {
           ),
         ),
       );
+    }
+  }
+
+  Future<void> _showHistoryMenu(
+    BuildContext context,
+    TopicHistory history,
+    Offset position,
+    ValueChanged<TopicHistory> onRemove,
+  ) async {
+    final action = await showAppActionMenu<_HistoryMenuAction>(
+      context: context,
+      title: code_utils.unescapeHtml(history.subject),
+      globalPosition: position,
+      actions: [
+        AppMenuAction(
+          value: _HistoryMenuAction.copyLink,
+          label: '复制帖子链接',
+          icon: AppIcons.link(context),
+        ),
+        AppMenuAction(
+          value: _HistoryMenuAction.openInBrowser,
+          label: '在浏览器中打开',
+          icon: AppIcons.browser(context),
+        ),
+        AppMenuAction(
+          value: _HistoryMenuAction.delete,
+          label: '删除记录',
+          icon: AppIcons.delete(context),
+          destructive: true,
+        ),
+      ],
+    );
+    if (action == null || !context.mounted) return;
+    switch (action) {
+      case _HistoryMenuAction.copyLink:
+        await copyLink(topicWebUrl(history.tid), label: '帖子链接');
+      case _HistoryMenuAction.openInBrowser:
+        await openLinkInBrowser(topicWebUrl(history.tid));
+      case _HistoryMenuAction.delete:
+        onRemove(history);
     }
   }
 

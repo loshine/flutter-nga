@@ -1013,6 +1013,17 @@ void main() {
       expect(find.text('这段剧情非常关键'), findsOneWidget);
       expect(find.text('#18 楼'), findsOneWidget);
 
+      // 行尾没有按钮，长按弹出菜单
+      expect(find.byTooltip('更多操作'), findsNothing);
+      await tester.longPress(find.text('书签测试主题'));
+      await settleFrames(tester);
+      for (final label in ['定位到原帖', '复制楼层链接', '在浏览器中打开', '移除书签']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      await tester.tapAt(const Offset(5, 5));
+      await settleFrames(tester);
+      expect(find.text('移除书签'), findsNothing);
+
       await tester.tap(find.text('书签测试主题'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));

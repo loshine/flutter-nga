@@ -201,7 +201,7 @@ void main() {
     testWidgets('menu removal can be undone', (tester) async {
       final repository = await pump(tester);
 
-      await tester.tap(find.byTooltip('更多操作').at(1));
+      await tester.longPress(find.byType(TopicHistoryListItemWidget).at(1));
       await settleFrames(tester);
       await tester.tap(find.text('删除记录'));
       await settleFrames(tester);
@@ -219,6 +219,7 @@ void main() {
     ) async {
       final repository = await pump(tester);
 
+      expect(find.byTooltip('更多操作'), findsNothing);
       await tester.longPress(find.text('历史1'));
       await settleFrames(tester);
       await tester.tap(find.text('删除记录'));
@@ -234,7 +235,7 @@ void main() {
     testWidgets('leaving the page commits pending deletions', (tester) async {
       final repository = await pump(tester);
 
-      await tester.tap(find.byTooltip('更多操作').first);
+      await tester.longPress(find.byType(TopicHistoryListItemWidget).first);
       await settleFrames(tester);
       await tester.tap(find.text('删除记录'));
       await settleFrames(tester);
@@ -299,7 +300,7 @@ void main() {
         expect(selectedDetail(tester)?.tid, 101);
 
         // 删除昨天同 tid 的记录（id: 2），当前打开的今天记录详情不应被关闭
-        await tester.tap(find.byTooltip('更多操作').at(1));
+        await tester.longPress(find.byType(TopicHistoryListItemWidget).at(1));
         await settleFrames(tester);
         await tester.tap(find.text('删除记录'));
         await settleFrames(tester);
@@ -308,7 +309,7 @@ void main() {
         expect(selectedDetail(tester)?.tid, 101);
 
         // 删除当前选中的今天记录（id: 1），详情窗格应关闭
-        await tester.tap(find.byTooltip('更多操作').first);
+        await tester.longPress(find.byType(TopicHistoryListItemWidget).first);
         await settleFrames(tester);
         await tester.tap(find.text('删除记录'));
         await settleFrames(tester);

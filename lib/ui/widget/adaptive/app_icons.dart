@@ -244,6 +244,9 @@ abstract final class AppIcons {
       ? CupertinoIcons.arrow_up_right_square
       : Icons.open_in_new;
 
+  static IconData browser(BuildContext context) =>
+      context.isAppleStyle ? CupertinoIcons.compass : Icons.open_in_browser;
+
   static IconData code(BuildContext context) => context.isAppleStyle
       ? CupertinoIcons.chevron_left_slash_chevron_right
       : Icons.code;
