@@ -28,7 +28,7 @@ void main() {
     expect(typeOf(FIRST_RADIO_USER, USER_RADIO_UID), SearchHistoryType.userId);
   });
 
-  test('最近搜索的在最前，重复关键词移到最前，忽略空白', () async {
+  test('最近搜索的在最前，重复关键词移到最前', () async {
     setUpTestPreferences();
     final container = createContainer();
     final provider = searchHistoryProvider(SearchHistoryType.topic);
@@ -36,8 +36,7 @@ void main() {
 
     await notifier.add('魔兽');
     await notifier.add('炉石');
-    await notifier.add(' 魔兽 ');
-    await notifier.add('  ');
+    await notifier.add('魔兽');
 
     expect(container.read(provider), ['魔兽', '炉石']);
   });

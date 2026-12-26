@@ -33,13 +33,12 @@ Future<List<Uri>> _pumpSearch(
           path: path,
           builder: (_, state) {
             if (visited.lastOrNull != state.uri) visited.add(state.uri);
-            return const Scaffold(body: Text('结果页'));
+            return const Scaffold();
           },
         ),
     ],
   );
   addTearDown(router.dispose);
-  final theme = ThemeBuilder.buildLightTheme(Colors.brown);
   await tester.pumpWidget(
     ProviderScope(
       child: AppDesignStyleScope(
@@ -48,9 +47,10 @@ Future<List<Uri>> _pumpSearch(
         macTitlebarInset: 0,
         child: ToastificationWrapper(
           child: MaterialApp.router(
-            theme: isApple
-                ? ThemeBuilder.applyDesignStyle(theme, isAppleStyle: true)
-                : theme,
+            theme: ThemeBuilder.applyDesignStyle(
+              ThemeBuilder.buildLightTheme(Colors.brown),
+              isAppleStyle: isApple,
+            ),
             routerConfig: router,
           ),
         ),

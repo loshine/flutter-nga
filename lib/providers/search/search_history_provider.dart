@@ -54,15 +54,9 @@ class SearchHistoryNotifier extends Notifier<List<String>> {
     }
   }
 
-  /// 记录一次搜索，已有的关键词移到最前。
-  Future<void> add(String keyword) async {
-    final text = keyword.trim();
-    if (text.isEmpty) return;
-    await _update(
-      (history) =>
-          [text, ...history.where((item) => item != text)].take(maxCount),
-    );
-  }
+  /// 记录一次搜索，已有的关键词移到最前。[keyword] 由调用方去掉首尾空格并保证非空。
+  Future<void> add(String keyword) =>
+      _update((history) => {keyword, ...history}.take(maxCount));
 
   Future<void> remove(String keyword) =>
       _update((history) => history.where((item) => item != keyword));
