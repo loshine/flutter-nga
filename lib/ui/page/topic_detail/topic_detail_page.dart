@@ -1816,16 +1816,14 @@ Future<void> _pickFavouriteFolder(
 ) async {
   final provider = topicFavouriteProvider(tid);
   final currentId = ref.read(provider).folderId;
-  final choice = await showFavouriteFolderPicker(
+  final target = await showFavouriteFolderPicker(
     context,
     moving: currentId != null,
     currentId: currentId,
   );
-  if (choice == null || !context.mounted) return;
+  if (target == null || !context.mounted) return;
   try {
-    final message = await ref
-        .read(provider.notifier)
-        .favouriteTo(choice.folder);
+    final message = await ref.read(provider.notifier).favouriteTo(target);
     AppHaptics.selectionChanged();
     if (message != null) AppToast.success(message);
   } catch (err) {

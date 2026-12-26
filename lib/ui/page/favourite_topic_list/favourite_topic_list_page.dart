@@ -21,7 +21,6 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
@@ -315,12 +314,10 @@ class _FavouriteFolderBar extends ConsumerWidget {
           await notifier.setDefaultFolder(id);
           AppToast.success('已将「$name」设为默认收藏夹');
         case _FolderMenuAction.rename:
-          final newName = await showM3TextInputDialog(
+          final newName = await showFavouriteFolderNameDialog(
             context,
             title: '重命名收藏夹',
             initialValue: name,
-            hintText: '收藏夹名称',
-            validator: _validateFolderName,
           );
           if (newName == null || newName == name) return;
           await notifier.renameFolder(id, newName);
@@ -349,20 +346,6 @@ class _FavouriteFolderBar extends ConsumerWidget {
     } catch (err) {
       AppToast.error(err);
     }
-  }
-
-  /// 服务端最多接受 100 字节 GBK，超出时报错。HTML 特殊字符按转义后计算，
-  /// 这里不细算，交给服务端提示。
-  static ({String? value, String? error}) _validateFolderName(String input) {
-    final name = input.trim();
-    if (name.isEmpty) return (value: null, error: '名称不能为空');
-    if (code_utils.encodeForGbkSubmit(name) != name) {
-      return (value: null, error: '名称不能包含 Emoji 等特殊字符');
-    }
-    if (code_utils.gbkSubmitByteLength(name) > 100) {
-      return (value: null, error: '名称过长，最多 50 个汉字');
-    }
-    return (value: name, error: null);
   }
 }
 
@@ -452,16 +435,16 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
     Future<void> move(Topic topic) async {
       final tid = topic.tid;
       if (tid == null) return;
-      final choice = await showFavouriteFolderPicker(
+      final target = await showFavouriteFolderPicker(
         context,
         moving: true,
         currentId: folderId,
       );
-      if (choice == null || !context.mounted) return;
+      if (target == null || !context.mounted) return;
       onTopicRemoved(tid);
       try {
-        final folder = await notifier.moveTopic(topic, choice.folder);
-        AppToast.success(favouriteSavedMessage(folder, moved: true));
+        final result = await notifier.moveTopic(topic, target);
+        AppToast.success(favouriteSavedMessage(result, moved: true));
       } catch (err) {
         AppToast.error(err);
       }

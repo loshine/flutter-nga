@@ -35,6 +35,13 @@ class FavouriteFolder {
     );
   }
 
+  FavouriteFolder copyWith({String? name, bool? isDefault}) => FavouriteFolder(
+    id: id,
+    name: name ?? this.name,
+    isDefault: isDefault ?? this.isDefault,
+    isPublic: isPublic,
+  );
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,

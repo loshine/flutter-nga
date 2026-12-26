@@ -12,6 +12,7 @@ import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/page/favourite_topic_list/favourite_topic_list_page.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
@@ -90,6 +91,9 @@ class _FakeRepository implements TopicRepository {
   @override
   Future<String?> addFavouriteTopic(int tid, int folderId, {int? pid}) async {
     adds.add('${pid == null ? tid : '${tid}_$pid'}@$folderId');
+    if (folderId == FavouriteFolder.createNewId) {
+      folders = [const FavouriteFolder(id: 33, name: '自动命名'), ...folders];
+    }
     return '操作成功';
   }
 
@@ -247,7 +251,7 @@ void main() {
       expect(container.read(_listProvider).list.first, same(reply));
       notifier.undoDeletion(_topic(1));
 
-      await notifier.moveTopic(reply, _otherFolder);
+      await notifier.moveTopic(reply, const ExistingFolderTarget(_otherFolder));
       expect(repository.adds, ['1_88@22']);
       expect(repository.deletes, ['1_88@11']);
       expect(container.read(_listProvider).list.first, same(topic));
@@ -255,7 +259,10 @@ void main() {
 
     test('failed move restores the topic', () async {
       repository.failDelete = true;
-      final move = notifier.moveTopic(_topic(2), _otherFolder);
+      final move = notifier.moveTopic(
+        _topic(2),
+        const ExistingFolderTarget(_otherFolder),
+      );
       expect(_tids(container), [1, 3]);
       await expectLater(move, throwsA(contains('未能从原收藏夹移除')));
       expect(_tids(container), [1, 2, 3]);
@@ -560,6 +567,69 @@ void main() {
       expect(find.text('收藏2'), findsNothing);
       expect(find.text('已移动到「攻略」'), findsOneWidget);
       await settleFrames(tester, frames: 60);
+    });
+
+    group('new folder', () {
+      final sheet = find.byType(M3SelectionSheet);
+      final dialog = find.byType(M3Dialog);
+
+      Future<_FakeRepository> openDialog(WidgetTester tester) async {
+        final repository = await pump(tester);
+        await tester.tap(find.byTooltip('更多操作').at(1));
+        await settleFrames(tester);
+        await tester.tap(find.text('移动到收藏夹'));
+        await settleFrames(tester);
+        await tester.tap(find.text('新建收藏夹'));
+        await settleFrames(tester);
+        expect(dialog, findsOneWidget);
+        return repository;
+      }
+
+      Future<void> submit(WidgetTester tester, String name) async {
+        await tester.enterText(
+          find.descendant(of: dialog, matching: find.byType(TextField)),
+          name,
+        );
+        await tester.tap(find.text('确定'));
+        await settleFrames(tester);
+      }
+
+      testWidgets('is created with the entered name', (tester) async {
+        final repository = await openDialog(tester);
+        // 服务端会忽略含 Emoji 的名称，提交前拦下
+        await submit(tester, '资料😀');
+        expect(find.text('名称不能包含 Emoji 等特殊字符'), findsOneWidget);
+        expect(repository.adds, isEmpty);
+
+        await submit(tester, ' 资料 ');
+        expect(dialog, findsNothing);
+        expect(sheet, findsNothing);
+        expect(repository.adds, ['2@-1']);
+        expect(repository.events, contains('rename 33 资料'));
+        expect(repository.deletes, ['2@11']);
+        expect(find.text('已移动到「资料」'), findsOneWidget);
+        await settleFrames(tester, frames: 60);
+      });
+
+      testWidgets('keeps the automatic name when left empty', (tester) async {
+        final repository = await openDialog(tester);
+        await submit(tester, '');
+        expect(repository.adds, ['2@-1']);
+        expect(repository.events.where((e) => e.startsWith('rename')), isEmpty);
+        expect(find.text('已移动到「自动命名」'), findsOneWidget);
+        await settleFrames(tester, frames: 60);
+      });
+
+      testWidgets('cancelling returns to the picker', (tester) async {
+        final repository = await openDialog(tester);
+        await tester.tap(
+          find.descendant(of: dialog, matching: find.text('取消')),
+        );
+        await settleFrames(tester);
+        expect(dialog, findsNothing);
+        expect(sheet, findsOneWidget);
+        expect(repository.adds, isEmpty);
+      });
     });
 
     testWidgets('undo wins when switching folders right after it', (

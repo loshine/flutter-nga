@@ -78,6 +78,8 @@ class _FakeFavouriteRepository implements TopicRepository {
 
   /// 新建收藏夹后查询列表时抛出的错误。
   Object? lookupErrorAfterCreate;
+  Object? renameError;
+  Object? setDefaultError;
 
   @override
   Future<List<FavouriteFolder>> getFavouriteFolders() async {
@@ -114,14 +116,18 @@ class _FakeFavouriteRepository implements TopicRepository {
   Future<void> renameFavouriteFolder(
     FavouriteFolder folder,
     String name,
-  ) async => calls.add(
-    'rename ${folder.id} $name '
-    'default=${folder.isDefault} public=${folder.isPublic}',
-  );
+  ) async {
+    calls.add(
+      'rename ${folder.id} $name '
+      'default=${folder.isDefault} public=${folder.isPublic}',
+    );
+    if (renameError case final error?) throw error;
+  }
 
   @override
   Future<void> setDefaultFavouriteFolder(FavouriteFolder folder) async {
     calls.add('default ${folder.id}');
+    if (setDefaultError case final error?) throw error;
     folders = [
       for (final f in folders)
         FavouriteFolder(id: f.id, name: f.name, isDefault: f.id == folder.id),
@@ -329,12 +335,18 @@ void main() {
     test('adds to the picked folder and moves on the next pick', () async {
       final notifier = container.read(provider.notifier);
       final [other, defaultFolder] = repository.folders;
-      expect(await notifier.favouriteTo(other), '已收藏到「攻略」');
+      expect(
+        await notifier.favouriteTo(ExistingFolderTarget(other)),
+        '已收藏到「攻略」',
+      );
       expect(container.read(provider).folderId, 22);
 
       // 选中当前所在的收藏夹不提交
-      expect(await notifier.favouriteTo(other), isNull);
-      expect(await notifier.favouriteTo(defaultFolder), '已移动到「默认夹」');
+      expect(await notifier.favouriteTo(ExistingFolderTarget(other)), isNull);
+      expect(
+        await notifier.favouriteTo(ExistingFolderTarget(defaultFolder)),
+        '已移动到「默认夹」',
+      );
       expect(container.read(provider).folderId, 11);
       expect(repository.calls, ['add 9 22', 'add 9 11', 'del 9 22']);
 
@@ -349,7 +361,9 @@ void main() {
         FavouriteFolder(id: 11, name: '默认夹'),
       ];
       expect(
-        await container.read(provider.notifier).favouriteTo(null),
+        await container
+            .read(provider.notifier)
+            .favouriteTo(const NewFolderTarget()),
         '已收藏到「新夹」',
       );
       expect(repository.calls, ['add 9 -1', 'default 11']);
@@ -365,7 +379,9 @@ void main() {
         const FavouriteFolder(id: 33, name: '新夹'),
         ...repository.folders,
       ];
-      await container.read(provider.notifier).favouriteTo(null);
+      await container
+          .read(provider.notifier)
+          .favouriteTo(const NewFolderTarget());
       expect(repository.calls, ['add 9 -1']);
     });
 
@@ -374,7 +390,7 @@ void main() {
       () async {
         repository.lookupErrorAfterCreate = '网络异常';
         final notifier = container.read(provider.notifier);
-        expect(await notifier.favouriteTo(null), '已收藏到新收藏夹');
+        expect(await notifier.favouriteTo(const NewFolderTarget()), '已收藏到新收藏夹');
         expect(container.read(provider).favourite, FavouriteStatus.unknown);
 
         repository.lookupErrorAfterCreate = null;
@@ -383,13 +399,91 @@ void main() {
       },
     );
 
+    group('new folder with a name', () {
+      const target = NewFolderTarget(name: '资料');
+
+      setUp(() {
+        repository.foldersAfterCreate = const [
+          FavouriteFolder(id: 33, name: '新夹', isDefault: true),
+          FavouriteFolder(id: 22, name: '攻略'),
+          FavouriteFolder(id: 11, name: '默认夹'),
+        ];
+      });
+
+      test('renames after restoring the original default', () async {
+        expect(
+          await container.read(provider.notifier).favouriteTo(target),
+          '已收藏到「资料」',
+        );
+        // 改名会整体覆盖默认状态，不能再把新夹设为默认
+        expect(repository.calls, [
+          'add 9 -1',
+          'default 11',
+          'rename 33 资料 default=false public=false',
+        ]);
+        expect(container.read(provider).folderId, 33);
+      });
+
+      test('still renames when restoring the default fails', () async {
+        repository.setDefaultError = '网络异常';
+        expect(
+          await container.read(provider.notifier).favouriteTo(target),
+          '已收藏到「资料」',
+        );
+        expect(repository.calls.last, 'rename 33 资料 default=true public=false');
+      });
+
+      test('keeps the first folder of the account as default', () async {
+        repository
+          ..folders = const []
+          ..foldersAfterCreate = const [
+            FavouriteFolder(id: 33, name: '新夹', isDefault: true),
+          ];
+        await container.read(provider.notifier).favouriteTo(target);
+        expect(repository.calls, [
+          'add 9 -1',
+          'rename 33 资料 default=true public=false',
+        ]);
+      });
+
+      test('a failed rename still counts as favourited', () async {
+        repository.renameError = '网络异常';
+        expect(
+          await container.read(provider.notifier).favouriteTo(target),
+          '已收藏到新收藏夹，但命名失败',
+        );
+        expect(container.read(provider).favourite, FavouriteStatus.favourited);
+        expect(container.read(provider).folderId, 33);
+      });
+
+      test('a failed rename does not stop the move', () async {
+        final notifier = container.read(provider.notifier);
+        await notifier.favouriteTo(
+          ExistingFolderTarget(repository.folders.first),
+        );
+        repository.renameError = '网络异常';
+        expect(await notifier.favouriteTo(target), '已移动到新收藏夹，但命名失败');
+        expect(repository.calls.last, 'del 9 22');
+      });
+
+      test('reports the missing name when the folder is unknown', () async {
+        repository.lookupErrorAfterCreate = '网络异常';
+        expect(
+          await container.read(provider.notifier).favouriteTo(target),
+          '已收藏到新收藏夹，但命名失败',
+        );
+        expect(repository.calls, ['add 9 -1']);
+        expect(container.read(provider).favourite, FavouriteStatus.unknown);
+      });
+    });
+
     test('a half-finished move keeps the topic in its folder', () async {
       final notifier = container.read(provider.notifier);
       final [other, defaultFolder] = repository.folders;
-      await notifier.favouriteTo(other);
+      await notifier.favouriteTo(ExistingFolderTarget(other));
       repository.deleteError = '网络异常';
       await expectLater(
-        notifier.favouriteTo(defaultFolder),
+        notifier.favouriteTo(ExistingFolderTarget(defaultFolder)),
         throwsA('已加入目标收藏夹，但未能从原收藏夹移除：网络异常'),
       );
       expect(container.read(provider).folderId, 22);
