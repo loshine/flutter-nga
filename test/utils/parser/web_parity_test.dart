@@ -323,8 +323,8 @@ void main() {
       for (final name in ['UID123', 'uid123', '123']) {
         expect(
           parse('[@$name]'),
-          "<a href='https://bbs.nga.cn/nuke.php?func=ucp&amp;uid=123'>"
-          '@$name</a>',
+          "<a href='https://bbs.nga.cn/nuke.php?func=ucp&amp;uid=123' "
+          "class='nga_mention'>[@$name]</a>",
         );
       }
       expect(parse('[@UID张三]'), contains('username=UID'));
@@ -625,7 +625,7 @@ void main() {
     test('in a mention use the real character', () {
       final parsed = parse('[@A&lt;b]');
       expect(parsed, contains('username=A%3Cb'));
-      expect(htmlToPlainText(parsed), '@A<b');
+      expect(htmlToPlainText(parsed), '[@A<b]');
     });
 
     test('in the quoted post of a reply', () {

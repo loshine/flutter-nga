@@ -141,6 +141,8 @@ class NgaHtml extends StatelessWidget {
               'color': cssColor(NgaHeadlineCarousel.captionColor),
               'text-decoration': 'none',
             };
+          case 'a' when element.classes.contains(ngaMentionClass):
+            return {'font-weight': 'bold', 'text-decoration': 'none'};
           case 'nga_headline_slide':
             return {
               // 浅色字只用在图片的深色遮罩上，没有图片时沿用正文颜色。

@@ -15,6 +15,9 @@ import 'package:flutter_nga/utils/parser/float_groups.dart';
 import 'package:flutter_nga/utils/parser/nga_crypt.dart';
 import 'package:flutter_nga/utils/picture_utils.dart';
 
+/// `[@用户]` 链接的 class，渲染层据此设置样式。
+const ngaMentionClass = 'nga_mention';
+
 final _htmlBreak = RegExp(r'<br\s*/?>', caseSensitive: false);
 final _leadingBreaksRegex = RegExp(r'^(?:\s|<br\s*/?>)*', caseSensitive: false);
 final _collapseTokenRegex = RegExp(
@@ -1936,7 +1939,8 @@ class _ContentParser implements Parser {
     if (_htmlBreak.hasMatch(user)) return m.group(0)!;
     if (user.isEmpty) return '';
     final uid = _atUidRegex.firstMatch(user)?.group(1);
-    return _buildUserLink(uid ?? user, '@$user');
+    // 与网页版一致，保留方括号。
+    return _buildUserLink(uid ?? user, '[@$user]', className: ngaMentionClass);
   }
 
   static String _urlWithTitleReplacer(Match m) {
@@ -2159,14 +2163,18 @@ class _ContentParser implements Parser {
     return _FlashMediaType.video;
   }
 
-  static String _buildUserLink(String identity, String displayText) {
-    if (_isDigits(identity)) {
-      final href = _resolveInternalUrl('/nuke.php?func=ucp&uid=$identity');
-      return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(displayText)}</a>";
-    }
-    final username = Uri.encodeQueryComponent(_unmark(identity));
-    final href = _resolveInternalUrl('/nuke.php?func=ucp&username=$username');
-    return "<a href='${_escapeHtmlAttribute(href)}'>${_escapeHtmlText(displayText)}</a>";
+  static String _buildUserLink(
+    String identity,
+    String displayText, {
+    String? className,
+  }) {
+    final query = _isDigits(identity)
+        ? 'uid=$identity'
+        : 'username=${Uri.encodeQueryComponent(_unmark(identity))}';
+    final href = _resolveInternalUrl('/nuke.php?func=ucp&$query');
+    final classAttribute = className == null ? '' : " class='$className'";
+    return "<a href='${_escapeHtmlAttribute(href)}'$classAttribute>"
+        '${_escapeHtmlText(displayText)}</a>';
   }
 
   static bool _isDigits(String value) {
