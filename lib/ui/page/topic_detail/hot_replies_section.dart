@@ -9,6 +9,7 @@ import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/page_storage_slot.dart';
+import 'package:flutter_nga/utils/post_effect.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 /// 热点回复区块：标题 + 容器包裹的紧凑热评卡片列表
@@ -172,6 +173,8 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
         tid: reply.tid,
         pid: reply.pid,
         quoteBodyByPid: widget.quoteBodyByPid,
+        textColor: PostEffect.of(reply.items)
+            ?.textColor(Theme.of(context).brightness),
         horizontalPadding: 12,
       ),
     );

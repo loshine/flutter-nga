@@ -33,7 +33,7 @@ class PostItemsBar extends StatelessWidget {
       children: [
         for (final (count, kind) in visible)
           Tooltip(
-            message: '${kind.name}\n${kind.description}',
+            message: '${kind.name}\n${kind.description}'.trim(),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

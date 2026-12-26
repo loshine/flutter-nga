@@ -34,8 +34,11 @@ AvatarLook resolveAvatarLook(
   final vipOnly = effect.flags & 1 != 0;
   final isVip =
       buffs.latest(UserBuff.typePrivilege, time)?.value == UserBuff.vipValue;
-  final frame = _frameSizes[effect.value];
-  if (frame == null || (vipOnly && !isVip)) return (url: url, frame: null);
+  if (effect.value < _frameSizes.keys.first || (vipOnly && !isVip)) {
+    return (url: url, frame: null);
+  }
+  // 图片地址有规律，未收录的新头像框用常见尺寸直接显示。
+  final frame = _frameSizes[effect.value] ?? _defaultFrameSize;
   final (width, margin) = frame;
   return (
     url: url,
@@ -46,7 +49,17 @@ AvatarLook resolveAvatarLook(
   );
 }
 
-/// 变头像的图片，取自网页版 `__AVATAR_LIST`，NGA 新增道具时需要补充。
+/// 变头像期间附在楼层正文末尾的 BBCode（如「……咩~」），没有时为空字符串。
+String morphContentSuffix(List<UserBuff> buffs, {DateTime? now}) {
+  if (buffs.isEmpty) return '';
+  final morph = buffs.latest(UserBuff.typeMorph, now ?? DateTime.now());
+  final sound = _morphSounds[morph?.value];
+  return sound == null ? '' : ' [color=silver]……$sound~[/color]';
+}
+
+const _morphSounds = <int, String>{1: '咩', 4: '咕', 7: 'poi', 12: '待机中'};
+
+/// 变头像的图片，取自网页版 `__AVATAR_LIST`；文件名没有规律，NGA 新增道具时需要补充。
 const _morphImages = <int, String>{
   1: 'a_sheep.png',
   4: 'a_sheep_b.png',
@@ -100,6 +113,7 @@ const _morphImages = <int, String>{
 /// 圆形头像框的图片宽度与边距，取自网页版 `__AVATAR_EFFECT_LIST`。
 ///
 /// 2～6 是给方形大头像设计的特效，网页版在使用圆形小头像时也不显示。
+const _defaultFrameSize = (228, 31);
 const _frameSizes = <int, (int, int)>{
   7: (228, 31),
   8: (228, 29),

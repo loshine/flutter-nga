@@ -11,9 +11,13 @@ class PostItem {
   final int id;
   final int count;
 
-  /// 名称与图标；网页版不展示的道具（如 18、19、27）与未知道具为 null。
+  /// 名称与图标；网页版不展示的道具（如 18、19、27）为 null。
+  ///
+  /// 图标地址有规律，未收录的新道具按 id 直接取图，只是没有名称和说明。
   PostItemKind? get kind {
-    final entry = _kinds[id];
+    final entry =
+        _kinds[id] ??
+        (id > _kinds.keys.last ? ('道具 $id', '', '5_$id.png') : null);
     if (entry == null) return null;
     final (name, description, icon) = entry;
     return (

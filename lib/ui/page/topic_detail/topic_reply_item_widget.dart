@@ -27,9 +27,11 @@ import 'package:flutter_nga/ui/widget/blocked_content.dart';
 import 'package:flutter_nga/ui/widget/dash.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
+import 'package:flutter_nga/ui/widget/post_effect_background.dart';
 import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/avatar_look.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/haptics.dart';
@@ -39,6 +41,7 @@ import 'package:flutter_nga/utils/nga_links.dart';
 import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/parser/plain_text.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
+import 'package:flutter_nga/utils/post_effect.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 
@@ -249,6 +252,12 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
         ? TextDecoration.lineThrough
         : null;
     final visibleComments = _visibleComments();
+    final effect = PostEffect.of(widget.reply.items);
+    final effectTextColor = effect?.textColor(Theme.of(context).brightness);
+    // 与网页版一致，贴条不加后缀。
+    final content = widget.commentSource == null
+        ? '${contentReply.content}${morphContentSuffix(widget.user!.buffs)}'
+        : contentReply.content;
     final headerStats = replyHeaderStats(widget.user, widget.group);
     final (showBottomActions, timeConfig) = ref.watch(
       interfaceSettingsProvider.select(
@@ -469,14 +478,14 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                   code_utils.unescapeHtml(widget.reply.subject),
                   style: textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.bold,
-                    color: colorScheme.onSurface,
+                    color: effectTextColor ?? colorScheme.onSurface,
                     decoration: blockDecoration,
                   ),
                 ),
               ),
             ),
           ),
-        if (!code_utils.isStringEmpty(contentReply.content))
+        if (!code_utils.isStringEmpty(content))
           SizedBox(
             // HtmlWidget 宽度随内容收缩，不撑满会被外层 Column 居中。
             width: double.infinity,
@@ -511,10 +520,11 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                 );
               },
               child: NgaHtmlContentWidget(
-                content: contentReply.content,
+                content: content,
                 authorId: contentReply.authorId,
                 tid: contentReply.tid,
                 pid: contentReply.pid,
+                textColor: effectTextColor,
                 quoteBodyByPid: widget.quoteBodyByPid,
                 textDecoration: blockDecoration,
                 horizontalPadding: 16,
@@ -596,7 +606,10 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       ],
     );
 
-    Widget wrapped = floor;
+    Widget wrapped = PostEffectBackground(
+      imageUrl: effect?.backgroundUrl,
+      child: floor,
+    );
     if (context.isMacDesktopAppleStyle) {
       wrapped = GestureDetector(
         behavior: HitTestBehavior.translucent,
