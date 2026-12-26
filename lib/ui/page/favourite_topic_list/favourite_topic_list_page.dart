@@ -21,7 +21,6 @@ import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
-import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
@@ -193,8 +192,7 @@ class _FavouriteFolderLabel extends StatelessWidget {
   }
 }
 
-/// 收藏夹切换栏，标出默认夹与公开状态，放不下时横向滚动。长按（或右键）收藏夹弹出管理菜单，
-/// 末尾的按钮管理当前查看的收藏夹。
+/// 收藏夹切换栏，标出默认夹与公开状态，放不下时横向滚动。长按（或右键）收藏夹弹出管理菜单。
 class _FavouriteFolderBar extends ConsumerWidget {
   const _FavouriteFolderBar({
     required this.folders,
@@ -211,58 +209,43 @@ class _FavouriteFolderBar extends ConsumerWidget {
     void manage(FavouriteFolder folder, Offset position) =>
         _manageFolder(context, ref, folder, position);
 
-    return Row(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(
-              horizontal: Dimen.spacingL,
-              vertical: Dimen.spacingS,
-            ),
-            child: Row(
-              spacing: Dimen.spacingS,
-              children: [
-                for (final folder in folders)
-                  GestureDetector(
-                    key: ValueKey(folder.id),
-                    onLongPressStart: (details) {
-                      Feedback.forLongPress(context);
-                      manage(folder, details.globalPosition);
-                    },
-                    onSecondaryTapDown: (details) =>
-                        manage(folder, details.globalPosition),
-                    child: ChoiceChip(
-                      avatar: folder.isDefault
-                          ? Icon(
-                              AppIcons.star(context, filled: true),
-                              semanticLabel: '默认收藏夹',
-                            )
-                          : null,
-                      label: _FavouriteFolderLabel(folder: folder),
-                      selected: folder.id == selectedId,
-                      showCheckmark: false,
-                      onSelected: (_) => onSelected(folder.id),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+    // 撑满宽度，收藏夹较少时靠左而不是居中。
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: Dimen.spacingL,
+          vertical: Dimen.spacingS,
         ),
-        Builder(
-          builder: (buttonContext) => IconButton(
-            tooltip: '管理收藏夹',
-            icon: Icon(AppIcons.more(context)),
-            onPressed: () {
-              final box = buttonContext.findRenderObject()! as RenderBox;
-              manage(
-                folders.firstWhere((folder) => folder.id == selectedId),
-                box.localToGlobal(box.size.bottomRight(Offset.zero)),
-              );
-            },
-          ),
+        child: Row(
+          spacing: Dimen.spacingS,
+          children: [
+            for (final folder in folders)
+              GestureDetector(
+                key: ValueKey(folder.id),
+                onLongPressStart: (details) {
+                  Feedback.forLongPress(context);
+                  manage(folder, details.globalPosition);
+                },
+                onSecondaryTapDown: (details) =>
+                    manage(folder, details.globalPosition),
+                child: ChoiceChip(
+                  avatar: folder.isDefault
+                      ? Icon(
+                          AppIcons.star(context, filled: true),
+                          semanticLabel: '默认收藏夹',
+                        )
+                      : null,
+                  label: _FavouriteFolderLabel(folder: folder),
+                  selected: folder.id == selectedId,
+                  showCheckmark: false,
+                  onSelected: (_) => onSelected(folder.id),
+                ),
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -315,12 +298,10 @@ class _FavouriteFolderBar extends ConsumerWidget {
           await notifier.setDefaultFolder(id);
           AppToast.success('已将「$name」设为默认收藏夹');
         case _FolderMenuAction.rename:
-          final newName = await showM3TextInputDialog(
+          final newName = await showFavouriteFolderNameDialog(
             context,
             title: '重命名收藏夹',
             initialValue: name,
-            hintText: '收藏夹名称',
-            validator: _validateFolderName,
           );
           if (newName == null || newName == name) return;
           await notifier.renameFolder(id, newName);
@@ -349,20 +330,6 @@ class _FavouriteFolderBar extends ConsumerWidget {
     } catch (err) {
       AppToast.error(err);
     }
-  }
-
-  /// 服务端最多接受 100 字节 GBK，超出时报错。HTML 特殊字符按转义后计算，
-  /// 这里不细算，交给服务端提示。
-  static ({String? value, String? error}) _validateFolderName(String input) {
-    final name = input.trim();
-    if (name.isEmpty) return (value: null, error: '名称不能为空');
-    if (code_utils.encodeForGbkSubmit(name) != name) {
-      return (value: null, error: '名称不能包含 Emoji 等特殊字符');
-    }
-    if (code_utils.gbkSubmitByteLength(name) > 100) {
-      return (value: null, error: '名称过长，最多 50 个汉字');
-    }
-    return (value: name, error: null);
   }
 }
 
@@ -452,16 +419,16 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
     Future<void> move(Topic topic) async {
       final tid = topic.tid;
       if (tid == null) return;
-      final choice = await showFavouriteFolderPicker(
+      final target = await showFavouriteFolderPicker(
         context,
         moving: true,
         currentId: folderId,
       );
-      if (choice == null || !context.mounted) return;
+      if (target == null || !context.mounted) return;
       onTopicRemoved(tid);
       try {
-        final folder = await notifier.moveTopic(topic, choice.folder);
-        AppToast.success(favouriteSavedMessage(folder, moved: true));
+        final result = await notifier.moveTopic(topic, target);
+        AppToast.success(favouriteSavedMessage(result, moved: true));
       } catch (err) {
         AppToast.error(err);
       }

@@ -7,6 +7,28 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/utils/error_utils.dart';
 
+/// 收藏或移动的目标。
+sealed class FavouriteTarget {
+  const FavouriteTarget();
+}
+
+class ExistingFolderTarget extends FavouriteTarget {
+  const ExistingFolderTarget(this.folder);
+
+  final FavouriteFolder folder;
+}
+
+class NewFolderTarget extends FavouriteTarget {
+  const NewFolderTarget({this.name});
+
+  /// 为 null 时由服务端自动命名。
+  final String? name;
+}
+
+/// 收藏结果。`folder` 是实际收藏到的收藏夹，已新建但没能查到时为 null；
+/// `renameFailed` 表示已收藏到新建的收藏夹，但没能改成指定的名称。
+typedef FavouriteSaveResult = ({FavouriteFolder? folder, bool renameFailed});
+
 class FavouriteFolderListState {
   const FavouriteFolderListState({this.folders, this.error});
 
@@ -76,26 +98,25 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
     }
   }
 
-  /// 把帖子（或 [pid] 对应的单条回复）收藏到 [target]，为 null 时新建收藏夹；
+  /// 把帖子（或 [pid] 对应的单条回复）收藏到 [target]；
   /// 传入 [sourceId] 时再从该收藏夹移除，即移动。
-  ///
-  /// 返回实际收藏到的收藏夹；已新建但没能查到时返回 null。
-  Future<FavouriteFolder?> saveTopic(
+  Future<FavouriteSaveResult> saveTopic(
     int tid, {
     int? pid,
-    required FavouriteFolder? target,
+    required FavouriteTarget target,
     int? sourceId,
   }) async {
     final session = ref.read(accountSessionVersionProvider);
     final repository = ref.read(topicRepositoryProvider);
-    final FavouriteFolder? folder;
-    if (target == null) {
-      folder = await _addToNewFolder(tid, pid);
-    } else {
-      await repository.addFavouriteTopic(tid, target.id, pid: pid);
-      folder = target;
+    final FavouriteSaveResult result;
+    switch (target) {
+      case NewFolderTarget(:final name):
+        result = await _addToNewFolder(tid, pid, name);
+      case ExistingFolderTarget(:final folder):
+        await repository.addFavouriteTopic(tid, folder.id, pid: pid);
+        result = (folder: folder, renameFailed: false);
     }
-    if (sourceId == null) return folder;
+    if (sourceId == null) return result;
 
     // 服务端没有移动接口。先加后删，中途失败时帖子只会同时在两个夹里，不会丢失。
     try {
@@ -104,10 +125,14 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
     } catch (err) {
       throw '已加入目标收藏夹，但未能从原收藏夹移除：${errorMessage(err)}';
     }
-    return folder;
+    return result;
   }
 
-  Future<FavouriteFolder?> _addToNewFolder(int tid, int? pid) async {
+  Future<FavouriteSaveResult> _addToNewFolder(
+    int tid,
+    int? pid,
+    String? name,
+  ) async {
     final session = ref.read(accountSessionVersionProvider);
     final repository = ref.read(topicRepositoryProvider);
     final before = await refresh();
@@ -125,17 +150,45 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
       created = after.firstWhereOrNull(
         (folder) => before.every((old) => old.id != folder.id),
       );
-      // 服务端有时会把新建的收藏夹设为默认，需要改回原来的默认夹。
-      final oldDefault = before.firstWhereOrNull((folder) => folder.isDefault);
-      if (created != null && created.isDefault && oldDefault != null) {
-        _ensureSession(session);
-        await repository.setDefaultFavouriteFolder(oldDefault);
+      if (created != null) {
+        created = await _restoreDefault(created, before, session);
+        if (name != null) {
+          _ensureSession(session);
+          await repository.renameFavouriteFolder(created, name);
+          created = created.copyWith(name: name);
+        }
       }
     } catch (err) {
       debugPrint('新建收藏夹后同步失败: $err');
     }
     await reload();
-    return created;
+    return (
+      folder: created,
+      renameFailed: name != null && created?.name != name,
+    );
+  }
+
+  /// 服务端有时会把新建的收藏夹设为默认，需要改回原来的默认夹。
+  ///
+  /// 返回 [created] 的最新状态：改名会整体覆盖默认状态，用旧值会再次把它设为默认。
+  /// 失败时原样返回，不影响后续改名。
+  Future<FavouriteFolder> _restoreDefault(
+    FavouriteFolder created,
+    List<FavouriteFolder> before,
+    int session,
+  ) async {
+    final oldDefault = before.firstWhereOrNull((folder) => folder.isDefault);
+    if (!created.isDefault || oldDefault == null) return created;
+    _ensureSession(session);
+    try {
+      await ref
+          .read(topicRepositoryProvider)
+          .setDefaultFavouriteFolder(oldDefault);
+      return created.copyWith(isDefault: false);
+    } catch (err) {
+      debugPrint('恢复默认收藏夹失败: $err');
+      return created;
+    }
   }
 
   Future<void> renameFolder(int folderId, String name) => _manageFolder(
@@ -189,6 +242,14 @@ final favouriteFolderListProvider =
       FavouriteFolderListNotifier.new,
     );
 
-/// 收藏或移动成功后的提示；[folder] 为 null 表示已新建但不知道名称。
-String favouriteSavedMessage(FavouriteFolder? folder, {required bool moved}) =>
-    '已${moved ? '移动' : '收藏'}到${folder == null ? '新收藏夹' : '「${folder.name}」'}';
+/// 收藏或移动成功后的提示。
+String favouriteSavedMessage(
+  FavouriteSaveResult result, {
+  required bool moved,
+}) {
+  final (:folder, :renameFailed) = result;
+  final action = moved ? '移动' : '收藏';
+  // 命名失败时不显示服务端的自动名称，避免看起来像是收藏错了地方。
+  if (renameFailed) return '已$action到新收藏夹，但命名失败';
+  return '已$action到${folder == null ? '新收藏夹' : '「${folder.name}」'}';
+}

@@ -11,7 +11,7 @@
 
 - 统一走 `topic_favor_v2` 并传真实收藏夹 id（`favouriteFolderListProvider` 提供列表，默认夹带 `default` 标记）。不要用旧版 `topic_favor` 或 `favor=1` 读写收藏：账号有多个收藏夹时，它们指向的不一定是默认夹。
 - `del`：帖子不在该夹时也返回「操作成功」；收藏的是单条回复时 `tidarray` 要传 `tid_pid`，只传 `tid` 同样提示成功但不会移除。
-- 新建收藏夹只能在 `add` 时传 `folder=-1`，服务端有时会把新夹设为默认，需核对后用 `modify_folder` 改回。
+- 新建收藏夹只能在 `add` 时传 `folder=-1`，服务端有时会把新夹设为默认，需核对后用 `modify_folder` 改回。`add` 不能指定名称，自定义名称要在建好后用 `modify_folder` 改；先改回默认夹再改名，并按非默认提交，否则新夹又会成为默认。
 - `modify_folder` 的 `opt`（1 公开、2 默认）是整体覆盖的，不能漏传公开位或默认位；漏传默认位、删除默认夹都会让最新建的夹成为默认。
 - `modify_folder` 的 `name` 按 GBK 提交，转义后最多 100 字节，含 Emoji 等 GBK 外字符时返回「操作成功」但不改名。
 - `list_folder` 未登录时返回空列表而不报错。

@@ -112,13 +112,15 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
     }
   }
 
-  /// 收藏到 [target]，为 null 时新建收藏夹；已知帖子在其他收藏夹时改为移动。
+  /// 收藏到 [target]；已知帖子在其他收藏夹时改为移动。
   /// 返回提示文案。
   ///
   /// 请求进行中再次调用，或 [target] 就是当前所在收藏夹时返回 null，不提交。
-  Future<String?> favouriteTo(FavouriteFolder? target) async {
+  Future<String?> favouriteTo(FavouriteTarget target) async {
     final sourceId = state.folderId;
-    if (state.favouriteBusy || (target != null && target.id == sourceId)) {
+    if (state.favouriteBusy) return null;
+    if (target case ExistingFolderTarget(:final folder)
+        when folder.id == sourceId) {
       return null;
     }
     final session = ref.read(accountSessionVersionProvider);
@@ -127,10 +129,11 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
 
     state = state.withBusy(true);
     try {
-      final folder = await ref
+      final result = await ref
           .read(favouriteFolderListProvider.notifier)
           .saveTopic(tid, target: target, sourceId: sourceId);
       if (isCurrent()) {
+        final folder = result.folder;
         // 没查到新建的收藏夹时回到未知状态，否则取消收藏会误删默认夹里的帖子。
         state = folder == null
             ? const TopicFavouriteState()
@@ -140,7 +143,7 @@ class TopicFavouriteNotifier extends Notifier<TopicFavouriteState> {
               );
         if (sourceId != null) _removeFromList(sourceId);
       }
-      return favouriteSavedMessage(folder, moved: sourceId != null);
+      return favouriteSavedMessage(result, moved: sourceId != null);
     } catch (_) {
       if (isCurrent()) state = state.withBusy(false);
       rethrow;

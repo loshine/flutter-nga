@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
-import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
@@ -118,11 +117,11 @@ class FavouriteTopicListNotifier extends Notifier<FavouriteTopicListState> {
     );
   }
 
-  /// 移动到 [target]（为 null 时新建收藏夹），返回实际移入的收藏夹。
+  /// 移动到 [target]。
   /// 先从本地列表移除，失败时插回并抛出错误。
-  Future<FavouriteFolder?> moveTopic(
+  Future<FavouriteSaveResult> moveTopic(
     Topic topic,
-    FavouriteFolder? target,
+    FavouriteTarget target,
   ) async {
     final (:tid, :pid) = topic.favouriteKey;
     final removed = _take(topic.favouriteKey);
