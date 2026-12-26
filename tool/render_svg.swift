@@ -8,7 +8,14 @@ guard args.count == 4, let size = Int(args[3]), size > 0 else {
   FileHandle.standardError.write("usage: render_svg.swift <input.svg> <output.png> <size>\n".data(using: .utf8)!)
   exit(64)
 }
-guard let image = NSImage(contentsOf: URL(fileURLWithPath: args[1])) else {
+// 部分 macOS 版本（如 27.3）的 NSImage 无法加载含中文注释的 SVG，先去掉注释。
+guard let svg = try? String(contentsOfFile: args[1], encoding: .utf8),
+  let image = NSImage(
+    data: Data(
+      svg.replacingOccurrences(
+        of: "<!--[\\s\\S]*?-->", with: "", options: .regularExpression
+      ).utf8))
+else {
   FileHandle.standardError.write("failed to load \(args[1])\n".data(using: .utf8)!)
   exit(1)
 }
