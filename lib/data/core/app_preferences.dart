@@ -48,6 +48,12 @@ abstract final class PrefsKeys {
   // AutoCheckInNotifier
   static const autoCheckInEnabled = 'checkIn_autoEnabled';
 
+  // SearchHistoryNotifier
+  static const searchHistoryTopic = 'search_historyTopic';
+  static const searchHistoryForum = 'search_historyForum';
+  static const searchHistoryUserName = 'search_historyUserName';
+  static const searchHistoryUserId = 'search_historyUserId';
+
   static const Set<String> all = {
     baseUrlConfigKey,
     customBaseUrlValue,
@@ -77,6 +83,10 @@ abstract final class PrefsKeys {
     blocklistBlockMode,
     publishMarkdownEnabled,
     autoCheckInEnabled,
+    searchHistoryTopic,
+    searchHistoryForum,
+    searchHistoryUserName,
+    searchHistoryUserId,
   };
 }
 

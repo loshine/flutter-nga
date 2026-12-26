@@ -4,11 +4,13 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/providers/search/search_history_provider.dart';
 import 'package:flutter_nga/providers/search/search_options_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
+import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
@@ -45,9 +47,25 @@ class SearchPage extends HookConsumerWidget {
         ? TextInputType.number
         : TextInputType.text;
 
+    void onSearch(String text) =>
+        _onSearch(context, ref, text, searchOptions, fid);
+
+    final historySection = _SearchHistorySection(
+      type: SearchHistoryType.of(searchOptions),
+      onSelected: (keyword) {
+        searchQuery.value = TextEditingValue(
+          text: keyword,
+          selection: TextSelection.collapsed(offset: keyword.length),
+        );
+        onSearch(keyword);
+      },
+    );
+
     if (asDialog) {
       return _buildDesktopSpotlightDialog(
         context,
+        onSearch: onSearch,
+        historySection: historySection,
         searchQuery: searchQuery,
         focusNode: focusNode,
         hintText: hintText,
@@ -87,8 +105,7 @@ class SearchPage extends HookConsumerWidget {
                     autofocus: true,
                     placeholder: hintText,
                     keyboardType: keyboardType,
-                    onSubmitted: (text) =>
-                        _onSearch(context, text, searchOptions, fid),
+                    onSubmitted: onSearch,
                   )
                 : SearchBar(
                     controller: searchQuery,
@@ -105,8 +122,7 @@ class SearchPage extends HookConsumerWidget {
                     ),
                     textInputAction: TextInputAction.search,
                     keyboardType: keyboardType,
-                    onSubmitted: (text) =>
-                        _onSearch(context, text, searchOptions, fid),
+                    onSubmitted: onSearch,
                     trailing: [
                       _SearchClearButton(
                         controller: searchQuery,
@@ -116,12 +132,7 @@ class SearchPage extends HookConsumerWidget {
                       IconButton(
                         tooltip: '搜索',
                         icon: const Icon(Icons.search),
-                        onPressed: () => _onSearch(
-                          context,
-                          searchQuery.text,
-                          searchOptions,
-                          fid,
-                        ),
+                        onPressed: () => onSearch(searchQuery.text),
                       ),
                     ],
                   ),
@@ -131,21 +142,32 @@ class SearchPage extends HookConsumerWidget {
       actions: isApple
           ? [
               TextButton(
-                onPressed: () =>
-                    _onSearch(context, searchQuery.text, searchOptions, fid),
+                onPressed: () => onSearch(searchQuery.text),
                 child: const Text('搜索'),
               ),
             ]
           : null,
       body: isApple
-          ? _buildAppleBody(context, searchOptions, searchOptionsNotifier)
-          : _buildMaterialBody(context, searchOptions, searchOptionsNotifier),
+          ? _buildAppleBody(
+              context,
+              searchOptions,
+              searchOptionsNotifier,
+              historySection,
+            )
+          : _buildMaterialBody(
+              context,
+              searchOptions,
+              searchOptionsNotifier,
+              historySection,
+            ),
     );
   }
 
   /// 桌面端 Spotlight 风格居中搜索面板：顶部大号输入行 + 紧凑分组选项，无冗余全屏留白。
   Widget _buildDesktopSpotlightDialog(
     BuildContext context, {
+    required ValueChanged<String> onSearch,
+    required Widget historySection,
     required TextEditingController searchQuery,
     required FocusNode focusNode,
     required String hintText,
@@ -211,7 +233,7 @@ class SearchPage extends HookConsumerWidget {
                       fontWeight: FontWeight.w400,
                     ),
                   ),
-                  onSubmitted: (text) => _onSearch(context, text, state, fid),
+                  onSubmitted: onSearch,
                 ),
               ),
               _SearchClearButton(
@@ -237,8 +259,7 @@ class SearchPage extends HookConsumerWidget {
                         ),
                       )
                     : null,
-                onPressed: () =>
-                    _onSearch(context, searchQuery.text, state, fid),
+                onPressed: () => onSearch(searchQuery.text),
                 child: const Text('搜索'),
               ),
             ],
@@ -266,6 +287,7 @@ class SearchPage extends HookConsumerWidget {
                 textTheme: textTheme,
                 modeHint: modeHint,
               ),
+              historySection,
             ],
           ),
         ),
@@ -500,6 +522,7 @@ class SearchPage extends HookConsumerWidget {
     BuildContext context,
     SearchOptionsState state,
     SearchOptionsNotifier notifier,
+    Widget historySection,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -530,6 +553,7 @@ class SearchPage extends HookConsumerWidget {
             textTheme: textTheme,
             modeHint: modeHint,
           ),
+          historySection,
         ],
       ),
     );
@@ -539,6 +563,7 @@ class SearchPage extends HookConsumerWidget {
     BuildContext context,
     SearchOptionsState state,
     SearchOptionsNotifier notifier,
+    Widget historySection,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -653,6 +678,7 @@ class SearchPage extends HookConsumerWidget {
               ],
             ),
           ),
+          historySection,
         ],
       ),
     );
@@ -660,6 +686,7 @@ class SearchPage extends HookConsumerWidget {
 
   void _onSearch(
     BuildContext context,
+    WidgetRef ref,
     String rawText,
     SearchOptionsState state,
     int? fid,
@@ -669,6 +696,9 @@ class SearchPage extends HookConsumerWidget {
       AppToast.warning('请输入搜索关键词');
       return;
     }
+    ref
+        .read(searchHistoryProvider(SearchHistoryType.of(state)).notifier)
+        .add(text);
     if (state.firstRadio == FIRST_RADIO_TOPIC) {
       final useCurrentForum =
           fid != null && state.topicRadio == TOPIC_RADIO_CURRENT_FORUM;
@@ -698,6 +728,82 @@ class SearchPage extends HookConsumerWidget {
         Routes.navigateTo(context, "${Routes.USER}?uid=$text");
       }
     }
+  }
+}
+
+/// 当前搜索类型的搜索记录，没有记录时不占位。
+class _SearchHistorySection extends ConsumerWidget {
+  const _SearchHistorySection({required this.type, required this.onSelected});
+
+  final SearchHistoryType type;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final history = ref.watch(searchHistoryProvider(type));
+    if (history.isEmpty) return const SizedBox.shrink();
+    final notifier = ref.read(searchHistoryProvider(type).notifier);
+    final theme = Theme.of(context);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: Dimen.spacingM),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '搜索记录',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: context.isAppleStyle
+                        ? theme.colorScheme.onSurfaceVariant
+                        : theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _confirmClear(context, notifier),
+                child: const Text('清空'),
+              ),
+            ],
+          ),
+          const SizedBox(height: Dimen.spacingXS),
+          Wrap(
+            spacing: Dimen.spacingS,
+            runSpacing: Dimen.spacingXS,
+            children: [
+              for (final keyword in history)
+                InputChip(
+                  key: ValueKey(keyword),
+                  label: Text(
+                    keyword,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onPressed: () => onSelected(keyword),
+                  onDeleted: () => notifier.remove(keyword),
+                  deleteButtonTooltipMessage: '删除',
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmClear(BuildContext context, SearchHistoryNotifier notifier) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => M3ConfirmDialog(
+        title: '清空搜索记录',
+        content: '确定清空「${type.label}」的全部搜索记录吗？此操作无法撤销。',
+        confirmText: '清空',
+        destructive: true,
+        onConfirm: notifier.clear,
+      ),
+    );
   }
 }
 

@@ -11,6 +11,8 @@ import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+import '../../../test_utils/preferences.dart';
+
 Future<void> _pumpSearchHost(WidgetTester tester, {int? fid}) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -32,6 +34,8 @@ Future<void> _pumpSearchHost(WidgetTester tester, {int? fid}) async {
 }
 
 void main() {
+  setUp(setUpTestPreferences);
+
   testWidgets('搜索页使用 M3 SearchBar（自动聚焦、无双搜索图标、留足左右边距）与 SegmentedButton', (
     tester,
   ) async {
