@@ -18,6 +18,8 @@ import 'package:flutter_nga/ui/page/search/search_forum_page.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
 import 'package:flutter_nga/utils/route.dart';
 
+import '../../../test_utils/preferences.dart';
+
 class _FakeTopicRepository implements TopicRepository {
   final List<({String keyword, int? fid, bool content, int? page})> calls = [];
   final Map<String, Completer<TopicListData>> pendingByKeyword = {};
@@ -201,6 +203,8 @@ Future<void> _submitSearch(
 }
 
 void main() {
+  setUp(setUpTestPreferences);
+
   testWidgets('Android MaterialHeader 下从搜索页跳转且软键盘收起时，首次与连续搜索均自动刷新且不串用旧结果', (
     tester,
   ) async {
