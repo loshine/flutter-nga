@@ -9,10 +9,11 @@
 
 An unofficial client for the [NGA](https://bbs.nga.cn) forum, built with Flutter
 
+[![Google Play](https://img.shields.io/badge/Google_Play-download-414141?logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=io.github.loshine.flutternga)
 [![Release](https://img.shields.io/github/v/release/loshine/flutter-nga)](https://github.com/loshine/flutter-nga/releases/latest)
-[![Flutter](https://img.shields.io/badge/Flutter-3.50.0-02569B?logo=flutter)](https://flutter.dev)
+[![Downloads](https://img.shields.io/github/downloads/loshine/flutter-nga/total)](https://github.com/loshine/flutter-nga/releases)
+[![Flutter](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Floshine%2Fflutter-nga%2Fmain%2F.tool-versions&search=flutter%20(%5B%5Cd.%5D%2B)&replace=%241&label=Flutter&logo=flutter&color=02569B)](https://flutter.dev)
 [![License](https://img.shields.io/github/license/loshine/flutter-nga)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/loshine/flutter-nga?style=social)](https://github.com/loshine/flutter-nga)
 
 [简体中文](README.md) | **English**
 
@@ -22,11 +23,11 @@ NGA (艾泽拉斯国家地理, "National Geographic of Azeroth") is a large Chin
 
 ## Download
 
-Get the latest build from [Releases](https://github.com/loshine/flutter-nga/releases/latest):
+Install the Android app from [Google Play](https://play.google.com/store/apps/details?id=io.github.loshine.flutternga), or get builds from [Releases](https://github.com/loshine/flutter-nga/releases/latest):
 
 | Platform | Requires | How to get it |
 | --- | --- | --- |
-| Android | 7.0+ | `arm64-v8a.apk` for most phones, or `universal.apk` if unsure |
+| Android | 7.0+ | [Google Play](https://play.google.com/store/apps/details?id=io.github.loshine.flutternga), or an APK: `arm64-v8a.apk` for most phones, `universal.apk` if unsure |
 | macOS | 12.0+ | `macos.dmg` or `macos.zip` |
 | iOS | 15.0+ | No prebuilt package; [build it yourself](#development) |
 | Windows / Linux | x64 | No prebuilt package; [build it yourself](#development) |

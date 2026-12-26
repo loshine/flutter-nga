@@ -9,10 +9,11 @@
 
 使用 Flutter 开发的 [NGA](https://bbs.nga.cn)（艾泽拉斯国家地理）论坛第三方客户端
 
+[![Google Play](https://img.shields.io/badge/Google_Play-%E4%B8%8B%E8%BD%BD-414141?logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=io.github.loshine.flutternga)
 [![Release](https://img.shields.io/github/v/release/loshine/flutter-nga)](https://github.com/loshine/flutter-nga/releases/latest)
-[![Flutter](https://img.shields.io/badge/Flutter-3.50.0-02569B?logo=flutter)](https://flutter.dev)
+[![Downloads](https://img.shields.io/github/downloads/loshine/flutter-nga/total)](https://github.com/loshine/flutter-nga/releases)
+[![Flutter](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Floshine%2Fflutter-nga%2Fmain%2F.tool-versions&search=flutter%20(%5B%5Cd.%5D%2B)&replace=%241&label=Flutter&logo=flutter&color=02569B)](https://flutter.dev)
 [![License](https://img.shields.io/github/license/loshine/flutter-nga)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/loshine/flutter-nga?style=social)](https://github.com/loshine/flutter-nga)
 
 **简体中文** | [English](README.en.md)
 
@@ -20,11 +21,11 @@
 
 ## 下载
 
-安装包在 [Releases](https://github.com/loshine/flutter-nga/releases/latest) 页面：
+Android 版可从 [Google Play](https://play.google.com/store/apps/details?id=io.github.loshine.flutternga) 安装，各平台安装包在 [Releases](https://github.com/loshine/flutter-nga/releases/latest) 页面：
 
 | 平台 | 系统要求 | 获取方式 |
 | --- | --- | --- |
-| Android | 7.0+ | 多数手机选 `arm64-v8a.apk`，不确定就选 `universal.apk` |
+| Android | 7.0+ | [Google Play](https://play.google.com/store/apps/details?id=io.github.loshine.flutternga)，或下载 APK：多数手机选 `arm64-v8a.apk`，不确定就选 `universal.apk` |
 | macOS | 12.0+ | `macos.dmg` 或 `macos.zip` |
 | iOS | 15.0+ | 暂无安装包，需[自行构建](#开发) |
 | Windows / Linux | x64 | 暂无安装包，需[自行构建](#开发) |
