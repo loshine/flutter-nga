@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="images/launcher/icon_1024.png" width="112" alt="FNGA icon">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/launcher/logo_dark.svg">
+  <img src="images/launcher/logo.svg" width="112" alt="FNGA icon">
+</picture>
 
 # FNGA
 
