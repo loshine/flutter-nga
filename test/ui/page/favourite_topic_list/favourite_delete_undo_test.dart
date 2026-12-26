@@ -117,14 +117,7 @@ class _FakeRepository implements TopicRepository {
     String name,
   ) async {
     events.add('rename ${folder.id} $name');
-    _replaceFolder(
-      FavouriteFolder(
-        id: folder.id,
-        name: name,
-        isDefault: folder.isDefault,
-        isPublic: folder.isPublic,
-      ),
-    );
+    _replaceFolder(folder.copyWith(name: name));
   }
 
   void _replaceFolder(FavouriteFolder folder) {
@@ -135,8 +128,7 @@ class _FakeRepository implements TopicRepository {
   Future<void> setDefaultFavouriteFolder(FavouriteFolder folder) async {
     events.add('default ${folder.id}');
     folders = [
-      for (final f in folders)
-        FavouriteFolder(id: f.id, name: f.name, isDefault: f.id == folder.id),
+      for (final f in folders) f.copyWith(isDefault: f.id == folder.id),
     ];
   }
 

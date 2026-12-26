@@ -129,8 +129,7 @@ class _FakeFavouriteRepository implements TopicRepository {
     calls.add('default ${folder.id}');
     if (setDefaultError case final error?) throw error;
     folders = [
-      for (final f in folders)
-        FavouriteFolder(id: f.id, name: f.name, isDefault: f.id == folder.id),
+      for (final f in folders) f.copyWith(isDefault: f.id == folder.id),
     ];
   }
 
@@ -323,6 +322,13 @@ void main() {
     late ProviderContainer container;
     final provider = topicFavouriteProvider(9);
 
+    /// 服务端把新建的收藏夹设成了默认。
+    const createdAsDefault = [
+      FavouriteFolder(id: 33, name: '新夹', isDefault: true),
+      FavouriteFolder(id: 22, name: '攻略'),
+      FavouriteFolder(id: 11, name: '默认夹'),
+    ];
+
     setUp(() {
       repository = _FakeFavouriteRepository();
       container = ProviderContainer(
@@ -355,11 +361,7 @@ void main() {
     });
 
     test('creates a folder and keeps the original default', () async {
-      repository.foldersAfterCreate = const [
-        FavouriteFolder(id: 33, name: '新夹', isDefault: true),
-        FavouriteFolder(id: 22, name: '攻略'),
-        FavouriteFolder(id: 11, name: '默认夹'),
-      ];
+      repository.foldersAfterCreate = createdAsDefault;
       expect(
         await container
             .read(provider.notifier)
@@ -402,13 +404,7 @@ void main() {
     group('new folder with a name', () {
       const target = NewFolderTarget(name: '资料');
 
-      setUp(() {
-        repository.foldersAfterCreate = const [
-          FavouriteFolder(id: 33, name: '新夹', isDefault: true),
-          FavouriteFolder(id: 22, name: '攻略'),
-          FavouriteFolder(id: 11, name: '默认夹'),
-        ];
-      });
+      setUp(() => repository.foldersAfterCreate = createdAsDefault);
 
       test('renames after restoring the original default', () async {
         expect(

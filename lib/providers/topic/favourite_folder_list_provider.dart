@@ -144,7 +144,6 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
 
     // 帖子已收藏成功，后续步骤失败不能报成收藏失败。
     FavouriteFolder? created;
-    var renameFailed = name != null;
     try {
       _ensureSession(session);
       final after = await repository.getFavouriteFolders();
@@ -157,14 +156,16 @@ class FavouriteFolderListNotifier extends Notifier<FavouriteFolderListState> {
           _ensureSession(session);
           await repository.renameFavouriteFolder(created, name);
           created = created.copyWith(name: name);
-          renameFailed = false;
         }
       }
     } catch (err) {
       debugPrint('新建收藏夹后同步失败: $err');
     }
     await reload();
-    return (folder: created, renameFailed: renameFailed);
+    return (
+      folder: created,
+      renameFailed: name != null && created?.name != name,
+    );
   }
 
   /// 服务端有时会把新建的收藏夹设为默认，需要改回原来的默认夹。
