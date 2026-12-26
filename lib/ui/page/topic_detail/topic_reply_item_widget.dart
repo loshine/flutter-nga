@@ -27,6 +27,7 @@ import 'package:flutter_nga/ui/widget/blocked_content.dart';
 import 'package:flutter_nga/ui/widget/dash.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
+import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
@@ -270,6 +271,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
               padding: EdgeInsets.all(16),
               child: AvatarWidget(
                 widget.user!.avatar,
+                buffs: widget.user!.buffs,
                 username: widget.user!.username,
               ),
             ),
@@ -446,6 +448,10 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                     ),
                   ),
                 ),
+              ],
+              if (PostItemsBar.hasVisible(widget.reply.items)) ...[
+                const SizedBox(width: 8),
+                Expanded(child: PostItemsBar(widget.reply.items)),
               ],
             ],
           ),

@@ -5,6 +5,7 @@ import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
+import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/page_storage_slot.dart';
@@ -184,7 +185,11 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
-                AvatarWidget(widget.user?.avatar, size: 28),
+                AvatarWidget(
+                  widget.user?.avatar,
+                  buffs: widget.user?.buffs ?? const [],
+                  size: 28,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: UsernameText(
@@ -233,6 +238,14 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
               ],
             ),
           ),
+          if (PostItemsBar.hasVisible(reply.items))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: PostItemsBar(reply.items),
+              ),
+            ),
           const SizedBox(height: 8),
           reply.content.length > _collapseThreshold
               ? _buildCollapsibleContent(contentWidget, colorScheme)

@@ -29,6 +29,7 @@ class MessageItemWidget extends StatelessWidget {
             children: [
               AvatarWidget(
                 message.user.avatar,
+                buffs: message.user.buffs,
                 size: 24,
                 username: message.user.username,
               ),
@@ -121,6 +122,7 @@ class MessageItemWidget extends StatelessWidget {
                   children: [
                     AvatarWidget(
                       message.user.avatar,
+                      buffs: message.user.buffs,
                       size: 36,
                       username: message.user.username,
                     ),

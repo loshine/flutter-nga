@@ -1,0 +1,124 @@
+{
+ "data": {
+  "__GLOBAL": {
+   "_ATTACH_BASE_VIEW": "img.nga.cn/attachments"
+  },
+  "__U": {
+   "1036": {
+    "uid": 1036,
+    "username": "用户1036",
+    "credit": 0,
+    "medal": null,
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 73,
+    "avatar": "https://img.nga.cn/avatars/2002/000/000/000/1036_0.jpg",
+    "yz": 4,
+    "site": null,
+    "honor": null,
+    "regdate": 1400000000,
+    "mute_time": null,
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": null,
+    "nickname": null,
+    "bit_data": 0
+   },
+   "1037": {
+    "uid": 1037,
+    "username": "用户1037",
+    "credit": 0,
+    "medal": "",
+    "reputation": "",
+    "groupid": 5,
+    "memberid": 5,
+    "avatar": null,
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": null,
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": null,
+    "bit_data": 0
+   }
+  },
+  "__R": [
+   {
+    "pid": 800031,
+    "fid": 100,
+    "tid": 900019,
+    "authorid": 1036,
+    "type": 4,
+    "score": 2,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 1,
+    "content_length": 4,
+    "comment_id": [
+     "800032"
+    ],
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800,
+    "comment": [
+     {
+      "pid": 800032,
+      "fid": 100,
+      "tid": 900019,
+      "authorid": 1037,
+      "type": 1,
+      "score": 0,
+      "score_2": 0,
+      "recommend": 0,
+      "postdate": "2026-01-01 00:00",
+      "alterinfo": "",
+      "content": "样本正文",
+      "lou": 6,
+      "content_length": 4,
+      "comment_to_id": 800031,
+      "reply_to": 800031,
+      "from_client": "0 /",
+      "postdatetimestamp": 1767196800
+     }
+    ]
+   },
+   {
+    "subject": "对回复(800031)发表了一条评论",
+    "lou": 6,
+    "authorid": 1037,
+    "postdate": "2026-01-01 00:00",
+    "pid": 800032,
+    "comment_to_id": 800031
+   }
+  ],
+  "__T": {
+   "fid": 100,
+   "tid": 900019,
+   "subject": "样本主题",
+   "authorid": 1038,
+   "author": "样本作者",
+   "type": 4160,
+   "replies": 1,
+   "postdate": 1767196800,
+   "lastpost": 1767196800,
+   "post_misc_var": {
+    "content_length": 4,
+    "fid": 100
+   }
+  },
+  "__R__ROWS": 2,
+  "__R__ROWS_PAGE": 20,
+  "__ROWS": 2,
+  "__PAGE": 1
+ },
+ "time": 1798308519
+}

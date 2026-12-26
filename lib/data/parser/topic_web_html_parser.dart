@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
+import 'package:flutter_nga/data/entity/post_item.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
@@ -151,6 +152,7 @@ class TopicWebHtmlParser {
           postDateTimestamp: proc.timestamp,
           commentList: comments,
           attachmentList: attachmentsByKey['postattach${proc.key}'] ?? const [],
+          items: proc.items,
         );
         index++;
       }
@@ -365,6 +367,9 @@ class TopicWebHtmlParser {
           score: score,
           score2: score2,
           contentLength: args.length > 16 ? _parseJsInt(args[16]) : null,
+          items: args.length > 22
+              ? PostItem.listFromWebArg(_decodeJsStringOrRaw(args[22]))
+              : const [],
         ),
       );
     }
@@ -496,6 +501,7 @@ class TopicWebHtmlParser {
       subject: _cleanText(subjectEl?.text ?? ''),
       commentList: const [],
       attachmentList: const [],
+      items: proc?.items ?? const [],
     );
   }
 
@@ -947,6 +953,7 @@ class _PostProcMeta {
     this.score = 0,
     this.score2,
     this.contentLength,
+    this.items = const [],
   });
 
   final String key;
@@ -958,4 +965,5 @@ class _PostProcMeta {
   final int score;
   final int? score2;
   final int? contentLength;
+  final List<PostItem> items;
 }

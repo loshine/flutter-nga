@@ -39,3 +39,13 @@
 - 由 `utils/topic_misc.dart` 解析（Base64，每段 1 字节类型 + 4 字节数值），类型 1 的标志位以网页版 `js_commonui.js` 的 `topicMiscVar`（标题字体）和 `TMB` 表（主题属性）为准。
 - 所有人可见的属性由 `TopicMiscTag` 显示在标题后面，只对版主显示的不显示。
 - 含 `67108864`（带图）时接口才返回 `attachs`，第一张图片由 `TopicRowBackground` 显示为列表行右侧的背景；网页版窄屏改为在标题下方显示大图，App 统一用背景。
+
+## 头像与帖子道具
+
+规则取自网页版 `js_commonui.js`（`selectUserPortrait`、`__AVATAR_LIST`、`__AVATAR_EFFECT_LIST`）和 `js_read.js`（`atItems`），图片对照表写死在脚本里，NGA 新增道具时要同步补充。
+
+- 头像由 `utils/avatar_look.dart` 计算：`avatar` 始终是原头像，变头像（131）、头像框（120）、不显示头像（111）都来自 `buffs`。接口会返回已过期的记录，要先按结束时间过滤，同类型再取 id 最大的一条。
+- `buffs` 有三种格式：帖子接口按类型分组，组内通常是多条记录；103 这类组内直接是一条记录，且字段顺序不同；用户信息接口是不分组的记录列表。`UserBuff.listFromJson()` 统一处理，类型只取自记录本身。
+- 头像框的 `v1` 最低位为 1 时只有 VIP（129 且 `v0` 为 2048）才显示。`v0` 为 2～6 的特效是给方形大头像设计的，网页版在圆形小头像上也不显示，App 同样不显示。
+- 帖子道具在楼层的 `14` 字段（`{道具 id: 数量}`），网页 HTML 则是 `postArg.proc` 的第 23 个参数（`id,数量,id,数量…`）。18、19、27 没有图标，网页版也不展示。
+- 热评和原楼层一样带 `14`，贴条目前没有见过。真实返回的脱敏样本在 [test/fixtures/nga_items](../test/fixtures/nga_items/README.md)，测试时要固定当前时间。

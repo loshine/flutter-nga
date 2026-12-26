@@ -1,0 +1,47 @@
+[
+ {
+  "case": "主楼，6 种道具",
+  "call": "commonui.postArg.proc( 0,\r\n$('postcontainer0'),$('postsubject0'),$('postcontent0'),$('postsign0'),$('posterinfo0'),$('postInfo0'),$('postBtnPos0'),\r\nnull,null,0,33562816,\r\nnull,'1020',1767196800,'10,254,0','22787',\r\n'','','0 /','',null, '20,1,17,1,13,7,10,4,14,4,15,1' )",
+  "items": "20,1,17,1,13,7,10,4,14,4,15,1"
+ },
+ {
+  "case": "普通回复，1 种道具",
+  "call": "commonui.postArg.proc( 1,\r\n$('postcontainer1'),$('postsubject1'),$('postcontent1'),$('postsign1'),$('posterinfo1'),$('postInfo1'),$('postBtnPos1'),\r\nnull,null,800018,8320,\r\nnull,'1020',1767196800,'0,89,0','559',\r\n'','','0 /','',null, '10,1' )",
+  "items": "10,1"
+ },
+ {
+  "case": "热评，2 种道具",
+  "call": "commonui.postArg.proc( '__800015',\r\n$('postcommentcontainer__800015'),$('postcommentsubject__800015'),$('postcomment__800015'),null,$('commentposterinfo__800015'),$('commentInfo__800015'),null,\r\nnull,null,800015,8192,\r\nnull,'1020',1767196800,'0,146,0',null,\r\n'','',null,'',null, '14,2,13,1',1 )",
+  "items": "14,2,13,1"
+ },
+ {
+  "case": "热评，没有道具",
+  "call": "commonui.postArg.proc( '__800016',\r\n$('postcommentcontainer__800016'),$('postcommentsubject__800016'),$('postcomment__800016'),null,$('commentposterinfo__800016'),$('commentInfo__800016'),null,\r\nnull,null,800016,0,\r\nnull,'1020',1767196800,'0,136,0',null,\r\n'','',null,'',null,0,1 )",
+  "items": null
+ },
+ {
+  "case": "普通回复，2 种道具",
+  "call": "commonui.postArg.proc( 17,\r\n$('postcontainer17'),$('postsubject17'),$('postcontent17'),$('postsign17'),$('posterinfo17'),$('postInfo17'),$('postBtnPos17'),\r\nnull,null,800022,4,\r\nnull,'1025',1767196800,'0,7647,0','534',\r\n'','','0 /','',null, '17,3,13,4' )",
+  "items": "17,3,13,4"
+ },
+ {
+  "case": "贴条，没有道具",
+  "call": "commonui.postArg.proc( '_800028',\r\n$('postcommentcontainer_800028'),$('postcommentsubject_800028'),$('postcomment_800028'),null,$('commentposterinfo_800028'),$('commentInfo_800028'),null,\r\nnull,null,800028,1,\r\nnull,'1031',1767196800,'0,5,0',null,\r\n'','',null,'',null,0,0 )",
+  "items": null
+ },
+ {
+  "case": "主楼，7 种道具，超过网页最多显示的 5 种",
+  "call": "commonui.postArg.proc( 0,\r\n$('postcontainer0'),$('postsubject0'),$('postcontent0'),$('postsign0'),$('posterinfo0'),$('postInfo0'),$('postBtnPos0'),\r\nnull,null,0,33562624,\r\nnull,'1035',1767196800,'10,3494,0','876',\r\n'','','0 /','',null, '15,45,12,16,10,24,14,13,13,48,17,22,11,1' )",
+  "items": "15,45,12,16,10,24,14,13,13,48,17,22,11,1"
+ },
+ {
+  "case": "主楼，含发帖特效 25",
+  "call": "commonui.postArg.proc( 0,\r\n$('postcontainer0'),$('postsubject0'),$('postcontent0'),$('postsign0'),$('posterinfo0'),$('postInfo0'),$('postBtnPos0'),\r\nnull,null,0,33685632,\r\nnull,'1033',1767196800,'10,135,0','110',\r\n'','样本版面','0 /','100',null, '25,1,13,2' )",
+  "items": "25,1,13,2"
+ },
+ {
+  "case": "主楼，没有道具",
+  "call": "commonui.postArg.proc( 0,\r\n$('postcontainer0'),$('postsubject0'),$('postcontent0'),$('postsign0'),$('posterinfo0'),$('postInfo0'),$('postBtnPos0'),\r\nnull,null,0,33554432,\r\nnull,'1001',1767196800,'0,56,0','19259',\r\n'','','0 /','',null,0 )",
+  "items": null
+ }
+]

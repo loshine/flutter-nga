@@ -12,6 +12,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
+import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
@@ -237,6 +238,7 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
               padding: const EdgeInsets.all(16),
               child: AvatarWidget(
                 widget.user.avatar,
+                buffs: widget.user.buffs,
                 size: 24,
                 username: widget.user.username,
               ),
@@ -249,6 +251,13 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
                 ),
               ),
             ),
+            if (PostItemsBar.hasVisible(widget.reply.items))
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+                  child: PostItemsBar(widget.reply.items),
+                ),
+              ),
           ],
         ),
         if (!code_utils.isStringEmpty(widget.reply.subject))

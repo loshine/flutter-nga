@@ -190,7 +190,11 @@ class _UserHeaderCard extends ConsumerWidget {
             padding: const EdgeInsets.all(Dimen.spacingL),
             child: Row(
               children: [
-                AvatarWidget(userInfo?.avatar, size: 56),
+                AvatarWidget(
+                  userInfo?.avatar,
+                  buffs: userInfo?.buffs ?? const [],
+                  size: 56,
+                ),
                 const SizedBox(width: Dimen.spacingL),
                 Expanded(
                   child: Column(

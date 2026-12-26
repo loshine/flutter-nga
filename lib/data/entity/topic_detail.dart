@@ -1,6 +1,7 @@
 import 'dart:core';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/data/entity/post_item.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
@@ -212,6 +213,9 @@ class Reply {
   List<Reply> commentList;
   List<Attachment> attachmentList;
 
+  /// 其他用户对此帖使用的道具
+  final List<PostItem> items;
+
   Reply({
     required this.content,
     this.alterInfo,
@@ -230,6 +234,7 @@ class Reply {
     this.postDateTimestamp,
     required this.commentList,
     required this.attachmentList,
+    this.items = const [],
   });
 
   factory Reply.fromJson(Map<String, dynamic> map) {
@@ -263,6 +268,7 @@ class Reply {
       postDateTimestamp: asJsonInt(map["postdatetimestamp"]),
       commentList: commentList,
       attachmentList: attachmentList,
+      items: PostItem.listFromJson(map["14"]),
     );
   }
 
