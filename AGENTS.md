@@ -17,7 +17,7 @@ mise exec -- flutter test test/utils/json_cast_test.dart     # 单个文件
 mise exec -- flutter test --name "Substring test"            # 按名称匹配
 ```
 
-提交前格式化，并保持 analyze 0 条问题（info 也会让 CI 失败）、测试通过。新增存放 Dart 源码的目录时，同步加入 `.github/workflows/check.yml` 的格式检查路径。构建、签名和发版见 [README](README.md)。
+提交前格式化，并保持 analyze 0 条问题（info 也会让 CI 失败）、测试通过。新增存放 Dart 源码的目录时，同步加入 `.github/workflows/check.yml` 的格式检查路径。各平台的构建说明见 [README](README.md)，签名和发版见 [docs/release.md](docs/release.md)。README 有中英两版，改动时同步更新 `README.en.md`。
 
 ## 专题文档
 
