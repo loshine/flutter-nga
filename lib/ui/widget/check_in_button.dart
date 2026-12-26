@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/check_in.dart';
 import 'package:flutter_nga/providers/user/check_in_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -114,11 +115,8 @@ class _CheckInProgress extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: const CircularProgressIndicator(
-      strokeWidth: 2,
-      semanticsLabel: '签到中',
-    ),
+  Widget build(BuildContext context) => Semantics(
+    label: '签到中',
+    child: AppActivityIndicator(radius: size / 2, strokeWidth: 2),
   );
 }

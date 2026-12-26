@@ -95,8 +95,7 @@ class NgaDioConfigurator {
       if (options.headers['Cookie'] == null) {
         final user = await _loadDefaultUser();
         if (user != null) {
-          options.headers['Cookie'] =
-              '$TAG_UID=${user.uid};$TAG_CID=${user.cid}';
+          options.headers['Cookie'] = user.loginCookie;
         }
       }
       if (options.headers['Referer'] == null) {

@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
 import 'package:flutter_nga/data/entity/favourite_folder.dart';
+import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
@@ -21,6 +23,19 @@ class FixedInterfaceSettingsNotifier extends InterfaceSettingsNotifier {
 
   @override
   InterfaceSettingsState build() => _initial;
+}
+
+/// 固定返回同一用户的 [HomeDrawerHeaderNotifier] 测试替身，刷新后仍是该用户。
+class FixedHomeDrawerHeaderNotifier extends HomeDrawerHeaderNotifier {
+  FixedHomeDrawerHeaderNotifier(this._user);
+
+  final UserInfo? _user;
+
+  @override
+  UserInfo? build() => _user;
+
+  @override
+  Future<void> refresh() async => state = _user;
 }
 
 /// 固定只有一个默认收藏夹（id 为 11）的 [FavouriteFolderListNotifier] 测试替身。

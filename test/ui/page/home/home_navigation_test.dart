@@ -37,17 +37,6 @@ import '../../../test_utils/fake_check_in.dart';
 import '../../../test_utils/preferences.dart';
 import '../../../test_utils/widget_test_helpers.dart';
 
-class _FakeHeaderNotifier extends HomeDrawerHeaderNotifier {
-  _FakeHeaderNotifier(this._user);
-  final UserInfo? _user;
-
-  @override
-  UserInfo? build() => _user;
-
-  @override
-  Future<void> refresh() async => state = _user;
-}
-
 class _FakeMessageRepository implements MessageRepository {
   @override
   Future<NotificationInfo> getNotificationInfo() async => NotificationInfo(
@@ -161,7 +150,9 @@ Future<void> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        homeDrawerHeaderProvider.overrideWith(() => _FakeHeaderNotifier(user)),
+        homeDrawerHeaderProvider.overrideWith(
+          () => FixedHomeDrawerHeaderNotifier(user),
+        ),
         messageRepositoryProvider.overrideWithValue(_FakeMessageRepository()),
         blocklistSettingsProvider.overrideWith(_FakeBlocklistNotifier.new),
         interfaceSettingsProvider.overrideWith(
@@ -477,7 +468,9 @@ void main() {
         ProviderScope(
           overrides: [
             homeDrawerHeaderProvider.overrideWith(
-              () => _FakeHeaderNotifier(const UserInfo(uid: 1, username: '测试')),
+              () => FixedHomeDrawerHeaderNotifier(
+                const UserInfo(uid: 1, username: '测试'),
+              ),
             ),
             messageRepositoryProvider.overrideWithValue(
               _FakeMessageRepository(),
@@ -742,8 +735,9 @@ void main() {
         ProviderScope(
           overrides: [
             homeDrawerHeaderProvider.overrideWith(
-              () =>
-                  _FakeHeaderNotifier(const UserInfo(uid: 1, username: '账号A')),
+              () => FixedHomeDrawerHeaderNotifier(
+                const UserInfo(uid: 1, username: '账号A'),
+              ),
             ),
             messageRepositoryProvider.overrideWithValue(
               _FakeMessageRepository(),

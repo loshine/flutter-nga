@@ -38,7 +38,7 @@ class CheckInNotifier extends Notifier<CheckInState> {
   CheckInState build() {
     ref.watch(accountSessionVersionProvider);
     ref.onDispose(() => _dayTimer?.cancel());
-    _loaded = Future.microtask(_load);
+    _loaded = _load();
     return const CheckInState();
   }
 
@@ -49,7 +49,6 @@ class CheckInNotifier extends Notifier<CheckInState> {
   DateTime _now() => ref.read(checkInClockProvider)();
 
   Future<void> _load() async {
-    if (!ref.mounted) return;
     final session = _session;
     try {
       final user = await ref.read(userRepositoryProvider).getDefaultUser();
@@ -76,10 +75,8 @@ class CheckInNotifier extends Notifier<CheckInState> {
 
   /// 日期可能已变化时（零点、回到前台）重新判断今天是否已签到。
   void refreshDay() {
-    final CheckInState(:user, :todayRecord, :isCheckingIn) = state;
-    if (user != null && todayRecord != null && !isCheckingIn) {
-      _setIdle(user, todayRecord);
-    }
+    final CheckInState(:user, :todayRecord) = state;
+    if (user != null && todayRecord != null) _setIdle(user, todayRecord);
   }
 
   /// 为当前账号签到，失败时抛出错误。

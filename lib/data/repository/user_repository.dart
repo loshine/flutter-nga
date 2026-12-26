@@ -9,6 +9,11 @@ const TAG_CID = "ngaPassportCid";
 const TAG_UID = "ngaPassportUid";
 const TAG_USER_NAME = "ngaPassportUrlencodedUname";
 
+extension CacheUserCookie on CacheUser {
+  /// 以该账号登录的 `Cookie` 请求头。
+  String get loginCookie => '$TAG_UID=$uid;$TAG_CID=$cid';
+}
+
 abstract class UserRepository {
   Future<CacheUser> saveLoginCookies(String cookies);
 

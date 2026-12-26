@@ -45,7 +45,7 @@ class CheckInDataRepository implements CheckInRepository {
         options: Options(
           headers: {
             // 指定账号，请求途中切换账号时结果仍属于 [user]。
-            'Cookie': '$TAG_UID=${user.uid};$TAG_CID=${user.cid}',
+            'Cookie': user.loginCookie,
             // 拦截器会把它复制到 X-User-Agent；该请求头是浏览器标识时服务端返回
             // CLIENT ERROR，所以不能跟随 User-Agent 设置。
             'User-Agent': UserAgentPresets.android.userAgent,

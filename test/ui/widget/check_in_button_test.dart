@@ -10,23 +10,12 @@ import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 import 'package:flutter_nga/ui/page/mine/mine_page.dart';
 import 'package:flutter_nga/ui/page/settings/settings_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/check_in_button.dart';
 
 import '../../test_utils/fake_check_in.dart';
 import '../../test_utils/preferences.dart';
 import '../../test_utils/widget_test_helpers.dart';
-
-class _FixedHeaderNotifier extends HomeDrawerHeaderNotifier {
-  _FixedHeaderNotifier(this._user);
-
-  final UserInfo? _user;
-
-  @override
-  UserInfo? build() => _user;
-
-  @override
-  Future<void> refresh() async {}
-}
 
 class _NoUnreadNotifier extends UnreadCountNotifier {
   @override
@@ -55,7 +44,7 @@ void main() {
             checkIns: checkIns,
           ),
           homeDrawerHeaderProvider.overrideWith(
-            () => _FixedHeaderNotifier(
+            () => FixedHomeDrawerHeaderNotifier(
               loggedIn ? const UserInfo(uid: 1, username: '测试用户') : null,
             ),
           ),
@@ -83,7 +72,8 @@ void main() {
 
     await tester.tap(find.text('签到'));
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(AppActivityIndicator), findsOneWidget);
+    expect(find.bySemanticsLabel('签到中'), findsOneWidget);
 
     checkIns.gate!.complete();
     await settleFrames(tester, frames: 5);

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'package:flutter_nga/data/entity/check_in.dart';
 import 'package:flutter_nga/data/entity/user.dart';
@@ -9,16 +10,13 @@ import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/user/check_in_provider.dart';
 
-class FakeLoginUserRepository implements UserRepository {
+class FakeLoginUserRepository extends Fake implements UserRepository {
   FakeLoginUserRepository(this.user);
 
   CacheUser? user;
 
   @override
   Future<CacheUser?> getDefaultUser() async => user;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// 记录签到账号的仓库替身；[gate] 用于让请求停在途中，[error] 用于模拟失败。
