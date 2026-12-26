@@ -25,6 +25,15 @@
 - 日期按东八区计算，每个账号的记录存在 Sembast 的 `check_in` store。
 - 自动签到（默认关闭）由 `HomePage` 在启动、切换账号和回到前台时触发，零点只恢复按钮，不会自动签到。
 
+## 未读消息与后台通知
+
+- 未读数用 `nuke.php?__lib=noti&__act=if` 查询，只返回计数。`__act=get_all` 会让服务端清零未读数，只能在用户打开提醒列表时请求，后台检查和角标都不能用。
+- Android 的后台通知（默认关闭）由原生的 `UnreadCheckWorker.kt` 用 WorkManager 定时查询，不启动 Flutter 引擎，也不依赖插件。App 界面可见时不查询。
+- 后台不能打开 `main.db`：Sembast 只支持单实例写入。`BackgroundNotificationNotifier.sync()` 把当前账号的 Cookie、域名和 User-Agent 另存到原生的 `unread_notifications`，登录、切换账号、退出和修改设置后都要调用；关闭或未登录时会删除。
+- 只有未读数超过基线才通知。基线由 App 内刷新未读数和后台检查共同更新，某个账号还没有基线时只记录不通知。
+- 点击通知复用深链通道，传 `fnga://notifications` / `fnga://messages`，冷启动时由 `DeepLinkController` 等初始化完成后再跳转。
+- 检查间隔最短 15 分钟，息屏、低电量和部分厂商系统会继续推迟，属于系统限制。
+
 ## 主题列表的 `topic_misc`
 
 - 由 `utils/topic_misc.dart` 解析（Base64，每段 1 字节类型 + 4 字节数值），类型 1 的标志位以网页版 `js_commonui.js` 的 `topicMiscVar`（标题字体）和 `TMB` 表（主题属性）为准。

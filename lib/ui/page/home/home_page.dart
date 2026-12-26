@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
+import 'package:flutter_nga/providers/notification/background_notification_provider.dart';
 import 'package:flutter_nga/providers/notification/notification_list_provider.dart';
 import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
@@ -43,6 +44,7 @@ class HomePage extends HookConsumerWidget {
       ref.read(blocklistSettingsProvider.notifier).init();
       ref.read(blocklistSettingsProvider.notifier).loopSyncBlockList();
       ref.read(interfaceSettingsProvider.notifier).init();
+      ref.read(backgroundNotificationProvider.notifier).sync();
       // 首页启动时预刷新用户信息与未读计数，确保在社区页即可看到「我的」角标
       Future.microtask(() async {
         try {
@@ -61,7 +63,9 @@ class HomePage extends HookConsumerWidget {
       if (uid != null) runAutoCheckIn(ref);
     });
     useOnAppLifecycleStateChange((_, current) {
-      if (current == AppLifecycleState.resumed) runAutoCheckIn(ref);
+      if (current != AppLifecycleState.resumed) return;
+      runAutoCheckIn(ref);
+      ref.read(unreadCountProvider.notifier).refresh();
     });
     return const _HomePageContent();
   }

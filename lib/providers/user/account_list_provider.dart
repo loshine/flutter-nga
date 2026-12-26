@@ -7,6 +7,7 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/forum/favourite_forum_list_provider.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
+import 'package:flutter_nga/providers/notification/background_notification_provider.dart';
 import 'package:flutter_nga/providers/notification/notification_list_provider.dart';
 import 'package:flutter_nga/providers/notification/unread_count_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
@@ -34,6 +35,7 @@ class AccountListNotifier extends Notifier<AccountListState> {
     ref.read(homeDrawerHeaderProvider.notifier).clear();
     ref.read(favouriteForumListProvider.notifier).onAccountChanged();
     ref.read(blocklistSettingsProvider.notifier).onAccountChanged();
+    unawaited(ref.read(backgroundNotificationProvider.notifier).sync());
     ref.invalidate(conversationListProvider);
     ref.invalidate(notificationListProvider);
     ref.invalidate(favouriteTopicListProvider);

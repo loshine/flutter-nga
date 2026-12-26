@@ -3,6 +3,8 @@
 
     <!-- 访问论坛接口与图片资源需要网络权限 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 后台检查到新的未读消息时弹出通知，开启该功能时才申请 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- gal: Android 10 及以下写入系统相册需要存储权限 -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"

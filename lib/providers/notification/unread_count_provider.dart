@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_nga/data/entity/notification.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
+import 'package:flutter_nga/utils/unread_notification_service.dart';
 
 /// 「我的」页入口角标用的未读数。
 ///
@@ -55,7 +58,15 @@ class UnreadCountNotifier extends Notifier<UnreadCounts> {
       if (!ref.mounted || ref.read(homeDrawerHeaderProvider)?.uid != uid) {
         return;
       }
-      state = UnreadCountsX.fromInfo(info, uid: uid);
+      final counts = UnreadCountsX.fromInfo(info, uid: uid);
+      state = counts;
+      unawaited(
+        UnreadNotificationService.updateBaseline(
+          uid: uid,
+          notifications: counts.notifications,
+          messages: counts.messages,
+        ),
+      );
     } catch (err) {
       debugPrint('刷新未读数失败: $err');
     }

@@ -48,6 +48,11 @@ abstract final class PrefsKeys {
   // AutoCheckInNotifier
   static const autoCheckInEnabled = 'checkIn_autoEnabled';
 
+  // BackgroundNotificationNotifier
+  static const backgroundNotificationEnabled = 'notification_backgroundEnabled';
+  static const backgroundNotificationInterval =
+      'notification_backgroundInterval';
+
   // SearchHistoryNotifier
   static const searchHistoryTopic = 'search_historyTopic';
   static const searchHistoryForum = 'search_historyForum';
@@ -83,6 +88,8 @@ abstract final class PrefsKeys {
     blocklistBlockMode,
     publishMarkdownEnabled,
     autoCheckInEnabled,
+    backgroundNotificationEnabled,
+    backgroundNotificationInterval,
     searchHistoryTopic,
     searchHistoryForum,
     searchHistoryUserName,

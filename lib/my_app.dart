@@ -15,6 +15,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/forum/favourite_forum_list_provider.dart';
 import 'package:flutter_nga/providers/home/home_provider.dart';
+import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
+import 'package:flutter_nga/providers/notification/notification_list_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
@@ -32,6 +34,7 @@ import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
 import 'package:flutter_nga/utils/text_undo_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
+import 'package:flutter_nga/utils/unread_notification_service.dart';
 
 const _workspaceMenuPaths = {
   Routes.FAVOURITE_TOPICS,
@@ -241,7 +244,30 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   }
 
   void _handleDeepLink(String link) {
+    final inboxRoute = UnreadNotificationService.routeForLink(link);
+    if (inboxRoute != null) {
+      unawaited(_openInbox(inboxRoute));
+      return;
+    }
     unawaited(_dispatchDeepLinkAsync(link));
+  }
+
+  /// 点击未读通知后打开对应列表；已在该页时改为刷新。
+  Future<void> _openInbox(String route) async {
+    final config = _router.routerDelegate.currentConfiguration;
+    if (config.isEmpty || _router.state.uri.path != route) {
+      _router.push(route);
+      return;
+    }
+    try {
+      if (route == Routes.NOTIFICATIONS) {
+        await ref.read(notificationListProvider.notifier).refresh();
+      } else {
+        await ref.read(conversationListProvider.notifier).refresh();
+      }
+    } catch (err) {
+      debugPrint('刷新消息列表失败: $err');
+    }
   }
 
   Future<void> _dispatchDeepLinkAsync(String link) async {
