@@ -319,8 +319,11 @@ void main() {
     Iterable<String?> chipNames(WidgetTester tester) =>
         tester.widgetList<Text>(chipTexts).map((text) => text.data);
 
+    /// 长按当前查看的收藏夹打开管理菜单。
     Future<void> openFolderMenu(WidgetTester tester, String action) async {
-      await tester.tap(find.byTooltip('管理收藏夹'));
+      await tester.longPress(
+        find.byWidgetPredicate((w) => w is ChoiceChip && w.selected),
+      );
       await settleFrames(tester);
       await tester.tap(find.text(action));
       await settleFrames(tester);
@@ -332,7 +335,9 @@ void main() {
       final repository = await pump(tester);
       expect(repository.folderRequests, 1);
 
-      await tester.tap(find.byTooltip('管理收藏夹'));
+      // 收藏夹较少时靠左显示
+      expect(tester.getTopLeft(find.byType(ChoiceChip)).dx, lessThan(32));
+      await tester.longPress(find.text('默认夹'));
       await settleFrames(tester);
       // 已是默认夹时不提供「设为默认」
       expect(find.text('设为默认'), findsNothing);

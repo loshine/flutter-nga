@@ -192,8 +192,7 @@ class _FavouriteFolderLabel extends StatelessWidget {
   }
 }
 
-/// 收藏夹切换栏，标出默认夹与公开状态，放不下时横向滚动。长按（或右键）收藏夹弹出管理菜单，
-/// 末尾的按钮管理当前查看的收藏夹。
+/// 收藏夹切换栏，标出默认夹与公开状态，放不下时横向滚动。长按（或右键）收藏夹弹出管理菜单。
 class _FavouriteFolderBar extends ConsumerWidget {
   const _FavouriteFolderBar({
     required this.folders,
@@ -210,58 +209,43 @@ class _FavouriteFolderBar extends ConsumerWidget {
     void manage(FavouriteFolder folder, Offset position) =>
         _manageFolder(context, ref, folder, position);
 
-    return Row(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(
-              horizontal: Dimen.spacingL,
-              vertical: Dimen.spacingS,
-            ),
-            child: Row(
-              spacing: Dimen.spacingS,
-              children: [
-                for (final folder in folders)
-                  GestureDetector(
-                    key: ValueKey(folder.id),
-                    onLongPressStart: (details) {
-                      Feedback.forLongPress(context);
-                      manage(folder, details.globalPosition);
-                    },
-                    onSecondaryTapDown: (details) =>
-                        manage(folder, details.globalPosition),
-                    child: ChoiceChip(
-                      avatar: folder.isDefault
-                          ? Icon(
-                              AppIcons.star(context, filled: true),
-                              semanticLabel: '默认收藏夹',
-                            )
-                          : null,
-                      label: _FavouriteFolderLabel(folder: folder),
-                      selected: folder.id == selectedId,
-                      showCheckmark: false,
-                      onSelected: (_) => onSelected(folder.id),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+    // 撑满宽度，收藏夹较少时靠左而不是居中。
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: Dimen.spacingL,
+          vertical: Dimen.spacingS,
         ),
-        Builder(
-          builder: (buttonContext) => IconButton(
-            tooltip: '管理收藏夹',
-            icon: Icon(AppIcons.more(context)),
-            onPressed: () {
-              final box = buttonContext.findRenderObject()! as RenderBox;
-              manage(
-                folders.firstWhere((folder) => folder.id == selectedId),
-                box.localToGlobal(box.size.bottomRight(Offset.zero)),
-              );
-            },
-          ),
+        child: Row(
+          spacing: Dimen.spacingS,
+          children: [
+            for (final folder in folders)
+              GestureDetector(
+                key: ValueKey(folder.id),
+                onLongPressStart: (details) {
+                  Feedback.forLongPress(context);
+                  manage(folder, details.globalPosition);
+                },
+                onSecondaryTapDown: (details) =>
+                    manage(folder, details.globalPosition),
+                child: ChoiceChip(
+                  avatar: folder.isDefault
+                      ? Icon(
+                          AppIcons.star(context, filled: true),
+                          semanticLabel: '默认收藏夹',
+                        )
+                      : null,
+                  label: _FavouriteFolderLabel(folder: folder),
+                  selected: folder.id == selectedId,
+                  showCheckmark: false,
+                  onSelected: (_) => onSelected(folder.id),
+                ),
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
