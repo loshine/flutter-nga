@@ -17,15 +17,14 @@ keyAlias=upload
 keyPassword=your-key-password
 ```
 
-`storeFile` 支持绝对路径或相对于 `android/` 的路径。未填写或为空时，
+`storeFile` 支持绝对路径或相对于 `android/` 的路径。`key.properties` 不存在，或 `storeFile` 未填写、为空时，
 Release 回退到 debug 签名；填写后必须提供其余三个字段，文件不存在或签名信息错误会报错，不回退。
 `key.properties` 已被 Git 忽略；`key.example.properties` 仅保存示例，不要在其中填写真实密码或提交 keystore。
-`key.properties` 不存在时也会回退到 debug 签名。
 
 ## 发布新版本
 
 改动构建配置、SDK 版本、依赖或平台工程的 PR 会触发 `.github/workflows/build.yml` 验证各平台构建。
-推送 `v*.*.*` tag 后，Android 正式签名构建与 macOS 桌面构建均通过才会创建 GitHub Release，上传 Android 分 ABI APK（`arm64-v8a`、`armeabi-v7a`、`x86_64`）、Universal APK、AAB 以及 macOS 桌面包（`.dmg` 与 `.zip`，使用临时签名、未做 Apple 公证）。更新说明根据合并的 PR 自动生成。
+推送 `v*.*.*` tag 后，Android 正式签名构建与 macOS 桌面构建均通过才会创建 GitHub Release，上传 Android 分 ABI APK（`arm64-v8a`、`armeabi-v7a`、`x86_64`）、Universal APK、AAB 以及 macOS 桌面包（见下表）。更新说明根据合并的 PR 自动生成。
 
 | 平台 | 构建产物 |
 | --- | --- |

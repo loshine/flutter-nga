@@ -26,7 +26,8 @@ const _logoDarkFill = '#F5E8CB';
 ///
 /// 需在 macOS 上运行（借助 `tool/render_svg.swift` 用 AppKit 光栅化 SVG）：
 /// `mise exec -- dart run tool/generate_launcher_icons.dart`，
-/// 然后执行 `mise exec -- dart run flutter_native_splash:create` 刷新原生启动屏。
+/// 然后执行 `mise exec -- dart run flutter_native_splash:create` 刷新原生启动屏，
+/// 并按 `tool/generate_feature_graphic.dart` 开头的说明重新生成 Google Play 置顶大图。
 ///
 /// 仅需从现有 `images/launcher/icon_1024.png` 重新生成桌面端图标（macOS / Windows）时，
 /// 可附加 `--desktop-only`（无 GUI 上下文或非 macOS 环境均可执行）。
