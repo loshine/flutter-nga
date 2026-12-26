@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/providers/notification/background_notification_provider.dart';
 import 'package:flutter_nga/providers/settings/auto_check_in_provider.dart';
 import 'package:flutter_nga/providers/settings/base_url_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -17,7 +18,9 @@ import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/base_url_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/check_in_button.dart';
 import 'package:flutter_nga/ui/widget/design_style_selection_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
+import 'package:flutter_nga/ui/widget/notification_interval_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/theme_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/user_agent_selection_dialog.dart';
@@ -25,6 +28,7 @@ import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/deep_link_service.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/route.dart';
+import 'package:flutter_nga/utils/unread_notification_service.dart';
 
 enum _SettingsDetailPane { account, interface, blocklist, about }
 
@@ -66,8 +70,28 @@ class SettingsPage extends HookConsumerWidget {
     final designStyleState = ref.watch(designStyleProvider);
     final baseUrlState = ref.watch(baseUrlSettingsProvider);
     final userAgentState = ref.watch(userAgentSettingsProvider);
+    final backgroundNotification = ref.watch(backgroundNotificationProvider);
     final colorScheme = Theme.of(context).colorScheme;
     final mediaPadding = MediaQuery.paddingOf(context);
+
+    Future<void> toggleBackgroundNotification(bool enabled) async {
+      final notifier = ref.read(backgroundNotificationProvider.notifier);
+      if (!enabled) return notifier.disable();
+      if (await notifier.enable() || !context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => M3ConfirmDialog(
+          title: '需要通知权限',
+          content: '请在系统设置中允许 FNGA 发送通知，再回来开启。',
+          confirmText: '去设置',
+          onConfirm: () async {
+            if (!await UnreadNotificationService.openSettings()) {
+              AppToast.error('无法打开系统设置');
+            }
+          },
+        ),
+      );
+    }
 
     return MasterDetailLayout(
       masterBuilder: (context, isTwoPane) => AppScaffold(
@@ -123,6 +147,29 @@ class SettingsPage extends HookConsumerWidget {
                   ),
                 ],
               ),
+              if (isAndroid)
+                M3SettingsGroup(
+                  title: "通知",
+                  children: [
+                    M3SettingsSwitchTile(
+                      icon: AppIcons.notifications(context),
+                      title: "后台消息通知",
+                      subtitle: "App 在后台时定时检查，有新的提醒或短消息时通知",
+                      value: backgroundNotification.enabled,
+                      onChanged: toggleBackgroundNotification,
+                    ),
+                    if (backgroundNotification.enabled)
+                      M3SettingsTile(
+                        icon: AppIcons.history(context),
+                        title: "检查间隔",
+                        subtitle:
+                            "${backgroundNotification.intervalMinutes} 分钟 · "
+                            "系统可能推迟，收不到时请允许自启动和后台运行",
+                        onTap: () =>
+                            NotificationIntervalSelectionDialog.show(context),
+                      ),
+                  ],
+                ),
               M3SettingsGroup(
                 title: "网络",
                 children: [

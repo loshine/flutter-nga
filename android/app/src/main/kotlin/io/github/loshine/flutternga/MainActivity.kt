@@ -1,5 +1,6 @@
 package io.github.loshine.flutternga
 
+import android.Manifest
 import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
@@ -21,6 +22,7 @@ import android.view.KeyEvent
 import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
@@ -31,27 +33,39 @@ class MainActivity : FlutterActivity() {
     private var deepLinkChannel: MethodChannel? = null
     private var textUndoChannel: MethodChannel? = null
     private var downloadChannel: MethodChannel? = null
+    private var unreadNotificationChannel: MethodChannel? = null
     private var pendingInitialLink: String? = null
+    private var pendingPermissionResult: MethodChannel.Result? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val downloadExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            pendingInitialLink = extractViewLink(intent)
+            pendingInitialLink = extractLink(intent)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val link = extractViewLink(intent) ?: return
+        val link = extractLink(intent) ?: return
         val channel = deepLinkChannel
         if (channel != null) {
             channel.invokeMethod("onLink", link)
         } else {
             pendingInitialLink = link
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        UnreadNotifications.isAppVisible = true
+    }
+
+    override fun onStop() {
+        UnreadNotifications.isAppVisible = false
+        super.onStop()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -117,6 +131,12 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        unreadNotificationChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            UNREAD_NOTIFICATION_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler(::handleUnreadNotificationCall)
+        }
         textUndoChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             TEXT_UNDO_CHANNEL,
@@ -167,6 +187,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        unreadNotificationChannel?.setMethodCallHandler(null)
+        unreadNotificationChannel = null
         downloadChannel?.setMethodCallHandler(null)
         downloadChannel = null
         textUndoChannel = null
@@ -178,6 +200,80 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         downloadExecutor.shutdown()
         super.onDestroy()
+    }
+
+    private fun handleUnreadNotificationCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "enable" -> {
+                val config = UnreadCheckConfig(
+                    uid = call.argument<String>("uid")!!,
+                    cookie = call.argument<String>("cookie")!!,
+                    baseUrl = call.argument<String>("baseUrl")!!,
+                    userAgent = call.argument<String>("userAgent")!!,
+                )
+                val interval = call.argument<Int>("intervalMinutes")!!.toLong()
+                UnreadNotifications.enable(applicationContext, config, interval)
+                result.success(null)
+            }
+            "disable" -> {
+                UnreadNotifications.disable(applicationContext)
+                result.success(null)
+            }
+            "updateBaseline" -> {
+                UnreadNotifications.updateBaseline(
+                    applicationContext,
+                    call.argument<String>("uid")!!,
+                    UnreadCounts(
+                        notifications = call.argument<Int>("notifications")!!,
+                        messages = call.argument<Int>("messages")!!,
+                    ),
+                )
+                result.success(null)
+            }
+            "requestPermission" -> requestNotificationPermission(result)
+            "openSettings" -> result.success(openNotificationSettings())
+            else -> result.notImplemented()
+        }
+    }
+
+    /** 返回最终能否发送通知；Android 12 及以下没有运行时权限，直接返回系统开关状态。 */
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (UnreadNotifications.areEnabled(this) ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            pendingPermissionResult != null
+        ) {
+            result.success(UnreadNotifications.areEnabled(this))
+            return
+        }
+        pendingPermissionResult = result
+        requestPermissions(
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            NOTIFICATION_PERMISSION_REQUEST_CODE,
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != NOTIFICATION_PERMISSION_REQUEST_CODE) return
+        pendingPermissionResult?.success(UnreadNotifications.areEnabled(this))
+        pendingPermissionResult = null
+    }
+
+    private fun openNotificationSettings(): Boolean {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null),
+            )
+        }
+        return tryStartActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /**
@@ -206,6 +302,9 @@ class MainActivity : FlutterActivity() {
             else -> null
         }
     }
+
+    private fun extractLink(intent: Intent?): String? =
+        extractViewLink(intent) ?: UnreadNotifications.extractLink(intent)
 
     private fun extractViewLink(intent: Intent?): String? {
         if (intent?.action != Intent.ACTION_VIEW) return null
@@ -452,5 +551,8 @@ class MainActivity : FlutterActivity() {
             "io.github.loshine.flutternga/text_undo"
         private const val DOWNLOAD_CHANNEL =
             "io.github.loshine.flutternga/download"
+        private const val UNREAD_NOTIFICATION_CHANNEL =
+            "io.github.loshine.flutternga/unread_notification"
+        private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1001
     }
 }

@@ -43,7 +43,7 @@ Install the Android app from [Google Play](https://play.google.com/store/apps/de
 - **Posting**: the website editor's formatting buttons, a Markdown mode with preview, image, audio and file uploads, and options such as anonymous posting
 - **Favorites**: favorite boards, plus multiple topic folders you can create, manage and move topics between
 - **Accounts**: password or QR code login, multiple accounts, manual or automatic daily check-in
-- **Messages**: reply notifications and private messages
+- **Messages**: reply notifications and private messages, with optional background notifications on Android
 - **Blocking**: by user or keyword
 - **Interface**: Material You and Apple styles, dark mode, theme colors, font size and line spacing, two-pane layout on large screens
 

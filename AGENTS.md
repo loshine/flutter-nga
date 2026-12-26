@@ -25,7 +25,7 @@ mise exec -- flutter test --name "Substring test"            # 按名称匹配
 
 | 改动范围 | 文档 |
 | --- | --- |
-| 收藏夹、签到、`topic_misc`、图床域名 | [docs/nga-api.md](docs/nga-api.md) |
+| 收藏夹、签到、未读消息与后台通知、`topic_misc`、图床域名 | [docs/nga-api.md](docs/nga-api.md) |
 | `lib/utils/parser/`，BBCode 标签 | [docs/content-parser.md](docs/content-parser.md) |
 | `NgaHtml`、图文环绕、表格、代码块、相册、签名 | [docs/html-rendering.md](docs/html-rendering.md) |
 | 游戏人物卡片、卡组 | [docs/game-cards.md](docs/game-cards.md) |

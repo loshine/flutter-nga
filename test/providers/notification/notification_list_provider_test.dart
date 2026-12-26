@@ -33,6 +33,8 @@ class _FakeMessageRepository extends Fake implements MessageRepository {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late ProviderContainer container;
 
   setUp(() async {

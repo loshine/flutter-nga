@@ -65,6 +65,11 @@ kotlin {
     }
 }
 
+dependencies {
+    // 后台检查未读消息，不依赖 Flutter 插件，也不需要 core library desugaring。
+    implementation("androidx.work:work-runtime:2.12.0")
+}
+
 flutter {
     source = "../.."
 }
