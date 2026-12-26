@@ -63,6 +63,8 @@ Future<void> main(List<String> args) async {
   _writePng('images/launcher/icon_1024.png', full);
   _writePng('images/launcher/splash_icon_1024.png', full);
   _writePng('images/launcher/splash_icon_dark_1024.png', darkSplash);
+  // Google Play 商品详情的应用图标。
+  _writePng('images/store/icon_512.png', _resize(full, 512));
 
   // Legacy launcher icons (< API 26). API 26+ uses the adaptive icon whose
   // foreground / monochrome layers are the generated vector drawables.
