@@ -287,6 +287,8 @@ void main() {
     expect(find.byType(InterfaceSettingsPage), findsOneWidget);
     expect(find.byType(BlocklistSettingsPage), findsNothing);
 
+    await tester.ensureVisible(find.text('屏蔽设置'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('屏蔽设置'));
     await tester.pumpAndSettle();
 

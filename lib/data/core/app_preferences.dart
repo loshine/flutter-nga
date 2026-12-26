@@ -45,6 +45,9 @@ abstract final class PrefsKeys {
   // MarkdownEditorNotifier
   static const publishMarkdownEnabled = 'publish_markdownEnabled';
 
+  // AutoCheckInNotifier
+  static const autoCheckInEnabled = 'checkIn_autoEnabled';
+
   static const Set<String> all = {
     baseUrlConfigKey,
     customBaseUrlValue,
@@ -73,6 +76,7 @@ abstract final class PrefsKeys {
     blocklistDetailsBlockEnabled,
     blocklistBlockMode,
     publishMarkdownEnabled,
+    autoCheckInEnabled,
   };
 }
 

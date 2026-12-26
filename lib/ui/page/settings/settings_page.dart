@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_nga/providers/settings/auto_check_in_provider.dart';
 import 'package:flutter_nga/providers/settings/base_url_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
@@ -14,6 +15,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/base_url_selection_dialog.dart';
+import 'package:flutter_nga/ui/widget/check_in_button.dart';
 import 'package:flutter_nga/ui/widget/design_style_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
@@ -105,6 +107,18 @@ class SettingsPage extends HookConsumerWidget {
                       } else {
                         Routes.navigateTo(context, Routes.ACCOUNT_MANAGEMENT);
                       }
+                    },
+                  ),
+                  M3SettingsSwitchTile(
+                    icon: AppIcons.checkIn(context),
+                    title: "自动签到",
+                    subtitle: "打开 App、回到前台或切换账号时，为当前账号签到",
+                    value: ref.watch(autoCheckInProvider),
+                    onChanged: (enabled) {
+                      ref
+                          .read(autoCheckInProvider.notifier)
+                          .setEnabled(enabled);
+                      if (enabled) runAutoCheckIn(ref);
                     },
                   ),
                 ],

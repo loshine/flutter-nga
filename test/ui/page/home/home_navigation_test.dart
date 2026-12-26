@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:hooks_riverpod/misc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/data/core/app_preferences.dart';
 import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/data/entity/notification.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
@@ -31,18 +33,9 @@ import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+import '../../../test_utils/fake_check_in.dart';
+import '../../../test_utils/preferences.dart';
 import '../../../test_utils/widget_test_helpers.dart';
-
-class _FakeHeaderNotifier extends HomeDrawerHeaderNotifier {
-  _FakeHeaderNotifier(this._user);
-  final UserInfo? _user;
-
-  @override
-  UserInfo? build() => _user;
-
-  @override
-  Future<void> refresh() async => state = _user;
-}
 
 class _FakeMessageRepository implements MessageRepository {
   @override
@@ -148,6 +141,7 @@ Future<void> _pumpHome(
   double macTitlebarInset = 0,
   List<Forum> favouriteForums = const [],
   List<Topic> favouriteTopics = const [],
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -156,7 +150,9 @@ Future<void> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        homeDrawerHeaderProvider.overrideWith(() => _FakeHeaderNotifier(user)),
+        homeDrawerHeaderProvider.overrideWith(
+          () => FixedHomeDrawerHeaderNotifier(user),
+        ),
         messageRepositoryProvider.overrideWithValue(_FakeMessageRepository()),
         blocklistSettingsProvider.overrideWith(_FakeBlocklistNotifier.new),
         interfaceSettingsProvider.overrideWith(
@@ -175,6 +171,7 @@ Future<void> _pumpHome(
         forumCategoryListProvider.overrideWith(
           _FakeForumCategoryListNotifier.new,
         ),
+        ...overrides,
       ],
       child: AppDesignStyleScope(
         style: style,
@@ -471,7 +468,9 @@ void main() {
         ProviderScope(
           overrides: [
             homeDrawerHeaderProvider.overrideWith(
-              () => _FakeHeaderNotifier(const UserInfo(uid: 1, username: '测试')),
+              () => FixedHomeDrawerHeaderNotifier(
+                const UserInfo(uid: 1, username: '测试'),
+              ),
             ),
             messageRepositoryProvider.overrideWithValue(
               _FakeMessageRepository(),
@@ -736,8 +735,9 @@ void main() {
         ProviderScope(
           overrides: [
             homeDrawerHeaderProvider.overrideWith(
-              () =>
-                  _FakeHeaderNotifier(const UserInfo(uid: 1, username: '账号A')),
+              () => FixedHomeDrawerHeaderNotifier(
+                const UserInfo(uid: 1, username: '账号A'),
+              ),
             ),
             messageRepositoryProvider.overrideWithValue(
               _FakeMessageRepository(),
@@ -910,4 +910,64 @@ void main() {
       expect(appBarRenderedColor(), colorScheme.surface);
     },
   );
+
+  testWidgets('自动签到在启动、切换账号和回到前台时触发', (tester) async {
+    setUpTestPreferences(current: {PrefsKeys.autoCheckInEnabled: true});
+    final users = FakeLoginUserRepository(fakeLoginUser('1'));
+    final checkIns = FakeCheckInRepository()..alreadyCheckedIn = true;
+    var now = DateTime.utc(2026, 12, 26, 4);
+    await _pumpHome(
+      tester,
+      size: const Size(400, 800),
+      user: const UserInfo(uid: 1, username: '测试用户'),
+      overrides: checkInOverrides(
+        users: users,
+        checkIns: checkIns,
+        now: () => now,
+      ),
+    );
+    expect(checkIns.requestedUids, ['1']);
+
+    users.user = fakeLoginUser('2');
+    ProviderScope.containerOf(tester.element(find.byType(HomePage)))
+        .read(accountSessionVersionProvider.notifier)
+        .bump();
+    await tester.pumpAndSettle();
+    expect(checkIns.requestedUids, ['1', '2']);
+
+    Future<void> resume() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    }
+
+    await resume();
+    expect(checkIns.requestedUids, ['1', '2']);
+
+    now = now.add(const Duration(days: 1));
+    await resume();
+    expect(checkIns.requestedUids, ['1', '2', '2']);
+  });
+
+  testWidgets('三栏工作区侧边栏底部显示签到按钮', (tester) async {
+    final checkIns = FakeCheckInRepository()..alreadyCheckedIn = true;
+    await _pumpHome(
+      tester,
+      size: const Size(1280, 800),
+      user: const UserInfo(uid: 1, username: '测试用户'),
+      style: AppDesignStyle.apple,
+      overrides: checkInOverrides(
+        users: FakeLoginUserRepository(fakeLoginUser('1')),
+        checkIns: checkIns,
+      ),
+    );
+
+    final button = find.byTooltip('签到');
+    expect(button, findsOneWidget);
+    expect(
+      tester.getCenter(button).dx,
+      lessThan(tester.getCenter(find.byTooltip('偏好设置 (⌘,)')).dx),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -1,4 +1,5 @@
 import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_nga/data/repository/check_in_repository.dart';
 import 'package:flutter_nga/data/repository/forum_repository.dart';
 import 'package:flutter_nga/data/repository/message_repository.dart';
 import 'package:flutter_nga/data/repository/reading_progress_repository.dart';
@@ -18,6 +19,10 @@ final topicRepositoryProvider = Provider<TopicRepository>((ref) {
 
 final userRepositoryProvider = Provider<UserRepository>((ref) {
   return Data().userRepository;
+});
+
+final checkInRepositoryProvider = Provider<CheckInRepository>((ref) {
+  return Data().checkInRepository;
 });
 
 final messageRepositoryProvider = Provider<MessageRepository>((ref) {

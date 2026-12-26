@@ -126,6 +126,15 @@ abstract final class AppIcons {
   static IconData settings(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.gear : Icons.settings_outlined;
 
+  static IconData checkIn(BuildContext context, {bool done = false}) {
+    if (context.isAppleStyle) {
+      return done
+          ? CupertinoIcons.calendar
+          : CupertinoIcons.calendar_badge_plus;
+    }
+    return done ? Icons.event_available : Icons.edit_calendar_outlined;
+  }
+
   static IconData info(BuildContext context) =>
       context.isAppleStyle ? CupertinoIcons.info_circle : Icons.info_outline;
 

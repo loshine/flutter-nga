@@ -373,9 +373,7 @@ class ForumDataRepository implements ForumRepository {
       'access_token': user.cid,
       'access_uid': user.uid,
     });
-    final options = Options(
-      headers: {'Cookie': '$TAG_UID=${user.uid};$TAG_CID=${user.cid}'},
-    );
+    final options = Options(headers: {'Cookie': user.loginCookie});
     return _dio.post<dynamic>(
       _favouriteApiPath,
       data: formData,
