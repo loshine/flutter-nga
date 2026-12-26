@@ -112,7 +112,7 @@ class SettingsPage extends HookConsumerWidget {
                   M3SettingsSwitchTile(
                     icon: AppIcons.checkIn(context),
                     title: "自动签到",
-                    subtitle: "打开 App 或切换账号时，为当前账号签到",
+                    subtitle: "打开 App、回到前台或切换账号时，为当前账号签到",
                     value: ref.watch(autoCheckInProvider),
                     onChanged: (enabled) {
                       ref
