@@ -192,7 +192,7 @@ class _UserHeaderCard extends ConsumerWidget {
               children: [
                 AvatarWidget(
                   userInfo?.avatar,
-                  buffs: userInfo?.buffs ?? const [],
+                  buffs: userInfo?.buffs,
                   size: 56,
                 ),
                 const SizedBox(width: Dimen.spacingL),

@@ -34,12 +34,10 @@ AvatarLook resolveAvatarLook(
   final vipOnly = effect.flags & 1 != 0;
   final isVip =
       buffs.latest(UserBuff.typePrivilege, time)?.value == UserBuff.vipValue;
-  if (effect.value < _frameSizes.keys.first || (vipOnly && !isVip)) {
+  if (effect.value < _firstRoundFrame || (vipOnly && !isVip)) {
     return (url: url, frame: null);
   }
-  // 图片地址有规律，未收录的新头像框用常见尺寸直接显示。
-  final frame = _frameSizes[effect.value] ?? _defaultFrameSize;
-  final (width, margin) = frame;
+  final (width, margin) = _frameSizes[effect.value] ?? _defaultFrameSize;
   return (
     url: url,
     frame: AvatarFrame(
@@ -110,10 +108,14 @@ const _morphImages = <int, String>{
   58: 'a_talu.webp',
 };
 
-/// 圆形头像框的图片宽度与边距，取自网页版 `__AVATAR_EFFECT_LIST`。
-///
-/// 2～6 是给方形大头像设计的特效，网页版在使用圆形小头像时也不显示。
+/// 圆形头像框的起始编号；2～6 是给方形大头像设计的特效，网页版在使用圆形
+/// 小头像时也不显示。
+const _firstRoundFrame = 7;
+
+/// 图片地址有规律，未收录的新头像框按常见尺寸直接显示。
 const _defaultFrameSize = (228, 31);
+
+/// 圆形头像框的图片宽度与边距，取自网页版 `__AVATAR_EFFECT_LIST`。
 const _frameSizes = <int, (int, int)>{
   7: (228, 31),
   8: (228, 29),

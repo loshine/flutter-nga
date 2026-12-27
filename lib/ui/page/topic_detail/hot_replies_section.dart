@@ -190,7 +190,7 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
               children: [
                 AvatarWidget(
                   widget.user?.avatar,
-                  buffs: widget.user?.buffs ?? const [],
+                  buffs: widget.user?.buffs,
                   size: 28,
                 ),
                 const SizedBox(width: 8),

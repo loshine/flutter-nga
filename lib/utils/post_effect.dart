@@ -19,19 +19,16 @@ class PostEffect {
 
   /// 有多个特效时与网页版一致，取 id 最大的一个。
   static PostEffect? of(List<PostItem> items) {
-    PostItem? result;
+    var id = 0;
     for (final item in items) {
-      if (_effects.containsKey(item.id) &&
-          (result == null || item.id > result.id)) {
-        result = item;
-      }
+      if (item.id > id && _effects.containsKey(item.id)) id = item.id;
     }
-    return _effects[result?.id];
+    return _effects[id];
   }
 
   /// 取自网页版 `js_read.js` 的 `atItems._SP`，颜色为日间与夜间的 `utxt8`、`utxt9`。
   static const _effects = <int, PostEffect>{
-    18: PostEffect._('riotbg.png', Color(0xFFBF4385), Color(0xFFC48FA5)),
+    18: PostEffect._('riotbg.png', Color(0xFFBF4385), _pinkDark),
     19: PostEffect._('xishanbg.png', _pink, _pinkDark),
     23: PostEffect._('tidebg.png', _pink, _pinkDark),
     24: PostEffect._('alliancebg.png', _pink, _pinkDark),

@@ -10,7 +10,7 @@ import 'package:flutter_nga/utils/route.dart';
 class AvatarWidget extends StatelessWidget {
   const AvatarWidget(
     this.avatar, {
-    this.buffs = const [],
+    this.buffs,
     this.size = 48,
     this.username,
     super.key,
@@ -19,14 +19,14 @@ class AvatarWidget extends StatelessWidget {
   final String? avatar;
 
   /// 用户身上的状态，决定变头像和头像框。
-  final List<UserBuff> buffs;
+  final List<UserBuff>? buffs;
   final double size;
   final String? username;
 
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final look = resolveAvatarLook(avatar, buffs);
+    final look = resolveAvatarLook(avatar, buffs ?? const []);
     final image = _buildImage(look.url, dpr);
     final avatarView = ClipOval(
       child: code_utils.isStringEmpty(username)

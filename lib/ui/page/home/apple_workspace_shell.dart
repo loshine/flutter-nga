@@ -741,9 +741,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                           AvatarWidget(
                                                             userInfo?.avatar,
                                                             buffs:
-                                                                userInfo
-                                                                    ?.buffs ??
-                                                                const [],
+                                                                userInfo?.buffs,
                                                             size: 26,
                                                           ),
                                                           const SizedBox(

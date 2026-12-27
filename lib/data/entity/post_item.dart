@@ -15,15 +15,13 @@ class PostItem {
   ///
   /// 图标地址有规律，未收录的新道具按 id 直接取图，只是没有名称和说明。
   PostItemKind? get kind {
-    final entry =
-        _kinds[id] ??
-        (id > _kinds.keys.last ? ('道具 $id', '', '5_$id.png') : null);
+    final entry = _kinds[id] ?? (id > _lastKnownId ? ('道具 $id', '') : null);
     if (entry == null) return null;
-    final (name, description, icon) = entry;
+    final (name, description) = entry;
     return (
       name: name,
       description: description,
-      iconUrl: '$ngaImage4Origin/ngabbs/nga_classic/items/$icon',
+      iconUrl: '$ngaImage4Origin/ngabbs/nga_classic/items/5_$id.png',
     );
   }
 
@@ -60,22 +58,25 @@ class PostItem {
   static const _giftDescription = '虽然没用~但是花钱买它可以证明我的诚意~';
   static const _styleDescription = '帖子使用不同的样式,加以特殊效果';
 
-  /// 取自网页版 `js_read.js` 的 `atItems._INFO`。
-  static const _kinds = <int, (String, String, String)>{
-    10: ('便当', _giftDescription, '5_10.png'),
-    11: ('查水表', _giftDescription, '5_11.png'),
-    12: ('肥皂', _giftDescription, '5_12.png'),
-    13: ('给跪', _giftDescription, '5_13.png'),
-    14: ('求交往', _giftDescription, '5_14.png'),
-    15: ('张嘴吃药', _giftDescription, '5_15.png'),
-    16: ('祝福', _giftDescription, '5_16.png'),
-    17: ('祖传DNA', _giftDescription, '5_17.png'),
-    20: ('红包', _giftDescription, '5_20.png'),
-    21: ('高亮主题', '在主题列表中显示主题发布者的头像', '5_21.png'),
-    23: ('浪', _styleDescription, '5_23.png'),
-    24: ('联盟', _styleDescription, '5_24.png'),
-    25: ('部落', _styleDescription, '5_25.png'),
-    26: ('播放视频/JS沙盒', '允许贴子中嵌入视频播放/JS沙盒', '5_26.png'),
-    28: ('嵌入JS', '允许贴子中嵌入JS 编辑内容会失效', '5_28.png'),
+  /// 核对网页版脚本时最大的道具 id，更大的视为新道具。
+  static const _lastKnownId = 28;
+
+  /// 名称与说明，取自网页版 `js_read.js` 的 `atItems._INFO`。
+  static const _kinds = <int, (String, String)>{
+    10: ('便当', _giftDescription),
+    11: ('查水表', _giftDescription),
+    12: ('肥皂', _giftDescription),
+    13: ('给跪', _giftDescription),
+    14: ('求交往', _giftDescription),
+    15: ('张嘴吃药', _giftDescription),
+    16: ('祝福', _giftDescription),
+    17: ('祖传DNA', _giftDescription),
+    20: ('红包', _giftDescription),
+    21: ('高亮主题', '在主题列表中显示主题发布者的头像'),
+    23: ('浪', _styleDescription),
+    24: ('联盟', _styleDescription),
+    25: ('部落', _styleDescription),
+    26: ('播放视频/JS沙盒', '允许贴子中嵌入视频播放/JS沙盒'),
+    28: ('嵌入JS', '允许贴子中嵌入JS 编辑内容会失效'),
   };
 }

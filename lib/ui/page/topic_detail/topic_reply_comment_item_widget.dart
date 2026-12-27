@@ -45,7 +45,7 @@ class TopicReplyCommentItemWidget extends StatelessWidget {
             children: [
               AvatarWidget(
                 user?.avatar,
-                buffs: user?.buffs ?? const [],
+                buffs: user?.buffs,
                 size: 28,
                 username: user?.username,
               ),
