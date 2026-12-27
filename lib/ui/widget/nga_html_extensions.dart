@@ -1187,12 +1187,10 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       final content = ValignBaselineContainer(
         child: decorateBlocks ? _TableBackground(child: stretched) : stretched,
       );
+      Widget sized(double maxWidth) =>
+          CssSizingHint(maxWidth: maxWidth, minWidth: minWidth, child: content);
       if (!containsTable || _closestTable(element) != null) {
-        return CssSizingHint(
-          maxWidth: available,
-          minWidth: minWidth,
-          child: content,
-        );
+        return sized(available);
       }
       // 只有一列的表格多半是正文外框，仍按一行排版，免得读长文字要来回横滑。
       final hasColumns = table.children.any(
@@ -1201,12 +1199,10 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       return TableLineWidth(
         width: available,
         child: Builder(
-          builder: (context) => CssSizingHint(
-            maxWidth: hasColumns
+          builder: (context) => sized(
+            hasColumns
                 ? math.max(available, TableCanvas.widthOf(context))
                 : available,
-            minWidth: minWidth,
-            child: content,
           ),
         ),
       );

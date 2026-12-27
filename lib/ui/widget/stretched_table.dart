@@ -163,12 +163,8 @@ class _RenderNestedTable extends RenderProxyBox {
   double _natural = 0;
 
   @override
-  double computeMinIntrinsicWidth(double height) {
-    // 向上取整，避免浮点误差让里层多出一点可滚动的距离，抢走外层的拖动手势。
-    return math
-        .max(_tableMinWidth(height), math.min(_natural, _limit))
-        .ceilToDouble();
-  }
+  double computeMinIntrinsicWidth(double height) =>
+      math.max(_tableMinWidth(height), math.min(_natural, _limit));
 
   /// 跳过 [HtmlLayoutBuilder]，直接询问它构建出来的表格。
   double _tableMinWidth(double height) {
@@ -216,12 +212,12 @@ class _TableColumns {
   void record(_StretchedCell cell, double width) => _cells[cell] = width;
 
   /// 跨列单元格的宽度由它跨过的各列决定，只有这些列没有自己的单元格时才提出要求。
-  double? stretchedWidth(int start, int span) {
+  double? stretchedWidth(_StretchedCell cell) {
     final widths = _stretched;
     if (widths == null) return null;
-    final columns = [for (var i = 0; i < span; i++) start + i];
-    if (span > 1 && !columns.any(_mergedOnly.contains)) return 0;
-    return [for (final i in columns) widths[i]].sum;
+    final spanned = cell.spanned;
+    if (cell.span > 1 && !spanned.any(_mergedOnly.contains)) return 0;
+    return [for (final i in spanned) widths[i]].sum;
   }
 
   /// 把内容宽度为 [natural] 的表格放大到 [target]。
@@ -241,10 +237,10 @@ class _TableColumns {
     if (count == 0) return;
     // 只被跨列单元格覆盖的列，平分该单元格多出来的宽度。
     _cells.forEach((cell, width) {
-      final columns = [for (var i = 0; i < cell.span; i++) cell.start + i];
-      final missing = columns.where((i) => !widths.containsKey(i)).toList();
+      final spanned = cell.spanned;
+      final missing = spanned.where((i) => !widths.containsKey(i)).toList();
       if (missing.isEmpty) return;
-      final known = [for (final i in columns) widths[i] ?? 0.0].sum;
+      final known = [for (final i in spanned) widths[i] ?? 0.0].sum;
       _mergedOnly.addAll(missing);
       for (final i in missing) {
         widths[i] = math.max(0, width - known) / missing.length;
@@ -310,13 +306,12 @@ class _RenderStretchedTable extends RenderProxyBox {
     cells.sortBy<num>((cell) => cell._cell.span);
     final widths = <int, double>{};
     for (final cell in cells) {
-      final _StretchedCell(:start, :span) = cell._cell;
-      final columns = [for (var i = 0; i < span; i++) start + i];
+      final _StretchedCell(:span, :spanned) = cell._cell;
       final current =
-          [for (final i in columns) widths[i] ?? 0.0].sum +
+          [for (final i in spanned) widths[i] ?? 0.0].sum +
           (span - 1) * _frame.gap;
       final missing = cell.getMinIntrinsicWidth(double.infinity) - current;
-      for (final i in columns) {
+      for (final i in spanned) {
         widths[i] = (widths[i] ?? 0) + math.max(0, missing) / span;
       }
     }
@@ -365,6 +360,9 @@ class _StretchedCell extends SingleChildRenderObjectWidget {
   final double? percent;
   final double minWidth;
 
+  /// 跨过的各列。
+  List<int> get spanned => [for (var i = 0; i < span; i++) start + i];
+
   @override
   RenderObject createRenderObject(BuildContext context) =>
       _RenderStretchedCell(this);
@@ -405,7 +403,7 @@ class _RenderStretchedCell extends RenderProxyBox {
   void performLayout() {
     // HtmlTable 先用宽松约束询问期望宽度，再用固定宽度正式排版。
     if (!constraints.hasTightWidth) {
-      final width = _cell.columns.stretchedWidth(_cell.start, _cell.span);
+      final width = _cell.columns.stretchedWidth(_cell);
       if (width != null) {
         size = constraints.constrain(Size(width, 0));
         return;

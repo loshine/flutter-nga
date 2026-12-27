@@ -985,8 +985,8 @@ void main() {
               (w.decoration as BoxDecoration).color == color,
     );
     List<Rect> rects(Finder finder) => [
-      for (final element in finder.evaluate())
-        tester.getRect(find.byElementPredicate((e) => e == element)),
+      for (var i = 0; i < finder.evaluate().length; i++)
+        tester.getRect(finder.at(i)),
     ];
     expect(rects(backgrounds), rects(find.byType(HtmlTable)));
   });
@@ -1221,8 +1221,7 @@ void main() {
             ..addFont(font.readAsBytes().then(ByteData.sublistView));
           await loader.load();
         });
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+        usePhone(tester);
         final html = NgaContentParser.parse(
           '[table][tr][td][table][tr][td]Attr[/td][td]Level[/td]'
           '[td]Bonus[/td][/tr][/table][/td][/tr]'
