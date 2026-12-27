@@ -25,9 +25,10 @@ export PATH="/Applications/DevEco-Studio.app/Contents/tools/ohpm/bin:/Applicatio
 
 ```bash
 mise exec -- flutter build hap --debug --no-codesign   # 未签名
-mise exec -- flutter build hap --release               # 需在 ohos/build-profile.json5 配置签名
+mise exec -- flutter build hap --release               # 需配置本地签名（见下）
 ```
 
+- 签名配置不写入 `ohos/build-profile.json5`。复制 `ohos/.sign/sign-config.example.json5` 为 `ohos/.sign/sign-config.json5` 并填入签名材料（也可在 DevEco Studio 自动签名后把 `signingConfigs` 挪入该文件），`ohos/hvigorfile.ts` 会在构建时自动加载，同时被 `flutter_tools` 识别。`ohos/.sign/sign-config.json5` 已被 Git 忽略。
 - `ohos/build-profile.json5` 不写 `compileSdkVersion`，使用 DevEco Studio 内置 SDK。
 - 只跑宿主测试、没有安装 DevEco Studio 时，执行 `flutter config --no-enable-ohos`，CI 也是这样做的。
 

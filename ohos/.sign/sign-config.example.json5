@@ -1,0 +1,19 @@
+// 复制为 sign-config.json5 后填写实际签名材料；不要在此示例中填写真实密码。
+// 也可先用 DevEco Studio 自动签名，再把 ohos/build-profile.json5 中的 signingConfigs 移到此文件。
+{
+  "signingConfigs": [
+    {
+      "name": "default",
+      "type": "HarmonyOS",
+      "material": {
+        "certpath": "/absolute/path/debug.cer",
+        "keyAlias": "debugKey",
+        "keyPassword": "your-encrypted-key-password",
+        "profile": "/absolute/path/debug.p7b",
+        "signAlg": "SHA256withECDSA",
+        "storeFile": "/absolute/path/debug.p12",
+        "storePassword": "your-encrypted-store-password"
+      }
+    }
+  ]
+}

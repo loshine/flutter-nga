@@ -13,6 +13,8 @@
 **/oh-package-lock.json5
 /package.json
 /package-lock.json
+/.sign/*
+!/.sign/sign-config.example.json5
 
 **/src/main/resources/rawfile/flutter_assets/
 **/libs/**/libapp.so
