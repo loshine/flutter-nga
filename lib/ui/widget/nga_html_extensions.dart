@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
@@ -216,9 +218,6 @@ class NgaHtml extends StatelessWidget {
             return {
               'padding': '8px',
               if (!_isNoBorderTable(_closestTable(element))) 'border': border,
-              'background-color': cssColor(
-                colorScheme.surfaceContainerLowest.withValues(alpha: 0.6),
-              ),
             };
         }
         return null;
@@ -235,7 +234,14 @@ class NgaHtml extends StatelessWidget {
         child: widget,
       );
     }
-    return widget;
+    final fontSize =
+        textStyle?.fontSize ??
+        DefaultTextStyle.of(context).style.fontSize ??
+        kDefaultFontSize;
+    return TableCanvas(
+      width: MediaQuery.textScalerOf(context).scale(fontSize) * 60,
+      child: widget,
+    );
   }
 }
 
@@ -284,6 +290,36 @@ class _BleedColumnMode extends RenderMode {
       child: built,
     );
   }
+}
+
+/// 列宽相加的浮点误差会让刚好放得下的表格多出约 1e-13 的可滚动距离，里层表格
+/// 因此抢走拖动手势，外层滑不动；这样的距离当作不能滚动。
+class _TableScrollPhysics extends ClampingScrollPhysics {
+  const _TableScrollPhysics({super.parent});
+
+  @override
+  _TableScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      _TableScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  bool shouldAcceptUserOffset(ScrollMetrics position) =>
+      position.maxScrollExtent - position.minScrollExtent > 0.01 &&
+      super.shouldAcceptUserOffset(position);
+}
+
+/// 表格底色，铺满整张表格：写在 `td` 上的话，某一行单元格比其他行少时空位会露出
+/// 后面的颜色，像是短了一截；写在 `table` 上则会画到横向滚动区域外面。
+class _TableBackground extends StatelessWidget {
+  const _TableBackground({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Theme.of(context).colorScheme.surfaceContainerLowest
+        .withValues(alpha: 0.6),
+    child: child,
+  );
 }
 
 /// `[table noborder]` 生成的表格。
@@ -549,6 +585,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
   BuildOp? _videoOp;
   BuildOp? _dictOp;
   BuildOp? _bleedMarkerOp;
+  BuildOp? _nestedTableOp;
 
   final _bleedContainerCache = Expando<bool>();
 
@@ -717,6 +754,13 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       );
     }
     switch (tree.element.localName) {
+      case 'table' when _closestTable(tree.element) != null:
+        tree.register(
+          _nestedTableOp ??= BuildOp(
+            debugLabel: 'nested table',
+            onRenderBlock: (_, placeholder) => NestedTable(child: placeholder),
+          ),
+        );
       case 'br':
         // 对齐 flutter_html：块元素后紧跟的第一个换行不再额外占一行。
         if (_followsBlockElement(tree.element)) return;
@@ -1087,7 +1131,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     );
   }
 
-  /// 宽表格的横向滚动容器显式使用独立 [ClampingScrollPhysics]，
+  /// 宽表格的横向滚动容器显式使用独立 [_TableScrollPhysics]，
   /// 避免经由祖先 `ScrollConfiguration` 继承外层 `EasyRefresh` 注入的 `_ERScrollPhysics`，
   /// 导致横向左拉/右拉触边时误触发纵向刷新或加载更多；同时通过 [PageStorageKey]
   /// 记住横向滚动位置，列表项回收滚回后不重置到最左端。
@@ -1103,14 +1147,15 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     return SingleChildScrollView(
       key: key != null ? PageStorageKey<Object>(key) : null,
       scrollDirection: Axis.horizontal,
-      physics: const ClampingScrollPhysics(),
+      physics: const _TableScrollPhysics(),
       padding: padding,
       child: child,
     );
   }
 
   /// 让表格占满可用宽度（或 `[table 60]` 指定的比例），并扣除滚动区域的
-  /// [horizontalPadding]。嵌套表格仍按内容收缩，否则会把外层的其他列挤窄。
+  /// [horizontalPadding]。外层测量列宽时，嵌套表格按内容收缩，否则会把其他列
+  /// 挤窄；列宽确定后再占满单元格。
   Widget _stretchTable(
     dom.Element element,
     Widget child,
@@ -1121,23 +1166,43 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       :final minWidth,
       child: ValignBaselineContainer(child: final HtmlTable table),
     )) {
-      final available = maxWidth - horizontalPadding;
+      final measuring = maxWidth >= NestedTable.unboundedWidth;
+      final available = measuring
+          ? double.infinity
+          : maxWidth - horizontalPadding;
       final option = element.attributes[_widthAttribute];
       final percent = option == null ? 100.0 : double.tryParse(option);
-      final stretched = percent != null && _closestTable(element) == null;
-      return CssSizingHint(
-        maxWidth: available,
-        minWidth: minWidth,
-        child: ValignBaselineContainer(
-          child: StretchedTable(
-            table: table,
-            width: stretched ? available * percent / 100 : 0,
-            cellPercents: [
-              for (final body in element.children)
-                for (final row in body.children)
-                  for (final cell in row.children)
-                    double.tryParse(cell.attributes[_widthAttribute] ?? ''),
-            ],
+      final containsTable = element.querySelector('table') != null;
+      final stretched = StretchedTable(
+        table: table,
+        width: percent == null || measuring ? 0 : available * percent / 100,
+        containsTable: containsTable,
+        cellPercents: [
+          for (final body in element.children)
+            for (final row in body.children)
+              for (final cell in row.children)
+                double.tryParse(cell.attributes[_widthAttribute] ?? ''),
+        ],
+      );
+      final content = ValignBaselineContainer(
+        child: decorateBlocks ? _TableBackground(child: stretched) : stretched,
+      );
+      Widget sized(double maxWidth) =>
+          CssSizingHint(maxWidth: maxWidth, minWidth: minWidth, child: content);
+      if (!containsTable || _closestTable(element) != null) {
+        return sized(available);
+      }
+      // 只有一列的表格多半是正文外框，仍按一行排版，免得读长文字要来回横滑。
+      final hasColumns = table.children.any(
+        (cell) => cell is HtmlTableCell && cell.columnStart > 0,
+      );
+      return TableLineWidth(
+        width: available,
+        child: Builder(
+          builder: (context) => sized(
+            hasColumns
+                ? math.max(available, TableCanvas.widthOf(context))
+                : available,
           ),
         ),
       );

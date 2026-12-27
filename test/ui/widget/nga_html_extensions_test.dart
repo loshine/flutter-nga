@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:easy_refresh/easy_refresh.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -963,6 +965,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('table background also covers missing cells', (tester) async {
+    await _pumpHtml(
+      tester,
+      NgaContentParser.parse(
+        '[table][tr][td]${'宽' * 80}[/td][td][table][tr][td]${'w' * 80}[/td][/tr]'
+        '[/table][/td][/tr][tr][td]缺一格[/td][/tr][/table]',
+      ),
+    );
+
+    final color = _theme.colorScheme.surfaceContainerLowest.withValues(
+      alpha: 0.6,
+    );
+    final backgrounds = find.byWidgetPredicate(
+      (w) =>
+          w is ColoredBox && w.color == color ||
+          w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color == color,
+    );
+    List<Rect> rects(Finder finder) => [
+      for (var i = 0; i < finder.evaluate().length; i++)
+        tester.getRect(finder.at(i)),
+    ];
+    expect(rects(backgrounds), rects(find.byType(HtmlTable)));
+  });
+
   testWidgets('td width hint does not squeeze cell text', (tester) async {
     await _pumpHtml(
       tester,
@@ -1072,6 +1100,195 @@ void main() {
       );
       expect(tableWidth(tester), closeTo(800, 1));
       expect(cellLeft(tester, '外外外外外外'), lessThan(400));
+    });
+
+    // 结构取自 issue #160 的楼层：人物卡用两层嵌套表格排版。
+    group('nested tables on a phone', () {
+      const lineWidth = 370.0;
+      const attributes =
+          '[table][tr th][td]属性[/td][td]等级[/td][td]加值[/td][/tr]'
+          '[tr][td]力量[/td][td]16[/td][td]+3[/td][/tr][/table]';
+      const skills =
+          '[table][tr th][td]熟练[/td][td]专长[/td][/tr]'
+          '[tr][td]历史[/td][td]剑术[/td][/tr][/table]';
+      const card =
+          '[table][tr][td][table]'
+          '[tr][td]背景: 贵族[/td][td]种族: 人类[/td][/tr]'
+          '[tr][td]$attributes[/td][td]$skills[/td][/tr]'
+          '[/table][/td][td][table][tr][td]护甲数值[/td][td]________[/td][/tr]'
+          '[/table][/td][/tr]'
+          '[tr][td]特性是一段比较长的说明文字，应该在这一列里换行，'
+          '而不是把整张表格撑到很宽[/td][/tr][/table]';
+
+      void usePhone(WidgetTester tester) {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(lineWidth, 800);
+        addTearDown(tester.view.reset);
+      }
+
+      final horizontalScrollables = find.descendant(
+        of: find.byType(NgaHtml),
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axis == Axis.horizontal,
+        ),
+      );
+
+      /// 横向滚动区域可滚动的距离，最外层在前。
+      List<double> scrollExtents(WidgetTester tester) => [
+        for (final state in tester.stateList<ScrollableState>(
+          horizontalScrollables,
+        ))
+          state.position.maxScrollExtent,
+      ];
+
+      double lineHeight(WidgetTester tester, String text) =>
+          tester.getSize(_richText(text)).height;
+
+      testWidgets('only the outermost table scrolls', (tester) async {
+        usePhone(tester);
+        await pumpTable(tester, card);
+
+        final [outer, ...nested] = scrollExtents(tester);
+        expect(outer, greaterThan(0));
+        expect(nested, everyElement(0));
+        for (final text in ['属性', '加值', '专长', '背景: 贵族', '种族: 人类']) {
+          expect(lineHeight(tester, text), lineHeight(tester, '等级'));
+        }
+        final before = tester.getTopLeft(_richText('加值')).dx;
+        await tester.drag(_richText('加值'), const Offset(-60, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(_richText('加值')).dx, lessThan(before));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('columns are laid out on a 60em canvas', (tester) async {
+        usePhone(tester);
+        await pumpTable(
+          tester,
+          '[table][tr][td][table][tr][td50]甲[/td][td50]乙乙乙[/td][/tr][/table]'
+          '[/td][td]右[/td][/tr][tr][td]${'长文字' * 12}[/td][/tr][/table]',
+        );
+        // 36 个字不换行，把第一列撑宽；里层跟着铺开，各占一半。
+        expect(lineHeight(tester, '长文字'), lineHeight(tester, '右'));
+        final nested = tester.getRect(find.byType(HtmlTable).at(1));
+        expect(nested.width, greaterThan(lineWidth));
+        expect(
+          cellLeft(tester, '乙乙乙') - nested.left,
+          closeTo(nested.width / 2, 2),
+        );
+
+        await pumpTable(
+          tester,
+          '[table][tr][td]$skills[/td][td]${'长文字' * 66}[/td][/tr][/table]',
+        );
+        final fontSize = _styleOf(tester, '长文字')!.fontSize!;
+        expect(tableWidth(tester), closeTo(60 * fontSize, 2));
+      });
+
+      testWidgets('a single column frame keeps the line width', (tester) async {
+        usePhone(tester);
+        await pumpTable(
+          tester,
+          '[table][tr][td]$skills[/td][/tr]'
+          '[tr][td]${'长文字' * 66}[/td][/tr][/table]',
+        );
+        expect(scrollExtents(tester), everyElement(0));
+      });
+
+      testWidgets('fills its cell', (tester) async {
+        await pumpTable(
+          tester,
+          '[table][tr][td]$attributes[/td][/tr]'
+          '[tr][td]$skills[/td][/tr][/table]',
+        );
+        for (final index in [1, 2]) {
+          expect(
+            tester.getSize(find.byType(HtmlTable).at(index)).width,
+            closeTo(tableWidth(tester) - 16, 3),
+          );
+        }
+      });
+
+      testWidgets('rounding errors do not steal the drag', (tester) async {
+        // 默认测试字体的字宽都是整数，要用真实字体才会出现误差。
+        await tester.runAsync(() async {
+          final font = File(
+            '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/'
+            'material_fonts/Roboto-Regular.ttf',
+          );
+          final loader = FontLoader('TableRoboto')
+            ..addFont(font.readAsBytes().then(ByteData.sublistView));
+          await loader.load();
+        });
+        usePhone(tester);
+        final html = NgaContentParser.parse(
+          '[table][tr][td][table][tr][td]Attr[/td][td]Level[/td]'
+          '[td]Bonus[/td][/tr][/table][/td][/tr]'
+          '[tr][td][table][tr][td]Skilled[/td][td]Feats[/td][/tr][/table]'
+          '[/td][/tr][/table]',
+        );
+        for (var width = 340.0; width < 420; width += 1.37) {
+          tester.view.physicalSize = Size(width, 800);
+          await pumpContent(
+            tester,
+            NgaHtml(
+              html,
+              textStyle: const TextStyle(
+                fontFamily: 'TableRoboto',
+                fontSize: 16,
+              ),
+            ),
+            theme: _theme,
+          );
+          for (final state in tester.stateList<ScrollableState>(
+            horizontalScrollables,
+          )) {
+            final position = state.position;
+            expect(
+              position.physics.shouldAcceptUserOffset(position),
+              isFalse,
+              reason: 'width $width, extent ${position.maxScrollExtent}',
+            );
+          }
+        }
+      });
+
+      testWidgets('long text still wraps inside the line', (tester) async {
+        usePhone(tester);
+        await pumpTable(
+          tester,
+          '[table][tr][td][table][tr][td]${'长文字' * 60}[/td][/tr][/table]'
+          '[/td][/tr][/table]',
+        );
+        expect(scrollExtents(tester), everyElement(0));
+      });
+
+      testWidgets('text next to a nested table stays readable', (tester) async {
+        usePhone(tester);
+        await pumpTable(
+          tester,
+          '[table][tr][td]$attributes[/td][td]$skills[/td]'
+          '[td]${'长文字' * 20}[/td][/tr][/table]',
+        );
+        expect(
+          tester.getSize(_richText('长文字')).width,
+          greaterThanOrEqualTo(120),
+        );
+        expect(scrollExtents(tester).skip(1), everyElement(0));
+      });
+
+      testWidgets('unbreakable content widens the outer table', (tester) async {
+        usePhone(tester);
+        await pumpTable(
+          tester,
+          '[table][tr][td][table][tr][td]${'w' * 60}[/td][/tr][/table]'
+          '[/td][/tr][/table]',
+        );
+        final [outer, ...nested] = scrollExtents(tester);
+        expect(outer, greaterThan(0));
+        expect(nested, everyElement(0));
+      });
     });
 
     testWidgets('long text wraps inside the line', (tester) async {
