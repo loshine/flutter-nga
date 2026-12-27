@@ -117,9 +117,44 @@ Future<void> main(List<String> args) async {
     _writePng(path, _resize(full, px));
   }
 
+  // 安卓自适应图标只显示 108 中间的 72，鸿蒙则显示整张前景，需先裁到相同范围，
+  // 否则图形会偏小。
+  const ohosCanvas = size * 108 ~/ 72;
+  _writeOhosIcons(
+    copyCrop(
+      await _rasterize(_svgPath, ohosCanvas),
+      x: (ohosCanvas - size) ~/ 2,
+      y: (ohosCanvas - size) ~/ 2,
+      width: size,
+      height: size,
+    ),
+  );
   _writeDesktopIcons(full);
 
   stdout.writeln('Launcher icons regenerated from $_svgPath.');
+}
+
+/// 鸿蒙分层图标的前景、背景层（由 `app_icon.json` 组合，系统负责裁切圆角），
+/// 以及启动窗口的亮 / 暗色图标。启动窗口底色在 `start_window_background` 中配置，
+/// 需与 `flutter_native_splash.yaml` 的 `color` / `color_dark` 保持一致。
+void _writeOhosIcons(Image foreground) {
+  final background = Image(
+    width: foreground.width,
+    height: foreground.height,
+    numChannels: 4,
+  );
+  fill(background, color: _background);
+
+  const appMedia = 'ohos/AppScope/resources/base/media';
+  _writePng('$appMedia/app_icon_foreground.png', foreground);
+  _writePng('$appMedia/app_icon_background.png', background);
+
+  const resources = 'ohos/entry/src/main/resources';
+  _writePng('$resources/base/media/start_icon.png', _resize(foreground, 512));
+  _writePng(
+    '$resources/dark/media/start_icon.png',
+    _resize(_tintForeground(foreground, _darkSplashForeground), 512),
+  );
 }
 
 void _writeDesktopIcons(Image full) {

@@ -18,6 +18,7 @@ import 'package:flutter_nga/data/entity/ow_armory.dart';
 import 'package:flutter_nga/data/entity/skzy_armory.dart';
 import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
+import 'package:flutter_nga/plugins/gallery_saver.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
 /// 从图片缓存读取 [url] 对应的原始字节，未命中返回 null。
@@ -55,7 +56,8 @@ class DownloadAttachmentException implements Exception {
 
 /// 资源资源库
 abstract class ResourceRepository {
-  /// 把 [url] 对应的图片原样保存到系统相册；macOS 由用户在保存对话框中选择位置。
+  /// 把 [url] 对应的图片原样保存到系统相册；macOS 由用户在保存对话框中选择位置，
+  /// 鸿蒙由用户在系统弹窗中确认。
   ///
   /// 返回保存结果提示；用户取消时返回 null。失败时抛出 [SaveImageException]。
   Future<String?> saveImageToGallery(String url);
@@ -129,6 +131,14 @@ class ResourceDataRepository implements ResourceRepository {
     final useDialog = defaultTargetPlatform == TargetPlatform.macOS;
     try {
       if (useDialog) return await _saveImageWithDialog(url);
+      // gal 没有鸿蒙实现，改用应用内的原生插件。
+      if (!kIsWeb && Platform.operatingSystem == 'ohos') {
+        final saved = await GallerySaver.save(
+          await _loadBytes(url),
+          name: imageNameFromUrl(url),
+        );
+        return saved ? '保存到相册成功' : null;
+      }
       await _ensurePermission();
       final bytes = await _loadBytes(url);
       // 直接保存原始字节，避免 GIF 等格式被重新编码；扩展名由 gal 按字节识别。

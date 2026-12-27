@@ -1,0 +1,24 @@
+name: chewie
+description: A video player for Flutter with Cupertino and Material play controls
+version: 1.18.1
+publish_to: none
+homepage: https://github.com/fluttercommunity/chewie
+
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+  flutter: ">=3.47.0"
+
+dependencies:
+  cupertino_icons: ^1.0.9
+  cupertino_ui: ^1.1.7
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.1
+  provider: ^6.1.5+1
+  video_player: ^2.14.0
+  # 鸿蒙版 device_info_plus 依赖 win32 5.x，1.6.1 起要求 6.x，因此放宽下限。
+  wakelock_plus: ^1.4.0
+  web: ^1.1.1
+
+flutter:
+  uses-material-design: true

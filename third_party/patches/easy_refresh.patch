@@ -1,0 +1,10 @@
+--- a/lib/src/behavior/scroll_behavior.dart
++++ b/lib/src/behavior/scroll_behavior.dart
+@@ -44,6 +44,7 @@
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
+       case TargetPlatform.iOS:
++      case TargetPlatform.ohos:
+         return child;
+     }
+   }

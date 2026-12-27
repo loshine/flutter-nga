@@ -159,6 +159,9 @@ class UserAgentPresets {
     } else if (Platform.isIOS) {
       final IosDeviceInfo iosInfo = await deviceInfo.iosInfo;
       return 'NGA_skull/7.3.1(${iosInfo.utsname.machine};iOS ${iosInfo.systemVersion})';
+    } else if (Platform.operatingSystem == 'ohos') {
+      final info = (await deviceInfo.deviceInfo).data;
+      return 'Nga_Official/90306([${info['brand']} ${info['productModel']}];HarmonyOS)';
     } else {
       return 'Nga_Official/90306';
     }

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
@@ -733,7 +735,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       allowFullScreen: true,
       allowMuting: true,
       allowPlaybackSpeedChanging: true,
-      allowedScreenSleep: false,
+      // wakelock_plus 没有鸿蒙实现，全屏时调用会抛 MissingPluginException。
+      allowedScreenSleep: !kIsWeb && Platform.operatingSystem == 'ohos',
       routePageBuilder:
           (routeContext, animation, secondaryAnimation, controllerProvider) {
             final route = ModalRoute.of(routeContext);

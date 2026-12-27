@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoPageTransitionsBuilder;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -387,6 +389,63 @@ void main() {
       expect(() => ThemeData.lerp(material, apple, 0.5), returnsNormally);
     },
   );
+
+  test('页面过渡覆盖全部 TargetPlatform，未单独指定的平台（如鸿蒙）回退到 FadeForwards / Cupertino', () {
+    final base = ThemeBuilder.buildLightTheme(Colors.brown);
+    final material = ThemeBuilder.applyDesignStyle(base, isAppleStyle: false);
+    final apple = ThemeBuilder.applyDesignStyle(base, isAppleStyle: true);
+
+    final materialBuilders = material.pageTransitionsTheme.builders;
+    final appleBuilders = apple.pageTransitionsTheme.builders;
+
+    expect(materialBuilders.keys.toSet(), TargetPlatform.values.toSet());
+    expect(appleBuilders.keys.toSet(), TargetPlatform.values.toSet());
+
+    expect(
+      materialBuilders[TargetPlatform.android],
+      isA<PredictiveBackPageTransitionsBuilder>(),
+    );
+    expect(
+      materialBuilders[TargetPlatform.iOS],
+      isA<CupertinoPageTransitionsBuilder>(),
+    );
+    expect(
+      materialBuilders[TargetPlatform.macOS],
+      isA<CupertinoPageTransitionsBuilder>(),
+    );
+    expect(
+      materialBuilders[TargetPlatform.linux],
+      isA<ZoomPageTransitionsBuilder>(),
+    );
+    expect(
+      materialBuilders[TargetPlatform.windows],
+      isA<ZoomPageTransitionsBuilder>(),
+    );
+    expect(
+      materialBuilders[TargetPlatform.fuchsia],
+      isA<ZoomPageTransitionsBuilder>(),
+    );
+
+    const standardPlatforms = {
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+      TargetPlatform.fuchsia,
+    };
+    for (final platform in TargetPlatform.values) {
+      expect(appleBuilders[platform], isA<CupertinoPageTransitionsBuilder>());
+      if (!standardPlatforms.contains(platform)) {
+        final builder = materialBuilders[platform];
+        expect(builder, isA<FadeForwardsPageTransitionsBuilder>());
+        expect(
+          builder!.transitionDuration,
+          greaterThanOrEqualTo(const Duration(milliseconds: 375)),
+        );
+      }
+    }
+  });
 }
 
 double _contrastRatio(Color first, Color second) {

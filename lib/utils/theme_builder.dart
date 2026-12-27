@@ -10,6 +10,31 @@ class ThemeBuilder {
   // 经典暗金/琥珀色：与棕色 primary 完美协调，更贴近 NGA 的经典质感，同时提供足够的亮度。
   static const _secondarySeed = Color(0xFFDCA965);
 
+  // M3 Expressive 页面过渡：先按 TargetPlatform.values 回退到 FadeForwards（450ms），
+  // 避免未显式列出的平台（如鸿蒙）回落到 300ms 的 Zoom 转场而在 InkRipple（375ms）
+  // 淡出完成前冻结 TickerMode，导致返回时仍残留水波纹快照。
+  static final PageTransitionsTheme _materialPageTransitionsTheme =
+      PageTransitionsTheme(
+        builders: {
+          for (final platform in TargetPlatform.values)
+            platform: const FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.android: const PredictiveBackPageTransitionsBuilder(),
+          TargetPlatform.iOS: const CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: const CupertinoPageTransitionsBuilder(),
+          TargetPlatform.linux: const ZoomPageTransitionsBuilder(),
+          TargetPlatform.windows: const ZoomPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: const ZoomPageTransitionsBuilder(),
+        },
+      );
+
+  static final PageTransitionsTheme _applePageTransitionsTheme =
+      PageTransitionsTheme(
+        builders: {
+          for (final platform in TargetPlatform.values)
+            platform: const CupertinoPageTransitionsBuilder(),
+        },
+      );
+
   /// 仅为经典棕色主题提供暗金辅色；其他预设与系统动态配色保留 M3 原生和谐的
   /// tonal secondary 色阶，避免选中胶囊与 primaryContainer 争夺焦点。
   static Color? getSecondaryForSeed(Color seed, {bool isDynamic = false}) {
@@ -35,16 +60,7 @@ class ThemeBuilder {
       useMaterial3: true,
       colorScheme: colorScheme,
       // M3 Expressive 页面过渡
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {
-          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
-          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.linux: ZoomPageTransitionsBuilder(),
-          TargetPlatform.windows: ZoomPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
-        },
-      ),
+      pageTransitionsTheme: _materialPageTransitionsTheme,
       // AppBar 主题
       appBarTheme: AppBarTheme(
         centerTitle: true,
@@ -533,16 +549,7 @@ class ThemeBuilder {
       splashFactory: NoSplash.splashFactory,
       highlightColor: colorScheme.onSurface.withValues(alpha: 0.05),
       hoverColor: colorScheme.onSurface.withValues(alpha: 0.045),
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {
-          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: CupertinoPageTransitionsBuilder(),
-        },
-      ),
+      pageTransitionsTheme: _applePageTransitionsTheme,
       dividerTheme: DividerThemeData(
         color: separatorColor,
         thickness: borderWidth,

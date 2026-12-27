@@ -106,7 +106,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
     final duration = latestValue.duration;
 
     return MouseRegion(
-      onHover: (_) => onControlsHover(),
+      onHover: onControlsHover,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: toggleControlsVisibility,

@@ -34,7 +34,7 @@ Install the Android app from [Google Play](https://play.google.com/store/apps/de
 
 - The macOS app is not notarized by Apple. If it is blocked on first launch, go to System Settings → Privacy & Security and click Open Anyway.
 - The web version is only a build preview and does not work properly yet.
-- HarmonyOS support lives on the [`feature/ohos`](https://github.com/loshine/flutter-nga/tree/feature/ohos) branch.
+- This is the HarmonyOS branch, `feature/ohos`. There is no prebuilt package; [build it yourself](docs/ohos.md). For other platforms, use the [`main`](https://github.com/loshine/flutter-nga/tree/main) branch.
 
 ## Features
 
@@ -49,12 +49,11 @@ Install the Android app from [Google Play](https://play.google.com/store/apps/de
 
 ## Development
 
-You need [mise](https://mise.jdx.dev/installing-mise.html) and the toolchain for your target platform (Android SDK, Xcode, etc.). The Flutter version is pinned in `.tool-versions`.
+You need [mise](https://mise.jdx.dev/installing-mise.html) and the toolchain for your target platform (DevEco Studio, Android SDK, Xcode, etc.). The Flutter version is pinned in `.tool-versions`. This branch uses the HarmonyOS build of the SDK, which you need to link first as described in the [HarmonyOS guide](docs/ohos.md) (in Chinese).
 
 ```bash
-git clone https://github.com/loshine/flutter-nga.git
+git clone -b feature/ohos https://github.com/loshine/flutter-nga.git
 cd flutter-nga
-mise install
 mise exec -- flutter pub get
 mise exec -- flutter run
 ```
@@ -70,6 +69,7 @@ mise exec -- flutter test
 Builds:
 
 ```bash
+mise exec -- flutter build hap --debug --no-codesign   # HarmonyOS, unsigned
 mise exec -- flutter build apk                 # Android; add --split-per-abi for one APK per architecture
 mise exec -- flutter build ios --no-codesign   # iOS, unsigned
 mise exec -- flutter build macos               # or windows, linux
@@ -94,6 +94,7 @@ Riverpod + flutter_hooks (state management), go_router (routing), Dio (networkin
 These documents are in Chinese:
 
 - [AGENTS.md](AGENTS.md): architecture and code conventions, with an index of per-module docs
+- [docs/ohos.md](docs/ohos.md): HarmonyOS SDK, build and dependency notes
 - [docs/release.md](docs/release.md): signing setup and release steps
 
 ## Contributing

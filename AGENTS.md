@@ -1,15 +1,16 @@
 # AGENTS.md
 
-Flutter 开发的 NGA（艾泽拉斯国家地理）论坛客户端。默认分支 `main`；鸿蒙适配在 `feature/ohos` 分支维护，`main` 不包含 `ohos/` 和原生登录插件。
+Flutter 开发的 NGA（艾泽拉斯国家地理）论坛客户端。默认分支 `main`；当前是鸿蒙适配分支 `feature/ohos`，比 `main` 多出 `ohos/`、`third_party/`、原生登录与相册插件，并改用鸿蒙版 Flutter SDK 和插件，见 [docs/ohos.md](docs/ohos.md)。
 
 ## 常用命令
 
-Flutter SDK 由 [mise](https://mise.jdx.dev) 按 `.tool-versions` 安装（`mise install`），所有命令都加 `mise exec --`：
+Flutter SDK 由 [mise](https://mise.jdx.dev) 按 `.tool-versions` 选择，所有命令都加 `mise exec --`。鸿蒙版 SDK 不能用 `mise install` 安装，需先按 [docs/ohos.md](docs/ohos.md) 克隆并 `mise link`：
 
 ```bash
 mise exec -- flutter pub get
 mise exec -- flutter run
 mise exec -- flutter build apk
+mise exec -- flutter build hap --debug --no-codesign         # 未签名 HAP，需 DevEco Studio
 mise exec -- dart format lib test tool
 mise exec -- flutter analyze
 mise exec -- flutter test                                    # 全部测试
@@ -30,6 +31,7 @@ mise exec -- flutter test --name "Substring test"            # 按名称匹配
 | `NgaHtml`、图文环绕、表格、代码块、相册、签名 | [docs/html-rendering.md](docs/html-rendering.md) |
 | 游戏人物卡片、卡组 | [docs/game-cards.md](docs/game-cards.md) |
 | 发帖编辑器、发帖选项、Markdown 转换 | [docs/publish-editor.md](docs/publish-editor.md) |
+| `ohos/`、`third_party/`、鸿蒙 SDK 与插件依赖 | [docs/ohos.md](docs/ohos.md) |
 
 新增的实现细节写在代码注释或专题文档里，本文件只放跨模块的约定。
 

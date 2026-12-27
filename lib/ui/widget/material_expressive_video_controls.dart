@@ -224,7 +224,7 @@ class _MaterialExpressiveVideoControlsState
     final isBuffering = showBuffering;
 
     return MouseRegion(
-      onHover: (_) => onControlsHover(),
+      onHover: onControlsHover,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: toggleControlsVisibility,

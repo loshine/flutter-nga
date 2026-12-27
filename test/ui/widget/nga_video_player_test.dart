@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chewie/chewie.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -570,6 +571,43 @@ void main() {
       expect(p.disposed, isTrue);
       await stop(t);
     });
+    for (final apple in [false, true]) {
+      // 鸿蒙会在触摸按下前补发触摸类型的悬停事件，不能因此先行显示控制栏，
+      // 否则随后的点击会立刻把它隐藏。
+      testWidgets('touch hover before tap does not swallow showing controls '
+          '(apple: $apple)', (t) async {
+        await start(t, standard: true, apple: apple);
+        final blankPoint =
+            t.getRect(find.byType(Chewie)).topLeft + const Offset(16, 100);
+        double controlsOpacity() => t
+            .widget<AnimatedOpacity>(find.byType(AnimatedOpacity).first)
+            .opacity;
+        Future<void> hover(PointerDeviceKind kind) async {
+          t.binding.handlePointerEvent(
+            PointerHoverEvent(position: blankPoint, kind: kind),
+          );
+          await pump(t);
+        }
+
+        await t.tapAt(blankPoint);
+        await pump(t);
+        expect(controlsOpacity(), 0.0);
+
+        await hover(PointerDeviceKind.touch);
+        await t.tapAt(blankPoint);
+        await pump(t);
+        expect(controlsOpacity(), 1.0);
+
+        // 鼠标悬停仍会唤出控制栏。
+        await t.tapAt(blankPoint);
+        await pump(t);
+        expect(controlsOpacity(), 0.0);
+        await hover(PointerDeviceKind.mouse);
+        expect(controlsOpacity(), 1.0);
+
+        await stop(t);
+      });
+    }
     testWidgets(
       'tapping blank area toggles controls visibility when paused or completed',
       (t) async {

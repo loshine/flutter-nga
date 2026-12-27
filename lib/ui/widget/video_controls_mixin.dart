@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chewie/chewie.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -183,7 +184,10 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
     }
   }
 
-  void onControlsHover() {
+  void onControlsHover(PointerHoverEvent event) {
+    // 鸿蒙抬手后不移除触点，换个位置再点时框架会在按下前补发触摸类型的悬停事件。
+    // 若据此显示控制栏，随后的点击会立刻把它切换为隐藏。
+    if (event.kind == PointerDeviceKind.touch) return;
     if (_hideControls) {
       _lastHoverTimerRestartAt = DateTime.now();
       setState(() => _hideControls = false);

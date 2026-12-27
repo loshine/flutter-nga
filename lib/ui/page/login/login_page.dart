@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:cupertino_ui/cupertino_ui.dart'
@@ -10,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_nga/plugins/login.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
@@ -35,6 +37,8 @@ bool get _usesExternalLogin =>
     defaultTargetPlatform == TargetPlatform.windows ||
     defaultTargetPlatform == TargetPlatform.linux;
 
+bool get _supportsNativeLogin => !kIsWeb && Platform.operatingSystem == 'ohos';
+
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key, this.asDialog = false});
 
@@ -54,16 +58,23 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   int _loadAttempt = 0;
   _LoadState _loadState = _LoadState.loading;
   Timer? _loadTimeoutTimer;
+  StreamSubscription<dynamic>? _cookieSubscription;
 
   @override
   void initState() {
     super.initState();
     if (!_usesExternalLogin) _reloadLoginPage();
+    if (_supportsNativeLogin) {
+      _cookieSubscription = Login.cookieStream.listen((event) {
+        if (event is String) _processCookieJson(event);
+      });
+    }
   }
 
   @override
   void dispose() {
     _loadTimeoutTimer?.cancel();
+    _cookieSubscription?.cancel();
     super.dispose();
   }
 
@@ -193,6 +204,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       ),
       title: const Text("登录"),
       actions: <Widget>[
+        if (_supportsNativeLogin)
+          IconButton(
+            tooltip: "原生登录",
+            onPressed: _startNativeLogin,
+            icon: const Icon(Icons.open_in_browser),
+          ),
         IconButton(
           tooltip: "导入 Cookies",
           onPressed: _showImportCookiesDialog,
@@ -409,6 +426,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         );
       },
     );
+  }
+
+  Future<void> _startNativeLogin() async {
+    try {
+      await Login.startLogin();
+    } catch (error) {
+      AppToast.error(error);
+    }
   }
 
   Future<void> _showImportCookiesDialog() async {

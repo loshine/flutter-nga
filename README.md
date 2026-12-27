@@ -32,7 +32,7 @@ Android 版可从 [Google Play](https://play.google.com/store/apps/details?id=io
 
 - macOS 版没有经过 Apple 公证，首次打开被拦截时，到「系统设置 → 隐私与安全性」中点「仍要打开」。
 - Web 版目前只有构建预览，还不能正常使用。
-- 鸿蒙（HarmonyOS）适配在 [`feature/ohos`](https://github.com/loshine/flutter-nga/tree/feature/ohos) 分支维护。
+- 当前是鸿蒙（HarmonyOS）适配分支 `feature/ohos`，暂无安装包，需[自行构建](docs/ohos.md)。其他平台请使用 [`main`](https://github.com/loshine/flutter-nga/tree/main) 分支。
 
 ## 功能
 
@@ -47,12 +47,11 @@ Android 版可从 [Google Play](https://play.google.com/store/apps/details?id=io
 
 ## 开发
 
-需要 [mise](https://mise.jdx.dev/installing-mise.html)，以及目标平台的工具链（Android SDK、Xcode 等）。Flutter 版本由 `.tool-versions` 固定。
+需要 [mise](https://mise.jdx.dev/installing-mise.html)，以及目标平台的工具链（DevEco Studio、Android SDK、Xcode 等）。Flutter 版本由 `.tool-versions` 固定，本分支使用鸿蒙版 SDK，需先按[鸿蒙适配文档](docs/ohos.md)挂载。
 
 ```bash
-git clone https://github.com/loshine/flutter-nga.git
+git clone -b feature/ohos https://github.com/loshine/flutter-nga.git
 cd flutter-nga
-mise install
 mise exec -- flutter pub get
 mise exec -- flutter run
 ```
@@ -68,6 +67,7 @@ mise exec -- flutter test
 构建：
 
 ```bash
+mise exec -- flutter build hap --debug --no-codesign   # 鸿蒙，未签名
 mise exec -- flutter build apk                 # Android，加 --split-per-abi 按架构拆分
 mise exec -- flutter build ios --no-codesign   # iOS，未签名
 mise exec -- flutter build macos               # 或 windows、linux
@@ -90,6 +90,7 @@ Riverpod + flutter_hooks（状态管理）、go_router（路由）、Dio（网�
 ### 更多文档
 
 - [AGENTS.md](AGENTS.md)：架构与代码约定，附各模块专题文档的索引
+- [docs/ohos.md](docs/ohos.md)：鸿蒙 SDK、构建与依赖说明
 - [docs/release.md](docs/release.md)：签名配置与发版步骤
 
 ## 参与贡献

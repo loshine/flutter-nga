@@ -1,0 +1,10 @@
+--- a/lib/src/helpers/adaptive_controls.dart
++++ b/lib/src/helpers/adaptive_controls.dart
+@@ -11,6 +11,7 @@
+     switch (Theme.of(context).platform) {
+       case TargetPlatform.android:
+       case TargetPlatform.fuchsia:
++      case TargetPlatform.ohos:
+         return MaterialControls(showPlayButton: showPlayButton);
+ 
+       case TargetPlatform.macOS:
