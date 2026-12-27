@@ -4,6 +4,7 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
+import 'package:flutter_nga/ui/widget/inline_audio_dock.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
@@ -70,11 +71,15 @@ class HotRepliesSection extends StatelessWidget {
                 for (final (index, reply) in replies.indexed) ...[
                   if (index > 0)
                     const Divider(height: 1, indent: 12, endIndent: 12),
-                  _HotReplyItemCard(
-                    reply: reply,
-                    user: usersByUid[reply.authorId],
-                    onJumpToFloor: onJumpToFloor,
-                    quoteBodyByPid: quoteBodyByPid,
+                  InlineAudioFloorScope(
+                    // 热评的原楼层可能在其他页，跳转时再按楼层号推算页码。
+                    floor: (page: null, pid: reply.pid, lou: reply.lou),
+                    child: _HotReplyItemCard(
+                      reply: reply,
+                      user: usersByUid[reply.authorId],
+                      onJumpToFloor: onJumpToFloor,
+                      quoteBodyByPid: quoteBodyByPid,
+                    ),
                   ),
                 ],
               ],

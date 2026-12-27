@@ -17,6 +17,7 @@ import 'package:flutter_nga/ui/page/topic_detail/hot_replies_section.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/inline_audio_dock.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
@@ -735,14 +736,17 @@ class TopicSinglePage extends HookConsumerWidget {
       position: position,
       highlightedPosition: highlightedPosition,
       floorContexts: floorContexts,
-      child: _buildReplyWidget(
-        position,
-        reply,
-        state,
-        blockFilter,
-        quoteBodyByPid,
-        resolver,
-        replyWidgetCache,
+      child: InlineAudioFloorScope(
+        floor: (page: page, pid: reply.pid, lou: reply.lou),
+        child: _buildReplyWidget(
+          position,
+          reply,
+          state,
+          blockFilter,
+          quoteBodyByPid,
+          resolver,
+          replyWidgetCache,
+        ),
       ),
     );
     if (position != 0 || page != 1) {

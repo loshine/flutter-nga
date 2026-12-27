@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/apple_capsule_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
+import 'package:flutter_nga/ui/widget/inline_audio_dock.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
@@ -24,6 +26,15 @@ String extractAudioDisplayTitle(String url, {required bool isExternal}) {
   if (extracted.isNotEmpty) return extracted;
   return isExternal ? '站外音频' : '音频';
 }
+
+String _playButtonTooltip(InlineAudioPlaybackStatus status) => switch (status) {
+  InlineAudioPlaybackStatus.playing => '暂停音频',
+  InlineAudioPlaybackStatus.loading => '取消加载',
+  InlineAudioPlaybackStatus.error => '重试播放',
+  InlineAudioPlaybackStatus.paused => '继续播放',
+  InlineAudioPlaybackStatus.completed => '重新播放',
+  InlineAudioPlaybackStatus.idle => '播放音频',
+};
 
 /// 帖子楼层内的紧凑型内联音频播放卡片。
 ///
@@ -94,8 +105,13 @@ class _InteractiveNgaAudioCard extends ConsumerStatefulWidget {
 }
 
 class _InteractiveNgaAudioCardState
-    extends ConsumerState<_InteractiveNgaAudioCard> {
+    extends ConsumerState<_InteractiveNgaAudioCard>
+    implements InlineAudioDockEntry {
   late String _title;
+  InlineAudioDockController? _dock;
+
+  @override
+  String get audioUrl => widget.url;
 
   @override
   void initState() {
@@ -104,6 +120,21 @@ class _InteractiveNgaAudioCardState
       widget.url,
       isExternal: widget.isExternal,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dock = InlineAudioDockScope.maybeOf(context);
+    if (identical(dock, _dock)) return;
+    _dock?.unregister(this);
+    _dock = dock?..register(this);
+  }
+
+  @override
+  void dispose() {
+    _dock?.unregister(this);
+    super.dispose();
   }
 
   @override
@@ -138,7 +169,10 @@ class _InteractiveNgaAudioCardState
       status: status,
       errorMessage: errorMessage,
       interactiveTimeline: true,
-      onTogglePlayPause: () => unawaited(notifier.togglePlayPause(widget.url)),
+      onTogglePlayPause: () {
+        _dock?.markOrigin(this);
+        unawaited(notifier.togglePlayPause(widget.url));
+      },
       onDownload: widget.onDownload,
       onOpenExternal: widget.onOpenExternal,
     );
@@ -170,14 +204,7 @@ class _AudioCardView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final buttonTooltip = switch (status) {
-      InlineAudioPlaybackStatus.playing => '暂停音频',
-      InlineAudioPlaybackStatus.loading => '取消加载',
-      InlineAudioPlaybackStatus.error => '重试播放',
-      InlineAudioPlaybackStatus.paused => '继续播放',
-      InlineAudioPlaybackStatus.completed => '重新播放',
-      InlineAudioPlaybackStatus.idle => '播放音频',
-    };
+    final buttonTooltip = _playButtonTooltip(status);
 
     if (context.isAppleStyle) {
       return _AppleAudioCardView(
@@ -891,6 +918,241 @@ class _MaterialPlayPauseButton extends StatelessWidget {
       foregroundColor: foreground,
       onTap: onPressed,
       child: icon,
+    );
+  }
+}
+
+/// 操作栏里的音频按钮，点按切换到 [NgaAudioDockBar]。
+class NgaAudioDockToggle extends StatelessWidget {
+  const NgaAudioDockToggle({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: '音频控制',
+    color: Theme.of(context).colorScheme.primary,
+    icon: Icon(AppIcons.audio(context)),
+    onPressed: onPressed,
+  );
+}
+
+/// 帖子页底部的音频控制条内容，外壳（胶囊或通栏）由页面提供。
+///
+/// 高度不超过操作栏，切换时正文可见区域不变。
+class NgaAudioDockBar extends ConsumerWidget {
+  const NgaAudioDockBar({super.key, required this.onLocate, this.onCollapse});
+
+  /// 点按标题跳回音频所在楼层；为空时标题不可点。
+  final VoidCallback? onLocate;
+
+  /// 切换回操作栏；为空时（macOS 没有底部操作栏）改为停止播放。
+  final VoidCallback? onCollapse;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (activeUrl, status, errorMessage) = ref.watch(
+      inlineAudioPlayerProvider.select(
+        (s) => (s.activeUrl, s.status, s.errorMessage),
+      ),
+    );
+    final notifier = ref.read(inlineAudioPlayerProvider.notifier);
+    final url = activeUrl ?? '';
+    final isApple = context.isAppleStyle;
+    final colorScheme = Theme.of(context).colorScheme;
+    final tooltip = _playButtonTooltip(status);
+    void togglePlayPause() => unawaited(notifier.togglePlayPause(url));
+
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: Row(
+        children: [
+          if (isApple)
+            IconButton(
+              tooltip: tooltip,
+              color: colorScheme.onSurface,
+              icon: switch (status) {
+                InlineAudioPlaybackStatus.loading => AppActivityIndicator(
+                  radius: 8.5,
+                  color: colorScheme.onSurface,
+                ),
+                InlineAudioPlaybackStatus.playing => const Icon(
+                  CupertinoIcons.pause_fill,
+                ),
+                InlineAudioPlaybackStatus.error => const Icon(
+                  CupertinoIcons.arrow_clockwise,
+                ),
+                _ => const Icon(CupertinoIcons.play_fill),
+              },
+              onPressed: togglePlayPause,
+            )
+          else
+            _MaterialPlayPauseButton(
+              status: status,
+              tooltip: tooltip,
+              onPressed: togglePlayPause,
+            ),
+          SizedBox(width: isApple ? 4 : 10),
+          Expanded(
+            child: _AudioTimelineScope(
+              url: url,
+              status: status,
+              interactive: true,
+              builder: (context, timeline) => _AudioDockTimeline(
+                title: extractAudioDisplayTitle(url, isExternal: false),
+                status: status,
+                errorMessage: errorMessage,
+                timeline: timeline,
+                onLocate: onLocate,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          if (onCollapse != null)
+            IconButton(
+              tooltip: '切换回操作栏',
+              icon: Icon(AppIcons.expandMore(context)),
+              onPressed: onCollapse,
+            )
+          else
+            IconButton(
+              tooltip: '停止播放',
+              icon: Icon(AppIcons.close(context)),
+              onPressed: () => unawaited(notifier.stop()),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AudioDockTimeline extends StatelessWidget {
+  const _AudioDockTimeline({
+    required this.title,
+    required this.status,
+    required this.errorMessage,
+    required this.timeline,
+    required this.onLocate,
+  });
+
+  final String title;
+  final InlineAudioPlaybackStatus status;
+  final String? errorMessage;
+  final _AudioTimelineSnapshot timeline;
+  final VoidCallback? onLocate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
+    final isError = status == InlineAudioPlaybackStatus.error;
+    final verticalPadding = isApple ? 5.0 : 8.0;
+    final activeColor = colorScheme.primary.withValues(
+      alpha: timeline.canSeek ? 1 : 0.55,
+    );
+    final trackColor = colorScheme.onSurfaceVariant.withValues(alpha: 0.2);
+
+    final timeLabel = switch (status) {
+      InlineAudioPlaybackStatus.loading => '加载中…',
+      InlineAudioPlaybackStatus.error => null,
+      _ when timeline.duration > Duration.zero =>
+        '${formatAudioDuration(timeline.displayPosition)} / ${formatAudioDuration(timeline.duration)}',
+      _ => formatAudioDuration(timeline.displayPosition),
+    };
+    final titleRow = Padding(
+      padding: EdgeInsets.only(top: verticalPadding),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: isApple ? 13 : null,
+                height: isApple ? 1.2 : null,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (timeLabel != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              timeLabel,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final Widget progress;
+    if (isError) {
+      progress = SizedBox(
+        height: isApple ? 22 : 24,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            errorMessage ?? '无法播放，可尝试外部打开',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.error,
+            ),
+          ),
+        ),
+      );
+    } else if (isApple) {
+      progress = AppleCapsuleProgressSlider(
+        progress: timeline.progress,
+        enabled: timeline.canSeek,
+        activeColor: activeColor,
+        trackColor: trackColor,
+        onTapSeek: timeline.onTapSeek,
+        onDragStart: timeline.onDragStart,
+        onDragUpdate: timeline.onDragUpdate,
+        onDragEnd: timeline.onDragEnd,
+      );
+    } else {
+      progress = MaterialExpressiveProgressSlider(
+        progress: timeline.progress,
+        activeColor: activeColor,
+        inactiveColor: trackColor,
+        thumbColor: colorScheme.primary,
+        height: 24,
+        showThumb: timeline.canSeek,
+        enabled: timeline.canSeek,
+        onTapSeek: timeline.onTapSeek,
+        onDragStart: timeline.onDragStart,
+        onDragUpdate: timeline.onDragUpdate,
+        onDragEnd: timeline.onDragEnd,
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (onLocate == null)
+          titleRow
+        else
+          Semantics(
+            button: true,
+            hint: '跳回音频所在楼层',
+            child: GestureDetector(
+              key: const ValueKey('nga_audio_dock_title'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onLocate,
+              child: titleRow,
+            ),
+          ),
+        progress,
+        SizedBox(height: verticalPadding),
+      ],
     );
   }
 }
