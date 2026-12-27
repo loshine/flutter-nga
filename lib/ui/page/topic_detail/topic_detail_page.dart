@@ -32,6 +32,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/favourite_folder_picker.dart';
 import 'package:flutter_nga/ui/widget/inline_audio_dock.dart';
+import 'package:flutter_nga/ui/widget/material_expressive_morph_pill.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -1211,9 +1212,17 @@ class _TopicDetailBody extends HookConsumerWidget {
         onLocate: locateAudio,
         builder: (context, audioToggle) {
           final row = buildToolbarRow(audioToggle);
-          return isApple
-              ? ReadableWidth(alignment: Alignment.center, child: row)
-              : _buildTopicBottomBar(context, isApple: false, child: row);
+          if (isApple) {
+            return ReadableWidth(alignment: Alignment.center, child: row);
+          }
+          return ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: row,
+            ),
+          );
         },
       ),
     );
@@ -1349,72 +1358,28 @@ Widget _buildTopicMoreMenuButton(
   );
 }
 
-Widget _buildMaterialFloatingPill(
-  BuildContext context, {
-  required Color color,
-  required BorderSide side,
-  required Widget child,
-  Widget? leading,
-}) {
-  final colorScheme = Theme.of(context).colorScheme;
-  final isDark = colorScheme.brightness == Brightness.dark;
-  Widget buildSurface({Key? key, required Color color, required Widget child}) {
-    return Material(
-      key: key,
-      color: color,
-      surfaceTintColor: Colors.transparent,
-      elevation: isDark ? 3 : 2,
-      shadowColor: colorScheme.shadow.withValues(alpha: isDark ? 0.5 : 0.22),
-      shape: StadiumBorder(side: side),
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    );
-  }
-
-  final pill = buildSurface(
-    key: const ValueKey('topic_material_floating_toolbar'),
-    color: color,
-    child: child,
-  );
-  return SafeArea(
-    top: false,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      child: Center(
-        heightFactor: 1,
-        child: leading == null
-            ? pill
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  buildSurface(
-                    color: colorScheme.surfaceContainerHigh,
-                    child: leading,
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(child: pill),
-                ],
-              ),
-      ),
-    ),
-  );
-}
-
 /// 帖子页底栏：平时为操作栏，播放中的音频移出屏幕后换成音频控制条。
+///
+/// Material 风格是同一个悬浮胶囊在两种内容间变形，Apple 风格是通栏内淡入淡出。
 class _AudioAwareBottomBar extends StatelessWidget {
   const _AudioAwareBottomBar({
     required this.dock,
     required this.onLocate,
     required this.builder,
     this.appleHorizontalPadding = 12,
+    this.materialColor,
+    this.materialSide,
   });
 
   final InlineAudioDockController dock;
   final VoidCallback onLocate;
   final double appleHorizontalPadding;
 
-  /// 构建操作栏：Apple 风格只返回栏内内容，Material 风格返回完整的悬浮胶囊。
-  /// 有不可见的音频时传入音频按钮，否则为空。
+  /// 操作栏状态下胶囊的底色与描边，为空时与音频控制条相同。
+  final Color? materialColor;
+  final BorderSide? materialSide;
+
+  /// 构建操作栏内容（不含外壳）；有不可见的音频时传入音频按钮，否则为空。
   final Widget Function(BuildContext context, Widget? audioToggle) builder;
 
   @override
@@ -1423,59 +1388,94 @@ class _AudioAwareBottomBar extends StatelessWidget {
     return ListenableBuilder(
       listenable: dock,
       builder: (context, _) {
-        final Widget content;
-        if (dock.expanded) {
-          final bar = NgaAudioDockBar(
-            onLocate: dock.canLocate ? onLocate : null,
-            onCollapse: dock.collapse,
-          );
-          content = KeyedSubtree(
-            key: const ValueKey('topic_audio_dock'),
-            child: isApple
-                ? ReadableWidth(alignment: Alignment.center, child: bar)
-                : _buildMaterialAudioPill(context, bar),
-          );
-        } else {
-          content = KeyedSubtree(
-            key: const ValueKey('topic_actions'),
-            child: builder(
-              context,
-              dock.hasHiddenAudio
-                  ? NgaAudioDockToggle(onPressed: dock.expand)
-                  : null,
+        final expanded = dock.expanded;
+        final content = KeyedSubtree(
+          key: ValueKey(expanded ? 'topic_audio_dock' : 'topic_actions'),
+          child: expanded
+              ? _buildAudioBar(isApple)
+              : builder(
+                  context,
+                  dock.hasHiddenAudio
+                      ? NgaAudioDockToggle(onPressed: dock.expand)
+                      : null,
+                ),
+        );
+        if (isApple) {
+          return _buildAppleBottomBar(
+            context,
+            horizontalPadding: appleHorizontalPadding,
+            child: AnimatedSwitcher(
+              duration: Motion.resolveDuration(context, Motion.durationShort4),
+              child: content,
             ),
           );
         }
-        final switcher = AnimatedSwitcher(
-          duration: Motion.resolveDuration(context, Motion.durationShort4),
-          child: content,
-        );
-        return isApple
-            ? _buildTopicBottomBar(
-                context,
-                isApple: true,
-                appleHorizontalPadding: appleHorizontalPadding,
-                child: switcher,
-              )
-            : switcher;
+        return _buildMaterialPill(context, expanded: expanded, child: content);
       },
     );
   }
-}
 
-Widget _buildMaterialAudioPill(BuildContext context, Widget bar) {
-  return _buildMaterialFloatingPill(
-    context,
-    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-    side: _materialToolbarSide(context),
-    child: ConstrainedBox(
+  Widget _buildAudioBar(bool isApple) {
+    final bar = NgaAudioDockBar(
+      onLocate: dock.canLocate ? onLocate : null,
+      onCollapse: dock.collapse,
+    );
+    if (isApple) {
+      return ReadableWidth(alignment: Alignment.center, child: bar);
+    }
+    return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 64, maxWidth: 420),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: bar,
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _buildMaterialPill(
+    BuildContext context, {
+    required bool expanded,
+    required Widget child,
+  }) {
+    const horizontalMargin = 16.0;
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final isHighContrast = MediaQuery.highContrastOf(context);
+    final defaultSide = BorderSide(
+      color: isHighContrast
+          ? colorScheme.outline
+          : colorScheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.6),
+      width: isHighContrast ? 1.0 : 0.5,
+    );
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 12),
+        child: Center(
+          heightFactor: 1,
+          // 左右边距只限制内容宽度，变宽时的回弹可以短暂伸进边距。
+          child: LayoutBuilder(
+            builder: (context, constraints) => MaterialExpressiveMorphPill(
+              surfaceKey: const ValueKey('topic_material_floating_toolbar'),
+              color:
+                  (expanded ? null : materialColor) ??
+                  colorScheme.surfaceContainerHigh,
+              side: (expanded ? null : materialSide) ?? defaultSide,
+              elevation: isDark ? 3 : 2,
+              shadowColor: colorScheme.shadow.withValues(
+                alpha: isDark ? 0.5 : 0.22,
+              ),
+              maxContentWidth: math.max(
+                0,
+                constraints.maxWidth - horizontalMargin * 2,
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// macOS 的操作都在顶部工具栏，只在需要时从底部展开音频控制条。
@@ -1493,9 +1493,8 @@ class _MacAudioDock extends StatelessWidget {
       curve: Motion.standard,
       alignment: Alignment.topCenter,
       child: dock.expanded
-          ? _buildTopicBottomBar(
+          ? _buildAppleBottomBar(
               context,
-              isApple: true,
               child: ReadableWidth(
                 alignment: Alignment.center,
                 child: NgaAudioDockBar(
@@ -1508,39 +1507,11 @@ class _MacAudioDock extends StatelessWidget {
   );
 }
 
-BorderSide _materialToolbarSide(BuildContext context) {
-  final colorScheme = Theme.of(context).colorScheme;
-  final isDark = colorScheme.brightness == Brightness.dark;
-  final isHighContrast = MediaQuery.highContrastOf(context);
-  return BorderSide(
-    color: isHighContrast
-        ? colorScheme.outline
-        : colorScheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.6),
-    width: isHighContrast ? 1.0 : 0.5,
-  );
-}
-
-Widget _buildTopicBottomBar(
+Widget _buildAppleBottomBar(
   BuildContext context, {
-  required bool isApple,
   required Widget child,
-  double appleHorizontalPadding = 12,
+  double horizontalPadding = 12,
 }) {
-  if (!isApple) {
-    return _buildMaterialFloatingPill(
-      context,
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      side: _materialToolbarSide(context),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 64),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: child,
-        ),
-      ),
-    );
-  }
   return LiquidGlassSurface(
     variant: LiquidGlassVariant.bar,
     borderRadius: BorderRadius.zero,
@@ -1560,7 +1531,7 @@ Widget _buildTopicBottomBar(
         child: SizedBox(
           height: 52,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: appleHorizontalPadding),
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
             child: child,
           ),
         ),
@@ -1686,52 +1657,50 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
           ),
         );
       } else {
-        // 单楼视图仅有一个上下文操作，直接呈现单层 M3E 悬浮胶囊（避免胶囊套胶囊冗余嵌套）。
+        // 单楼视图仅有一个上下文操作，整个胶囊就是按钮，避免胶囊套胶囊。
         final colorScheme = Theme.of(context).colorScheme;
         final textTheme = Theme.of(context).textTheme;
-        final isHighContrast = MediaQuery.highContrastOf(context);
-        return _buildMaterialFloatingPill(
-          context,
-          leading: audioToggle == null
-              ? null
-              : Padding(padding: const EdgeInsets.all(4), child: audioToggle),
-          color: colorScheme.primaryContainer,
-          side: isHighContrast
-              ? BorderSide(color: colorScheme.outline, width: 1.0)
-              : BorderSide.none,
-          child: Semantics(
-            button: true,
-            label: '进入主题',
+        final enterButton = Semantics(
+          button: true,
+          label: '进入主题',
+          onTap: enterTopic,
+          excludeSemantics: true,
+          child: InkWell(
+            key: const ValueKey('topic_only_post_enter_topic'),
             onTap: enterTopic,
-            excludeSemantics: true,
-            child: InkWell(
-              key: const ValueKey('topic_only_post_enter_topic'),
-              onTap: enterTopic,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 16,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.article_outlined,
-                      size: 20,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                audioToggle == null ? 24 : 12,
+                16,
+                24,
+                16,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.article_outlined,
+                    size: 20,
+                    color: colorScheme.onPrimaryContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '进入主题',
+                    style: textTheme.labelLargeEmphasizedOrDefault?.copyWith(
                       color: colorScheme.onPrimaryContainer,
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '进入主题',
-                      style: textTheme.labelLargeEmphasizedOrDefault?.copyWith(
-                        color: colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
+        );
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (audioToggle != null) ...[const SizedBox(width: 8), audioToggle],
+            Flexible(child: enterButton),
+          ],
         );
       }
     }
@@ -1745,6 +1714,10 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
         dock: audioDock,
         onLocate: audioDock.locate,
         appleHorizontalPadding: 16,
+        materialColor: Theme.of(context).colorScheme.primaryContainer,
+        materialSide: MediaQuery.highContrastOf(context)
+            ? null
+            : BorderSide.none,
         builder: buildActions,
       );
     } else {

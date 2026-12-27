@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -234,6 +235,98 @@ void main() {
       });
     });
   }
+
+  group('Material 胶囊变形', () {
+    final pill = find.byKey(const ValueKey('topic_material_floating_toolbar'));
+
+    /// 逐帧推进，返回胶囊每帧的宽度。
+    Future<List<double>> widths(WidgetTester tester, int frames) async {
+      final result = <double>[];
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(pill, findsOneWidget);
+        result.add(tester.getSize(pill).width);
+      }
+      return result;
+    }
+
+    testWidgets('宽度连续变化并回弹，正文区域不变', (tester) async {
+      await pumpTopic(tester);
+      await play(tester);
+      final toolbarWidth = tester.getSize(pill).width;
+      await scroll(tester, -700);
+      final dockWidth = tester.getSize(pill).width;
+      expect(dockWidth, 400 - 32);
+      expect(dockWidth, greaterThan(toolbarWidth));
+
+      await tester.tap(find.byTooltip('切换回操作栏'));
+      await tester.pump();
+      expect(tester.getSize(pill).width, dockWidth);
+      final height = tester.getSize(pill).height;
+      final frames = await widths(tester, 60);
+      expect(tester.getSize(pill).height, height);
+      final target = frames.last;
+      expect(target, lessThan(dockWidth));
+      expect(frames.first, inExclusiveRange(target, dockWidth));
+      expect(frames.reduce(math.min), lessThan(target));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(pill).width, target);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('中途反向时从当前宽度继续', (tester) async {
+      await pumpTopic(tester);
+      await play(tester);
+      await scroll(tester, -700);
+      final dockWidth = tester.getSize(pill).width;
+      await tester.tap(find.byTooltip('切换回操作栏'));
+      await tester.pump();
+      final before = (await widths(tester, 4)).last;
+      expect(before, lessThan(dockWidth));
+
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(tester.getSize(pill).width, closeTo(before, 0.01));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(pill).width, dockWidth);
+      expect(dock, findsOneWidget);
+    });
+
+    testWidgets('减弱动态效果时直接切换', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpTopic(tester);
+      await play(tester);
+      await scroll(tester, -700);
+      await tester.tap(find.byTooltip('切换回操作栏'));
+      await tester.pump();
+      final first = tester.getSize(pill).width;
+      await tester.pumpAndSettle();
+      expect(tester.getSize(pill).width, first);
+      expect(dock, findsNothing);
+    });
+
+    testWidgets('单条回复页同时过渡胶囊高度和颜色', (tester) async {
+      await pumpTopic(tester, onlyPost: true);
+      final scheme = Theme.of(tester.element(pill)).colorScheme;
+      Color? color() => tester.widget<Material>(pill).color;
+      expect(color(), scheme.primaryContainer);
+      final enterSize = tester.getSize(pill);
+
+      await play(tester);
+      await scroll(tester, -600);
+      expect(color(), scheme.surfaceContainerHigh);
+      expect(tester.getSize(pill).height, greaterThan(enterSize.height));
+
+      await scroll(tester, 2000);
+      expect(color(), scheme.primaryContainer);
+      expect(tester.getSize(pill), enterSize);
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   testWidgets('已暂停的音频移出屏幕只显示音频按钮', (tester) async {
     await pumpTopic(tester);
