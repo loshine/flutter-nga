@@ -1,0 +1,89 @@
+{
+ "data": {
+  "__GLOBAL": {
+   "_ATTACH_BASE_VIEW": "img.nga.cn/attachments"
+  },
+  "__U": {
+   "1035": {
+    "uid": 1035,
+    "username": "用户1035",
+    "credit": 0,
+    "medal": null,
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 73,
+    "avatar": "https://img.nga.cn/avatars/2002/000/000/000/1035_0.jpg",
+    "yz": 4,
+    "site": null,
+    "honor": null,
+    "regdate": 1400000000,
+    "mute_time": null,
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": null,
+    "bit_data": 0
+   }
+  },
+  "__R": [
+   {
+    "content": "样本正文",
+    "alterinfo": "",
+    "tid": 900018,
+    "score": 3494,
+    "score_2": 0,
+    "postdate": "2026-01-01 00:00",
+    "authorid": 1035,
+    "subject": "样本标题",
+    "type": 33562624,
+    "fid": 100,
+    "pid": 0,
+    "recommend": 10,
+    "lou": 0,
+    "content_length": 4,
+    "from_client": "0 /",
+    "14": {
+     "15": 45,
+     "12": 16,
+     "10": 24,
+     "14": 13,
+     "13": 48,
+     "17": 22,
+     "11": 1
+    },
+    "postdatetimestamp": 1767196800
+   }
+  ],
+  "__T": {
+   "fid": 100,
+   "tid": 900018,
+   "subject": "样本主题",
+   "authorid": 1035,
+   "author": "样本作者",
+   "type": 8192,
+   "replies": 0,
+   "postdate": 1767196800,
+   "lastpost": 1767196800,
+   "post_misc_var": {
+    "14": {
+     "15": 45,
+     "12": 16,
+     "10": 24,
+     "14": 13,
+     "13": 48,
+     "17": 22,
+     "11": 1
+    },
+    "content_length": 4,
+    "fid": 100
+   }
+  },
+  "__R__ROWS": 1,
+  "__R__ROWS_PAGE": 20,
+  "__ROWS": 1,
+  "__PAGE": 1
+ },
+ "time": 1798308520
+}

@@ -1,3 +1,4 @@
+import 'package:flutter_nga/data/entity/user_buff.dart';
 import 'package:flutter_nga/utils/json_cast.dart';
 
 class User {
@@ -21,6 +22,7 @@ class User {
   final int? thisVisit;
   final String? signature;
   final int? bitData;
+  final List<UserBuff> buffs;
 
   User({
     this.uid,
@@ -43,6 +45,7 @@ class User {
     this.thisVisit,
     this.signature,
     this.bitData,
+    this.buffs = const [],
   });
 
   factory User.fromJson(Map<String, dynamic> map) {
@@ -69,6 +72,7 @@ class User {
       thisVisit: asJsonInt(map["thisvisit"]),
       signature: map["signature"]?.toString(),
       bitData: asJsonInt(map["bit_data"]),
+      buffs: UserBuff.listFromJson(map["buffs"]),
     );
   }
 
@@ -110,6 +114,7 @@ class UserInfo {
   final Map<String, dynamic>? adminForums;
   final Map<String, dynamic>? userForum;
   final List<ForumReputation>? reputation;
+  final List<UserBuff> buffs;
 
   const UserInfo({
     this.uid,
@@ -127,6 +132,7 @@ class UserInfo {
     this.adminForums,
     this.userForum,
     this.reputation,
+    this.buffs = const [],
   });
 
   factory UserInfo.fromJson(Map map) {
@@ -171,6 +177,7 @@ class UserInfo {
           ? asJsonMap(userForum, 'UserInfo.userForum')
           : null,
       reputation: reputationList,
+      buffs: UserBuff.listFromJson(map['buffs']),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_comment_widget.dart';
+import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 
@@ -42,7 +43,12 @@ class TopicReplyCommentItemWidget extends StatelessWidget {
         children: [
           Row(
             children: [
-              AvatarWidget(user?.avatar, size: 28, username: user?.username),
+              AvatarWidget(
+                user?.avatar,
+                buffs: user?.buffs,
+                size: 28,
+                username: user?.username,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: UsernameText(
@@ -65,6 +71,14 @@ class TopicReplyCommentItemWidget extends StatelessWidget {
               ),
             ],
           ),
+          if (PostItemsBar.hasVisible(reply.items))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: PostItemsBar(reply.items),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: NgaHtmlCommentWidget(

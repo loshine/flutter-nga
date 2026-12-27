@@ -14,6 +14,9 @@ class NgaHtmlContentWidget extends ConsumerWidget {
   /// 同页楼层 pid → 正文片段，用于把 Reply to 补成带原文的引用（对齐官网）
   final Map<int, String>? quoteBodyByPid;
 
+  /// 正文默认颜色，用于发帖特效；为 null 时跟随主题
+  final Color? textColor;
+
   /// 正文整体的文字装饰，用于屏蔽的删除线模式
   final TextDecoration? textDecoration;
 
@@ -30,6 +33,7 @@ class NgaHtmlContentWidget extends ConsumerWidget {
     this.tid,
     this.pid,
     this.quoteBodyByPid,
+    this.textColor,
     this.textDecoration,
     this.noImg = false,
     this.horizontalPadding = 0,
@@ -57,7 +61,7 @@ class NgaHtmlContentWidget extends ConsumerWidget {
       textStyle: TextStyle(
         fontSize: Dimen.bodyMedium * contentSizeMultiple,
         height: lineHeight.size,
-        color: Theme.of(context).textTheme.bodyLarge?.color,
+        color: textColor ?? Theme.of(context).textTheme.bodyLarge?.color,
         decoration: textDecoration,
       ),
     );

@@ -1,0 +1,560 @@
+{
+ "data": {
+  "__GLOBAL": {
+   "_ATTACH_BASE_VIEW": "img.nga.cn/attachments"
+  },
+  "__U": {
+   "1011": {
+    "uid": 1011,
+    "username": "用户1011",
+    "credit": 0,
+    "medal": "",
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 42,
+    "avatar": "",
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": "",
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": "",
+    "bit_data": 0,
+    "buffs": {
+     "111": {
+      "0": {
+       "0": 1716261,
+       "1": 111,
+       "2": 1012,
+       "3": 1011,
+       "4": 1795365714,
+       "5": 1800549714,
+       "6": 0,
+       "7": 0
+      }
+     }
+    }
+   },
+   "1013": {
+    "uid": 1013,
+    "username": "用户1013",
+    "credit": 0,
+    "medal": "",
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 42,
+    "avatar": "https://img.nga.cn/avatars/2002/000/000/000/1013_0.jpg",
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": "",
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": "",
+    "bit_data": 0,
+    "buffs": {
+     "105": {
+      "0": {
+       "0": 1691938,
+       "1": 105,
+       "2": 0,
+       "3": 1013,
+       "4": 1798160705,
+       "5": 1798679105,
+       "6": 0,
+       "7": 0
+      },
+      "1": {
+       "0": 1722905,
+       "1": 105,
+       "2": 0,
+       "3": 1013,
+       "4": 1798128089,
+       "5": 1798646489,
+       "6": 734,
+       "7": 0
+      }
+     }
+    }
+   },
+   "1014": {
+    "uid": 1014,
+    "username": "用户1014",
+    "credit": 0,
+    "medal": "",
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 42,
+    "avatar": "",
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": "",
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": "",
+    "bit_data": 0,
+    "buffs": {
+     "102": {
+      "0": {
+       "0": 722814,
+       "1": 102,
+       "2": 1014,
+       "3": 1014,
+       "4": 1798220027,
+       "5": 1798339489,
+       "6": 1,
+       "7": 0
+      }
+     }
+    }
+   },
+   "1015": {
+    "uid": 1015,
+    "username": "用户1015",
+    "credit": 0,
+    "medal": "",
+    "reputation": "",
+    "groupid": 90,
+    "memberid": 90,
+    "avatar": "",
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": "",
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": "",
+    "bit_data": 0,
+    "buffs": {
+     "129": {
+      "0": {
+       "0": 792051,
+       "1": 129,
+       "2": 0,
+       "3": 1015,
+       "4": 1796100645,
+       "5": 1803876645,
+       "6": 2,
+       "7": 0
+      },
+      "1": {
+       "0": 792052,
+       "1": 129,
+       "2": 0,
+       "3": 1015,
+       "4": 1796100650,
+       "5": 1803876650,
+       "6": 8388608,
+       "7": 0
+      },
+      "2": {
+       "0": 792053,
+       "1": 129,
+       "2": 0,
+       "3": 1015,
+       "4": 1796100655,
+       "5": 1803876655,
+       "6": 33554432,
+       "7": 0
+      },
+      "3": {
+       "0": 924647,
+       "1": 129,
+       "2": 0,
+       "3": 1015,
+       "4": 1796100660,
+       "5": 1803876660,
+       "6": 8,
+       "7": 0
+      },
+      "4": {
+       "0": 1138947,
+       "1": 129,
+       "2": 0,
+       "3": 1015,
+       "4": 1796100665,
+       "5": 1803876665,
+       "6": 4096,
+       "7": 0
+      }
+     }
+    }
+   },
+   "1016": {
+    "uid": 1016,
+    "username": "用户1016",
+    "credit": 0,
+    "medal": "",
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 39,
+    "avatar": "https://img.nga.cn/avatars/2002/000/000/000/1016_0.png",
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": "",
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": "",
+    "bit_data": 0,
+    "buffs": {
+     "125": {
+      "0": {
+       "0": 739291,
+       "1": 125,
+       "2": 0,
+       "3": 1016,
+       "4": 1614145278,
+       "5": 1,
+       "6": 0,
+       "7": 0
+      }
+     },
+     "107": {
+      "0": {
+       "0": 1380905,
+       "1": 107,
+       "2": 1016,
+       "3": 1016,
+       "4": 1734407297,
+       "5": 1829015297,
+       "6": 5,
+       "7": 0
+      }
+     }
+    }
+   },
+   "1017": {
+    "uid": 1017,
+    "username": "用户1017",
+    "credit": 0,
+    "medal": "",
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 42,
+    "avatar": "https://img.nga.cn/avatars/2002/000/000/000/1017_0.jpg",
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": "",
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": "",
+    "bit_data": 0,
+    "buffs": {
+     "113": {
+      "0": {
+       "0": 1720172,
+       "1": 113,
+       "2": 1012,
+       "3": 1017,
+       "4": 1796919797,
+       "5": 1802103797,
+       "6": 0,
+       "7": 0
+      }
+     }
+    }
+   },
+   "1018": {
+    "uid": 1018,
+    "username": "用户1018",
+    "credit": 0,
+    "medal": "",
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 42,
+    "avatar": "",
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": "",
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": "",
+    "bit_data": 0,
+    "buffs": {
+     "116": {
+      "0": {
+       "0": 1723080,
+       "1": 116,
+       "2": 0,
+       "3": 1018,
+       "4": 6,
+       "5": 1806231528,
+       "6": 0,
+       "7": 0
+      }
+     }
+    }
+   },
+   "1019": {
+    "uid": 1019,
+    "username": "用户1019",
+    "credit": 0,
+    "medal": 0,
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 39,
+    "avatar": "",
+    "yz": 4,
+    "site": "",
+    "honor": "",
+    "regdate": 1400000000,
+    "mute_time": "",
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": "",
+    "bit_data": 0,
+    "buffs": {
+     "130": {
+      "0": {
+       "0": 1516706,
+       "1": 130,
+       "2": 0,
+       "3": 1019,
+       "4": 1738999521,
+       "5": 2054359521,
+       "6": 1,
+       "7": 0
+      }
+     }
+    }
+   },
+   "-1": {
+    "uid": 0,
+    "username": "#anony_0123456789abcdef0123456789abcdef",
+    "groupid": -1,
+    "memberid": 39,
+    "bit_data": 0,
+    "buffs": {
+     "103": {
+      "0": 0,
+      "1": 1798394920,
+      "2": 103,
+      "3": "",
+      "4": "",
+      "5": ""
+     }
+    }
+   }
+  },
+  "__R": {
+   "0": {
+    "pid": 0,
+    "fid": 100,
+    "tid": 900000,
+    "authorid": 1011,
+    "type": 0,
+    "score": 1,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 0,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800,
+    "subject": ""
+   },
+   "1": {
+    "pid": 800008,
+    "fid": 100,
+    "tid": 900000,
+    "authorid": 1013,
+    "type": 0,
+    "score": 8,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 1,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800,
+    "subject": ""
+   },
+   "2": {
+    "pid": 800009,
+    "fid": 100,
+    "tid": 900000,
+    "authorid": 1014,
+    "type": 0,
+    "score": 6,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 2,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800,
+    "subject": ""
+   },
+   "3": {
+    "content": "样本正文",
+    "alterinfo": "",
+    "tid": 900000,
+    "score": 19,
+    "score_2": 0,
+    "postdate": "2026-01-01 00:00",
+    "authorid": 1015,
+    "subject": "",
+    "type": 33554432,
+    "fid": 100,
+    "pid": 800000,
+    "recommend": 10,
+    "lou": 3,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800
+   },
+   "4": {
+    "pid": 800010,
+    "fid": 100,
+    "tid": 900000,
+    "authorid": 1016,
+    "type": 0,
+    "score": 0,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 4,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800,
+    "subject": ""
+   },
+   "5": {
+    "pid": 800011,
+    "fid": 100,
+    "tid": 900000,
+    "authorid": 1017,
+    "type": 0,
+    "score": 0,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 5,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800,
+    "subject": ""
+   },
+   "6": {
+    "content": "样本正文",
+    "alterinfo": "",
+    "tid": 900000,
+    "score": 0,
+    "score_2": 0,
+    "postdate": "2026-01-01 00:00",
+    "authorid": 1018,
+    "subject": "",
+    "type": 33562628,
+    "fid": 100,
+    "pid": 800000,
+    "recommend": 0,
+    "lou": 6,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800
+   },
+   "7": {
+    "pid": 800012,
+    "fid": 100,
+    "tid": 900000,
+    "authorid": 1019,
+    "type": 0,
+    "score": 23,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 7,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800,
+    "subject": ""
+   },
+   "8": {
+    "pid": 800013,
+    "fid": 100,
+    "tid": 900000,
+    "authorid": -1,
+    "type": 262144,
+    "score": 1404,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 8,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800,
+    "subject": ""
+   }
+  },
+  "__T": {
+   "fid": 100,
+   "tid": 900000,
+   "subject": "样本主题",
+   "authorid": 1011,
+   "author": "用户1011",
+   "type": 0,
+   "replies": 8,
+   "postdate": 1767196800,
+   "lastpost": 1767196800,
+   "post_misc_var": {
+    "content_length": 4,
+    "fid": 100
+   }
+  },
+  "__R__ROWS": 9,
+  "__R__ROWS_PAGE": 20,
+  "__ROWS": 9,
+  "__PAGE": 1
+ },
+ "time": 1798308523
+}

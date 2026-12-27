@@ -1,53 +1,86 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/core/nga_domains.dart';
+import 'package:flutter_nga/data/entity/user_buff.dart';
+import 'package:flutter_nga/utils/avatar_look.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 class AvatarWidget extends StatelessWidget {
-  const AvatarWidget(this.avatar, {this.size = 48, this.username, super.key});
+  const AvatarWidget(
+    this.avatar, {
+    this.buffs,
+    this.size = 48,
+    this.username,
+    super.key,
+  });
 
   final String? avatar;
+
+  /// 用户身上的状态，决定变头像和头像框。
+  final List<UserBuff>? buffs;
   final double size;
   final String? username;
-
-  String get _realAvatarUrl {
-    if (avatar == null) {
-      return "";
-    }
-    final url = normalizeNgaImageUrl(avatar!);
-    return url.startsWith("http://")
-        ? url.replaceFirst("http://", "https://")
-        : url;
-  }
 
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    return ClipOval(
+    final look = resolveAvatarLook(avatar, buffs ?? const []);
+    final image = _buildImage(look.url, dpr);
+    final avatarView = ClipOval(
       child: code_utils.isStringEmpty(username)
-          ? _getAvatarImage(dpr)
+          ? image
           : Material(
               color: Colors.transparent,
               child: InkWell(
                 onTap: () =>
                     Routes.navigateTo(context, "${Routes.USER}?name=$username"),
-                child: _getAvatarImage(dpr),
+                child: image,
               ),
             ),
     );
+    final frame = look.frame;
+    if (frame == null) return avatarView;
+
+    // 头像框画在头像外侧，不占布局空间，有无头像框的楼层保持对齐。
+    final outset = size * frame.outset;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        avatarView,
+        Positioned(
+          left: -outset,
+          top: -outset,
+          right: -outset,
+          bottom: -outset,
+          child: IgnorePointer(
+            child: CachedNetworkImage(
+              imageUrl: frame.url,
+              memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+                size + outset * 2,
+                dpr,
+                url: frame.url,
+              ),
+              errorWidget: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
-  Widget _getAvatarImage(double dpr) {
-    if (avatar == null) {
-      return Image.asset(
-        'images/default_forum_icon.png',
-        width: size,
-        height: size,
-      );
-    }
-    final url = _realAvatarUrl;
+  Widget _buildImage(String? avatar, double dpr) {
+    final placeholder = Image.asset(
+      'images/default_forum_icon.png',
+      width: size,
+      height: size,
+    );
+    if (avatar == null) return placeholder;
+    final normalized = normalizeNgaImageUrl(avatar);
+    final url = normalized.startsWith('http://')
+        ? normalized.replaceFirst('http://', 'https://')
+        : normalized;
     return CachedNetworkImage(
       width: size,
       height: size,
@@ -59,16 +92,8 @@ class AvatarWidget extends StatelessWidget {
         dpr,
         url: url,
       ),
-      placeholder: (context, url) => Image.asset(
-        'images/default_forum_icon.png',
-        width: size,
-        height: size,
-      ),
-      errorWidget: (context, url, err) => Image.asset(
-        'images/default_forum_icon.png',
-        width: size,
-        height: size,
-      ),
+      placeholder: (_, _) => placeholder,
+      errorWidget: (_, _, _) => placeholder,
     );
   }
 }

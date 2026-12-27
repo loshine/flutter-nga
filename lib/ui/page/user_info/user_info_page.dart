@@ -319,7 +319,11 @@ class _HeaderCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  AvatarWidget(userInfo.avatar, size: 64),
+                  AvatarWidget(
+                    userInfo.avatar,
+                    buffs: userInfo.buffs,
+                    size: 64,
+                  ),
                   const SizedBox(width: Dimen.spacingL),
                   Expanded(
                     child: Column(

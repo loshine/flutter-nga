@@ -1,0 +1,124 @@
+{
+ "data": {
+  "__GLOBAL": {
+   "_ATTACH_BASE_VIEW": "img.nga.cn/attachments"
+  },
+  "__U": {
+   "1001": {
+    "uid": 1001,
+    "username": "用户1001",
+    "credit": 0,
+    "medal": null,
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 39,
+    "avatar": "https://img.nga.cn/avatars/2002/000/000/000/1001_1.jpg",
+    "yz": 4,
+    "site": null,
+    "honor": null,
+    "regdate": 1400000000,
+    "mute_time": null,
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": "",
+    "nickname": null,
+    "bit_data": 0,
+    "buffs": {
+     "131": [
+      [
+       1722848,
+       131,
+       1003,
+       1001,
+       1798103533,
+       1798362733,
+       20,
+       0
+      ]
+     ]
+    }
+   },
+   "1002": {
+    "uid": 1002,
+    "username": "用户1002",
+    "credit": 0,
+    "medal": null,
+    "reputation": "",
+    "groupid": -1,
+    "memberid": 42,
+    "avatar": "https://img.nga.cn/avatars/2002/000/000/000/1002_0.jpg",
+    "yz": 4,
+    "site": null,
+    "honor": null,
+    "regdate": 1400000000,
+    "mute_time": null,
+    "postnum": 100,
+    "rvrc": 10,
+    "money": 100,
+    "thisvisit": 1798300000,
+    "signature": null,
+    "nickname": null,
+    "bit_data": 0
+   }
+  },
+  "__R": [
+   {
+    "content": "样本正文",
+    "alterinfo": "",
+    "tid": 900001,
+    "score": 56,
+    "score_2": 0,
+    "postdate": "2026-01-01 00:00",
+    "authorid": 1001,
+    "subject": "样本标题",
+    "type": 33554432,
+    "fid": 100,
+    "pid": 0,
+    "recommend": 0,
+    "lou": 0,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800
+   },
+   {
+    "pid": 800001,
+    "fid": 100,
+    "tid": 900001,
+    "authorid": 1002,
+    "type": 0,
+    "score": 5,
+    "score_2": 0,
+    "recommend": 0,
+    "postdate": "2026-01-01 00:00",
+    "alterinfo": "",
+    "content": "样本正文",
+    "lou": 2,
+    "content_length": 4,
+    "from_client": "0 /",
+    "postdatetimestamp": 1767196800
+   }
+  ],
+  "__T": {
+   "fid": 100,
+   "tid": 900001,
+   "subject": "样本主题",
+   "authorid": 1001,
+   "author": "样本作者",
+   "type": 0,
+   "replies": 1,
+   "postdate": 1767196800,
+   "lastpost": 1767196800,
+   "post_misc_var": {
+    "content_length": 4,
+    "fid": 100
+   }
+  },
+  "__R__ROWS": 2,
+  "__R__ROWS_PAGE": 20,
+  "__ROWS": 2,
+  "__PAGE": 1
+ },
+ "time": 1798308519
+}

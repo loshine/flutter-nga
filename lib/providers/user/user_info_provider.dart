@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/entity/user.dart' as user;
+import 'package:flutter_nga/data/entity/user_buff.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/json_cast.dart';
@@ -11,6 +12,7 @@ class UserInfoState {
   final int? uid;
   final String? username;
   final String? avatar;
+  final List<UserBuff> buffs;
   final String? group;
   final int? fame;
   final int? money;
@@ -26,6 +28,7 @@ class UserInfoState {
     this.uid,
     this.username,
     this.avatar,
+    this.buffs = const [],
     this.group,
     this.fame,
     this.money,
@@ -141,6 +144,7 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
       uid: userInfo.uid,
       username: userInfo.username,
       avatar: userInfo.avatar,
+      buffs: userInfo.buffs,
       group: userInfo.group,
       fame: userInfo.fame,
       money: userInfo.money,
@@ -169,6 +173,7 @@ extension UserInfoStateCopyWith on UserInfoState {
       uid: uid,
       username: username,
       avatar: avatar,
+      buffs: buffs,
       group: group,
       fame: fame,
       money: money,

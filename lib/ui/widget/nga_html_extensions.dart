@@ -99,6 +99,9 @@ class NgaHtml extends StatelessWidget {
       html,
       key: ValueKey(effectiveStorageScope),
       textStyle: textStyle,
+      // 引用、表格等底色取自主题；文字颜色固定时（如发帖特效），仅靠 textStyle 不会在
+      // 切换主题后重建。
+      rebuildTriggers: [colorScheme],
       // 全项目统一使用 material_ui，直接指定模式跳过 auto 下的双主题查找。
       materialThemeMode: MaterialThemeMode.materialUi,
       // 长楼层（>1 万字符）默认会异步构建，列表里会先占位再跳变高度；与旧版一致保持同步。
