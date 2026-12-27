@@ -1131,8 +1131,6 @@ class _TopicDetailBody extends HookConsumerWidget {
           ? MainAxisAlignment.center
           : MainAxisAlignment.start,
       children: [
-        // 放在最前面：窄屏上操作栏会横向滚动，音频按钮必须始终可见。
-        ?audioToggle,
         if (isApple)
           // Apple 底栏不能横向滚动，窄屏或大字体放不下时缩小页码。
           Expanded(
@@ -1158,6 +1156,8 @@ class _TopicDetailBody extends HookConsumerWidget {
           ),
         ],
         _TopicFavouriteButton(tid: tid, isMacDesktop: false),
+        // 靠近控制条右端的收起按钮，来回切换时手指移动最少。
+        ?audioToggle,
         const SizedBox(width: 4),
         if (isApple)
           IconButton(

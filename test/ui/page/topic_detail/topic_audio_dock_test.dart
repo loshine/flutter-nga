@@ -167,7 +167,10 @@ void main() {
         await tester.tap(find.byTooltip('切换回操作栏'));
         await tester.pumpAndSettle();
         expect(dock, findsNothing);
-        expect(toggle, findsOneWidget);
+        // 音频按钮紧挨在回复按钮左侧（中间放不下别的按钮），靠近控制条的收起按钮。
+        final toggleRect = tester.getRect(toggle);
+        final replyRect = tester.getRect(find.byTooltip('回复'));
+        expect(replyRect.left - toggleRect.right, inExclusiveRange(0, 40));
 
         await scroll(tester, 700);
         expect(toggle, findsNothing);
