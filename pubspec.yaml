@@ -8,7 +8,7 @@ publish_to: none
 # Both the version and the builder number may be overridden in flutter
 # build by specifying --build-name and --build-number, respectively.
 # Read more about versioning at semver.org.
-version: 1.8.0+10800
+version: 1.9.0+10900
 
 environment:
   sdk: ">=3.13.0 <4.0.0"
