@@ -68,6 +68,9 @@ class MaterialExpressiveMorphPill extends StatelessWidget {
           ),
           // 退出时动画从 1 走到 0，因此在前 35% 的时间内淡出完毕。
           switchOutCurve: const Interval(0.65, 1),
+          // 不沿用内容的 key：连续来回切换时，会有多份相同内容同时退场。
+          transitionBuilder: (child, animation) =>
+              FadeTransition(opacity: animation, child: child),
           layoutBuilder: _layoutContents,
           child: child,
         ),

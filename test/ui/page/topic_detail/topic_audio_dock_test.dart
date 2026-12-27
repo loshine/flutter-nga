@@ -179,6 +179,39 @@ void main() {
         expect(dock, findsOneWidget);
       });
 
+      testWidgets('淡入淡出未结束时连续来回切换不报错', (tester) async {
+        await pumpTopic(tester, style: style, platform: platform);
+        await play(tester);
+        await scroll(tester, -700);
+        final controller = tester
+            .widget<InlineAudioDockScope>(find.byType(InlineAudioDockScope))
+            .dock;
+        for (var i = 0; i < 2; i++) {
+          controller.collapse();
+          await tester.pump(const Duration(milliseconds: 40));
+          controller.expand();
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpAndSettle();
+        expect(dock, findsOneWidget);
+      });
+
+      testWidgets('320 宽时操作栏加上音频按钮也不溢出', (tester) async {
+        await pumpTopic(
+          tester,
+          style: style,
+          platform: platform,
+          size: const Size(320, 568),
+        );
+        await play(tester);
+        await scroll(tester, -500);
+        await tester.tap(find.byTooltip('切换回操作栏'));
+        await tester.pumpAndSettle();
+        expect(toggle.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('单条回复页沿用同一规则，点标题滚回卡片', (tester) async {
         await pumpTopic(
           tester,

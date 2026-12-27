@@ -1096,18 +1096,21 @@ class _TopicDetailBody extends HookConsumerWidget {
           disabledBackgroundColor: Colors.transparent,
         ),
         onPressed: onOpenPageSelector,
-        child: Text(
-          "$effectiveCurrentPage/$effectiveMaxPage",
-          style:
-              (isApple
-                      ? textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        )
-                      : textTheme.labelLargeEmphasizedOrBold)
-                  ?.copyWith(
-                    color: pageLabelColor,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            "$effectiveCurrentPage/$effectiveMaxPage",
+            style:
+                (isApple
+                        ? textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          )
+                        : textTheme.labelLargeEmphasizedOrBold)
+                    ?.copyWith(
+                      color: pageLabelColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+          ),
         ),
       ),
     );
@@ -1130,12 +1133,21 @@ class _TopicDetailBody extends HookConsumerWidget {
       children: [
         // 放在最前面：窄屏上操作栏会横向滚动，音频按钮必须始终可见。
         ?audioToggle,
-        prevPageButton,
-        pageJumpButton,
-        nextPageButton,
         if (isApple)
-          const Spacer(flex: 1)
-        else
+          // Apple 底栏不能横向滚动，窄屏或大字体放不下时缩小页码。
+          Expanded(
+            child: Row(
+              children: [
+                prevPageButton,
+                Flexible(child: pageJumpButton),
+                nextPageButton,
+              ],
+            ),
+          )
+        else ...[
+          prevPageButton,
+          pageJumpButton,
+          nextPageButton,
           SizedBox(
             height: 22,
             child: VerticalDivider(
@@ -1144,6 +1156,7 @@ class _TopicDetailBody extends HookConsumerWidget {
               color: colorScheme.outlineVariant,
             ),
           ),
+        ],
         _TopicFavouriteButton(tid: tid, isMacDesktop: false),
         const SizedBox(width: 4),
         if (isApple)
@@ -1399,6 +1412,9 @@ class _AudioAwareBottomBar extends StatelessWidget {
             horizontalPadding: appleHorizontalPadding,
             child: AnimatedSwitcher(
               duration: Motion.resolveDuration(context, Motion.durationShort4),
+              // 不沿用内容的 key：连续来回切换时，会有多份相同内容同时退场。
+              transitionBuilder: (child, animation) =>
+                  FadeTransition(opacity: animation, child: child),
               child: content,
             ),
           );
