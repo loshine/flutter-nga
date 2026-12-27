@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/utils/motion.dart';
 
 /// 音频卡片所在的楼层；`page` 为空表示页码未知（如热评），需按 `lou` 推算。
@@ -249,7 +250,6 @@ class InlineAudioDockController extends ChangeNotifier {
 /// 创建随页面销毁的 [InlineAudioDockController]，并跟随全局播放状态更新。
 InlineAudioDockController useInlineAudioDock(
   WidgetRef ref, {
-  required bool expandUnseen,
   List<Object?> keys = const [],
 }) {
   final dock = useMemoized(
@@ -257,7 +257,7 @@ InlineAudioDockController useInlineAudioDock(
     keys,
   );
   useEffect(() => dock.dispose, [dock]);
-  dock.expandUnseen = expandUnseen;
+  dock.expandUnseen = useContext().isMacDesktopAppleStyle;
   ref.listen(
     inlineAudioPlayerProvider.select((s) => (s.activeUrl, s.status)),
     (_, next) => dock.updatePlayback(next.$1, next.$2),

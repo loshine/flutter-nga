@@ -27,6 +27,8 @@ String extractAudioDisplayTitle(String url, {required bool isExternal}) {
   return isExternal ? '站外音频' : '音频';
 }
 
+const _playbackErrorFallback = '无法播放，可尝试外部打开';
+
 String _playButtonTooltip(InlineAudioPlaybackStatus status) => switch (status) {
   InlineAudioPlaybackStatus.playing => '暂停音频',
   InlineAudioPlaybackStatus.loading => '取消加载',
@@ -348,6 +350,14 @@ class _AudioTimelineSnapshot {
   final ValueChanged<double>? onDragStart;
   final ValueChanged<double>? onDragUpdate;
   final ValueChanged<double>? onDragEnd;
+
+  /// “当前位置 / 总时长”，总时长未知时只有当前位置。
+  String get timeLabel {
+    final position = formatAudioDuration(displayPosition);
+    return duration > Duration.zero
+        ? '$position / ${formatAudioDuration(duration)}'
+        : position;
+  }
 }
 
 class _AudioTimelineScope extends StatelessWidget {
@@ -488,10 +498,7 @@ class _MaterialAudioTimelineView extends StatelessWidget {
       InlineAudioPlaybackStatus.loading => '加载中…',
       InlineAudioPlaybackStatus.playing ||
       InlineAudioPlaybackStatus.paused ||
-      InlineAudioPlaybackStatus.completed =>
-        timeline.duration > Duration.zero
-            ? '${formatAudioDuration(timeline.displayPosition)} / ${formatAudioDuration(timeline.duration)}'
-            : formatAudioDuration(timeline.displayPosition),
+      InlineAudioPlaybackStatus.completed => timeline.timeLabel,
       InlineAudioPlaybackStatus.error ||
       InlineAudioPlaybackStatus.idle => sourceLabel,
     };
@@ -526,7 +533,7 @@ class _MaterialAudioTimelineView extends StatelessWidget {
         const SizedBox(height: 2),
         if (isError)
           Text(
-            errorMessage ?? '无法播放，可尝试外部打开',
+            errorMessage ?? _playbackErrorFallback,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -722,7 +729,7 @@ class _AppleAudioCardView extends StatelessWidget {
                         if (isError)
                           Expanded(
                             child: Text(
-                              errorMessage ?? '无法播放，可尝试外部打开',
+                              errorMessage ?? _playbackErrorFallback,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -958,6 +965,8 @@ class NgaAudioDockBar extends ConsumerWidget {
     );
     final notifier = ref.read(inlineAudioPlayerProvider.notifier);
     final url = activeUrl ?? '';
+    // 时间轴每帧重建，标题只在这里解析一次。
+    final title = extractAudioDisplayTitle(url, isExternal: false);
     final isApple = context.isAppleStyle;
     final colorScheme = Theme.of(context).colorScheme;
     final tooltip = _playButtonTooltip(status);
@@ -999,7 +1008,7 @@ class NgaAudioDockBar extends ConsumerWidget {
               status: status,
               interactive: true,
               builder: (context, timeline) => _AudioDockTimeline(
-                title: extractAudioDisplayTitle(url, isExternal: false),
+                title: title,
                 status: status,
                 errorMessage: errorMessage,
                 timeline: timeline,
@@ -1056,9 +1065,7 @@ class _AudioDockTimeline extends StatelessWidget {
     final timeLabel = switch (status) {
       InlineAudioPlaybackStatus.loading => '加载中…',
       InlineAudioPlaybackStatus.error => null,
-      _ when timeline.duration > Duration.zero =>
-        '${formatAudioDuration(timeline.displayPosition)} / ${formatAudioDuration(timeline.duration)}',
-      _ => formatAudioDuration(timeline.displayPosition),
+      _ => timeline.timeLabel,
     };
     final titleRow = Padding(
       padding: EdgeInsets.only(top: verticalPadding),
@@ -1097,7 +1104,7 @@ class _AudioDockTimeline extends StatelessWidget {
         child: Align(
           alignment: AlignmentDirectional.centerStart,
           child: Text(
-            errorMessage ?? '无法播放，可尝试外部打开',
+            errorMessage ?? _playbackErrorFallback,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(

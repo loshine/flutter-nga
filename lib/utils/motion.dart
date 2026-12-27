@@ -150,14 +150,24 @@ class Motion {
   );
 
   /// 构造一个用于 [AnimationController.animateWith] 的标准弹簧模拟。
+  ///
+  /// 弹簧默认停在 [tolerance] 范围内；[snapToEnd] 为 true 时准确停在 [end]。
   static SpringSimulation createSpringSimulation(
     SpringDescription spring, {
     required double start,
     required double end,
     double velocity = 0.0,
     Tolerance tolerance = Tolerance.defaultTolerance,
+    bool snapToEnd = false,
   }) {
-    return SpringSimulation(spring, start, end, velocity, tolerance: tolerance);
+    return SpringSimulation(
+      spring,
+      start,
+      end,
+      velocity,
+      tolerance: tolerance,
+      snapToEnd: snapToEnd,
+    );
   }
 
   /// 检测系统是否开启「减弱动态效果（Reduced Motion）」。

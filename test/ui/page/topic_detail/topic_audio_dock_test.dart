@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,36 +15,7 @@ import 'package:flutter_nga/ui/widget/inline_audio_dock.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
-class _FakeBackend implements InlineAudioBackend {
-  final position = StreamController<Duration>.broadcast(sync: true);
-  final duration = StreamController<Duration>.broadcast(sync: true);
-  final complete = StreamController<void>.broadcast(sync: true);
-  Object? playError;
-
-  @override
-  Stream<Duration> get onPositionChanged => position.stream;
-  @override
-  Stream<Duration> get onDurationChanged => duration.stream;
-  @override
-  Stream<void> get onPlayerComplete => complete.stream;
-  @override
-  Stream<InlineAudioBackendState> get onStateChanged => const Stream.empty();
-  @override
-  Future<void> playUrl(String url) async {
-    if (playError != null) throw playError!;
-  }
-
-  @override
-  Future<void> pause() async {}
-  @override
-  Future<void> resume() async {}
-  @override
-  Future<void> seek(Duration position) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> dispose() async {}
-}
+import '../../../test_utils/fake_inline_audio_backend.dart';
 
 class _FixedPageNotifier extends TopicSinglePageNotifier {
   _FixedPageNotifier(super.key);
@@ -94,7 +64,7 @@ Reply _reply(int lou, {bool audio = false, int trailingLines = 6}) =>
     });
 
 void main() {
-  late _FakeBackend backend;
+  late FakeInlineAudioBackend backend;
   late ProviderContainer container;
 
   Future<void> pumpTopic(
@@ -107,7 +77,7 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    backend = _FakeBackend();
+    backend = FakeInlineAudioBackend();
     container = ProviderContainer(
       overrides: [
         inlineAudioBackendFactoryProvider.overrideWithValue(() => backend),
@@ -152,7 +122,7 @@ void main() {
       find.descendant(of: card, matching: find.byTooltip('播放音频')),
     );
     await tester.pump();
-    backend.duration.add(const Duration(minutes: 2));
+    backend.durationController.add(const Duration(minutes: 2));
     await tester.pumpAndSettle();
   }
 
@@ -349,7 +319,7 @@ void main() {
 
     await tester.tap(find.byTooltip('继续播放'));
     await tester.pumpAndSettle();
-    backend.complete.add(null);
+    backend.completeController.add(null);
     await tester.pumpAndSettle();
     expect(dock, findsNothing);
     expect(toggle, findsNothing);

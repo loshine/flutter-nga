@@ -56,23 +56,20 @@ class MaterialExpressiveMorphPill extends StatelessWidget {
       ),
       child: _SpringSizeBox(
         animate: !Motion.isReducedMotion(context),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxContentWidth),
-          child: AnimatedSwitcher(
-            duration: Motion.resolveDuration(
-              context,
-              Motion.expressiveDefaultEffectsDuration,
-            ),
-            switchInCurve: const Interval(
-              0.35,
-              1,
-              curve: Motion.expressiveDefaultEffectsCurve,
-            ),
-            // 退出时动画从 1 走到 0，因此在前 35% 的时间内淡出完毕。
-            switchOutCurve: const Interval(0.65, 1),
-            layoutBuilder: _layoutContents,
-            child: child,
+        child: AnimatedSwitcher(
+          duration: Motion.resolveDuration(
+            context,
+            Motion.expressiveDefaultEffectsDuration,
           ),
+          switchInCurve: const Interval(
+            0.35,
+            1,
+            curve: Motion.expressiveDefaultEffectsCurve,
+          ),
+          // 退出时动画从 1 走到 0，因此在前 35% 的时间内淡出完毕。
+          switchOutCurve: const Interval(0.65, 1),
+          layoutBuilder: _layoutContents,
+          child: child,
         ),
       ),
     );
@@ -161,9 +158,7 @@ class _SpringSizeRenderWidget extends SingleChildRenderObjectWidget {
 class _RenderSpringSize extends RenderAligningShiftedBox {
   _RenderSpringSize({required TickerProvider vsync, required this.animate})
     : super(alignment: Alignment.center, textDirection: null) {
-    _width = AnimationController.unbounded(vsync: vsync)
-      ..addListener(_onTick)
-      ..addStatusListener(_onStatusChanged);
+    _width = AnimationController.unbounded(vsync: vsync)..addListener(_onTick);
   }
 
   bool animate;
@@ -177,16 +172,6 @@ class _RenderSpringSize extends RenderAligningShiftedBox {
   void _onTick() {
     // 布局过程中改写控制器时宽度已同步，不能再次标记布局。
     if (_width.value != _laidOutWidth) markNeedsLayout();
-  }
-
-  void _onStatusChanged(AnimationStatus status) {
-    final target = _target;
-    if (status == AnimationStatus.completed &&
-        target != null &&
-        _width.value != target.width) {
-      // 弹簧停在容差范围内，对齐到准确宽度。
-      _width.value = target.width;
-    }
   }
 
   @override
@@ -203,8 +188,7 @@ class _RenderSpringSize extends RenderAligningShiftedBox {
 
     if (previousTarget == null || !animate) {
       _jumpTo(target);
-    } else if (target != previousTarget ||
-        (!_width.isAnimating && _width.value != target.width)) {
+    } else if (target != previousTarget || !_width.isAnimating) {
       if (target.width == _width.value) {
         _jumpTo(target);
       } else {
@@ -236,7 +220,6 @@ class _RenderSpringSize extends RenderAligningShiftedBox {
   void _springTo(Size target) {
     _beginWidth = _width.value;
     _beginHeight = size.height;
-    _laidOutWidth = _width.value;
     _width.animateWith(
       Motion.createSpringSimulation(
         Motion.expressiveFastSpatial,
@@ -244,6 +227,7 @@ class _RenderSpringSize extends RenderAligningShiftedBox {
         end: target.width,
         velocity: _width.velocity,
         tolerance: const Tolerance(distance: 0.1, velocity: 1),
+        snapToEnd: true,
       ),
     );
   }

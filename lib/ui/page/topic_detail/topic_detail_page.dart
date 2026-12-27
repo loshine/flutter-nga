@@ -718,11 +718,7 @@ class _TopicDetailBody extends HookConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
-    final audioDock = useInlineAudioDock(
-      ref,
-      expandUnseen: isMacDesktop,
-      keys: [providerKey],
-    );
+    final audioDock = useInlineAudioDock(ref, keys: [providerKey]);
     final swipeEnabled =
         !isMacDesktop &&
         ref.watch(
@@ -1210,11 +1206,9 @@ class _TopicDetailBody extends HookConsumerWidget {
       bottomNavigationBar: _AudioAwareBottomBar(
         dock: audioDock,
         onLocate: locateAudio,
-        builder: (context, audioToggle) {
+        builder: (audioToggle) {
           final row = buildToolbarRow(audioToggle);
-          if (isApple) {
-            return ReadableWidth(alignment: Alignment.center, child: row);
-          }
+          if (isApple) return row;
           return ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 64),
             child: SingleChildScrollView(
@@ -1380,7 +1374,7 @@ class _AudioAwareBottomBar extends StatelessWidget {
   final BorderSide? materialSide;
 
   /// 构建操作栏内容（不含外壳）；有不可见的音频时传入音频按钮，否则为空。
-  final Widget Function(BuildContext context, Widget? audioToggle) builder;
+  final Widget Function(Widget? audioToggle) builder;
 
   @override
   Widget build(BuildContext context) {
@@ -1394,7 +1388,6 @@ class _AudioAwareBottomBar extends StatelessWidget {
           child: expanded
               ? _buildAudioBar(isApple)
               : builder(
-                  context,
                   dock.hasHiddenAudio
                       ? NgaAudioDockToggle(onPressed: dock.expand)
                       : null,
@@ -1420,9 +1413,7 @@ class _AudioAwareBottomBar extends StatelessWidget {
       onLocate: dock.canLocate ? onLocate : null,
       onCollapse: dock.collapse,
     );
-    if (isApple) {
-      return ReadableWidth(alignment: Alignment.center, child: bar);
-    }
+    if (isApple) return bar;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 64, maxWidth: 420),
       child: Padding(
@@ -1495,11 +1486,8 @@ class _MacAudioDock extends StatelessWidget {
       child: dock.expanded
           ? _buildAppleBottomBar(
               context,
-              child: ReadableWidth(
-                alignment: Alignment.center,
-                child: NgaAudioDockBar(
-                  onLocate: dock.canLocate ? onLocate : null,
-                ),
+              child: NgaAudioDockBar(
+                onLocate: dock.canLocate ? onLocate : null,
               ),
             )
           : const SizedBox(width: double.infinity),
@@ -1532,7 +1520,7 @@ Widget _buildAppleBottomBar(
           height: 52,
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-            child: child,
+            child: ReadableWidth(alignment: Alignment.center, child: child),
           ),
         ),
       ),
@@ -1599,11 +1587,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
-    final audioDock = useInlineAudioDock(
-      ref,
-      expandUnseen: isMacDesktop,
-      keys: [pid],
-    );
+    final audioDock = useInlineAudioDock(ref, keys: [pid]);
 
     void enterTopic() {
       if (resolvedTid == null) return;
@@ -1639,70 +1623,66 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
       [state.topic, state.userList, state.groupSet, state.medalSet],
     );
 
-    Widget buildActions(BuildContext context, Widget? audioToggle) {
+    Widget buildActions(Widget? audioToggle) {
       if (isApple) {
-        return ReadableWidth(
-          alignment: Alignment.center,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              if (audioToggle != null) ...[audioToggle, const Spacer()],
-              TextButton.icon(
-                key: const ValueKey('topic_only_post_enter_topic'),
-                onPressed: enterTopic,
-                icon: const Icon(CupertinoIcons.doc_text, size: 17),
-                label: const Text('进入主题'),
-              ),
-            ],
-          ),
-        );
-      } else {
-        // 单楼视图仅有一个上下文操作，整个胶囊就是按钮，避免胶囊套胶囊。
-        final colorScheme = Theme.of(context).colorScheme;
-        final textTheme = Theme.of(context).textTheme;
-        final enterButton = Semantics(
-          button: true,
-          label: '进入主题',
-          onTap: enterTopic,
-          excludeSemantics: true,
-          child: InkWell(
-            key: const ValueKey('topic_only_post_enter_topic'),
-            onTap: enterTopic,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                audioToggle == null ? 24 : 12,
-                16,
-                24,
-                16,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.article_outlined,
-                    size: 20,
-                    color: colorScheme.onPrimaryContainer,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '进入主题',
-                    style: textTheme.labelLargeEmphasizedOrDefault?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
         return Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            if (audioToggle != null) ...[const SizedBox(width: 8), audioToggle],
-            Flexible(child: enterButton),
+            if (audioToggle != null) ...[audioToggle, const Spacer()],
+            TextButton.icon(
+              key: const ValueKey('topic_only_post_enter_topic'),
+              onPressed: enterTopic,
+              icon: const Icon(CupertinoIcons.doc_text, size: 17),
+              label: const Text('进入主题'),
+            ),
           ],
         );
       }
+      // 单楼视图仅有一个上下文操作，整个胶囊就是按钮，避免胶囊套胶囊。
+      final colorScheme = Theme.of(context).colorScheme;
+      final textTheme = Theme.of(context).textTheme;
+      final enterButton = Semantics(
+        button: true,
+        label: '进入主题',
+        onTap: enterTopic,
+        excludeSemantics: true,
+        child: InkWell(
+          key: const ValueKey('topic_only_post_enter_topic'),
+          onTap: enterTopic,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              audioToggle == null ? 24 : 12,
+              16,
+              24,
+              16,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.article_outlined,
+                  size: 20,
+                  color: colorScheme.onPrimaryContainer,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '进入主题',
+                  style: textTheme.labelLargeEmphasizedOrDefault?.copyWith(
+                    color: colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (audioToggle != null) ...[const SizedBox(width: 8), audioToggle],
+          Flexible(child: enterButton),
+        ],
+      );
     }
 
     // 单条回复不在列表中回收，卡片始终可以直接滚动到，无需按楼层跳转。
@@ -1723,6 +1703,18 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     } else {
       bottomBar = null;
     }
+
+    // 胶囊变形会逐帧改变底部内边距；楼层在 Builder 外创建，避免跟着重建。
+    final replyContent = reply == null
+        ? null
+        : _buildReplyContent(
+            context,
+            reply: reply,
+            resolver: resolver,
+            resolvedTid: resolvedTid,
+            resolvedFid: resolvedFid,
+            displaySubject: displaySubject,
+          );
 
     final scaffold = AppScaffold(
       embedded: embedded,
@@ -1753,11 +1745,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
           child: _buildBody(
             bodyContext,
             state: state,
-            reply: reply,
-            resolver: resolver,
-            resolvedTid: resolvedTid,
-            resolvedFid: resolvedFid,
-            displaySubject: displaySubject,
+            replyContent: replyContent,
             onRetry: loadReply,
           ),
         ),
@@ -1784,68 +1772,74 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     return state.replyList.first;
   }
 
-  Widget _buildBody(
+  Widget _buildReplyContent(
     BuildContext context, {
-    required TopicReplyState state,
-    required Reply? reply,
+    required Reply reply,
     required ReplyMetadataResolver resolver,
     required int? resolvedTid,
     required int? resolvedFid,
     required String displaySubject,
-    required VoidCallback onRetry,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final user = resolver.findUser(reply.authorId) ?? User();
+    return ReadableWidth(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (displaySubject.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Dimen.spacingL,
+                Dimen.spacingM,
+                Dimen.spacingL,
+                Dimen.spacingS,
+              ),
+              child: SelectionArea(
+                child: Text(
+                  displaySubject,
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+            Divider(
+              height: 1,
+              thickness: 0.5,
+              color: colorScheme.outlineVariant,
+            ),
+          ],
+          TopicReplyItemWidget(
+            reply: reply,
+            topicTid: resolvedTid,
+            topicFid: resolvedFid,
+            topicSubject: displaySubject,
+            user: user,
+            group: resolver.findGroup(user),
+            medalList: resolver.findMedals(user),
+            usersByUid: resolver.usersByUid,
+            isTopicAuthor: resolver.isTopicAuthor(reply),
+            hideFloorNumber: true,
+          ),
+        ],
+      ),
+    );
+  }
 
-    if (reply != null) {
-      final user = resolver.findUser(reply.authorId) ?? User();
+  Widget _buildBody(
+    BuildContext context, {
+    required TopicReplyState state,
+    required Widget? replyContent,
+    required VoidCallback onRetry,
+  }) {
+    if (replyContent != null) {
       return SingleChildScrollView(
         padding: EdgeInsets.only(
           bottom: MediaQuery.paddingOf(context).bottom + Dimen.spacingM,
         ),
-        child: ReadableWidth(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (displaySubject.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Dimen.spacingL,
-                    Dimen.spacingM,
-                    Dimen.spacingL,
-                    Dimen.spacingS,
-                  ),
-                  child: SelectionArea(
-                    child: Text(
-                      displaySubject,
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                ),
-                Divider(
-                  height: 1,
-                  thickness: 0.5,
-                  color: colorScheme.outlineVariant,
-                ),
-              ],
-              TopicReplyItemWidget(
-                reply: reply,
-                topicTid: resolvedTid,
-                topicFid: resolvedFid,
-                topicSubject: displaySubject,
-                user: user,
-                group: resolver.findGroup(user),
-                medalList: resolver.findMedals(user),
-                usersByUid: resolver.usersByUid,
-                isTopicAuthor: resolver.isTopicAuthor(reply),
-                hideFloorNumber: true,
-              ),
-            ],
-          ),
-        ),
+        child: replyContent,
       );
     }
 
