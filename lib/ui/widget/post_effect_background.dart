@@ -14,6 +14,9 @@ class PostEffectBackground extends StatelessWidget {
   /// 约等于头像加楼层号两行的高度。
   static const double _size = 112;
 
+  /// 素材是按浅色底绘制的半透明深色图，深色模式下混入一半白色才看得清。
+  static const _darkModeTint = Color(0x80FFFFFF);
+
   /// 为 null 时只显示 [child]。
   final String? imageUrl;
   final Widget child;
@@ -22,6 +25,7 @@ class PostEffectBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final imageUrl = this.imageUrl;
     if (imageUrl == null) return child;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -33,6 +37,8 @@ class PostEffectBackground extends StatelessWidget {
               imageUrl: imageUrl,
               width: _size,
               height: _size,
+              color: isDark ? _darkModeTint : null,
+              colorBlendMode: BlendMode.srcATop,
               errorWidget: (_, _, _) => const SizedBox.shrink(),
             ),
           ),

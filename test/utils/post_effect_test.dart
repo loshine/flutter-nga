@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,14 +60,17 @@ void main() {
       List<PostItem> items = const [],
       List<UserBuff> buffs = const [],
       Reply? commentSource,
+      String body = '正文',
+      Brightness brightness = Brightness.light,
     }) => tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
+          theme: ThemeData(brightness: brightness),
           home: Scaffold(
             body: SingleChildScrollView(
               child: TopicReplyItemWidget(
                 reply: Reply(
-                  content: commentSource == null ? '正文' : '',
+                  content: commentSource == null ? body : '',
                   subject: '标题',
                   tid: 1,
                   pid: 2,
@@ -102,6 +106,54 @@ void main() {
       expect(content(tester).textColor, _pink);
       expect(tester.widget<Text>(find.text('标题')).style!.color, _pink);
       expect(background(tester), endsWith('hordebg.png'));
+    });
+
+    testWidgets('切换到深色后引用底色和背景图一起更新', (tester) async {
+      Future<void> pump(Brightness brightness) async {
+        await pumpFloor(
+          tester,
+          items: const [PostItem(25, 1)],
+          body: '[quote]引用[/quote]',
+          brightness: brightness,
+        );
+        // 逐帧播放主题切换动画，不能一步跳到结束。
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+      }
+
+      Color? tint() => tester
+          .widget<CachedNetworkImage>(
+            find.descendant(
+              of: find.byType(PostEffectBackground),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is CachedNetworkImage &&
+                    widget.imageUrl.endsWith('hordebg.png'),
+              ),
+            ),
+          )
+          .color;
+
+      await pump(Brightness.light);
+      expect(tint(), isNull);
+      await pump(Brightness.dark);
+      expect(tint(), isNotNull);
+
+      final quoteColor = ThemeData(brightness: Brightness.dark)
+          .colorScheme
+          .surfaceContainerHigh;
+      final colors = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(NgaHtmlContentWidget),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .map((decoration) => decoration.color?.toARGB32());
+      expect(colors, contains(quoteColor.toARGB32()));
     });
 
     testWidgets('变头像给正文加后缀，贴条不加', (tester) async {
