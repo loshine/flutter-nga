@@ -478,6 +478,7 @@ class M3SelectionOptionTile extends StatefulWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.subtitleMaxLines,
     required this.selected,
     required this.onTap,
     this.enabled = true,
@@ -486,6 +487,7 @@ class M3SelectionOptionTile extends StatefulWidget {
 
   final String title;
   final String? subtitle;
+  final int? subtitleMaxLines;
   final bool selected;
   final VoidCallback onTap;
   final bool enabled;
@@ -540,6 +542,20 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
 
+    final disabledColor = colorScheme.onSurface.withValues(alpha: 0.38);
+    final titleColor = !widget.enabled
+        ? disabledColor
+        : (widget.selected
+              ? (isApple
+                    ? colorScheme.primary
+                    : colorScheme.onSecondaryContainer)
+              : colorScheme.onSurface);
+    final subtitleColor = !widget.enabled
+        ? disabledColor
+        : (widget.selected && !isApple
+              ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
+              : colorScheme.onSurfaceVariant);
+
     return MergeSemantics(
       child: Semantics(
         container: true,
@@ -580,29 +596,24 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
                                     fontWeight: widget.selected
                                         ? FontWeight.w600
                                         : null,
-                                    color: widget.selected
-                                        ? colorScheme.primary
-                                        : colorScheme.onSurface,
+                                    color: titleColor,
                                   )
                                 : (widget.selected
                                           ? textTheme
                                                 .bodyLargeEmphasizedOrSemiBold
                                           : textTheme.bodyLarge)
-                                      ?.copyWith(
-                                        color: widget.selected
-                                            ? colorScheme.onSecondaryContainer
-                                            : colorScheme.onSurface,
-                                      ),
+                                      ?.copyWith(color: titleColor),
                           ),
                           if (widget.subtitle != null) ...[
                             const SizedBox(height: 2),
                             Text(
                               widget.subtitle!,
+                              maxLines: widget.subtitleMaxLines,
+                              overflow: widget.subtitleMaxLines != null
+                                  ? TextOverflow.ellipsis
+                                  : null,
                               style: textTheme.bodySmall?.copyWith(
-                                color: widget.selected && !isApple
-                                    ? colorScheme.onSecondaryContainer
-                                          .withValues(alpha: 0.8)
-                                    : colorScheme.onSurfaceVariant,
+                                color: subtitleColor,
                               ),
                             ),
                           ],
@@ -613,9 +624,11 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
                       Icon(
                         AppIcons.check(context),
                         size: isApple ? 18 : 24,
-                        color: isApple
-                            ? colorScheme.primary
-                            : colorScheme.onSecondaryContainer,
+                        color: !widget.enabled
+                            ? disabledColor
+                            : (isApple
+                                  ? colorScheme.primary
+                                  : colorScheme.onSecondaryContainer),
                       ),
                   ],
                 ),
@@ -891,9 +904,11 @@ class M3ActionListTile extends StatelessWidget {
       children: [
         leading,
         const SizedBox(width: 16),
-        Text(
-          label,
-          style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
+        Expanded(
+          child: Text(
+            label,
+            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
+          ),
         ),
       ],
     );

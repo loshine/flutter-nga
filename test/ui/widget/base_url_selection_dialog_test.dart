@@ -158,13 +158,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(notifier.selected, isEmpty);
-      final ignorePointers = tester.widgetList<IgnorePointer>(
-        find.ancestor(
-          of: find.byType(M3SelectionOptionTile),
-          matching: find.byType(IgnorePointer),
-        ),
+      final tiles = tester.widgetList<M3SelectionOptionTile>(
+        find.byType(M3SelectionOptionTile),
       );
-      expect(ignorePointers.any((w) => w.ignoring), isTrue);
+      expect(tiles.every((t) => !t.enabled), isTrue);
+      final disabledText = tester.widget<Text>(
+        find.text(BaseUrlPresets.ngaBbs.name),
+      );
+      final colorScheme = Theme.of(
+        tester.element(find.byType(BaseUrlSelectionDialog)),
+      ).colorScheme;
+      expect(
+        disabledText.style?.color,
+        colorScheme.onSurface.withValues(alpha: 0.38),
+      );
       expect(
         tester.getSemantics(find.byType(M3SelectionOptionTile).first),
         matchesSemantics(

@@ -20,22 +20,18 @@ class NotificationIntervalSelectionDialog extends ConsumerWidget {
     final selected = ref.watch(
       backgroundNotificationProvider.select((s) => s.intervalMinutes),
     );
-    return M3SelectionDialogFrame(
-      embedded: true,
-      topPadding: 20,
-      child: M3SelectionSheet(
-        title: '检查间隔',
-        children: [
-          for (final minutes in BackgroundNotificationNotifier.intervalOptions)
-            M3SelectionOptionTile(
-              title: '$minutes 分钟',
-              selected: minutes == selected,
-              onTap: () => ref
-                  .read(backgroundNotificationProvider.notifier)
-                  .setInterval(minutes),
-            ),
-        ],
-      ),
+    return M3SelectionSheet(
+      title: '检查间隔',
+      children: [
+        for (final minutes in BackgroundNotificationNotifier.intervalOptions)
+          M3SelectionOptionTile(
+            title: '$minutes 分钟',
+            selected: minutes == selected,
+            onTap: () => ref
+                .read(backgroundNotificationProvider.notifier)
+                .setInterval(minutes),
+          ),
+      ],
     );
   }
 }

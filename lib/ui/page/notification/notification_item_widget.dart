@@ -313,22 +313,21 @@ class NotificationItemWidget extends StatelessWidget {
 
     await showM3SelectionSheet<void>(
       context: context,
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final action in actions)
-              ListTile(
-                leading: Icon(action.icon),
-                title: Text(action.label),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  action.onTap();
-                },
-              ),
-          ],
-        ),
+      builder: (sheetContext) => M3ActionListSheet(
+        title: '更多操作',
+        embedded: true,
+        itemCount: actions.length,
+        itemBuilder: (_, index) {
+          final action = actions[index];
+          return M3ActionListTile(
+            leading: Icon(action.icon),
+            label: action.label,
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              action.onTap();
+            },
+          );
+        },
       ),
     );
   }

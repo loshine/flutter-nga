@@ -73,27 +73,38 @@ class ThemeSelectionDialog extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
 
-            _ThemeOption(
-              title: "跟随系统",
-              subtitle: "根据系统设置自动切换",
-              icon: AppIcons.autoBrightness(context),
-              selected:
-                  state.mode == AdaptiveThemeMode.system || state.mode == null,
-              onTap: () => notifier.update(context, AdaptiveThemeMode.system),
-            ),
-            _ThemeOption(
-              title: "亮色主题",
-              subtitle: "始终使用亮色主题",
-              icon: AppIcons.lightMode(context),
-              selected: state.mode == AdaptiveThemeMode.light,
-              onTap: () => notifier.update(context, AdaptiveThemeMode.light),
-            ),
-            _ThemeOption(
-              title: "暗色主题",
-              subtitle: "始终使用暗色主题",
-              icon: AppIcons.darkMode(context),
-              selected: state.mode == AdaptiveThemeMode.dark,
-              onTap: () => notifier.update(context, AdaptiveThemeMode.dark),
+            M3SelectionRadioGroup(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ThemeOption(
+                    title: "跟随系统",
+                    subtitle: "根据系统设置自动切换",
+                    icon: AppIcons.autoBrightness(context),
+                    selected:
+                        state.mode == AdaptiveThemeMode.system ||
+                        state.mode == null,
+                    onTap: () =>
+                        notifier.update(context, AdaptiveThemeMode.system),
+                  ),
+                  _ThemeOption(
+                    title: "亮色主题",
+                    subtitle: "始终使用亮色主题",
+                    icon: AppIcons.lightMode(context),
+                    selected: state.mode == AdaptiveThemeMode.light,
+                    onTap: () =>
+                        notifier.update(context, AdaptiveThemeMode.light),
+                  ),
+                  _ThemeOption(
+                    title: "暗色主题",
+                    subtitle: "始终使用暗色主题",
+                    icon: AppIcons.darkMode(context),
+                    selected: state.mode == AdaptiveThemeMode.dark,
+                    onTap: () =>
+                        notifier.update(context, AdaptiveThemeMode.dark),
+                  ),
+                ],
+              ),
             ),
 
             // 颜色设置区域
@@ -329,12 +340,19 @@ class _PaletteSwatch extends StatelessWidget {
                             child: Container(
                               width: 22,
                               height: 22,
-                              decoration: BoxDecoration(
-                                color: previewScheme.primaryContainer,
-                                shape: BoxShape.circle,
-                              ),
+                              decoration: isApple
+                                  ? BoxDecoration(
+                                      color: previewScheme.primaryContainer,
+                                      shape: BoxShape.circle,
+                                    )
+                                  : ShapeDecoration(
+                                      color: previewScheme.primaryContainer,
+                                      shape: MaterialShapeBorder(
+                                        shape: MaterialShapes.softBurst,
+                                      ),
+                                    ),
                               child: Icon(
-                                Icons.check,
+                                AppIcons.check(context),
                                 size: 15,
                                 color: previewScheme.onPrimaryContainer,
                               ),
@@ -353,7 +371,7 @@ class _PaletteSwatch extends StatelessWidget {
   }
 }
 
-class _ThemeOption extends StatelessWidget {
+class _ThemeOption extends StatefulWidget {
   final String title;
   final String subtitle;
   final IconData icon;
@@ -369,6 +387,39 @@ class _ThemeOption extends StatelessWidget {
   });
 
   @override
+  State<_ThemeOption> createState() => _ThemeOptionState();
+}
+
+class _ThemeOptionState extends State<_ThemeOption>
+    with M3RadioOptionClient<_ThemeOption> {
+  late final FocusNode _focusNode = FocusNode(debugLabel: '_ThemeOption');
+
+  @override
+  FocusNode get radioFocusNode => _focusNode;
+
+  @override
+  bool get radioSelected => widget.selected;
+
+  @override
+  bool get radioEnabled => true;
+
+  @override
+  VoidCallback get onRadioSelect => widget.onTap;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    attachToSelectionRadioGroup(enabled: true);
+  }
+
+  @override
+  void dispose() {
+    detachFromSelectionRadioGroup();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -380,58 +431,76 @@ class _ThemeOption extends StatelessWidget {
         ? colorScheme.primary
         : colorScheme.onSecondaryContainer;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: selected ? selectedBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(Dimen.radiusM),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  color: selected ? selectedFg : colorScheme.onSurfaceVariant,
+    return MergeSemantics(
+      child: Semantics(
+        container: true,
+        inMutuallyExclusiveGroup: true,
+        checked: widget.selected,
+        selected: widget.selected,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Material(
+            color: widget.selected ? selectedBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              focusNode: _focusNode,
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: isApple
-                            ? textTheme.bodyLarge?.copyWith(
-                                color: selected
-                                    ? selectedFg
-                                    : colorScheme.onSurface,
-                                fontWeight: selected ? FontWeight.w600 : null,
-                              )
-                            : (selected
-                                      ? textTheme.bodyLargeEmphasizedOrSemiBold
-                                      : textTheme.bodyLarge)
-                                  ?.copyWith(
-                                    color: selected
+                child: Row(
+                  children: [
+                    Icon(
+                      widget.icon,
+                      color: widget.selected
+                          ? selectedFg
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            style: isApple
+                                ? textTheme.bodyLarge?.copyWith(
+                                    color: widget.selected
                                         ? selectedFg
                                         : colorScheme.onSurface,
-                                  ),
+                                    fontWeight: widget.selected
+                                        ? FontWeight.w600
+                                        : null,
+                                  )
+                                : (widget.selected
+                                          ? textTheme
+                                                .bodyLargeEmphasizedOrSemiBold
+                                          : textTheme.bodyLarge)
+                                      ?.copyWith(
+                                        color: widget.selected
+                                            ? selectedFg
+                                            : colorScheme.onSurface,
+                                      ),
+                          ),
+                          Text(
+                            widget.subtitle,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: widget.selected
+                                  ? selectedFg.withValues(alpha: 0.8)
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        subtitle,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: selected
-                              ? selectedFg.withValues(alpha: 0.8)
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                    if (widget.selected)
+                      Icon(AppIcons.check(context), color: selectedFg),
+                  ],
                 ),
-                if (selected) Icon(AppIcons.check(context), color: selectedFg),
-              ],
+              ),
             ),
           ),
         ),

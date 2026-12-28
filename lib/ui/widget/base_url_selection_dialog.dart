@@ -45,18 +45,12 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
           selectOnArrowNavigation: false,
           children: [
             for (final config in options)
-              IgnorePointer(
-                ignoring: state.isLoading,
-                child: Opacity(
-                  opacity: state.isLoading ? 0.5 : 1,
-                  child: M3SelectionOptionTile(
-                    title: config.name,
-                    subtitle: config.url.isEmpty ? '点击后输入自定义地址' : config.url,
-                    selected: state.currentConfig == config,
-                    enabled: !state.isLoading,
-                    onTap: () => _onSelectConfig(context, ref, state, config),
-                  ),
-                ),
+              M3SelectionOptionTile(
+                title: config.name,
+                subtitle: config.url.isEmpty ? '点击后输入自定义地址' : config.url,
+                selected: state.currentConfig == config,
+                enabled: !state.isLoading,
+                onTap: () => _onSelectConfig(context, ref, state, config),
               ),
           ],
         ),

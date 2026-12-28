@@ -11,6 +11,7 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
+import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -62,25 +63,34 @@ class ReplyDetailDialog extends HookConsumerWidget {
         : (state.replyList.isNotEmpty && (state.replyList.first.pid ?? 0) > 0
               ? state.replyList.first.pid
               : null);
+    final isApple = context.isAppleStyle;
+    void openTopic() {
+      Navigator.of(context).pop();
+      Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
+        'tid': '$resolvedTid',
+        if (resolvedPid != null) 'pid': '$resolvedPid',
+      });
+    }
+
     final actions = [
-      if (resolvedTid != null)
+      if (isApple) ...[
+        if (resolvedTid != null)
+          TextButton(onPressed: openTopic, child: const Text('进入主题')),
         TextButton(
-          onPressed: () {
-            Navigator.of(context).pop();
-            Routes.navigateToWithParams(context, Routes.TOPIC_DETAIL, {
-              'tid': '$resolvedTid',
-              if (resolvedPid != null) 'pid': '$resolvedPid',
-            });
-          },
-          child: const Text('进入主题'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
         ),
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('关闭'),
-      ),
+      ] else ...[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+        if (resolvedTid != null)
+          FilledButton.tonal(onPressed: openTopic, child: const Text('进入主题')),
+      ],
     ];
 
-    if (context.isAppleStyle) {
+    if (isApple) {
       return Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -119,13 +129,31 @@ class ReplyDetailDialog extends HookConsumerWidget {
       );
     }
 
-    // 背景走 DialogTheme（surfaceContainerHigh），与全应用 M3 弹窗一致。
-    return AlertDialog(
-      scrollable: true,
-      constraints: BoxConstraints.tightFor(width: dialogWidth),
-      contentPadding: EdgeInsets.zero,
-      content: _buildContent(context, state, loadReply),
-      actions: actions,
+    return M3SelectionDialogFrame(
+      maxWidth: dialogWidth,
+      child: SizedBox(
+        width: dialogWidth,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                child: _buildContent(context, state, loadReply),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: OverflowBar(
+                alignment: MainAxisAlignment.end,
+                spacing: 8,
+                overflowSpacing: 8,
+                children: actions,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -336,8 +364,7 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
                       padding: const EdgeInsets.symmetric(horizontal: 2),
                       child: Text(
                         "${widget.reply.score}",
-                        style: TextStyle(
-                          fontSize: Dimen.bodySmall,
+                        style: textTheme.bodySmall?.copyWith(
                           color: isLiked || isDisliked
                               ? thumbFgActive
                               : thumbFgInactive,
