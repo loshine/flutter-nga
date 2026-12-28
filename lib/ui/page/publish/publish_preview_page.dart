@@ -61,7 +61,13 @@ class PublishPreview extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (subject.isNotEmpty) ...[
-              Text(subject, style: Theme.of(context).textTheme.titleLarge),
+              Text(
+                subject,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
               const SizedBox(height: 12),
             ],
             NgaHtmlContentWidget(content: _toServerContent(content)),

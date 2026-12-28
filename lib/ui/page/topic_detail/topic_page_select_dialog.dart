@@ -112,12 +112,7 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              "跳转",
-              style: textTheme.headlineSmall?.copyWith(
-                color: colorScheme.onSurface,
-              ),
-            ),
+            Text("跳转", style: M3Dialog.titleStyle(context)),
             const SizedBox(height: 16),
             // 精确步进与数字直输，高楼帖无需反复微调滑块
             Row(

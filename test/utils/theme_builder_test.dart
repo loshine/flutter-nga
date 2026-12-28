@@ -97,7 +97,28 @@ void main() {
 
       expect(theme.sliderTheme.trackShape, isA<GappedSliderTrackShape>());
       expect(theme.sliderTheme.thumbShape, isA<HandleThumbShape>());
+      expect(theme.sliderTheme.thumbSize?.resolve(const {}), const Size(4, 44));
+      expect(
+        theme.sliderTheme.thumbSize?.resolve(const {WidgetState.pressed}),
+        const Size(2, 44),
+      );
+      expect(
+        theme.sliderTheme.thumbSize?.resolve(const {WidgetState.focused}),
+        const Size(2, 44),
+      );
+      expect(
+        theme.sliderTheme.tickMarkShape,
+        const RoundSliderTickMarkShape(tickMarkRadius: 2.0),
+      );
       expect(theme.sliderTheme.showValueIndicator, ShowValueIndicator.onDrag);
+      expect(
+        theme.pageTransitionsTheme.builders[TargetPlatform.windows],
+        isA<FadeForwardsPageTransitionsBuilder>(),
+      );
+      expect(
+        theme.pageTransitionsTheme.builders[TargetPlatform.linux],
+        isA<FadeForwardsPageTransitionsBuilder>(),
+      );
 
       expect(theme.progressIndicatorTheme.strokeCap, StrokeCap.round);
       expect(theme.progressIndicatorTheme.trackGap, 4);
@@ -184,6 +205,7 @@ void main() {
         material.floatingActionButtonTheme.variant,
         StyleVariant.material3Expressive,
       );
+      expect(material.floatingActionButtonTheme.elevation, isNull);
 
       // 导航区域在所有断点下保持一致的 surfaceContainer 角色与 M3E 高度/字阶
       expect(
@@ -240,6 +262,26 @@ void main() {
         material.colorScheme.surfaceContainer,
       );
       expect(material.navigationDrawerTheme.tileHeight, 56);
+      final selectedDrawerLabel = material.navigationDrawerTheme.labelTextStyle
+          ?.resolve(const {WidgetState.selected});
+      final unselectedDrawerLabel = material
+          .navigationDrawerTheme
+          .labelTextStyle
+          ?.resolve(const {});
+      expect(selectedDrawerLabel?.fontSize, 14.0);
+      expect(selectedDrawerLabel?.fontWeight, FontWeight.w700);
+      expect(
+        selectedDrawerLabel?.color,
+        material.colorScheme.onSecondaryContainer,
+      );
+      expect(selectedDrawerLabel?.inherit, isTrue);
+      expect(unselectedDrawerLabel?.fontSize, 14.0);
+      expect(unselectedDrawerLabel?.fontWeight, FontWeight.w500);
+      expect(
+        unselectedDrawerLabel?.color,
+        material.colorScheme.onSurfaceVariant,
+      );
+      expect(unselectedDrawerLabel?.inherit, isTrue);
 
       // M3E 菜单与底栏主题
       expect(
@@ -269,9 +311,16 @@ void main() {
       expect(material.loadingIndicatorTheme.color, isNull);
       expect(material.loadingIndicatorTheme.containerColor, isNull);
 
-      // AppBar 采用纯 tonal surface 滚动切换，无 surfaceTint 叠色
+      // AppBar 采用纯 tonal surface 滚动切换，无 surfaceTint 叠色，标题用 M3E titleLargeEmphasized (w500)
       expect(material.appBarTheme.scrolledUnderElevation, 0);
       expect(material.appBarTheme.surfaceTintColor, Colors.transparent);
+      expect(material.appBarTheme.titleTextStyle?.fontSize, 22.0);
+      expect(material.appBarTheme.titleTextStyle?.fontWeight, FontWeight.w500);
+      expect(
+        material.appBarTheme.titleTextStyle?.color,
+        material.colorScheme.onSurface,
+      );
+      expect(material.appBarTheme.titleTextStyle?.inherit, isTrue);
       final appBarBg = material.appBarTheme.backgroundColor;
       expect(appBarBg, isA<WidgetStateColor>());
       final resolvedBg = appBarBg! as WidgetStateColor;
@@ -323,6 +372,7 @@ void main() {
         MaterialApp(
           theme: material,
           home: Scaffold(
+            appBar: AppBar(title: const Text('版块列表')),
             body: NavigationRail(
               selectedIndex: 0,
               labelType: NavigationRailLabelType.all,
@@ -354,6 +404,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+
+      final appBarTitle = findParagraphIn(find.byType(AppBar), '版块列表');
+      expect(appBarTitle.text.style?.fontSize, 22.0);
+      expect(appBarTitle.text.style?.fontWeight, FontWeight.w500);
+      expect(appBarTitle.text.style?.color, material.colorScheme.onSurface);
 
       final barSelected = findParagraphIn(find.byType(NavigationBar), '版块');
       final barUnselected = findParagraphIn(find.byType(NavigationBar), '收藏');

@@ -472,12 +472,14 @@ class _SkipUnselectedM3OptionPolicy extends ReadingOrderTraversalPolicy {
   }
 }
 
-/// [M3SelectionSheet] 中的标准单选项：支持可选副标题与 Apple / Material You 选中高亮。
+/// [M3SelectionSheet] 中的标准单选项：支持可选前导图标、副标题与 Apple / Material You 选中高亮。
 class M3SelectionOptionTile extends StatefulWidget {
   const M3SelectionOptionTile({
     super.key,
     required this.title,
     this.subtitle,
+    this.subtitleMaxLines,
+    this.icon,
     required this.selected,
     required this.onTap,
     this.enabled = true,
@@ -486,6 +488,8 @@ class M3SelectionOptionTile extends StatefulWidget {
 
   final String title;
   final String? subtitle;
+  final int? subtitleMaxLines;
+  final IconData? icon;
   final bool selected;
   final VoidCallback onTap;
   final bool enabled;
@@ -540,6 +544,20 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
 
+    final disabledColor = colorScheme.onSurface.withValues(alpha: 0.38);
+    final titleColor = !widget.enabled
+        ? disabledColor
+        : (widget.selected
+              ? (isApple
+                    ? colorScheme.primary
+                    : colorScheme.onSecondaryContainer)
+              : colorScheme.onSurface);
+    final subtitleColor = !widget.enabled
+        ? disabledColor
+        : (widget.selected && !isApple
+              ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
+              : colorScheme.onSurfaceVariant);
+
     return MergeSemantics(
       child: Semantics(
         container: true,
@@ -551,11 +569,14 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
           child: Material(
             color: widget.selected
-                ? (isApple
-                      ? colorScheme.primary.withValues(alpha: 0.12)
-                      : colorScheme.secondaryContainer)
+                ? (!widget.enabled
+                      ? colorScheme.onSurface.withValues(alpha: 0.12)
+                      : (isApple
+                            ? colorScheme.primary.withValues(alpha: 0.12)
+                            : colorScheme.secondaryContainer))
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(Dimen.radiusM),
+            clipBehavior: Clip.antiAlias,
             child: InkWell(
               focusNode: _focusNode,
               canRequestFocus: widget.enabled,
@@ -568,6 +589,17 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
                 ),
                 child: Row(
                   children: [
+                    if (widget.icon != null) ...[
+                      Icon(
+                        widget.icon,
+                        color: !widget.enabled
+                            ? disabledColor
+                            : (widget.selected
+                                  ? titleColor
+                                  : colorScheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(width: 16),
+                    ],
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -580,29 +612,24 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
                                     fontWeight: widget.selected
                                         ? FontWeight.w600
                                         : null,
-                                    color: widget.selected
-                                        ? colorScheme.primary
-                                        : colorScheme.onSurface,
+                                    color: titleColor,
                                   )
                                 : (widget.selected
                                           ? textTheme
                                                 .bodyLargeEmphasizedOrSemiBold
                                           : textTheme.bodyLarge)
-                                      ?.copyWith(
-                                        color: widget.selected
-                                            ? colorScheme.onSecondaryContainer
-                                            : colorScheme.onSurface,
-                                      ),
+                                      ?.copyWith(color: titleColor),
                           ),
                           if (widget.subtitle != null) ...[
                             const SizedBox(height: 2),
                             Text(
                               widget.subtitle!,
+                              maxLines: widget.subtitleMaxLines,
+                              overflow: widget.subtitleMaxLines != null
+                                  ? TextOverflow.ellipsis
+                                  : null,
                               style: textTheme.bodySmall?.copyWith(
-                                color: widget.selected && !isApple
-                                    ? colorScheme.onSecondaryContainer
-                                          .withValues(alpha: 0.8)
-                                    : colorScheme.onSurfaceVariant,
+                                color: subtitleColor,
                               ),
                             ),
                           ],
@@ -613,9 +640,7 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
                       Icon(
                         AppIcons.check(context),
                         size: isApple ? 18 : 24,
-                        color: isApple
-                            ? colorScheme.primary
-                            : colorScheme.onSecondaryContainer,
+                        color: titleColor,
                       ),
                   ],
                 ),
@@ -628,12 +653,14 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
   }
 }
 
-/// 平台自适应基础 Dialog：Material You 使用 M3 圆角卡片，Apple 风格使用 Liquid Glass 弹窗。
+/// 平台自适应基础 Dialog：Material You 使用 M3 圆角卡片，Apple 风格使用 Liquid Glass 弹窗；
+/// [embedded] 为 true 时跳过外层弹窗壳体，供 [showM3SelectionSheet] 内嵌复用。
 class M3Dialog extends StatelessWidget {
   final String title;
   final Widget content;
   final List<Widget>? actions;
   final bool scrollable;
+  final bool embedded;
 
   const M3Dialog({
     super.key,
@@ -641,44 +668,62 @@ class M3Dialog extends StatelessWidget {
     required this.content,
     this.actions,
     this.scrollable = false,
+    this.embedded = false,
   });
+
+  /// 平台自适应弹窗 / 面板标题字阶：Apple 为 `titleMedium` w600，Material 为 M3E `headlineSmall`。
+  static TextStyle? titleStyle(BuildContext context) =>
+      _dialogTitleStyle(context, isApple: context.isAppleStyle);
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isApple = context.isAppleStyle;
 
+    final titleWidget = Text(
+      title,
+      textAlign: isApple ? TextAlign.center : TextAlign.start,
+      style: _dialogTitleStyle(context, isApple: isApple),
+    );
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: embedded || isApple
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.start,
+      children: [
+        if (embedded)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: titleWidget,
+          )
+        else
+          titleWidget,
+        const SizedBox(height: 16),
+        scrollable
+            ? Flexible(child: SingleChildScrollView(child: content))
+            : content,
+        if (actions != null) ...[
+          SizedBox(height: embedded ? 16 : (isApple ? 20 : 24)),
+          OverflowBar(
+            alignment: MainAxisAlignment.end,
+            spacing: 8,
+            overflowSpacing: 8,
+            children: actions!,
+          ),
+        ],
+      ],
+    );
+
+    if (embedded) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+        child: body,
+      );
+    }
+
     final inner = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 440),
-      child: Padding(
-        padding: EdgeInsets.all(isApple ? 20 : 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: isApple
-              ? CrossAxisAlignment.stretch
-              : CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style: _dialogTitleStyle(context, isApple: isApple),
-            ),
-            const SizedBox(height: 16),
-            scrollable
-                ? Flexible(child: SingleChildScrollView(child: content))
-                : content,
-            if (actions != null) ...[
-              SizedBox(height: isApple ? 20 : 24),
-              OverflowBar(
-                alignment: MainAxisAlignment.end,
-                spacing: 8,
-                overflowSpacing: 8,
-                children: actions!,
-              ),
-            ],
-          ],
-        ),
-      ),
+      child: Padding(padding: EdgeInsets.all(isApple ? 20 : 24), child: body),
     );
 
     if (isApple) {
@@ -891,19 +936,24 @@ class M3ActionListTile extends StatelessWidget {
       children: [
         leading,
         const SizedBox(width: 16),
-        Text(
-          label,
-          style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
+        Expanded(
+          child: Text(
+            label,
+            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
+          ),
         ),
       ],
     );
 
     if (isApple) {
-      return InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: row,
+      return Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            child: row,
+          ),
         ),
       );
     }

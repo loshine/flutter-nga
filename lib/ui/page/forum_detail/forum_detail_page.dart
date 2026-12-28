@@ -324,7 +324,7 @@ class ForumDetailPage extends HookConsumerWidget {
                   ),
                 ),
               )
-            : TabBar(
+            : TabBar.secondary(
                 controller: tabController,
                 tabs: tabs,
                 // 「子版」需等接口返回后动态追加，左对齐可避免等宽平分在加载前后跳动。
@@ -335,8 +335,11 @@ class ForumDetailPage extends HookConsumerWidget {
           AnimatedOpacity(
             key: const ValueKey('forum_actions_opacity'),
             opacity: hasLoadedData ? 1.0 : 0.0,
-            duration: Motion.resolveDuration(context, Motion.fadeIn.duration),
-            curve: Motion.fadeIn.curve,
+            duration: Motion.resolveDuration(
+              context,
+              Motion.expressiveDefaultEffectsDuration,
+            ),
+            curve: Motion.expressiveDefaultEffectsCurve,
             child: hasLoadedData
                 ? Row(
                     mainAxisSize: MainAxisSize.min,

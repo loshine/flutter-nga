@@ -34,6 +34,21 @@ ProviderContainer? maybeProviderContainerOf(BuildContext context) {
   }
 }
 
+/// 视频深色遮罩上的 Material 中心操作按钮配色：
+/// 亮色主题取 `primaryContainer`（tone 90），暗色主题取 `primary`（tone 80），
+/// 保证在深色视频底图上均有清晰的高亮底色与深色图标对比度。
+({Color background, Color foreground}) resolveMaterialVideoButtonColors(
+  ColorScheme colorScheme, {
+  double backgroundAlpha = 0.92,
+}) {
+  final isDark = colorScheme.brightness == Brightness.dark;
+  return (
+    background: (isDark ? colorScheme.primary : colorScheme.primaryContainer)
+        .withValues(alpha: backgroundAlpha),
+    foreground: isDark ? colorScheme.onPrimary : colorScheme.onPrimaryContainer,
+  );
+}
+
 /// Apple / Material 双风格自定义 Chewie 控制栏共用的状态机 Mixin：
 /// 统一托管控制器绑定、自动隐藏计时、播放/暂停/快进退/静音/拖拽寻址、
 /// 隐藏态跳过无效重建以及桌面端 hover 计时节流。

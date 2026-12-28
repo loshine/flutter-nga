@@ -23,6 +23,8 @@ class UserInfoState {
   final Map<String?, String>? reputationMap;
   final Map<int?, String>? personalForum;
   final bool isLoading;
+  final bool hasLoaded;
+  final Object? error;
 
   const UserInfoState({
     this.uid,
@@ -39,6 +41,8 @@ class UserInfoState {
     this.reputationMap,
     this.personalForum,
     this.isLoading = false,
+    this.hasLoaded = false,
+    this.error,
   });
 
   String get realAvatarUrl {
@@ -76,11 +80,13 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
   UserInfoNotifier(this.query);
 
   final UserInfoKey query;
+  int _loadGeneration = 0;
 
   @override
   UserInfoState build() => UserInfoState.initial();
 
   Future<UserInfoState> load() async {
+    final generation = ++_loadGeneration;
     state = UserInfoState.initial().copyWith(isLoading: true);
     try {
       final repository = ref.read(userRepositoryProvider);
@@ -88,11 +94,14 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
           ? await repository.getUserInfoByUid(query.uid)
           : await repository.getUserInfoByName(query.username);
       if (!ref.mounted) return UserInfoState.initial();
+      if (generation != _loadGeneration) return state;
       final next = _buildStateByInfo(userInfo);
       state = next;
       return next;
     } catch (err) {
-      if (ref.mounted) state = state.copyWith(isLoading: false);
+      if (ref.mounted && generation == _loadGeneration) {
+        state = state.copyWith(isLoading: false, hasLoaded: true, error: err);
+      }
       rethrow;
     }
   }
@@ -163,12 +172,18 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
       reputationMap: reputationMap,
       personalForum: personalForumMap,
       isLoading: false,
+      hasLoaded: true,
     );
   }
 }
 
 extension UserInfoStateCopyWith on UserInfoState {
-  UserInfoState copyWith({bool? isLoading}) {
+  UserInfoState copyWith({
+    bool? isLoading,
+    bool? hasLoaded,
+    Object? error,
+    bool clearError = false,
+  }) {
     return UserInfoState(
       uid: uid,
       username: username,
@@ -184,6 +199,8 @@ extension UserInfoStateCopyWith on UserInfoState {
       reputationMap: reputationMap,
       personalForum: personalForum,
       isLoading: isLoading ?? this.isLoading,
+      hasLoaded: hasLoaded ?? this.hasLoaded,
+      error: clearError ? null : (error ?? this.error),
     );
   }
 }

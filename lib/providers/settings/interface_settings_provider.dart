@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show FontWeight;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,6 +42,27 @@ extension LineHeightExtension on CustomLineHeight {
   }
 
   String get nameWithSize => "$name(x $size)";
+}
+
+/// 帖子列表标题粗细：常规（Normal，默认）或 Medium（w500）。
+enum TopicTitleFontWeight {
+  normal(storageValue: 'normal', label: '常规', fontWeight: FontWeight.normal),
+  medium(storageValue: 'medium', label: 'Medium', fontWeight: FontWeight.w500);
+
+  const TopicTitleFontWeight({
+    required this.storageValue,
+    required this.label,
+    required this.fontWeight,
+  });
+
+  final String storageValue;
+  final String label;
+  final FontWeight fontWeight;
+
+  static TopicTitleFontWeight fromStorage(String? value) {
+    if (value == medium.storageValue) return medium;
+    return normal;
+  }
 }
 
 /// 帖子列表卡片行数模式：两行（标题 + 1 行元信息，默认）或三行（标题 + 2 行元信息）。
@@ -343,6 +365,7 @@ enum ReadingResumeMode {
 class InterfaceSettingsState {
   final double contentSizeMultiple;
   final double titleSizeMultiple;
+  final TopicTitleFontWeight titleFontWeight;
   final CustomLineHeight lineHeight;
   final TopicCardMetaLayout topicCardMetaLayout;
 
@@ -377,6 +400,7 @@ class InterfaceSettingsState {
   const InterfaceSettingsState({
     this.contentSizeMultiple = 1.0,
     this.titleSizeMultiple = 1.0,
+    this.titleFontWeight = TopicTitleFontWeight.normal,
     this.lineHeight = CustomLineHeight.MEDIUM,
     this.topicCardMetaLayout = TopicCardMetaLayout.defaultTwoLine,
     this.swipePageTurnEnabled = false,
@@ -393,6 +417,7 @@ class InterfaceSettingsState {
   InterfaceSettingsState copyWith({
     double? contentSizeMultiple,
     double? titleSizeMultiple,
+    TopicTitleFontWeight? titleFontWeight,
     CustomLineHeight? lineHeight,
     TopicCardMetaLayout? topicCardMetaLayout,
     bool? swipePageTurnEnabled,
@@ -408,6 +433,7 @@ class InterfaceSettingsState {
     return InterfaceSettingsState(
       contentSizeMultiple: contentSizeMultiple ?? this.contentSizeMultiple,
       titleSizeMultiple: titleSizeMultiple ?? this.titleSizeMultiple,
+      titleFontWeight: titleFontWeight ?? this.titleFontWeight,
       lineHeight: lineHeight ?? this.lineHeight,
       topicCardMetaLayout: topicCardMetaLayout ?? this.topicCardMetaLayout,
       swipePageTurnEnabled: swipePageTurnEnabled ?? this.swipePageTurnEnabled,
@@ -431,6 +457,7 @@ class InterfaceSettingsState {
       other is InterfaceSettingsState &&
           other.contentSizeMultiple == contentSizeMultiple &&
           other.titleSizeMultiple == titleSizeMultiple &&
+          other.titleFontWeight == titleFontWeight &&
           other.lineHeight == lineHeight &&
           other.topicCardMetaLayout == topicCardMetaLayout &&
           other.swipePageTurnEnabled == swipePageTurnEnabled &&
@@ -448,6 +475,7 @@ class InterfaceSettingsState {
   int get hashCode => Object.hash(
     contentSizeMultiple,
     titleSizeMultiple,
+    titleFontWeight,
     lineHeight,
     topicCardMetaLayout,
     swipePageTurnEnabled,
@@ -486,6 +514,9 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     final contentSize =
         settings.getDouble(PrefsKeys.uiContentSizeMultiple) ?? 1.0;
     final titleSize = settings.getDouble(PrefsKeys.uiTitleSizeMultiple) ?? 1.0;
+    final titleFontWeight = TopicTitleFontWeight.fromStorage(
+      settings.getString(PrefsKeys.uiTitleFontWeight),
+    );
     final lineHeightIndex =
         settings.getInt(PrefsKeys.uiLineHeight) ??
         CustomLineHeight.MEDIUM.index;
@@ -526,6 +557,7 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     state = InterfaceSettingsState(
       contentSizeMultiple: contentSize,
       titleSizeMultiple: titleSize,
+      titleFontWeight: titleFontWeight,
       lineHeight: _getLineHeightByIndex(lineHeightIndex),
       topicCardMetaLayout: metaLayout,
       swipePageTurnEnabled: swipePageTurnEnabled,
@@ -552,6 +584,13 @@ class InterfaceSettingsNotifier extends Notifier<InterfaceSettingsState> {
     state = state.copyWith(titleSizeMultiple: multiple);
     final settings = await _settings;
     await settings.setDouble(PrefsKeys.uiTitleSizeMultiple, multiple);
+  }
+
+  Future<void> setTitleFontWeight(TopicTitleFontWeight weight) async {
+    if (weight == state.titleFontWeight) return;
+    state = state.copyWith(titleFontWeight: weight);
+    final settings = await _settings;
+    await settings.setString(PrefsKeys.uiTitleFontWeight, weight.storageValue);
   }
 
   Future<void> setLineHeight(int index) async {

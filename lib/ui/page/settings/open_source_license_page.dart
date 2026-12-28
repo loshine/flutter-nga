@@ -9,6 +9,8 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
@@ -177,15 +179,10 @@ class OpenSourceLicensePage extends HookWidget {
         return const Center(child: AppActivityIndicator());
       }
       if (loadError.value != null) {
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              '加载开源许可失败',
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(color: colorScheme.onSurfaceVariant),
-            ),
-          ),
+        return const ListStatusView(
+          icon: Icons.error_outline,
+          message: '加载开源许可失败',
+          scrollable: true,
         );
       }
 
@@ -252,8 +249,8 @@ class OpenSourceLicensePage extends HookWidget {
           '$applicationName $applicationVersion · Powered by Flutter',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: isMac ? 11.5 : 12,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            fontSize: isMac ? 11.5 : null,
             color: colorScheme.onSurfaceVariant,
           ),
         ),
@@ -267,24 +264,32 @@ class OpenSourceLicensePage extends HookWidget {
           children: [
             searchField,
             appSummary,
-            Divider(
-              height: isApple ? 0.5 : 1,
-              thickness: isApple ? 0.5 : 1,
-              color: colorScheme.outlineVariant,
-            ),
+            if (isApple)
+              Divider(
+                height: 0.5,
+                thickness: 0.5,
+                color: colorScheme.outlineVariant,
+              ),
             Expanded(
               child: filtered.isEmpty
-                  ? Center(
-                      child: Text(
-                        '未找到匹配的依赖包',
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: colorScheme.onSurfaceVariant),
-                      ),
+                  ? ListStatusView(
+                      icon: Icons.search_off_outlined,
+                      message: '未找到匹配的依赖包',
+                      scrollable: true,
+                      actionLabel: query.value.isNotEmpty ? '清除筛选' : null,
+                      onAction: query.value.isNotEmpty
+                          ? () {
+                              searchController.clear();
+                              query.value = '';
+                            }
+                          : null,
                     )
                   : ListView.builder(
-                      padding: EdgeInsets.only(
-                        top: isMac ? 4 : 0,
-                        bottom: 16 + MediaQuery.paddingOf(context).bottom,
+                      padding: EdgeInsets.fromLTRB(
+                        isApple ? 0 : 12,
+                        isMac ? 4 : (isApple ? 0 : 4),
+                        isApple ? 0 : 12,
+                        16 + MediaQuery.paddingOf(context).bottom,
                       ),
                       itemCount: filtered.length,
                       itemBuilder: (context, index) {
@@ -292,7 +297,7 @@ class OpenSourceLicensePage extends HookWidget {
                         final selected =
                             isTwoPane &&
                             selectedGroup?.package == group.package;
-                        return _LicensePackageTile(
+                        final tile = _LicensePackageTile(
                           group: group,
                           selected: selected,
                           onTap: () {
@@ -309,6 +314,22 @@ class OpenSourceLicensePage extends HookWidget {
                               );
                             }
                           },
+                        );
+                        if (isApple) return tile;
+                        final card = M3SegmentedCardItem(
+                          index: index,
+                          count: filtered.length,
+                          color: selected
+                              ? colorScheme.secondaryContainer
+                              : null,
+                          child: tile,
+                        );
+                        if (index == 0) return card;
+                        return Padding(
+                          padding: const EdgeInsets.only(
+                            top: kM3SegmentedCardGap,
+                          ),
+                          child: card,
                         );
                       },
                     ),
@@ -464,47 +485,27 @@ class _LicensePackageTile extends StatelessWidget {
     }
 
     final textTheme = Theme.of(context).textTheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          child: Material(
-            color: selected
-                ? colorScheme.secondaryContainer
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(Dimen.radiusM),
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              onTap: onTap,
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 2,
-              ),
-              title: Text(
-                group.package,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: selected
-                    ? textTheme.bodyLargeEmphasizedOrSemiBold?.copyWith(
-                        color: colorScheme.onSecondaryContainer,
-                      )
-                    : null,
-              ),
-              subtitle: Text(
-                subtitle,
-                style: selected
-                    ? textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSecondaryContainer,
-                      )
-                    : null,
-              ),
-            ),
-          ),
+    return ListTile(
+      onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      title: Text(
+        group.package,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: selected
+            ? textTheme.bodyLargeEmphasizedOrSemiBold?.copyWith(
+                color: colorScheme.onSecondaryContainer,
+              )
+            : textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: textTheme.bodySmall?.copyWith(
+          color: selected
+              ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
+              : colorScheme.onSurfaceVariant,
         ),
-        const Divider(height: 1, thickness: 1),
-      ],
+      ),
     );
   }
 }

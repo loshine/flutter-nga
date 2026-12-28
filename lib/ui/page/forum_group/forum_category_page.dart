@@ -190,7 +190,7 @@ class _ForumGroupHeader extends StatelessWidget {
                             color: colorScheme.onSurfaceVariant,
                             letterSpacing: 0.1,
                           )
-                        : textTheme.titleSmall?.copyWith(
+                        : textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
                             color: colorScheme.primary,
                           ),
                   ),

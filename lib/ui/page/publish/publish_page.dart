@@ -616,24 +616,38 @@ class PublishPage extends HookConsumerWidget {
                 onOpenPanel: openPanelAction,
               ),
             )
-          : BottomAppBar(
-              padding: asDialog ? EdgeInsets.zero : null,
-              child: ReadableWidth(
-                maxWidth: _contentMaxWidth,
-                alignment: Alignment.center,
-                child: _buildMaterialToolbar(
-                  context,
-                  asDialog: asDialog,
-                  showAnonymous: !isModify,
-                  isAnonymous: isAnonymous.value,
-                  isMarkdown: isMarkdown,
-                  openPanel: panelSlot.openPanel,
-                  canSubmit: canSubmit,
-                  submitting: submitting.value,
-                  onToggleAnonymous: toggleAnonymous,
-                  onToggleMarkdown: toggleMarkdown,
-                  onOpenPanel: openPanelAction,
-                  onPublish: publish,
+          : Material(
+              key: const ValueKey('publish_material_toolbar'),
+              color: Theme.of(context).colorScheme.surfaceContainer,
+              child: SafeArea(
+                top: false,
+                child: SizedBox(
+                  height:
+                      Theme.of(context).bottomAppBarTheme.height ??
+                      kToolbarHeight,
+                  child: Padding(
+                    padding: asDialog
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.symmetric(horizontal: 16),
+                    child: ReadableWidth(
+                      maxWidth: _contentMaxWidth,
+                      alignment: Alignment.center,
+                      child: _buildMaterialToolbar(
+                        context,
+                        asDialog: asDialog,
+                        showAnonymous: !isModify,
+                        isAnonymous: isAnonymous.value,
+                        isMarkdown: isMarkdown,
+                        openPanel: panelSlot.openPanel,
+                        canSubmit: canSubmit,
+                        submitting: submitting.value,
+                        onToggleAnonymous: toggleAnonymous,
+                        onToggleMarkdown: toggleMarkdown,
+                        onOpenPanel: openPanelAction,
+                        onPublish: publish,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             );

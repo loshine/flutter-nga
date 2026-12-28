@@ -3,9 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/data/entity/post_options.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/utils/bbcode_builder.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 /// [PostOptions] 与问答模板的回答。
 typedef PublishOptions = ({PostOptions options, List<QuestionAnswer> answers});
@@ -19,12 +22,14 @@ class PublishOptionsDialog extends HookWidget {
     required this.initial,
     this.draft,
     this.loadDraft,
+    this.embedded = false,
   });
 
   final bool isNewTopic;
   final bool showQuestions;
   final PublishOptions initial;
   final PostDraft? draft;
+  final bool embedded;
 
   /// [draft] 为空时用来查询版主权限和主题指定的问题；没有需要查询的内容时为空。
   final Future<PostDraft> Function()? loadDraft;
@@ -37,7 +42,7 @@ class PublishOptionsDialog extends HookWidget {
     required PublishOptions initial,
     PostDraft? draft,
     Future<PostDraft> Function()? loadDraft,
-  }) => showDialog<PublishOptions>(
+  }) => showM3SelectionSheet<PublishOptions>(
     context: context,
     builder: (_) => PublishOptionsDialog(
       isNewTopic: isNewTopic,
@@ -45,6 +50,7 @@ class PublishOptionsDialog extends HookWidget {
       initial: initial,
       draft: draft,
       loadDraft: loadDraft,
+      embedded: true,
     ),
   );
 
@@ -83,74 +89,91 @@ class PublishOptionsDialog extends HookWidget {
       ],
     ));
 
-    return M3Dialog(
-      title: '发帖选项',
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _OptionSwitch(title: '隐藏内容', subtitle: '仅版主可见', value: hidden),
-          if (isNewTopic) ...[
-            _OptionSwitch(title: '只有作者和版主可回复', value: selfReply),
-            _OptionSwitch(
-              title: '每个用户只能回复一次',
-              subtitle: '2000 个回复之内有效，发帖人不受限制',
-              value: replyOnce,
+    final isApple = context.isAppleStyle;
+    final switchItems = <Widget>[
+      _OptionSwitch(title: '隐藏内容', subtitle: '仅版主可见', value: hidden),
+      if (isNewTopic) ...[
+        _OptionSwitch(title: '只有作者和版主可回复', value: selfReply),
+        _OptionSwitch(
+          title: '每个用户只能回复一次',
+          subtitle: '2000 个回复之内有效，发帖人不受限制',
+          value: replyOnce,
+        ),
+        if (data?.isModerator ?? false)
+          _OptionSwitch(
+            title: '回复自动匿名',
+            subtitle: '此主题的所有回复自动匿名',
+            value: replyAnonymous,
+          ),
+      ],
+    ];
+
+    final bodyContent = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isApple)
+          ...switchItems
+        else
+          M3SegmentedCardColumn(children: switchItems),
+        if (questions.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            '回答主题中指定的问题',
+            style: theme.textTheme.adaptiveTitleSmallEmphasized(
+              isApple: isApple,
+              color: theme.colorScheme.primary,
             ),
-            if (data?.isModerator ?? false)
-              _OptionSwitch(
-                title: '回复自动匿名',
-                subtitle: '此主题的所有回复自动匿名',
-                value: replyAnonymous,
-              ),
-          ],
-          if (questions.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text('回答主题中指定的问题', style: theme.textTheme.titleSmall),
-            for (final (i, question) in questions.indexed)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                // 问题可能很长，输入框的 labelText 只显示一行。
-                child: MergeSemantics(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(question, style: theme.textTheme.bodyMedium),
-                      const SizedBox(height: 4),
-                      TextFormField(
-                        initialValue: answers.value[i],
-                        onChanged: (value) => answers.value[i] = value,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-          if (loading.connectionState == ConnectionState.waiting)
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: Center(child: AppActivityIndicator()),
-            )
-          else if (loading.hasError)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    isNewTopic ? '版主选项加载失败' : '主题指定的问题加载失败',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
+          ),
+          for (final (i, question) in questions.indexed)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              // 问题可能很长，输入框的 labelText 只显示一行。
+              child: MergeSemantics(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(question, style: theme.textTheme.bodyMedium),
+                    const SizedBox(height: 4),
+                    TextFormField(
+                      initialValue: answers.value[i],
+                      onChanged: (value) => answers.value[i] = value,
                     ),
-                  ),
+                  ],
                 ),
-                TextButton(
-                  onPressed: () => attempt.value++,
-                  child: const Text('重试'),
-                ),
-              ],
+              ),
             ),
         ],
-      ),
+        if (loading.connectionState == ConnectionState.waiting)
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Center(child: AppActivityIndicator()),
+          )
+        else if (loading.hasError)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isNewTopic ? '版主选项加载失败' : '主题指定的问题加载失败',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => attempt.value++,
+                child: const Text('重试'),
+              ),
+            ],
+          ),
+      ],
+    );
+
+    return M3Dialog(
+      title: '发帖选项',
+      embedded: embedded,
+      scrollable: true,
+      content: bodyContent,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -175,6 +198,14 @@ class _OptionSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.isAppleStyle) {
+      return M3SettingsSwitchTile(
+        title: title,
+        subtitle: subtitle,
+        value: value.value,
+        onChanged: (v) => value.value = v,
+      );
+    }
     final theme = Theme.of(context);
     return MergeSemantics(
       child: InkWell(

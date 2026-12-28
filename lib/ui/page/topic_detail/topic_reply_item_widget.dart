@@ -26,6 +26,7 @@ import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/blocked_content.dart';
 import 'package:flutter_nga/ui/widget/dash.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/post_effect_background.dart';
 import 'package:flutter_nga/ui/widget/post_items_bar.dart';
@@ -248,6 +249,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     final contentReply = widget.commentSource ?? widget.reply;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
     final blockDecoration = widget.blockMode == BlockMode.DELETE_LINE
         ? TextDecoration.lineThrough
         : null;
@@ -302,11 +304,9 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                 child: UsernameText(
                                   username: widget.user!.username ?? '',
                                   uid: widget.user!.uid,
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .textTheme
-                                        .bodyLarge
-                                        ?.color,
+                                  style: textTheme.adaptiveTitleSmallEmphasized(
+                                    isApple: isApple,
+                                    color: colorScheme.onSurface,
                                     decoration: blockDecoration,
                                   ),
                                 ),
@@ -535,10 +535,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           SizedBox(
             width: double.infinity,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Column(
-                children: _getCommentListWidgets(visibleComments, timeConfig),
-              ),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: _buildCommentList(visibleComments, timeConfig),
             ),
           ),
         if (widget.reply.attachmentList.isNotEmpty)
@@ -891,25 +889,43 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     }
   }
 
-  List<Container> _getCommentListWidgets(
+  Widget _buildCommentList(
     List<(Reply, BlockMode?)> comments,
     TimeDisplayConfig timeConfig,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
-    return [
-      Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: 8),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+
+    Widget buildCommentTile(int index, Reply comment, BlockMode? mode) {
+      return BlockedContent(
+        mode: mode,
+        maskBorderRadius: isApple ? null : BorderRadius.zero,
+        storageKey: (
+          'comment',
+          _effectiveTid,
+          widget.reply.pid,
+          comment.pid ?? index,
         ),
-        clipBehavior: Clip.antiAlias,
+        child: TopicReplyCommentItemWidget(
+          comment,
+          widget.usersByUid?[comment.authorId],
+          textDecoration: mode == BlockMode.DELETE_LINE
+              ? TextDecoration.lineThrough
+              : null,
+          timeConfig: timeConfig,
+        ),
+      );
+    }
+
+    if (!isApple) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
               child: Row(
                 children: [
                   Icon(
@@ -920,48 +936,70 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                   const SizedBox(width: 4),
                   Text(
                     "评论 ${comments.length}",
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    style: textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
                       color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
             ),
-            for (final (index, (comment, mode)) in comments.indexed) ...[
-              if (index > 0)
-                Divider(
-                  height: context.isAppleStyle ? 0.5 : 1,
-                  thickness: context.isAppleStyle ? 0.5 : 1,
-                  indent: 12,
-                  endIndent: 12,
-                  color: context.isAppleStyle
-                      ? colorScheme.outlineVariant
-                      : null,
-                ),
-              BlockedContent(
-                mode: mode,
-                storageKey: (
-                  'comment',
-                  _effectiveTid,
-                  widget.reply.pid,
-                  comment.pid ?? index,
-                ),
-                child: TopicReplyCommentItemWidget(
-                  comment,
-                  widget.usersByUid?[comment.authorId],
-                  textDecoration: mode == BlockMode.DELETE_LINE
-                      ? TextDecoration.lineThrough
-                      : null,
-                  timeConfig: timeConfig,
-                ),
-              ),
-            ],
-            const SizedBox(height: 4),
+            M3SegmentedCardColumn(
+              children: [
+                for (final (index, (comment, mode)) in comments.indexed)
+                  buildCommentTile(index, comment, mode),
+              ],
+            ),
           ],
         ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
       ),
-    ];
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: Row(
+              children: [
+                Icon(
+                  AppIcons.reply(context),
+                  size: 16,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  "评论 ${comments.length}",
+                  style: textTheme.titleSmall?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final (index, (comment, mode)) in comments.indexed) ...[
+            if (index > 0)
+              Divider(
+                height: 0.5,
+                thickness: 0.5,
+                indent: 12,
+                endIndent: 12,
+                color: colorScheme.outlineVariant,
+              ),
+            buildCommentTile(index, comment, mode),
+          ],
+          const SizedBox(height: 4),
+        ],
+      ),
+    );
   }
 }
 

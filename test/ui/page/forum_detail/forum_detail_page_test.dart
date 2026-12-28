@@ -19,6 +19,7 @@ import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
 import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
@@ -610,5 +611,22 @@ void main() {
     await tester.tap(find.text('精华'));
     await settleFrames(tester);
     expect(appBarBg(), colorScheme.surface);
+  });
+
+  testWidgets('Material 窄屏子版列表保持无背景通栏分割线样式', (tester) async {
+    final child = ChildForum(101, '窄屏子版', 202, parentId: -7955747);
+    await pumpForumPage(
+      tester,
+      subForums: [child],
+      style: AppDesignStyle.material,
+      surfaceSize: const Size(390, 844),
+    );
+
+    await tester.tap(find.text('子版'));
+    await settleFrames(tester);
+
+    expect(find.text('窄屏子版'), findsOneWidget);
+    expect(find.byType(M3SegmentedCardItem), findsNothing);
+    expect(find.byType(Divider), findsOneWidget);
   });
 }

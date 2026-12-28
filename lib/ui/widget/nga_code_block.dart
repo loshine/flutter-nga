@@ -153,9 +153,11 @@ class _NgaCodeBlockState extends State<NgaCodeBlock> {
           TextButton.icon(
             onPressed: _copy,
             style: TextButton.styleFrom(
-              minimumSize: const Size(0, 36),
+              minimumSize: context.isAppleStyle ? const Size(0, 36) : null,
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              tapTargetSize: context.isAppleStyle
+                  ? MaterialTapTargetSize.shrinkWrap
+                  : MaterialTapTargetSize.padded,
               foregroundColor: colorScheme.onSurfaceVariant,
               textStyle: style,
             ),

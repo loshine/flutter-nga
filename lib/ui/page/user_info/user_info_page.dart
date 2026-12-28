@@ -1,5 +1,4 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +12,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/info_widget.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/money_span.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
@@ -42,20 +42,14 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
   @override
   Widget build(BuildContext context) {
     final query = _query;
-    final loadFinished = useState(false);
-    usePostFrameEffect(() {
-      loadFinished.value = false;
+    void loadUserInfo() {
       ref
           .read(userInfoProvider(query).notifier)
           .load()
-          .catchError((err) {
-            if (mounted) AppToast.error(err);
-            return UserInfoState.initial();
-          })
-          .whenComplete(() {
-            if (mounted) loadFinished.value = true;
-          });
-    }, [widget.uid, widget.username]);
+          .catchError((_) => UserInfoState.initial());
+    }
+
+    usePostFrameEffect(loadUserInfo, [widget.uid, widget.username]);
 
     final userInfo = ref.watch(userInfoProvider(query));
     final currentUid = ref.watch(currentLoginUidProvider).asData?.value;
@@ -66,9 +60,8 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
         targetUid != null &&
         targetUid > 0 &&
         currentUid != targetUid;
-    final showMaterialLoading =
-        !isApple &&
-        (userInfo.isLoading || (!loadFinished.value && (targetUid ?? 0) <= 0));
+    final showLoading =
+        userInfo.isLoading || (!userInfo.hasLoaded && (targetUid ?? 0) <= 0);
     final entryGroup = isApple
         ? _EntryGroup(
             title: '发布',
@@ -120,8 +113,14 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
           ),
       ],
       // 应用栏保持全宽，其余内容在大屏下分左右两栏，中小屏居中收窄。
-      body: showMaterialLoading
+      body: showLoading
           ? const Center(child: AppActivityIndicator())
+          : (userInfo.error != null && (targetUid ?? 0) <= 0)
+          ? ListStatusView.error(
+              userInfo.error!,
+              onRetry: loadUserInfo,
+              scrollable: true,
+            )
           : LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= kExpandedBreakpoint;

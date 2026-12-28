@@ -47,7 +47,9 @@ class ThemeSelectionDialog extends ConsumerWidget {
                 "主题与配色",
                 style:
                     (isApple
-                            ? textTheme.headlineSmall
+                            ? textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              )
                             : textTheme.headlineSmallEmphasizedOrDefault)
                         ?.copyWith(color: colorScheme.onSurface),
               ),
@@ -71,27 +73,38 @@ class ThemeSelectionDialog extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
 
-            _ThemeOption(
-              title: "跟随系统",
-              subtitle: "根据系统设置自动切换",
-              icon: AppIcons.autoBrightness(context),
-              selected:
-                  state.mode == AdaptiveThemeMode.system || state.mode == null,
-              onTap: () => notifier.update(context, AdaptiveThemeMode.system),
-            ),
-            _ThemeOption(
-              title: "亮色主题",
-              subtitle: "始终使用亮色主题",
-              icon: AppIcons.lightMode(context),
-              selected: state.mode == AdaptiveThemeMode.light,
-              onTap: () => notifier.update(context, AdaptiveThemeMode.light),
-            ),
-            _ThemeOption(
-              title: "暗色主题",
-              subtitle: "始终使用暗色主题",
-              icon: AppIcons.darkMode(context),
-              selected: state.mode == AdaptiveThemeMode.dark,
-              onTap: () => notifier.update(context, AdaptiveThemeMode.dark),
+            M3SelectionRadioGroup(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  M3SelectionOptionTile(
+                    title: "跟随系统",
+                    subtitle: "根据系统设置自动切换",
+                    icon: AppIcons.autoBrightness(context),
+                    selected:
+                        state.mode == AdaptiveThemeMode.system ||
+                        state.mode == null,
+                    onTap: () =>
+                        notifier.update(context, AdaptiveThemeMode.system),
+                  ),
+                  M3SelectionOptionTile(
+                    title: "亮色主题",
+                    subtitle: "始终使用亮色主题",
+                    icon: AppIcons.lightMode(context),
+                    selected: state.mode == AdaptiveThemeMode.light,
+                    onTap: () =>
+                        notifier.update(context, AdaptiveThemeMode.light),
+                  ),
+                  M3SelectionOptionTile(
+                    title: "暗色主题",
+                    subtitle: "始终使用暗色主题",
+                    icon: AppIcons.darkMode(context),
+                    selected: state.mode == AdaptiveThemeMode.dark,
+                    onTap: () =>
+                        notifier.update(context, AdaptiveThemeMode.dark),
+                  ),
+                ],
+              ),
             ),
 
             // 颜色设置区域
@@ -327,12 +340,19 @@ class _PaletteSwatch extends StatelessWidget {
                             child: Container(
                               width: 22,
                               height: 22,
-                              decoration: BoxDecoration(
-                                color: previewScheme.primaryContainer,
-                                shape: BoxShape.circle,
-                              ),
+                              decoration: isApple
+                                  ? BoxDecoration(
+                                      color: previewScheme.primaryContainer,
+                                      shape: BoxShape.circle,
+                                    )
+                                  : ShapeDecoration(
+                                      color: previewScheme.primaryContainer,
+                                      shape: MaterialShapeBorder(
+                                        shape: MaterialShapes.softBurst,
+                                      ),
+                                    ),
                               child: Icon(
-                                Icons.check,
+                                AppIcons.check(context),
                                 size: 15,
                                 color: previewScheme.onPrimaryContainer,
                               ),
@@ -343,93 +363,6 @@ class _PaletteSwatch extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemeOption extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ThemeOption({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
-    final selectedBg = isApple
-        ? colorScheme.primary.withValues(alpha: 0.12)
-        : colorScheme.secondaryContainer;
-    final selectedFg = isApple
-        ? colorScheme.primary
-        : colorScheme.onSecondaryContainer;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: selected ? selectedBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(Dimen.radiusM),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  color: selected ? selectedFg : colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: isApple
-                            ? textTheme.bodyLarge?.copyWith(
-                                color: selected
-                                    ? selectedFg
-                                    : colorScheme.onSurface,
-                                fontWeight: selected ? FontWeight.w600 : null,
-                              )
-                            : (selected
-                                      ? textTheme.bodyLargeEmphasizedOrSemiBold
-                                      : textTheme.bodyLarge)
-                                  ?.copyWith(
-                                    color: selected
-                                        ? selectedFg
-                                        : colorScheme.onSurface,
-                                  ),
-                      ),
-                      Text(
-                        subtitle,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: selected
-                              ? selectedFg.withValues(alpha: 0.8)
-                              : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (selected) Icon(AppIcons.check(context), color: selectedFg),
-              ],
             ),
           ),
         ),

@@ -15,6 +15,7 @@ import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/hooks/undo_snack_bar_hook.dart';
@@ -183,9 +184,9 @@ class TopicHistoryListPage extends HookConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         child: Text(
           itemData ?? "",
-          style: theme.textTheme.titleSmall?.copyWith(
+          style: theme.textTheme.adaptiveTitleSmallEmphasized(
+            isApple: context.isAppleStyle,
             color: theme.colorScheme.primary,
-            fontWeight: FontWeight.w600,
           ),
         ),
       );

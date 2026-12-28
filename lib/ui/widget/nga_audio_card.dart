@@ -300,15 +300,6 @@ class _AudioCardView extends StatelessWidget {
               color: surfaceColor,
               borderRadius: BorderRadius.circular(Dimen.radiusL),
               border: Border.all(color: borderColor, width: 1.0),
-              boxShadow: isDark
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: colorScheme.shadow.withValues(alpha: 0.06),
-                        blurRadius: 6,
-                        offset: const Offset(0, 1.5),
-                      ),
-                    ],
             ),
             child: Material(type: MaterialType.transparency, child: contentRow),
           ),

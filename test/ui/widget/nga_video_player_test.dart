@@ -287,6 +287,7 @@ void main() {
         expect(fakePlatform.seeks, isNot(contains(fakePlatform.videoDuration)));
         expect(find.byTooltip('重播'), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.byType(LoadingIndicator), findsNothing);
         await t.tap(button);
         await pump(t);
         await flushDispose(t);
@@ -370,6 +371,7 @@ void main() {
         await pump(t);
         expect(find.byIcon(Icons.replay_rounded), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.byType(LoadingIndicator), findsNothing);
         await stop(t);
       },
     );

@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/conversation.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -168,100 +169,66 @@ class ConversationItemWidget extends StatelessWidget {
       );
     }
 
-    final titleColor = selected
-        ? colorScheme.onSecondaryContainer
-        : colorScheme.onSurface;
-    final metaColor = selected
-        ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
-        : colorScheme.onSurfaceVariant;
-    final titleStyle =
-        (conversation!.isUnread
-                ? textTheme.titleMediumEmphasizedOrBold
-                : textTheme.titleMedium)
-            ?.copyWith(color: titleColor);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          child: Material(
-            color: selected
-                ? colorScheme.secondaryContainer
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(Dimen.radiusM),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: handleTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 14,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 标题
-                    Text.rich(
-                      TextSpan(
-                        text: conversation!.subject,
-                        style: titleStyle,
-                        children: [
-                          TextSpan(
-                            text: " (${conversation!.posts})",
-                            style: textTheme.titleMedium?.copyWith(
-                              color: metaColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // 元信息行
-                    Row(
-                      children: [
-                        Icon(Icons.people_outline, color: metaColor, size: 14),
-                        const SizedBox(width: 4),
-                        if (conversation!.isMultiUser) ...[
-                          Text(
-                            '[多人]',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: metaColor,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            conversation!.users,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: metaColor,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Icon(Icons.access_time, size: 14, color: metaColor),
-                        const SizedBox(width: 4),
-                        Text(
-                          code_utils.formatPostDate(
-                            conversation!.lastModify! * 1000,
-                          ),
-                          style: textTheme.bodySmall?.copyWith(
-                            color: metaColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+    return M3SelectableTopicRow(
+      selected: selected,
+      onTap: handleTap,
+      builder: (effectiveColorScheme, _) {
+        final titleColor = effectiveColorScheme.onSurface;
+        final metaColor = effectiveColorScheme.onSurfaceVariant;
+        final titleStyle =
+            (conversation!.isUnread
+                    ? textTheme.titleMediumEmphasizedOrBold
+                    : textTheme.titleMedium)
+                ?.copyWith(color: titleColor);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 标题
+            Text.rich(
+              TextSpan(
+                text: conversation!.subject,
+                style: titleStyle,
+                children: [
+                  TextSpan(
+                    text: " (${conversation!.posts})",
+                    style: textTheme.titleMedium?.copyWith(color: metaColor),
+                  ),
+                ],
               ),
             ),
-          ),
-        ),
-        if (!selected) const Divider(height: 1, thickness: 1),
-      ],
+            const SizedBox(height: 8),
+            // 元信息行
+            Row(
+              children: [
+                Icon(Icons.people_outline, color: metaColor, size: 14),
+                const SizedBox(width: 4),
+                if (conversation!.isMultiUser) ...[
+                  Text(
+                    '[多人]',
+                    style: textTheme.bodySmall?.copyWith(color: metaColor),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Expanded(
+                  child: Text(
+                    conversation!.users,
+                    style: textTheme.bodySmall?.copyWith(color: metaColor),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Icon(Icons.access_time, size: 14, color: metaColor),
+                const SizedBox(width: 4),
+                Text(
+                  code_utils.formatPostDate(conversation!.lastModify! * 1000),
+                  style: textTheme.bodySmall?.copyWith(color: metaColor),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

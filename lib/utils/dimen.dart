@@ -53,35 +53,6 @@ class Dimen {
   /// Label Small: 11sp
   static const double labelSmall = 11;
 
-  // ============ 兼容性别名（逐步废弃）============
-
-  @Deprecated('使用 labelLarge 替代')
-  static const double button = labelLarge;
-
-  @Deprecated('使用 bodySmall 替代')
-  static const double caption = bodySmall;
-
-  @Deprecated('使用 bodyMedium 替代')
-  static const double body = bodyMedium;
-
-  @Deprecated('使用 titleMedium 替代')
-  static const double subheading = titleMedium;
-
-  @Deprecated('使用 titleLarge 替代')
-  static const double title = titleLarge;
-
-  @Deprecated('使用 headlineSmall 替代')
-  static const double headline = headlineSmall;
-
-  @Deprecated('使用 displaySmall 替代')
-  static const double display1 = displaySmall;
-
-  @Deprecated('使用 displayMedium 替代')
-  static const double display2 = displayMedium;
-
-  @Deprecated('使用 displayLarge 替代')
-  static const double display3 = displayLarge;
-
   // ============ 布局尺寸 ============
 
   /// 底部面板高度
@@ -164,6 +135,9 @@ extension NgaEmphasizedTextTheme on TextTheme {
   TextStyle? get headlineSmallEmphasizedOrDefault =>
       headlineSmallEmphasized ?? headlineSmall;
 
+  TextStyle? get titleLargeEmphasizedOrMedium =>
+      titleLargeEmphasized ?? titleLarge?.copyWith(fontWeight: FontWeight.w500);
+
   TextStyle? get titleMediumEmphasizedOrBold =>
       titleMediumEmphasized ??
       titleMedium?.copyWith(fontWeight: FontWeight.bold);
@@ -174,9 +148,60 @@ extension NgaEmphasizedTextTheme on TextTheme {
   TextStyle? get bodyLargeEmphasizedOrSemiBold =>
       bodyLargeEmphasized ?? bodyLarge?.copyWith(fontWeight: FontWeight.w600);
 
+  TextStyle? get bodySmallEmphasizedOrMedium =>
+      bodySmallEmphasized ?? bodySmall?.copyWith(fontWeight: FontWeight.w500);
+
   TextStyle? get labelLargeEmphasizedOrDefault =>
       labelLargeEmphasized ?? labelLarge;
 
   TextStyle? get labelLargeEmphasizedOrBold =>
       labelLargeEmphasized ?? labelLarge?.copyWith(fontWeight: FontWeight.bold);
+
+  /// 跨风格强调 `titleSmall` 解析（单次 `copyWith`）：
+  /// - Apple 风格仅使用标准 `titleSmall` + `w600`，不读取 M3E Emphasized 字阶；
+  /// - Material 优先使用 `titleSmallEmphasized`，缺失时回退到 `titleSmall` + `w600`。
+  TextStyle? adaptiveTitleSmallEmphasized({
+    required bool isApple,
+    Color? color,
+    double? fontSize,
+    double? height,
+    TextDecoration? decoration,
+  }) {
+    final emphasized = isApple ? null : titleSmallEmphasized;
+    if (emphasized != null) {
+      if (color == null &&
+          fontSize == null &&
+          height == null &&
+          decoration == null) {
+        return emphasized;
+      }
+      return emphasized.copyWith(
+        color: color,
+        fontSize: fontSize,
+        height: height,
+        decoration: decoration,
+      );
+    }
+    return titleSmall?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: color,
+      fontSize: fontSize,
+      height: height,
+      decoration: decoration,
+    );
+  }
+
+  /// 跨风格强调 `bodySmall` 解析（单次 `copyWith`）：
+  /// - Apple 风格使用标准 `bodySmall` + `w500`；
+  /// - Material 优先使用 `bodySmallEmphasized`，缺失时回退到 `bodySmall` + `w500`。
+  TextStyle? adaptiveBodySmallEmphasized({
+    required bool isApple,
+    Color? color,
+  }) {
+    final emphasized = isApple ? null : bodySmallEmphasized;
+    if (emphasized != null) {
+      return color == null ? emphasized : emphasized.copyWith(color: color);
+    }
+    return bodySmall?.copyWith(fontWeight: FontWeight.w500, color: color);
+  }
 }

@@ -315,7 +315,7 @@ void main() {
     }
 
     final chipTexts = find.descendant(
-      of: find.byType(ChoiceChip),
+      of: find.byType(FilterChip),
       matching: find.byType(Text),
     );
     Iterable<String?> chipNames(WidgetTester tester) =>
@@ -324,7 +324,7 @@ void main() {
     /// 长按当前查看的收藏夹打开管理菜单。
     Future<void> openFolderMenu(WidgetTester tester, String action) async {
       await tester.longPress(
-        find.byWidgetPredicate((w) => w is ChoiceChip && w.selected),
+        find.byWidgetPredicate((w) => w is FilterChip && w.selected),
       );
       await settleFrames(tester);
       await tester.tap(find.text(action));
@@ -338,7 +338,7 @@ void main() {
       expect(repository.folderRequests, 1);
 
       // 收藏夹较少时靠左显示
-      expect(tester.getTopLeft(find.byType(ChoiceChip)).dx, lessThan(32));
+      expect(tester.getTopLeft(find.byType(FilterChip)).dx, lessThan(32));
       await tester.longPress(find.text('默认夹'));
       await settleFrames(tester);
       // 已是默认夹时不提供「设为默认」
@@ -362,7 +362,7 @@ void main() {
       await tester.tap(find.text('确定'));
       await settleFrames(tester);
       expect(repository.events, ['list 1', 'rename 11 新名称']);
-      expect(find.widgetWithText(ChoiceChip, '新名称'), findsOneWidget);
+      expect(find.widgetWithText(FilterChip, '新名称'), findsOneWidget);
       await cleanUpToasts(tester);
     });
 
@@ -378,7 +378,7 @@ void main() {
       await openFolderMenu(tester, '设为默认');
 
       expect(repository.events, ['list 1', 'other list 1', 'default 22']);
-      final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+      final chips = tester.widgetList<FilterChip>(find.byType(FilterChip));
       expect(chipNames(tester), ['攻略', '默认夹']);
       expect(chips.map((chip) => chip.selected), [true, false]);
       expect(find.text('收藏7'), findsOneWidget);
@@ -394,7 +394,7 @@ void main() {
       );
       // 只有默认夹带图标
       final avatars = tester
-          .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+          .widgetList<FilterChip>(find.byType(FilterChip))
           .map((chip) => chip.avatar != null);
       expect(avatars, [true, false]);
 
@@ -420,7 +420,7 @@ void main() {
         await settleFrames(tester, frames: 60);
       }
       expect(repository.events, isNot(contains('other list 1')));
-      final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+      final chips = tester.widgetList<FilterChip>(find.byType(FilterChip));
       expect(chips.map((chip) => chip.avatar != null), [true, false]);
       expect(chips.map((chip) => chip.selected), [false, true]);
     });
@@ -468,7 +468,7 @@ void main() {
       await tester.tap(find.text('删除'));
       await settleFrames(tester, frames: 30);
       expect(repository.events, contains('delete folder 22'));
-      expect(find.widgetWithText(ChoiceChip, '攻略'), findsNothing);
+      expect(find.widgetWithText(FilterChip, '攻略'), findsNothing);
       expect(find.text('收藏2'), findsOneWidget);
       await cleanUpToasts(tester);
     });
@@ -482,7 +482,7 @@ void main() {
       );
       // 服务端把新建的夹排在前面，默认夹仍应最先展示并选中
       expect(repository.events, ['list 1']);
-      final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+      final chips = tester.widgetList<FilterChip>(find.byType(FilterChip));
       expect(chipNames(tester), ['默认夹', '攻略']);
       expect(chips.map((chip) => chip.selected), [true, false]);
 
@@ -510,7 +510,7 @@ void main() {
       await tester.drag(find.text('收藏7'), const Offset(0, 300));
       await settleFrames(tester, frames: 40);
       expect(repository.folderRequests, 2);
-      expect(find.widgetWithText(ChoiceChip, '攻略'), findsNothing);
+      expect(find.widgetWithText(FilterChip, '攻略'), findsNothing);
       expect(find.text('收藏2'), findsOneWidget);
     });
 

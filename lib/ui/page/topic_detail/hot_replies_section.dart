@@ -5,9 +5,11 @@ import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/inline_audio_dock.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/post_effect.dart';
@@ -40,6 +42,21 @@ class HotRepliesSection extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
+    final isApple = context.isAppleStyle;
+
+    Widget buildReplyCard(Reply reply) {
+      return InlineAudioFloorScope(
+        // 热评的原楼层可能在其他页，跳转时再按楼层号推算页码。
+        floor: (page: null, pid: reply.pid, lou: reply.lou),
+        child: _HotReplyItemCard(
+          reply: reply,
+          user: usersByUid[reply.authorId],
+          onJumpToFloor: onJumpToFloor,
+          quoteBodyByPid: quoteBodyByPid,
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Column(
@@ -51,40 +68,36 @@ class HotRepliesSection extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 '热点回复',
-                style: textTheme.titleSmall?.copyWith(
+                style: textTheme.adaptiveTitleSmallEmphasized(
+                  isApple: isApple,
                   color: colorScheme.primary,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                for (final (index, reply) in replies.indexed) ...[
-                  if (index > 0)
-                    const Divider(height: 1, indent: 12, endIndent: 12),
-                  InlineAudioFloorScope(
-                    // 热评的原楼层可能在其他页，跳转时再按楼层号推算页码。
-                    floor: (page: null, pid: reply.pid, lou: reply.lou),
-                    child: _HotReplyItemCard(
-                      reply: reply,
-                      user: usersByUid[reply.authorId],
-                      onJumpToFloor: onJumpToFloor,
-                      quoteBodyByPid: quoteBodyByPid,
-                    ),
-                  ),
+          if (isApple)
+            Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final (index, reply) in replies.indexed) ...[
+                    if (index > 0)
+                      const Divider(height: 1, indent: 12, endIndent: 12),
+                    buildReplyCard(reply),
+                  ],
                 ],
-              ],
+              ),
+            )
+          else
+            M3SegmentedCardColumn(
+              children: [for (final reply in replies) buildReplyCard(reply)],
             ),
-          ),
         ],
       ),
     );
@@ -203,8 +216,8 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
                   child: UsernameText(
                     username: widget.user?.username ?? '',
                     uid: widget.user?.uid ?? reply.authorId,
-                    style: textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                    style: textTheme.adaptiveTitleSmallEmphasized(
+                      isApple: context.isAppleStyle,
                       color: colorScheme.onSurface,
                     ),
                     maxLines: 1,
@@ -302,10 +315,18 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
                     style: Theme.of(context).textTheme.labelMedium
                         ?.copyWith(color: colorScheme.primary),
                   ),
-                  Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
-                    color: colorScheme.primary,
+                  AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0.0,
+                    duration: Motion.resolveDuration(
+                      context,
+                      Motion.expressiveFastEffectsDuration,
+                    ),
+                    curve: Motion.expressiveFastEffectsCurve,
+                    child: Icon(
+                      Icons.expand_more,
+                      size: 18,
+                      color: colorScheme.primary,
+                    ),
                   ),
                 ],
               ),

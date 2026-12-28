@@ -9,7 +9,9 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/forum_icon_widget.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -98,12 +100,31 @@ class _SearchForumBody extends HookConsumerWidget {
                       _buildForumCard(context, forums[index]),
                 );
               }
+              final isApple = context.isAppleStyle;
               return ReadableListPadding(
                 builder: (context, padding) => ListView.builder(
-                  padding: padding,
-                  itemBuilder: (_, index) =>
-                      _buildForumWidget(context, forums[index]),
+                  padding: isApple
+                      ? padding
+                      : padding.add(
+                          const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                        ),
                   itemCount: forums.length,
+                  itemBuilder: (_, index) {
+                    final item = _buildForumWidget(
+                      context,
+                      forums[index],
+                      index: index,
+                      count: forums.length,
+                    );
+                    if (isApple || index == 0) return item;
+                    return Padding(
+                      padding: const EdgeInsets.only(top: kM3SegmentedCardGap),
+                      child: item,
+                    );
+                  },
                 ),
               );
             },
@@ -117,8 +138,12 @@ class _SearchForumBody extends HookConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Material(
-      color: colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(Dimen.radiusM),
+      color: context.isAppleStyle
+          ? colorScheme.surfaceContainerLow
+          : colorScheme.surfaceContainer,
+      borderRadius: BorderRadius.circular(
+        context.isAppleStyle ? Dimen.radiusM : Dimen.radiusL,
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _openForum(context, forum),
@@ -126,16 +151,15 @@ class _SearchForumBody extends HookConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Icon(
-                AppIcons.forum(context),
-                size: 20,
-                color: colorScheme.primary,
-              ),
+              ForumIconWidget(forum, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   forum.name,
-                  style: textTheme.bodyLarge,
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: colorScheme.onSurface,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -152,31 +176,66 @@ class _SearchForumBody extends HookConsumerWidget {
     );
   }
 
-  Widget _buildForumWidget(BuildContext context, Forum forum) {
+  Widget _buildForumWidget(
+    BuildContext context,
+    Forum forum, {
+    required int index,
+    required int count,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final nameStyle = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w500,
+      color: colorScheme.onSurface,
+    );
     if (!context.isAppleStyle) {
-      final colorScheme = Theme.of(context).colorScheme;
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          ListTile(
-            leading: Icon(AppIcons.forum(context), color: colorScheme.primary),
-            title: Text(forum.name),
-            trailing: Icon(
-              AppIcons.chevronRight(context),
-              color: colorScheme.onSurfaceVariant,
-            ),
-            onTap: () => _openForum(context, forum),
+      return M3SegmentedCardItem(
+        index: index,
+        count: count,
+        child: ListTile(
+          leading: ForumIconWidget(forum, size: 40),
+          title: Text(forum.name, style: nameStyle),
+          trailing: Icon(
+            AppIcons.chevronRight(context),
+            color: colorScheme.onSurfaceVariant,
           ),
-          const Divider(height: 1),
-        ],
+          onTap: () => _openForum(context, forum),
+        ),
       );
     }
     return InkWell(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Padding(padding: const EdgeInsets.all(16), child: Text(forum.name)),
-          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                ForumIconWidget(forum, size: 36, radius: 8),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    forum.name,
+                    style: nameStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  AppIcons.chevronRight(context),
+                  size: 16,
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
+                ),
+              ],
+            ),
+          ),
+          Divider(
+            height: 0.5,
+            thickness: 0.5,
+            indent: 64,
+            color: colorScheme.outlineVariant,
+          ),
         ],
       ),
       onTap: () => _openForum(context, forum),

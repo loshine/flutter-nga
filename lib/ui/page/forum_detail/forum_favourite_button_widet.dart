@@ -8,7 +8,6 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
-import 'package:flutter_nga/utils/motion.dart';
 
 class ForumFavouriteButtonWidget extends HookConsumerWidget {
   const ForumFavouriteButtonWidget({
@@ -33,23 +32,12 @@ class ForumFavouriteButtonWidget extends HookConsumerWidget {
     final isBusy = ref.watch(favouriteForumBusyProvider(forum.identity));
     final notifier = ref.read(favouriteForumListProvider.notifier);
 
+    final primary = Theme.of(context).colorScheme.primary;
     return IconButton(
       tooltip: isFavourite ? '取消收藏版块' : '收藏版块',
       isSelected: isFavourite,
-      icon: AnimatedSwitcher(
-        duration: Motion.resolveDuration(context, Motion.durationShort4),
-        switchInCurve: Motion.emphasizedDecelerate,
-        switchOutCurve: Motion.emphasizedAccelerate,
-        transitionBuilder: (child, animation) => ScaleTransition(
-          scale: animation,
-          child: FadeTransition(opacity: animation, child: child),
-        ),
-        child: Icon(
-          AppIcons.star(context, filled: isFavourite),
-          key: ValueKey(isFavourite),
-          color: isFavourite ? Theme.of(context).colorScheme.primary : null,
-        ),
-      ),
+      icon: Icon(AppIcons.star(context, filled: false)),
+      selectedIcon: Icon(AppIcons.star(context, filled: true), color: primary),
       onPressed: isBusy
           ? null
           : () async {

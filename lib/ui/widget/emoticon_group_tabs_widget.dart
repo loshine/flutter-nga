@@ -88,7 +88,7 @@ class _EmoticonGroupTabsState extends State<EmoticonGroupTabsWidget> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TabBar(
+          TabBar.secondary(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
             tabs: _groups.map((g) => Tab(text: g.name)).toList(),
@@ -131,35 +131,38 @@ class _EmoticonGroupWidget extends StatelessWidget {
     final inkBorderRadius = isApple
         ? null
         : BorderRadius.circular(Dimen.radiusS);
-    return GridView.count(
+    final expressions = group?.expressionList ?? const [];
+    return GridView.builder(
       padding: EdgeInsets.only(bottom: bottomInset),
-      crossAxisCount: 6,
-      children: group!.expressionList
-          .map(
-            (expression) => Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: inkBorderRadius,
-                onTap: () => callback?.call(expression.content, "", false),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: CachedNetworkImage(
-                    imageUrl: expression.url,
-                    memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-                      72,
-                      dpr,
-                      url: expression.url,
-                    ),
-                    placeholder: (context, url) =>
-                        Image.asset('images/default_forum_icon.png'),
-                    errorWidget: (context, url, err) =>
-                        Image.asset('images/default_forum_icon.png'),
-                  ),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 64,
+      ),
+      itemCount: expressions.length,
+      itemBuilder: (context, index) {
+        final expression = expressions[index];
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: inkBorderRadius,
+            onTap: () => callback?.call(expression.content, "", false),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: CachedNetworkImage(
+                imageUrl: expression.url,
+                memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+                  72,
+                  dpr,
+                  url: expression.url,
                 ),
+                placeholder: (context, url) =>
+                    Image.asset('images/default_forum_icon.png'),
+                errorWidget: (context, url, err) =>
+                    Image.asset('images/default_forum_icon.png'),
               ),
             ),
-          )
-          .toList(),
+          ),
+        );
+      },
     );
   }
 }

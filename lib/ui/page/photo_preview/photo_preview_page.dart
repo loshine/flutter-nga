@@ -11,6 +11,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 
@@ -149,7 +150,7 @@ class PhotoPreviewPage extends HookConsumerWidget {
                           fontSize: 16,
                           fontWeight: FontWeight.w500,
                         )
-                      : Theme.of(context).textTheme.titleLarge
+                      : Theme.of(context).textTheme.titleLargeEmphasizedOrMedium
                             ?.copyWith(color: Colors.white),
                 ),
               ),
@@ -252,9 +253,9 @@ class PhotoPreviewPage extends HookConsumerWidget {
                         opacity: visible ? 1.0 : 0.0,
                         duration: Motion.resolveDuration(
                           context,
-                          Motion.durationShort4,
+                          Motion.expressiveFastEffectsDuration,
                         ),
-                        curve: Motion.emphasized,
+                        curve: Motion.expressiveFastEffectsCurve,
                         child: child,
                       ),
                     ),

@@ -45,22 +45,17 @@ class UserAgentSelectionDialog extends ConsumerWidget {
           selectOnArrowNavigation: false,
           children: [
             for (final config in options)
-              IgnorePointer(
-                ignoring: state.isLoading,
-                child: Opacity(
-                  opacity: state.isLoading ? 0.5 : 1,
-                  child: M3SelectionOptionTile(
-                    title: config.name,
-                    subtitle: config.isDeviceSpecific
-                        ? '根据当前设备自动选择'
-                        : (config.userAgent.isEmpty
-                              ? '点击后输入自定义 User-Agent'
-                              : config.userAgent),
-                    selected: state.currentConfig == config,
-                    enabled: !state.isLoading,
-                    onTap: () => _onSelectConfig(context, ref, state, config),
-                  ),
-                ),
+              M3SelectionOptionTile(
+                title: config.name,
+                subtitle: config.isDeviceSpecific
+                    ? '根据当前设备自动选择'
+                    : (config.userAgent.isEmpty
+                          ? '点击后输入自定义 User-Agent'
+                          : config.userAgent),
+                subtitleMaxLines: 2,
+                selected: state.currentConfig == config,
+                enabled: !state.isLoading,
+                onTap: () => _onSelectConfig(context, ref, state, config),
               ),
           ],
         ),

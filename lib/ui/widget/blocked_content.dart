@@ -13,6 +13,7 @@ class BlockedContent extends StatefulWidget {
     required this.mode,
     required this.child,
     this.storageKey,
+    this.maskBorderRadius,
   });
 
   /// null 表示未被屏蔽
@@ -22,6 +23,10 @@ class BlockedContent extends StatefulWidget {
   /// 可选的 [PageStorage] 持久化标识；提供后，手动展开/查看过的屏蔽项在
   /// 列表项被回收再滚回时保持可见，屏蔽模式变更时自动复位。
   final Object? storageKey;
+
+  /// Material 折叠/涂抹遮罩的圆角；默认 `Dimen.radiusM`，置于外部已裁剪容器
+  /// （如 `M3SegmentedCardItem`）内时可传 `BorderRadius.zero` 以严密贴合外圆角。
+  final BorderRadius? maskBorderRadius;
 
   @override
   State<BlockedContent> createState() => _BlockedContentState();
@@ -86,7 +91,8 @@ class _BlockedContentState extends State<BlockedContent> {
     if (!isApple) {
       return Material(
         color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(Dimen.radiusM),
+        borderRadius:
+            widget.maskBorderRadius ?? BorderRadius.circular(Dimen.radiusM),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: _reveal,

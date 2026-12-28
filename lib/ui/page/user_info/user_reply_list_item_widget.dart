@@ -52,11 +52,17 @@ class UserReplyListItemWidget extends ConsumerWidget {
     final isApple = context.isAppleStyle;
     final isMac = context.isMacDesktopAppleStyle;
 
-    final (titleSizeMultiple, lineHeight, timeConfig) = ref.watch(
-      interfaceSettingsProvider.select(
-        (s) => (s.titleSizeMultiple, s.lineHeight, s.timeDisplayConfig),
-      ),
-    );
+    final (titleSizeMultiple, titleFontWeight, lineHeight, timeConfig) = ref
+        .watch(
+          interfaceSettingsProvider.select(
+            (s) => (
+              s.titleSizeMultiple,
+              s.titleFontWeight,
+              s.lineHeight,
+              s.timeDisplayConfig,
+            ),
+          ),
+        );
     final topicSubject = topic.unescapedSubject;
     final isRead = ref.watch(
       readTopicIdsProvider.select((ids) => ids.contains(topic.tid)),
@@ -66,58 +72,63 @@ class UserReplyListItemWidget extends ConsumerWidget {
     final replyTimeText = _formatTime(reply, timeConfig);
     final hasReplyTarget = _replyPid != null;
 
-    final titleWidget = TopicTitleText(
-      subject: topicSubject,
-      miscStyle: topic.miscStyle,
-      titleSizeMultiple: titleSizeMultiple,
-      lineHeight: lineHeight,
-      textTheme: textTheme,
-      colorScheme: colorScheme,
-      parentName: topic.parent?.name,
-      locked: topic.locked(),
-      isAssemble: topic.isAssemble(),
-      isRead: isRead,
-      appleCompact: isMac,
-    );
+    Widget buildContentBody(
+      ColorScheme effectiveColorScheme,
+      TextTheme effectiveTextTheme,
+    ) {
+      final titleWidget = TopicTitleText(
+        subject: topicSubject,
+        miscStyle: topic.miscStyle,
+        titleSizeMultiple: titleSizeMultiple,
+        titleFontWeight: titleFontWeight,
+        lineHeight: lineHeight,
+        textTheme: effectiveTextTheme,
+        colorScheme: effectiveColorScheme,
+        parentName: topic.parent?.name,
+        locked: topic.locked(),
+        isAssemble: topic.isAssemble(),
+        isRead: isRead,
+        appleCompact: isMac,
+      );
 
-    final contentBody = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (hasReplyTarget)
-          // 对齐网页端交互：点击帖子标题进入主题首页，点击下方回复区直达该回复位置。
-          InkWell(
-            key: const ValueKey('user_reply_topic_title'),
-            borderRadius: BorderRadius.circular(6),
-            onTap: () => _openTopic(context, ref, locateReply: false),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: SizedBox(width: double.infinity, child: titleWidget),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (hasReplyTarget)
+            // 对齐网页端交互：点击帖子标题进入主题首页，点击下方回复区直达该回复位置。
+            InkWell(
+              key: const ValueKey('user_reply_topic_title'),
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => _openTopic(context, ref, locateReply: false),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: SizedBox(width: double.infinity, child: titleWidget),
+              ),
+            )
+          else
+            titleWidget,
+          if (replyContent.isNotEmpty) ...[
+            SizedBox(height: isMac ? 6 : 8),
+            _buildReplyPreview(
+              context,
+              colorScheme: colorScheme,
+              reply: reply!,
+              replyContent: replyContent,
+              isMac: isMac,
             ),
-          )
-        else
-          titleWidget,
-        if (replyContent.isNotEmpty) ...[
+          ],
           SizedBox(height: isMac ? 6 : 8),
-          _buildReplyPreview(
+          _buildMetaRow(
             context,
-            colorScheme: colorScheme,
-            reply: reply!,
-            replyContent: replyContent,
+            colorScheme: effectiveColorScheme,
+            textTheme: effectiveTextTheme,
+            timeText: replyTimeText,
+            isApple: isApple,
             isMac: isMac,
           ),
         ],
-        SizedBox(height: isMac ? 6 : 8),
-        _buildMetaRow(
-          context,
-          colorScheme: colorScheme,
-          textTheme: textTheme,
-          timeText: replyTimeText,
-          isApple: isApple,
-          isMac: isMac,
-          selected: !isApple && selected,
-        ),
-      ],
-    );
+      );
+    }
 
     if (isApple) {
       final selectedBg = isMac
@@ -130,7 +141,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
           isMac ? 10 : 16,
           isMac ? 9 : 12,
         ),
-        child: contentBody,
+        child: buildContentBody(colorScheme, textTheme),
       );
       final interactiveRow = GestureDetector(
         onSecondaryTapDown: (d) =>
@@ -176,33 +187,11 @@ class UserReplyListItemWidget extends ConsumerWidget {
       );
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          child: Material(
-            color: selected
-                ? colorScheme.secondaryContainer
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(Dimen.radiusM),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => _openTopic(context, ref, locateReply: true),
-              onLongPress: () =>
-                  _showContextMenu(context, ref, topicSubject, null),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 14,
-                ),
-                child: contentBody,
-              ),
-            ),
-          ),
-        ),
-        if (!selected) const Divider(height: 1, thickness: 1),
-      ],
+    return M3SelectableTopicRow(
+      selected: selected,
+      onTap: () => _openTopic(context, ref, locateReply: true),
+      onShowMenu: (pos) => _showContextMenu(context, ref, topicSubject, pos),
+      builder: buildContentBody,
     );
   }
 
@@ -254,20 +243,14 @@ class UserReplyListItemWidget extends ConsumerWidget {
     required String timeText,
     required bool isApple,
     required bool isMac,
-    bool selected = false,
   }) {
-    final materialMetaColor = selected
-        ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
-        : colorScheme.onSurfaceVariant;
     final metaStyle = isApple
         ? TextStyle(
             fontSize: isMac ? 11.5 : 12,
             color: colorScheme.onSurfaceVariant,
           )
-        : textTheme.bodySmall?.copyWith(color: materialMetaColor);
-    final iconColor = isApple
-        ? colorScheme.onSurfaceVariant
-        : materialMetaColor;
+        : textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant);
+    final iconColor = colorScheme.onSurfaceVariant;
 
     return Row(
       children: [

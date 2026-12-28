@@ -10,10 +10,13 @@ import 'package:flutter_nga/ui/page/send_message/contact_edit_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
+import 'package:flutter_nga/utils/hooks/list_load_status.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 import 'message_item_widget.dart';
@@ -43,6 +46,7 @@ class ConversationDetailPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final refreshController = useEasyRefreshController(controlFinishLoad: true);
+    final loadStatus = useListLoadStatus();
     final provider = conversationDetailProvider(mid);
     final state = ref.watch(provider);
     final notifier = ref.read(provider.notifier);
@@ -51,12 +55,18 @@ class ConversationDetailPage extends HookConsumerWidget {
       try {
         await notifier.refresh();
         if (!context.mounted) return;
+        loadStatus.succeed();
         refreshController.finishRefresh();
         refreshController.resetFooter();
       } catch (err) {
         if (!context.mounted) return;
         refreshController.finishRefresh(IndicatorResult.fail);
-        AppToast.error(err);
+        final current = ref.read(provider);
+        final hasData =
+            current.list.isNotEmpty ||
+            current.participants.isNotEmpty ||
+            current.isIsolated;
+        if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       }
     }
 
@@ -185,30 +195,37 @@ class ConversationDetailPage extends HookConsumerWidget {
         triggerAxis: Axis.vertical,
         onRefresh: onRefresh,
         onLoad: state.enablePullUp ? onLoading : null,
-        child: ReadableListPadding(
-          builder: (context, padding) {
-            final listPadding = AppScaffold.applyMaterialFabClearance(
-              context,
-              padding,
-            );
-            return ListView.builder(
-              padding: listPadding,
-              itemCount: state.list.length + (hasHeader ? 1 : 0),
-              itemBuilder: (context, index) {
-                if (hasHeader && index == 0) {
-                  return ConversationParticipantsHeader(
-                    participants: state.participants,
-                    isIsolated: state.isIsolated,
-                    canRemove: state.canRemove,
-                    onRemove: removeParticipant,
+        child: ListStatusSwitcher(
+          status: loadStatus,
+          isEmpty: state.list.isEmpty && !hasHeader,
+          emptyMessage: '暂无消息',
+          emptyIcon: Icons.mail_outline,
+          onRetry: refreshController.callRefreshImmediately,
+          child: ReadableListPadding(
+            builder: (context, padding) {
+              final listPadding = AppScaffold.applyMaterialFabClearance(
+                context,
+                padding,
+              );
+              return ListView.builder(
+                padding: listPadding,
+                itemCount: state.list.length + (hasHeader ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (hasHeader && index == 0) {
+                    return ConversationParticipantsHeader(
+                      participants: state.participants,
+                      isIsolated: state.isIsolated,
+                      canRemove: state.canRemove,
+                      onRemove: removeParticipant,
+                    );
+                  }
+                  return MessageItemWidget(
+                    message: state.list[index - (hasHeader ? 1 : 0)],
                   );
-                }
-                return MessageItemWidget(
-                  message: state.list[index - (hasHeader ? 1 : 0)],
-                );
-              },
-            );
-          },
+                },
+              );
+            },
+          ),
         ),
       ),
       primaryAction: AppPrimaryAction(
@@ -257,55 +274,82 @@ class ConversationParticipantsHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isApple = context.isAppleStyle;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '参与对话的用户',
+          style: isApple
+              ? theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                )
+              : theme.textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final participant in participants)
+              InputChip(
+                label: Text(participant.username),
+                onPressed: () => Routes.navigateTo(
+                  context,
+                  "${Routes.USER}?uid=${participant.uid}",
+                ),
+                onDeleted: canRemove(participant)
+                    ? () => onRemove(participant)
+                    : null,
+                deleteButtonTooltipMessage: '移出对话',
+              ),
+          ],
+        ),
+        if (isIsolated) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(
+                Icons.visibility_off_outlined,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '对话参与者的回复互相不可见',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    if (!isApple) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        child: Material(
+          color: theme.colorScheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(Dimen.radiusL),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: content,
+          ),
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '参与对话的用户',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final participant in participants)
-                InputChip(
-                  label: Text(participant.username),
-                  onPressed: () => Routes.navigateTo(
-                    context,
-                    "${Routes.USER}?uid=${participant.uid}",
-                  ),
-                  onDeleted: canRemove(participant)
-                      ? () => onRemove(participant)
-                      : null,
-                  deleteButtonTooltipMessage: '移出对话',
-                ),
-            ],
-          ),
-          if (isIsolated) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  Icons.visibility_off_outlined,
-                  size: 16,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '对话参与者的回复互相不可见',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ],
+          content,
           const SizedBox(height: 8),
           const Divider(height: 1),
         ],

@@ -6,6 +6,7 @@ import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -23,12 +24,18 @@ class NotificationItemWidget extends StatelessWidget {
   /// 是否在大屏双栏列表中处于选中状态
   final bool selected;
 
+  /// 在 M3E 分组列表中的分段索引与总数。
+  final int? segmentIndex;
+  final int? segmentCount;
+
   const NotificationItemWidget({
     super.key,
     required this.notification,
     this.onNoHint,
     this.onTap,
     this.selected = false,
+    this.segmentIndex,
+    this.segmentCount,
   });
 
   @override
@@ -47,6 +54,13 @@ class NotificationItemWidget extends StatelessWidget {
     final handleLongPress = menuActions.isEmpty
         ? null
         : () => _showMenu(context, menuActions);
+    final handleSecondaryTapDown = menuActions.isEmpty
+        ? null
+        : (TapDownDetails details) => _showMenu(
+            context,
+            menuActions,
+            globalPosition: details.globalPosition,
+          );
 
     final useSelectedContainer = !isApple && selected;
     final materialPrimaryColor = useSelectedContainer
@@ -75,7 +89,10 @@ class NotificationItemWidget extends StatelessWidget {
                       TextSpan(
                         text: '${description.actor} ',
                         style: TextStyle(
-                          fontWeight: FontWeight.w600,
+                          fontWeight: isApple
+                              ? FontWeight.w600
+                              : (textTheme.titleSmallEmphasized?.fontWeight ??
+                                    FontWeight.w600),
                           color: useSelectedContainer
                               ? colorScheme.onSecondaryContainer
                               : colorScheme.primary,
@@ -150,13 +167,7 @@ class NotificationItemWidget extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               child: GestureDetector(
-                onSecondaryTapDown: menuActions.isEmpty
-                    ? null
-                    : (details) => _showMenu(
-                        context,
-                        menuActions,
-                        globalPosition: details.globalPosition,
-                      ),
+                onSecondaryTapDown: handleSecondaryTapDown,
                 child: Material(
                   color: selected ? selectedBg : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
@@ -185,13 +196,7 @@ class NotificationItemWidget extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           GestureDetector(
-            onSecondaryTapDown: menuActions.isEmpty
-                ? null
-                : (details) => _showMenu(
-                    context,
-                    menuActions,
-                    globalPosition: details.globalPosition,
-                  ),
+            onSecondaryTapDown: handleSecondaryTapDown,
             child: Material(
               color: selected ? selectedBg : Colors.transparent,
               child: InkWell(
@@ -211,32 +216,61 @@ class NotificationItemWidget extends StatelessWidget {
       );
     }
 
+    final useSegmentedCard = segmentIndex != null && segmentCount != null;
+    if (useSegmentedCard) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          segmentIndex == 0 ? 4 : kM3SegmentedCardGap,
+          12,
+          0,
+        ),
+        child: GestureDetector(
+          onSecondaryTapDown: handleSecondaryTapDown,
+          child: M3SegmentedCardItem(
+            index: segmentIndex!,
+            count: segmentCount!,
+            color: selected ? colorScheme.secondaryContainer : null,
+            child: InkWell(
+              onTap: handleTap,
+              onLongPress: handleLongPress,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: bodyContent,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          padding: selected
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
+              : EdgeInsets.zero,
           child: GestureDetector(
-            onSecondaryTapDown: menuActions.isEmpty
-                ? null
-                : (details) => _showMenu(
-                    context,
-                    menuActions,
-                    globalPosition: details.globalPosition,
-                  ),
+            onSecondaryTapDown: handleSecondaryTapDown,
             child: Material(
               color: selected
                   ? colorScheme.secondaryContainer
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(Dimen.radiusM),
+              borderRadius: selected
+                  ? BorderRadius.circular(Dimen.radiusL)
+                  : BorderRadius.zero,
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: handleTap,
                 onLongPress: handleLongPress,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: selected ? 8 : 16,
+                    vertical: selected ? 10 : 12,
                   ),
                   child: bodyContent,
                 ),
@@ -308,22 +342,21 @@ class NotificationItemWidget extends StatelessWidget {
 
     await showM3SelectionSheet<void>(
       context: context,
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final action in actions)
-              ListTile(
-                leading: Icon(action.icon),
-                title: Text(action.label),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  action.onTap();
-                },
-              ),
-          ],
-        ),
+      builder: (sheetContext) => M3ActionListSheet(
+        title: '更多操作',
+        embedded: true,
+        itemCount: actions.length,
+        itemBuilder: (_, index) {
+          final action = actions[index];
+          return M3ActionListTile(
+            leading: Icon(action.icon),
+            label: action.label,
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              action.onTap();
+            },
+          );
+        },
       ),
     );
   }

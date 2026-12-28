@@ -40,9 +40,9 @@ class ThemeBuilder {
           TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.linux: ZoomPageTransitionsBuilder(),
-          TargetPlatform.windows: ZoomPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
+          TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(),
         },
       ),
       // AppBar 主题
@@ -197,11 +197,27 @@ class ThemeBuilder {
         trackShape: const GappedSliderTrackShape(),
         thumbShape: const HandleThumbShape(),
         thumbSize: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.dragged)) {
+          if (states.contains(WidgetState.pressed) ||
+              states.contains(WidgetState.focused)) {
             return const Size(2, 44);
           }
           return const Size(4, 44);
         }),
+        tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 2.0),
+        activeTickMarkColor: colorScheme.onPrimary,
+        inactiveTickMarkColor: colorScheme.onSecondaryContainer,
+        disabledActiveTickMarkColor: colorScheme.onSurface.withValues(
+          alpha: 0.38,
+        ),
+        disabledInactiveTickMarkColor: colorScheme.onSurface.withValues(
+          alpha: 0.38,
+        ),
+        disabledThumbColor: colorScheme.onSurface.withValues(alpha: 0.38),
+        disabledActiveTrackColor: colorScheme.onSurface.withValues(alpha: 0.38),
+        disabledInactiveTrackColor: colorScheme.onSurface.withValues(
+          alpha: 0.12,
+        ),
+        overlayColor: colorScheme.primary.withValues(alpha: 0.12),
         valueIndicatorShape: const RoundedRectSliderValueIndicatorShape(),
         showValueIndicator: ShowValueIndicator.onDrag,
         activeTrackColor: colorScheme.primary,
@@ -209,6 +225,7 @@ class ThemeBuilder {
         thumbColor: colorScheme.primary,
         valueIndicatorColor: colorScheme.inverseSurface,
         valueIndicatorTextStyle: TextStyle(
+          fontSize: Dimen.labelLarge,
           color: colorScheme.onInverseSurface,
           fontWeight: FontWeight.w500,
         ),
@@ -334,12 +351,16 @@ class ThemeBuilder {
           ? expressiveTypography.white
           : expressiveTypography.black;
       // expressiveTextTheme 仅提供字体族与颜色，不含 locale 几何属性；
-      // ThemeData.localize 只合并 textTheme/primaryTextTheme，不会合并导航主题的 TextStyle，
-      // 因此此处先合并 material2025 几何字阶（labelMedium / labelMediumEmphasized
-      // 均为 12sp、w500/w700），并显式保持 inherit: true 以便与 Apple 主题平滑 lerp。
+      // ThemeData.localize 只合并 textTheme/primaryTextTheme，不会合并导航与顶栏主题的 TextStyle，
+      // 因此此处先合并 material2025 几何字阶（AppBar 用 titleLargeEmphasized 22sp/w500，
+      // 导航标签用 labelMedium/labelMediumEmphasized 12sp w500/w700），
+      // 并显式保持 inherit: true 以便与 Apple 主题平滑 lerp。
       final navTextTheme = expressiveTypography.englishLike.merge(
         expressiveTextTheme,
       );
+      final appBarTitleStyle =
+          (navTextTheme.titleLargeEmphasized ?? navTextTheme.titleLarge)
+              ?.copyWith(inherit: true, color: colorScheme.onSurface);
       final navSelectedLabelStyle =
           (navTextTheme.labelMediumEmphasized ?? navTextTheme.labelMedium)
               ?.copyWith(inherit: true, color: colorScheme.secondary);
@@ -350,6 +371,16 @@ class ThemeBuilder {
       final navDisabledLabelStyle = navTextTheme.labelMedium?.copyWith(
         inherit: true,
         color: colorScheme.onSurfaceVariant.withValues(alpha: 0.38),
+      );
+      final drawerSelectedLabelStyle =
+          (navTextTheme.labelLargeEmphasized ?? navTextTheme.labelLarge)
+              ?.copyWith(
+                inherit: true,
+                color: colorScheme.onSecondaryContainer,
+              );
+      final drawerUnselectedLabelStyle = navTextTheme.labelLarge?.copyWith(
+        inherit: true,
+        color: colorScheme.onSurfaceVariant,
       );
       OutlineInputBorder outlineBorder(Color color, [double width = 1]) =>
           OutlineInputBorder(
@@ -373,6 +404,7 @@ class ThemeBuilder {
             return colorScheme.surface;
           }),
           foregroundColor: colorScheme.onSurface,
+          titleTextStyle: appBarTitleStyle,
         ),
         // 收敛为标准 M3 Outlined TextField（4dp 圆角 + outline 描边 + 聚焦 2dp primary 描边）
         inputDecorationTheme: InputDecorationTheme(
@@ -415,7 +447,6 @@ class ThemeBuilder {
         floatingActionButtonTheme: FloatingActionButtonThemeData(
           backgroundColor: colorScheme.primaryContainer,
           foregroundColor: colorScheme.onPrimaryContainer,
-          elevation: 2,
           variant: StyleVariant.material3Expressive,
         ),
         popupMenuTheme: PopupMenuThemeData(
@@ -456,6 +487,11 @@ class ThemeBuilder {
         navigationDrawerTheme: base.navigationDrawerTheme.copyWith(
           backgroundColor: colorScheme.surfaceContainer,
           tileHeight: 56,
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            return states.contains(WidgetState.selected)
+                ? drawerSelectedLabelStyle
+                : drawerUnselectedLabelStyle;
+          }),
         ),
         cupertinoOverrideTheme: cupertinoTheme,
       );

@@ -33,9 +33,9 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (titleSizeMultiple, lineHeight) = ref.watch(
+    final (titleSizeMultiple, titleFontWeight, lineHeight) = ref.watch(
       interfaceSettingsProvider.select(
-        (s) => (s.titleSizeMultiple, s.lineHeight),
+        (s) => (s.titleSizeMultiple, s.titleFontWeight, s.lineHeight),
       ),
     );
     final theme = Theme.of(context);
@@ -58,6 +58,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
         subjectText: subjectText,
         progressLabel: progressLabel,
         titleSizeMultiple: titleSizeMultiple,
+        titleFontWeight: titleFontWeight,
         lineHeight: lineHeight,
         colorScheme: colorScheme,
         textTheme: textTheme,
@@ -78,6 +79,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
               subject: subjectText,
               miscStyle: history.miscStyle,
               titleSizeMultiple: titleSizeMultiple,
+              titleFontWeight: titleFontWeight,
               lineHeight: lineHeight,
               textTheme: effectiveTextTheme,
               colorScheme: effectiveColorScheme,
@@ -127,6 +129,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
     required String subjectText,
     required String? progressLabel,
     required double titleSizeMultiple,
+    required TopicTitleFontWeight titleFontWeight,
     required CustomLineHeight lineHeight,
     required ColorScheme colorScheme,
     required TextTheme textTheme,
@@ -144,6 +147,7 @@ class TopicHistoryListItemWidget extends ConsumerWidget {
           subject: subjectText,
           miscStyle: history.miscStyle,
           titleSizeMultiple: titleSizeMultiple,
+          titleFontWeight: titleFontWeight,
           lineHeight: lineHeight,
           textTheme: textTheme,
           colorScheme: colorScheme,
