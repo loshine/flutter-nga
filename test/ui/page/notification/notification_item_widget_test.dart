@@ -97,4 +97,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(received, (tid: 100, pid: 0));
   });
+
+  testWidgets('Material 非分段回退态未选中时 Ripple 通栏铺满，分段卡片内铺满整个卡片', (tester) async {
+    const notification = NgaNotification(
+      type: NgaNotification.TYPE_REPLY_TOPIC,
+      fromUid: 1,
+      fromUsername: 'alice',
+      text: '测试主题',
+      aboutId: 100,
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 390,
+            child: NotificationItemWidget(notification: notification),
+          ),
+        ),
+      ),
+    );
+
+    final fallbackRect = tester.getRect(
+      find.descendant(
+        of: find.byType(NotificationItemWidget),
+        matching: find.byType(InkWell),
+      ),
+    );
+    expect(fallbackRect.width, 390);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 390,
+            child: NotificationItemWidget(
+              notification: notification,
+              segmentIndex: 0,
+              segmentCount: 1,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final cardRect = tester.getRect(
+      find.descendant(
+        of: find.byType(NotificationItemWidget),
+        matching: find.byType(Material),
+      ),
+    );
+    final segmentedInkRect = tester.getRect(
+      find.descendant(
+        of: find.byType(NotificationItemWidget),
+        matching: find.byType(InkWell),
+      ),
+    );
+    expect(segmentedInkRect, cardRect);
+  });
 }

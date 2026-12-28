@@ -184,19 +184,23 @@ class ConversationItemWidget extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          padding: selected
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
+              : EdgeInsets.zero,
           child: Material(
             color: selected
                 ? colorScheme.secondaryContainer
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(Dimen.radiusM),
+            borderRadius: selected
+                ? BorderRadius.circular(Dimen.radiusL)
+                : BorderRadius.zero,
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: handleTap,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 14,
+                padding: EdgeInsets.symmetric(
+                  horizontal: selected ? 8 : 16,
+                  vertical: selected ? 14 : 16,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

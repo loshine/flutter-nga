@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
-import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
@@ -13,16 +12,12 @@ class ChildForumItemWidget extends StatelessWidget {
   final void Function(ChildForum childForum, bool subscribed)?
   onToggleSubscription;
   final bool asCard;
-  final int? segmentIndex;
-  final int? segmentCount;
 
   const ChildForumItemWidget(
     this.childForum, {
     super.key,
     this.onToggleSubscription,
     this.asCard = false,
-    this.segmentIndex,
-    this.segmentCount,
   });
 
   @override
@@ -41,10 +36,8 @@ class ChildForumItemWidget extends StatelessWidget {
 
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final iconUrl = childForum.getIconUrl();
-    final useSegmentedCard =
-        !isApple && !asCard && segmentIndex != null && segmentCount != null;
     final tile = ListTile(
-      onTap: (!isApple && (asCard || useSegmentedCard)) ? openForum : null,
+      onTap: asCard && !isApple ? openForum : null,
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: CachedNetworkImage(
@@ -98,14 +91,6 @@ class ChildForumItemWidget extends StatelessWidget {
         borderRadius: BorderRadius.circular(Dimen.radiusL),
         clipBehavior: Clip.antiAlias,
         child: Center(child: tile),
-      );
-    }
-
-    if (useSegmentedCard) {
-      return M3SegmentedCardItem(
-        index: segmentIndex!,
-        count: segmentCount!,
-        child: tile,
       );
     }
 

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 class SearchForumPage extends StatelessWidget {
@@ -146,11 +148,7 @@ class _SearchForumBody extends HookConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Icon(
-                AppIcons.forum(context),
-                size: 20,
-                color: colorScheme.primary,
-              ),
+              _ForumIcon(forum, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -192,7 +190,7 @@ class _SearchForumBody extends HookConsumerWidget {
         index: index,
         count: count,
         child: ListTile(
-          leading: Icon(AppIcons.forum(context), color: colorScheme.primary),
+          leading: _ForumIcon(forum, size: 40),
           title: Text(forum.name, style: nameStyle),
           trailing: Icon(
             AppIcons.chevronRight(context),
@@ -207,10 +205,34 @@ class _SearchForumBody extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(forum.name, style: nameStyle),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                _ForumIcon(forum, size: 36, radius: 8),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    forum.name,
+                    style: nameStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  AppIcons.chevronRight(context),
+                  size: 16,
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
+                ),
+              ],
+            ),
           ),
-          const Divider(height: 1),
+          Divider(
+            height: 0.5,
+            thickness: 0.5,
+            indent: 64,
+            color: colorScheme.outlineVariant,
+          ),
         ],
       ),
       onTap: () => _openForum(context, forum),
@@ -223,5 +245,40 @@ class _SearchForumBody extends HookConsumerWidget {
       'name': forum.name,
       'type': '${forum.type}',
     });
+  }
+}
+
+class _ForumIcon extends StatelessWidget {
+  const _ForumIcon(this.forum, {required this.size, this.radius = 10});
+
+  final Forum forum;
+  final double size;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final iconUrl = forum.getIconUrl();
+    final fallback = Image.asset(
+      'images/default_forum_icon.png',
+      width: size,
+      height: size,
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: CachedNetworkImage(
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        imageUrl: iconUrl,
+        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+          size,
+          dpr,
+          url: iconUrl,
+        ),
+        placeholder: (_, _) => fallback,
+        errorWidget: (_, _, _) => fallback,
+      ),
+    );
   }
 }

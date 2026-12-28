@@ -264,7 +264,9 @@ class NotificationItemWidget extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          padding: selected
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
+              : EdgeInsets.zero,
           child: GestureDetector(
             onSecondaryTapDown: menuActions.isEmpty
                 ? null
@@ -277,15 +279,17 @@ class NotificationItemWidget extends StatelessWidget {
               color: selected
                   ? colorScheme.secondaryContainer
                   : Colors.transparent,
-              borderRadius: BorderRadius.circular(Dimen.radiusM),
+              borderRadius: selected
+                  ? BorderRadius.circular(Dimen.radiusL)
+                  : BorderRadius.zero,
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: handleTap,
                 onLongPress: handleLongPress,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: selected ? 8 : 16,
+                    vertical: selected ? 10 : 12,
                   ),
                   child: bodyContent,
                 ),

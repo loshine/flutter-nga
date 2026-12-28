@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -350,6 +351,36 @@ void main() {
     expect(navigatedParams, [
       {'fid': '27472488', 'name': '地下城(多人安科/TRPG区)', 'type': '1'},
       {'fid': '784', 'name': '二次元跑团综合', 'type': '0'},
+    ]);
+  });
+
+  testWidgets('搜索版块列表在窄屏下展示版块真实图标 URL', (tester) async {
+    final fakeForumRepo = _FakeForumRepository()
+      ..resultsByKeyword['魔兽'] = const [
+        Forum(7, '艾泽拉斯议事厅', type: 0),
+        Forum(27472488, '测试合集', type: 1, iconId: 80),
+      ];
+
+    await _pumpRouterApp(
+      tester,
+      overrides: [forumRepositoryProvider.overrideWithValue(fakeForumRepo)],
+      initialLocation: '/search_forum',
+      surfaceSize: const Size(390, 844),
+      routes: [
+        GoRoute(
+          path: '/search_forum',
+          builder: (_, _) => const SearchForumPage('魔兽'),
+        ),
+      ],
+    );
+
+    final images = tester
+        .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+        .map((widget) => widget.imageUrl)
+        .toList();
+    expect(images, [
+      const Forum(7, '艾泽拉斯议事厅', type: 0).getIconUrl(),
+      const Forum(27472488, '测试合集', type: 1, iconId: 80).getIconUrl(),
     ]);
   });
 }
