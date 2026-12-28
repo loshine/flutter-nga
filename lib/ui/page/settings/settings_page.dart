@@ -27,6 +27,7 @@ import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/theme_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/user_agent_selection_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
+import 'package:flutter_nga/utils/theme_builder.dart';
 import 'package:flutter_nga/utils/deep_link_service.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -98,6 +99,7 @@ class SettingsPage extends HookConsumerWidget {
     final baseUrlState = ref.watch(baseUrlSettingsProvider);
     final userAgentState = ref.watch(userAgentSettingsProvider);
     final backgroundNotification = ref.watch(backgroundNotificationProvider);
+    final isApple = context.isAppleStyle;
     final colorScheme = Theme.of(context).colorScheme;
     final accountTint = CupertinoDynamicColor.resolve(
       CupertinoColors.systemBlue,
@@ -277,12 +279,20 @@ class SettingsPage extends HookConsumerWidget {
                         appleIconColor: appearanceTint,
                         title: "主题与配色",
                         subtitle:
-                            "${themeState.modeName} · ${themeState.colorDisplayName}",
+                            "${themeState.modeName} · ${themeState.colorDisplayNameFor(isAppleStyle: isApple)}",
                         trailing: Container(
                           width: 20,
                           height: 20,
                           decoration: BoxDecoration(
-                            color: themeState.effectiveSeedColor,
+                            color: isApple
+                                ? ThemeBuilder.resolveAppleAccentColor(
+                                    themeState.seedColor,
+                                    brightness: Theme.of(context).brightness,
+                                    isHighContrast: MediaQuery.highContrastOf(
+                                      context,
+                                    ),
+                                  )
+                                : themeState.effectiveSeedColor,
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: colorScheme.outlineVariant,

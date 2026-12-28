@@ -374,16 +374,23 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final seedColor = ref.watch(
-      themeProvider.select((s) => s.effectiveSeedColor),
-    );
-    final isDynamic = ref.watch(
-      themeProvider.select((s) => s.isDynamicColorActive),
-    );
     final effectiveStyle = ref.watch(
       designStyleProvider.select((s) => s.effectiveStyle),
     );
     final isAppleStyle = effectiveStyle == AppDesignStyle.apple;
+    final seedColor = ref.watch(
+      themeProvider.select(
+        (s) => s.effectiveSeedColorFor(isAppleStyle: isAppleStyle),
+      ),
+    );
+    final isDynamic = ref.watch(
+      themeProvider.select(
+        (s) => s.isDynamicColorActiveFor(isAppleStyle: isAppleStyle),
+      ),
+    );
+    final rawIsDynamic = ref.watch(
+      themeProvider.select((s) => s.isDynamicColorActive),
+    );
     final isMacDesktop =
         isAppleStyle &&
         (defaultTargetPlatform == TargetPlatform.macOS ||
@@ -393,15 +400,25 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     final adaptiveThemeApp = AppAdaptiveTheme(
       initialMode: widget.savedThemeMode,
       builder: (theme, darkTheme) {
+        // Apple 风格下动态取色失效：若底层 AdaptiveTheme 仍持有 Material 态的动态配色，
+        // 此处按用户预设 seedColor 重建基础主题，防止残留动态辅色并在切回 Material 时无缝恢复。
+        final baseLight = isAppleStyle && rawIsDynamic
+            ? ThemeBuilder.buildLightTheme(seedColor)
+            : theme;
+        final baseDark = isAppleStyle && rawIsDynamic
+            ? ThemeBuilder.buildDarkTheme(seedColor)
+            : darkTheme;
         final styledLight = ThemeBuilder.applyDesignStyle(
-          theme,
+          baseLight,
           isAppleStyle: isAppleStyle,
           isMacDesktop: isMacDesktop,
+          seedColor: seedColor,
         );
         final styledDark = ThemeBuilder.applyDesignStyle(
-          darkTheme,
+          baseDark,
           isAppleStyle: isAppleStyle,
           isMacDesktop: isMacDesktop,
+          seedColor: seedColor,
         );
         final highContrastLight = ThemeBuilder.applyDesignStyle(
           ThemeBuilder.buildHighContrastLightTheme(
@@ -411,6 +428,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
           isAppleStyle: isAppleStyle,
           isMacDesktop: isMacDesktop,
           isHighContrast: true,
+          seedColor: seedColor,
         );
         final highContrastDark = ThemeBuilder.applyDesignStyle(
           ThemeBuilder.buildHighContrastDarkTheme(
@@ -420,6 +438,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
           isAppleStyle: isAppleStyle,
           isMacDesktop: isMacDesktop,
           isHighContrast: true,
+          seedColor: seedColor,
         );
 
         return MaterialApp.router(

@@ -127,7 +127,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
                         ),
                         const Spacer(),
                         Text(
-                          state.colorDisplayName,
+                          state.colorDisplayNameFor(isAppleStyle: true),
                           style: textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -143,56 +143,70 @@ class ThemeSelectionDialog extends ConsumerWidget {
             ),
             const SizedBox(height: 4),
 
-            if (state.isDynamicColorAvailable)
-              InkWell(
-                onTap: () => notifier.setUseDynamicColor(
-                  context,
-                  !state.useDynamicColor,
+            if (!isApple && state.isDynamicColorAvailable)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 2,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        AppIcons.wallpaper(context),
-                        color: colorScheme.onSurfaceVariant,
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(Dimen.radiusM),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(Dimen.radiusM),
+                    onTap: () => notifier.setUseDynamicColor(
+                      context,
+                      !state.useDynamicColor,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '动态配色',
-                              style: textTheme.bodyLarge?.copyWith(
-                                color: colorScheme.onSurface,
-                              ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            AppIcons.wallpaper(context),
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '动态配色',
+                                  style: textTheme.bodyLarge?.copyWith(
+                                    color: colorScheme.onSurface,
+                                  ),
+                                ),
+                                Text(
+                                  '跟随系统壁纸或系统强调色',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Text(
-                              '跟随系统壁纸或系统强调色',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                          AppSwitch(
+                            value: state.useDynamicColor,
+                            onChanged: (enabled) =>
+                                notifier.setUseDynamicColor(context, enabled),
+                          ),
+                        ],
                       ),
-                      AppSwitch(
-                        value: state.useDynamicColor,
-                        onChanged: (enabled) =>
-                            notifier.setUseDynamicColor(context, enabled),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
 
             _ColorPicker(
               selectedColor: state.seedColor,
-              isDynamicActive: state.isDynamicColorActive,
+              isDynamicActive: state.isDynamicColorActiveFor(
+                isAppleStyle: isApple,
+              ),
               onColorSelected: (color) => notifier.setSeedColor(context, color),
             ),
 
@@ -299,11 +313,17 @@ class _AppleAccentSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final previewScheme = ColorScheme.fromSeed(
-      seedColor: seedColor,
+    final highContrast = MediaQuery.highContrastOf(context);
+    final accentColor = ThemeBuilder.resolveAppleAccentColor(
+      seedColor,
       brightness: brightness,
+      isHighContrast: highContrast,
     );
-    final accentColor = previewScheme.primary;
+    final onAccentColor = ThemeBuilder.appleOnAccentColor(
+      accentColor,
+      brightness: brightness,
+      isHighContrast: highContrast,
+    );
     final isDark = brightness == Brightness.dark;
     final hitSize = isMacDesktop ? 32.0 : 44.0;
     final outerSize = isMacDesktop ? 28.0 : 38.0;
@@ -358,7 +378,7 @@ class _AppleAccentSwatch extends StatelessWidget {
                           ? Icon(
                               AppIcons.check(context),
                               size: isMacDesktop ? 12 : 16,
-                              color: previewScheme.onPrimary,
+                              color: onAccentColor,
                             )
                           : null,
                     ),
@@ -391,9 +411,10 @@ class _PaletteSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final previewScheme = brightness == Brightness.dark
-        ? ThemeBuilder.buildDarkTheme(seedColor).colorScheme
-        : ThemeBuilder.buildLightTheme(seedColor).colorScheme;
+    final previewScheme = ThemeBuilder.buildMaterialColorScheme(
+      seedColor,
+      brightness: brightness,
+    );
     final hostScheme = Theme.of(context).colorScheme;
 
     return Semantics(
@@ -408,10 +429,10 @@ class _PaletteSwatch extends StatelessWidget {
           child: Material(
             color: Colors.transparent,
             shape: const CircleBorder(),
-            child: InkResponse(
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
               onTap: onTap,
               customBorder: const CircleBorder(),
-              radius: 24,
               child: Center(
                 child: AnimatedContainer(
                   duration: Motion.resolveDuration(

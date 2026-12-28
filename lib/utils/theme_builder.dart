@@ -11,6 +11,168 @@ class ThemeBuilder {
   // 经典暗金/琥珀色：与棕色 primary 完美协调，更贴近 NGA 的经典质感，同时提供足够的亮度。
   static const _secondarySeed = Color(0xFFDCA965);
 
+  /// Apple HIG 官方系统强调色表（iOS / iPadOS / macOS 26 规范，见 color.md › System colors）。
+  /// 含亮色、暗色与高对比度变体；保留旧版靛蓝/青蓝映射以兼容已保存偏好。
+  static const Map<
+    int,
+    ({Color light, Color dark, Color hcLight, Color hcDark})
+  >
+  _appleAccentPalette = {
+    0xFF795548: (
+      light: Color(0xFFAC7F5E),
+      dark: Color(0xFFB78A66),
+      hcLight: Color(0xFF956D51),
+      hcDark: Color(0xFFDBA679),
+    ),
+    0xFFF44336: (
+      light: Color(0xFFFF383C),
+      dark: Color(0xFFFF4245),
+      hcLight: Color(0xFFE9152D),
+      hcDark: Color(0xFFFF6165),
+    ),
+    0xFFFF9800: (
+      light: Color(0xFFFF8D28),
+      dark: Color(0xFFFF9230),
+      hcLight: Color(0xFFC55300),
+      hcDark: Color(0xFFFFA056),
+    ),
+    0xFFFFC107: (
+      // 亮色微调为暖金（相比纯 #FFCC00 保持浅底文字与按钮可读），暗色/高对比遵循 Apple systemYellow
+      light: Color(0xFFE0A300),
+      dark: Color(0xFFFFD600),
+      hcLight: Color(0xFFA16A00),
+      hcDark: Color(0xFFFEDF43),
+    ),
+    0xFF4CAF50: (
+      light: Color(0xFF34C759),
+      dark: Color(0xFF30D158),
+      hcLight: Color(0xFF008932),
+      hcDark: Color(0xFF4AD968),
+    ),
+    0xFF009688: (
+      light: Color(0xFF00C3D0),
+      dark: Color(0xFF00D2E0),
+      hcLight: Color(0xFF008198),
+      hcDark: Color(0xFF3BDDEC),
+    ),
+    0xFF2196F3: (
+      light: Color(0xFF0088FF),
+      dark: Color(0xFF0091FF),
+      hcLight: Color(0xFF1E6EF4),
+      hcDark: Color(0xFF5CB8FF),
+    ),
+    0xFF9C27B0: (
+      light: Color(0xFFCB30E0),
+      dark: Color(0xFFDB34F2),
+      hcLight: Color(0xFFB02FC2),
+      hcDark: Color(0xFFEA8DFF),
+    ),
+    0xFFE91E63: (
+      // iOS systemPink (#FF2D55) 色相 349° 与红色几乎重叠；改用 macOS 系统设置真粉色（色相 332°）
+      light: Color(0xFFF74F9E),
+      dark: Color(0xFFFF66B0),
+      hcLight: Color(0xFFC81D74),
+      hcDark: Color(0xFFFF8AC4),
+    ),
+    0xFF607D8B: (
+      // Apple Graphite / systemGray
+      light: Color(0xFF8E8E93),
+      dark: Color(0xFF98989D),
+      hcLight: Color(0xFF6C6C70),
+      hcDark: Color(0xFFAEAEB2),
+    ),
+    // 兼容旧版已保存的靛蓝 / 青蓝预设
+    0xFF3F51B5: (
+      light: Color(0xFF6155F5),
+      dark: Color(0xFF6D7CFF),
+      hcLight: Color(0xFF564ADE),
+      hcDark: Color(0xFFA7AAFF),
+    ),
+    0xFF00BCD4: (
+      light: Color(0xFF00C0E8),
+      dark: Color(0xFF3CD3FE),
+      hcLight: Color(0xFF007EAE),
+      hcDark: Color(0xFF6DD9FF),
+    ),
+  };
+
+  /// 解析 Apple 风格的强调色：
+  /// - 命中预设时直接返回 Apple HIG 官方明暗 / 高对比系统色，避免被 M3 `tonalSpot` 压成莫兰迪灰；
+  /// - 动态色（如 macOS `controlAccentColor`）或自定义色直接保留原色色度，仅在极端明度或高对比模式下微调。
+  static Color resolveAppleAccentColor(
+    Color seedColor, {
+    required Brightness brightness,
+    bool isHighContrast = false,
+  }) {
+    final isDark = brightness == Brightness.dark;
+    final preset = _appleAccentPalette[seedColor.toARGB32()];
+    if (preset != null) {
+      if (isHighContrast) {
+        return isDark ? preset.hcDark : preset.hcLight;
+      }
+      return isDark ? preset.dark : preset.light;
+    }
+
+    final hsl = HSLColor.fromColor(seedColor);
+    if (isHighContrast) {
+      final clamped = isDark
+          ? hsl.lightness.clamp(0.65, 0.80)
+          : hsl.lightness.clamp(0.25, 0.42);
+      return hsl.withLightness(clamped).toColor();
+    }
+    if (isDark && hsl.lightness < 0.48) {
+      return hsl.withLightness(0.55).toColor();
+    }
+    if (!isDark && hsl.lightness > 0.62) {
+      return hsl.withLightness(0.48).toColor();
+    }
+    return seedColor;
+  }
+
+  /// 计算 Apple 强调色表面上的前景色（默认保持 Apple 原生高对比纯白，极亮强调色或高对比暗色自动切黑）。
+  static Color appleOnAccentColor(
+    Color accent, {
+    required Brightness brightness,
+    bool isHighContrast = false,
+  }) {
+    final threshold = isHighContrast && brightness == Brightness.dark
+        ? 0.35
+        : 0.58;
+    return accent.computeLuminance() > threshold ? Colors.black : Colors.white;
+  }
+
+  /// 构建 Material 3 配色方案（默认 `tonalSpot` 莫兰迪柔和色阶；预设石墨灰使用 `neutral` 保持真实中性灰质感），
+  /// 供正式主题与调色盘预览复用。
+  static ColorScheme buildMaterialColorScheme(
+    Color seedColor, {
+    required Brightness brightness,
+    bool isDynamic = false,
+    double contrastLevel = 0.0,
+  }) {
+    // 预设粉色沿用 Colors.pink 持久化键，使用更偏玫粉的种子色在莫兰迪色阶下与红色拉开区分。
+    final effectiveSeed = !isDynamic && seedColor.toARGB32() == 0xFFE91E63
+        ? const Color(0xFFF74F9E)
+        : seedColor;
+    // tonalSpot 会把低饱和色强制拉高到 chroma=36，导致石墨灰（blueGrey）变成青蓝色；
+    // 预设石墨灰使用 M3 原生 neutral 变体，保留克制的冷灰莫兰迪质感。
+    final variant = !isDynamic && seedColor.toARGB32() == 0xFF607D8B
+        ? DynamicSchemeVariant.neutral
+        : DynamicSchemeVariant.tonalSpot;
+    final base = ColorScheme.fromSeed(
+      seedColor: effectiveSeed,
+      brightness: brightness,
+      dynamicSchemeVariant: variant,
+      contrastLevel: contrastLevel,
+    );
+    final secondarySeed = getSecondaryForSeed(seedColor, isDynamic: isDynamic);
+    if (secondarySeed == null) return base;
+    return _withRefinedSecondary(
+      base,
+      secondarySeed,
+      contrastLevel: contrastLevel,
+    );
+  }
+
   /// 仅为经典棕色主题提供暗金辅色；其他预设与系统动态配色保留 M3 原生和谐的
   /// tonal secondary 色阶，避免选中胶囊与 primaryContainer 争夺焦点。
   static Color? getSecondaryForSeed(Color seed, {bool isDynamic = false}) {
@@ -283,40 +445,34 @@ class ThemeBuilder {
     );
   }
 
-  /// 从种子色构建亮色主题
+  /// 从种子色构建亮色主题（Material 3 莫兰迪柔和色阶）
   static ThemeData buildLightTheme(
     Color seedColor, {
     bool isDynamic = false,
     double contrastLevel = 0.0,
   }) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: seedColor,
+    final colorScheme = buildMaterialColorScheme(
+      seedColor,
       brightness: Brightness.light,
+      isDynamic: isDynamic,
       contrastLevel: contrastLevel,
     );
-    return buildTheme(
-      colorScheme,
-      getSecondaryForSeed(seedColor, isDynamic: isDynamic),
-      contrastLevel,
-    );
+    return buildTheme(colorScheme, null, contrastLevel);
   }
 
-  /// 从种子色构建暗色主题
+  /// 从种子色构建暗色主题（Material 3 莫兰迪柔和色阶）
   static ThemeData buildDarkTheme(
     Color seedColor, {
     bool isDynamic = false,
     double contrastLevel = 0.0,
   }) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: seedColor,
+    final colorScheme = buildMaterialColorScheme(
+      seedColor,
       brightness: Brightness.dark,
+      isDynamic: isDynamic,
       contrastLevel: contrastLevel,
     );
-    return buildTheme(
-      colorScheme,
-      getSecondaryForSeed(seedColor, isDynamic: isDynamic),
-      contrastLevel,
-    );
+    return buildTheme(colorScheme, null, contrastLevel);
   }
 
   /// 高对比度亮色主题（响应系统高对比度无障碍设置）
@@ -328,13 +484,14 @@ class ThemeBuilder {
   }
 
   /// 根据当前生效的设计风格调整 [ThemeData]：
-  /// Apple 风格下关闭水波纹、精校 macOS / iOS 系统色阶、紧凑桌面密度与细分割线，
-  /// 并同步 [CupertinoThemeData]；高对比度无障碍模式下保留高对比度色阶与实色边界。
+  /// Apple 风格下关闭水波纹、采用 Apple HIG 高饱和系统强调色、精校 macOS / iOS 系统色阶、
+  /// 紧凑桌面密度与细分割线，并同步 [CupertinoThemeData]；高对比度无障碍模式下启用高对比色阶与实色边界。
   static ThemeData applyDesignStyle(
     ThemeData base, {
     required bool isAppleStyle,
     bool isMacDesktop = false,
     bool isHighContrast = false,
+    Color? seedColor,
   }) {
     if (!isAppleStyle) {
       final cupertinoTheme = buildCupertinoTheme(
@@ -544,10 +701,47 @@ class ThemeBuilder {
                     ? Colors.white.withValues(alpha: 0.11)
                     : Colors.black.withValues(alpha: 0.09)));
     final borderWidth = isHighContrast ? 1.0 : 0.5;
+    final appleAccent = seedColor != null
+        ? resolveAppleAccentColor(
+            seedColor,
+            brightness: base.brightness,
+            isHighContrast: isHighContrast,
+          )
+        : null;
+    final appleOnAccent = appleAccent != null
+        ? appleOnAccentColor(
+            appleAccent,
+            brightness: base.brightness,
+            isHighContrast: isHighContrast,
+          )
+        : null;
+    final applePrimaryContainer = appleAccent != null
+        ? Color.alphaBlend(
+            appleAccent.withValues(
+              alpha: isHighContrast
+                  ? (isDark ? 0.32 : 0.20)
+                  : (isDark ? 0.24 : 0.14),
+            ),
+            sidebarOrCardBg,
+          )
+        : null;
+    final appleOnPrimaryContainer = appleAccent != null
+        ? (isHighContrast ? base.colorScheme.onSurface : appleAccent)
+        : null;
 
     final colorScheme = isHighContrast
-        ? base.colorScheme.copyWith(outlineVariant: separatorColor)
+        ? base.colorScheme.copyWith(
+            primary: appleAccent,
+            onPrimary: appleOnAccent,
+            primaryContainer: applePrimaryContainer,
+            onPrimaryContainer: appleOnPrimaryContainer,
+            outlineVariant: separatorColor,
+          )
         : base.colorScheme.copyWith(
+            primary: appleAccent,
+            onPrimary: appleOnAccent,
+            primaryContainer: applePrimaryContainer,
+            onPrimaryContainer: appleOnPrimaryContainer,
             surface: canvasBg,
             surfaceContainerLow: sidebarOrCardBg,
             surfaceContainer: isDark

@@ -58,6 +58,26 @@ void main() {
     expect(find.byTooltip('棕色'), findsOneWidget);
     expect(tester.getSize(find.byTooltip('棕色')), const Size(48, 48));
 
+    // 动态配色行水波纹应与上方选项一致使用 12dp 圆角裁剪，避免直边贴边矩形
+    final dynamicInkWell = tester.widget<InkWell>(
+      find.ancestor(of: find.text('动态配色'), matching: find.byType(InkWell)),
+    );
+    expect(dynamicInkWell.borderRadius, BorderRadius.circular(Dimen.radiusM));
+
+    // Material 调色盘圆点应使用圆形裁剪的 Material + contained InkWell，避免按下出现方形高亮
+    final brownSwatchMaterial = tester.widget<Material>(
+      find.descendant(
+        of: find.byTooltip('棕色'),
+        matching: find.byType(Material),
+      ),
+    );
+    expect(brownSwatchMaterial.shape, const CircleBorder());
+    expect(brownSwatchMaterial.clipBehavior, Clip.antiAlias);
+    final brownSwatchInkWell = tester.widget<InkWell>(
+      find.descendant(of: find.byTooltip('棕色'), matching: find.byType(InkWell)),
+    );
+    expect(brownSwatchInkWell.customBorder, const CircleBorder());
+
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
@@ -192,7 +212,12 @@ void main() {
     expect(find.byType(IconButton), findsNothing);
     expect(find.widgetWithText(TextButton, '关闭'), findsNothing);
 
-    // Apple 分支采用纯色强调色圆点（无 Material 三色盘 ClipOval），并展示当前色名
+    // Apple 分支采用纯色强调色圆点（无 Material 三色盘 ClipOval），展示 10 个精简预设与当前色名
+    expect(ThemeColors.presets, hasLength(10));
+    expect(find.byTooltip('金黄'), findsOneWidget);
+    expect(find.byTooltip('石墨灰'), findsOneWidget);
+    expect(find.byTooltip('青蓝'), findsNothing);
+    expect(find.byTooltip('靛蓝'), findsNothing);
     expect(
       find.byKey(const ValueKey('apple_accent_swatch_棕色')),
       findsOneWidget,
@@ -200,6 +225,20 @@ void main() {
     expect(find.byType(ClipOval), findsNothing);
     expect(find.text('棕色'), findsOneWidget);
     expect(tester.getSize(find.byTooltip('棕色')), const Size(44, 44));
+
+    // Apple 色点直接呈现 Apple HIG 官方系统强调色（如蓝 #0088FF）
+    final blueDot = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('apple_accent_swatch_蓝色')),
+            matching: find.byType(Container),
+          )
+          .last,
+    );
+    expect(
+      (blueDot.decoration! as BoxDecoration).color,
+      const Color(0xFF0088FF),
+    );
 
     await tester.tap(find.byTooltip('蓝色'));
     await tester.pumpAndSettle();
@@ -235,5 +274,50 @@ void main() {
       findsOneWidget,
     );
     expect(tester.getSize(find.byTooltip('棕色')), const Size(32, 32));
+  });
+
+  testWidgets('Apple 风格下隐藏动态配色开关且动态配色失效，仍高亮已选预设色', (tester) async {
+    setUpTestPreferences();
+    final initial = ThemeState(
+      mode: AdaptiveThemeMode.light,
+      seedColor: Colors.blue,
+      useDynamicColor: true,
+      dynamicSeedColor: const Color(0xFF336699),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [themeProvider.overrideWith(() => ThemeNotifier(initial))],
+        child: AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: AppAdaptiveTheme(
+            initialMode: AdaptiveThemeMode.light,
+            builder: (light, dark) => MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(
+                light,
+                isAppleStyle: true,
+                seedColor: initial.effectiveSeedColorFor(isAppleStyle: true),
+              ),
+              home: const Scaffold(body: ThemeSelectionDialog(embedded: true)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('动态配色'), findsNothing);
+    expect(find.text('跟随系统壁纸或系统强调色'), findsNothing);
+    expect(find.text('蓝色'), findsOneWidget);
+    // 已选预设「蓝色」依然处于选中态（内含勾选图标）
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('apple_accent_swatch_蓝色')),
+        matching: find.byType(Icon),
+      ),
+      findsOneWidget,
+    );
   });
 }
