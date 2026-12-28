@@ -157,5 +157,81 @@ void main() {
     );
     expect(swatchContainer.curve, Motion.expressiveFastEffectsCurve);
     expect(swatchContainer.duration, Motion.expressiveFastEffectsDuration);
+    expect(find.text('关闭'), findsOneWidget);
+  });
+
+  testWidgets('Apple 分支使用居中标题与右上角关闭按钮，移除底部关闭行', (tester) async {
+    setUpTestPreferences();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: AppAdaptiveTheme(
+            initialMode: AdaptiveThemeMode.light,
+            builder: (light, dark) => MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(light, isAppleStyle: true),
+              darkTheme: ThemeBuilder.applyDesignStyle(
+                dark,
+                isAppleStyle: true,
+              ),
+              home: const Scaffold(body: ThemeSelectionDialog(embedded: true)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final titleWidget = tester.widget<Text>(find.text('主题与配色'));
+    expect(titleWidget.textAlign, TextAlign.center);
+    expect(find.byKey(const ValueKey('apple_sheet_close')), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '关闭'), findsNothing);
+
+    // Apple 分支采用纯色强调色圆点（无 Material 三色盘 ClipOval），并展示当前色名
+    expect(
+      find.byKey(const ValueKey('apple_accent_swatch_棕色')),
+      findsOneWidget,
+    );
+    expect(find.byType(ClipOval), findsNothing);
+    expect(find.text('棕色'), findsOneWidget);
+    expect(tester.getSize(find.byTooltip('棕色')), const Size(44, 44));
+
+    await tester.tap(find.byTooltip('蓝色'));
+    await tester.pumpAndSettle();
+    expect(find.text('蓝色'), findsOneWidget);
+  });
+
+  testWidgets('macOS Apple 分支使用 32×32pt 紧凑桌面强调色圆点', (tester) async {
+    setUpTestPreferences();
+    final theme = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.brown)
+          .copyWith(platform: TargetPlatform.macOS),
+      isAppleStyle: true,
+      isMacDesktop: true,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 52,
+          child: MaterialApp(
+            theme: theme,
+            home: const Scaffold(body: ThemeSelectionDialog(embedded: true)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('apple_accent_swatch_棕色')),
+      findsOneWidget,
+    );
+    expect(tester.getSize(find.byTooltip('棕色')), const Size(32, 32));
   });
 }

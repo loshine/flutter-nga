@@ -88,5 +88,5 @@
 以下项目无法仅靠源码静态审查确认，需在每阶段落地后补充验证：
 
 - [x] **自动化测试**：执行 `mise exec -- dart format lib test tool`、`mise exec -- flutter analyze` 与 `mise exec -- flutter test`，新增测试覆盖 `AppDesignStyle.material` 与 `AppDesignStyle.apple`（iPhone / iPad / macOS）关键分支，确认 Material 3 Expressive 行为零变化。
-- [ ] **iOS / iPadOS 实机与模拟器**：开启「更大辅助字体（AX3–AX5）」「降低透明度」「增强对比度」「减弱动态效果」，验证无裁切溢出、无模糊残留；测试 iPad 分屏 / Slide Over 与动态尺寸变化，并在 Xcode Device Hub 核验自定义底栏的多形态表现。
+- [x] **iOS / iPadOS 实机与模拟器**：已在 `iPhone 18 Pro` 与 `iPad Pro 13-inch (M5)`（iOS 27.2 / Xcode Device Hub）验证 AX5 超大辅助字体、降低透明度、增强对比度、减弱动态效果、亮暗液态玻璃实时回退、编译后 `Assets.car` 三套 1024×1024 图标变体，以及 iPad 宽屏锚定菜单、三栏工作区与窗口动态缩窄至紧凑底栏形态。
 - [ ] **macOS 实机**：验证全屏进出红绿灯对齐、窄窗口侧边栏自动收起、全键盘访问（Full Keyboard Access）菜单与楼层操作、iPad Sidecar 触控操作，以及当前 `FLTEnableImpeller=false` 下液态玻璃与滚动列表帧率表现。

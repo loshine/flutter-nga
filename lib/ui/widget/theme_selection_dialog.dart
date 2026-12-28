@@ -41,19 +41,52 @@ class ThemeSelectionDialog extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 标题
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                "主题与配色",
-                style:
-                    (isApple
-                            ? textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              )
-                            : textTheme.headlineSmallEmphasizedOrDefault)
-                        ?.copyWith(color: colorScheme.onSurface),
+            if (isApple)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: context.isMacDesktopAppleStyle ? 32.0 : 44.0,
+                    ),
+                    Expanded(
+                      child: Text(
+                        "主题与配色",
+                        textAlign: TextAlign.center,
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('apple_sheet_close'),
+                      tooltip: '关闭',
+                      constraints: BoxConstraints.tightFor(
+                        width: context.isMacDesktopAppleStyle ? 32.0 : 44.0,
+                        height: context.isMacDesktopAppleStyle ? 32.0 : 44.0,
+                      ),
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        AppIcons.close(context),
+                        size: context.isMacDesktopAppleStyle ? 16 : 18,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  "主题与配色",
+                  style: textTheme.headlineSmallEmphasizedOrDefault?.copyWith(
+                    color: colorScheme.onSurface,
+                  ),
+                ),
               ),
-            ),
             const SizedBox(height: 16),
 
             // 主题模式区域
@@ -63,7 +96,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
                 "主题模式",
                 style: isApple
                     ? textTheme.titleSmall?.copyWith(
-                        color: colorScheme.primary,
+                        color: colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w600,
                       )
                     : textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
@@ -111,17 +144,31 @@ class ThemeSelectionDialog extends ConsumerWidget {
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                "颜色方案",
-                style: isApple
-                    ? textTheme.titleSmall?.copyWith(
-                        color: colorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                      )
-                    : textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
+              child: isApple
+                  ? Row(
+                      children: [
+                        Text(
+                          "颜色方案",
+                          style: textTheme.titleSmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          _selectedColorLabel(state),
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Text(
+                      "颜色方案",
+                      style: textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
                         color: colorScheme.primary,
                       ),
-              ),
+                    ),
             ),
             const SizedBox(height: 4),
 
@@ -178,27 +225,40 @@ class ThemeSelectionDialog extends ConsumerWidget {
               onColorSelected: (color) => notifier.setSeedColor(context, color),
             ),
 
-            const SizedBox(height: 8),
+            if (!isApple) ...[
+              const SizedBox(height: 8),
 
-            // 关闭按钮
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('关闭'),
-                  ),
-                ],
+              // 关闭按钮
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('关闭'),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
     );
 
     return M3SelectionDialogFrame(embedded: embedded, child: body);
+  }
+
+  static String _selectedColorLabel(ThemeState state) {
+    if (state.isDynamicColorActive) return '动态配色';
+    final selectedValue = state.seedColor.toARGB32();
+    for (var i = 0; i < ThemeColors.presets.length; i++) {
+      if (ThemeColors.presets[i].toARGB32() == selectedValue) {
+        return ThemeColors.names[i];
+      }
+    }
+    return '自定义';
   }
 }
 
@@ -217,24 +277,139 @@ class _ColorPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
+    final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: isApple ? 20 : 20,
+        vertical: isApple ? 10 : 8,
+      ),
       child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: isApple ? (isMacDesktop ? 6 : 8) : 8,
+        runSpacing: isApple ? (isMacDesktop ? 6 : 8) : 8,
         children: [
           for (var i = 0; i < ThemeColors.presets.length; i++)
-            _PaletteSwatch(
-              seedColor: ThemeColors.presets[i],
-              label: ThemeColors.names[i],
-              brightness: brightness,
-              isSelected:
-                  !isDynamicActive &&
-                  ThemeColors.presets[i].toARGB32() == selectedColor.toARGB32(),
-              onTap: () => onColorSelected(ThemeColors.presets[i]),
-            ),
+            if (isApple)
+              _AppleAccentSwatch(
+                seedColor: ThemeColors.presets[i],
+                label: ThemeColors.names[i],
+                brightness: brightness,
+                isMacDesktop: isMacDesktop,
+                isSelected:
+                    !isDynamicActive &&
+                    ThemeColors.presets[i].toARGB32() ==
+                        selectedColor.toARGB32(),
+                onTap: () => onColorSelected(ThemeColors.presets[i]),
+              )
+            else
+              _PaletteSwatch(
+                seedColor: ThemeColors.presets[i],
+                label: ThemeColors.names[i],
+                brightness: brightness,
+                isSelected:
+                    !isDynamicActive &&
+                    ThemeColors.presets[i].toARGB32() ==
+                        selectedColor.toARGB32(),
+                onTap: () => onColorSelected(ThemeColors.presets[i]),
+              ),
         ],
+      ),
+    );
+  }
+}
+
+/// Apple 系统设置风格的纯色强调色圆点：
+/// - iOS / iPadOS：44×44pt 触控热区、32pt 纯色圆点；
+/// - macOS：32×32pt 桌面热区、22pt 纯色圆点；
+/// - 选中态使用外圈强调环 + 居中高对比勾号，无 Material 三色盘与水波纹。
+class _AppleAccentSwatch extends StatelessWidget {
+  const _AppleAccentSwatch({
+    required this.seedColor,
+    required this.label,
+    required this.brightness,
+    required this.isMacDesktop,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final Color seedColor;
+  final String label;
+  final Brightness brightness;
+  final bool isMacDesktop;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final previewScheme = brightness == Brightness.dark
+        ? ThemeBuilder.buildDarkTheme(seedColor).colorScheme
+        : ThemeBuilder.buildLightTheme(seedColor).colorScheme;
+    final accentColor = previewScheme.primary;
+    final isDark = brightness == Brightness.dark;
+    final hitSize = isMacDesktop ? 32.0 : 44.0;
+    final outerSize = isMacDesktop ? 28.0 : 38.0;
+    final dotSize = isMacDesktop ? 22.0 : 32.0;
+
+    return Semantics(
+      label: label,
+      selected: isSelected,
+      button: true,
+      child: Tooltip(
+        message: label,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: SizedBox(
+              width: hitSize,
+              height: hitSize,
+              child: Center(
+                child: AnimatedContainer(
+                  key: ValueKey('apple_accent_swatch_$label'),
+                  duration: Motion.resolveDuration(
+                    context,
+                    Motion.durationShort3,
+                  ),
+                  curve: Curves.easeOut,
+                  width: outerSize,
+                  height: outerSize,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isSelected ? accentColor : Colors.transparent,
+                      width: isMacDesktop ? 1.75 : 2.0,
+                    ),
+                  ),
+                  child: Center(
+                    child: Container(
+                      width: dotSize,
+                      height: dotSize,
+                      decoration: BoxDecoration(
+                        color: accentColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.16)
+                              : Colors.black.withValues(alpha: 0.12),
+                          width: 0.5,
+                        ),
+                      ),
+                      child: isSelected
+                          ? Icon(
+                              AppIcons.check(context),
+                              size: isMacDesktop ? 12 : 16,
+                              color: previewScheme.onPrimary,
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
