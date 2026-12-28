@@ -553,6 +553,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
               ? null
               : maxImageDecodeWidth,
           storageKey: _scopedStorageKey('nga_manual_img', element),
+          loadingShapeSeed: _assignSlotIndex('nga_image_loading', element),
         ),
       );
     }
@@ -1253,8 +1254,8 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     return ResizeImage.resizeIfNeeded(maxWidth, null, provider);
   }
 
-  /// 为网络图片补充 `frameBuilder`：在磁盘缓存查询与首字节到达前（`frame == null`
-  /// 且尚无 `loadingProgress`）同样展示 loading 占位，避免图片区域先塌陷为 0×0。
+  /// 为网络图片补充 `frameBuilder`：在磁盘缓存查询、下载与解码完成前（`frame == null`）
+  /// 持续展示同一加载指示器，避免图片区域先塌陷为 0×0，也避免阶段切换时形变动画重启。
   @override
   Widget? buildImageWidget(BuildTree tree, ImageSource src) {
     final url = src.url;
@@ -1268,6 +1269,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
 
     final image = src.image;
     final semanticLabel = image?.alt ?? image?.title;
+    final shapeSeed = _assignSlotIndex('nga_image_loading', tree.element);
     return Image(
       image: provider,
       fit: BoxFit.fill,
@@ -1277,16 +1279,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
         if (wasSynchronouslyLoaded || frame != null) {
           return child;
         }
-        return _buildLoadingIndicator(null);
-      },
-      loadingBuilder: (context, child, loadingProgress) {
-        if (loadingProgress == null) {
-          return child;
-        }
-        final total = loadingProgress.expectedTotalBytes;
-        final loaded = loadingProgress.cumulativeBytesLoaded;
-        final progress = total != null && total > 0 ? loaded / total : null;
-        return _buildLoadingIndicator(progress);
+        return _buildLoadingIndicator(shapeSeed: shapeSeed);
       },
       errorBuilder: (context, error, _) => _buildErrorIcon(context),
     );
@@ -1327,19 +1320,8 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       '${entry.key}': entry.value,
   };
 
-  static Widget _buildLoadingIndicator(double? loadingProgress) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: SizedBox.square(
-          dimension: 24,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            value: loadingProgress,
-          ),
-        ),
-      ),
-    );
+  static Widget _buildLoadingIndicator({int shapeSeed = 0}) {
+    return _NgaImageLoadingIndicator(shapeSeed: shapeSeed);
   }
 
   static Widget _buildErrorIcon(BuildContext context) {
@@ -1355,7 +1337,9 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
     BuildTree tree, [
     double? loadingProgress,
     dynamic data,
-  ]) => _buildLoadingIndicator(loadingProgress);
+  ]) => _buildLoadingIndicator(
+    shapeSeed: _assignSlotIndex('nga_image_loading', tree.element),
+  );
 
   @override
   Widget? onErrorBuilder(
@@ -1387,6 +1371,57 @@ class _NgaThumbnailFrame extends StatelessWidget {
   }
 }
 
+/// 正文图片加载占位：
+/// - Material You：无底色的 M3 Expressive 几何形变 [LoadingIndicator]，按楼层内图片序号
+///   以步长 3（与 7 互质）错开起始形状，使同楼层多图同时加载时首帧形状互不相同且反差明显；
+/// - Apple 风格：使用 [AppActivityIndicator]（渲染 [CupertinoActivityIndicator]）。
+class _NgaImageLoadingIndicator extends StatelessWidget {
+  const _NgaImageLoadingIndicator({this.shapeSeed = 0, this.centered = true});
+
+  final int shapeSeed;
+  final bool centered;
+
+  static const double _materialSize = 32;
+
+  static final List<RoundedPolygon> _basePolygons = List.unmodifiable([
+    MaterialShapes.softBurst,
+    MaterialShapes.cookie9Sided,
+    MaterialShapes.pentagon,
+    MaterialShapes.pill,
+    MaterialShapes.sunny,
+    MaterialShapes.cookie4Sided,
+    MaterialShapes.oval,
+  ]);
+
+  static final List<List<RoundedPolygon>> _rotatedPolygons = List.unmodifiable([
+    for (var offset = 0; offset < _basePolygons.length; offset++)
+      List<RoundedPolygon>.unmodifiable([
+        for (var i = 0; i < _basePolygons.length; i++)
+          _basePolygons[(offset + i) % _basePolygons.length],
+      ]),
+  ]);
+
+  static List<RoundedPolygon> _polygonsForSeed(int seed) {
+    final index = (seed * 3) % _basePolygons.length;
+    return _rotatedPolygons[index];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget indicator = context.isAppleStyle
+        ? const AppActivityIndicator(radius: 10)
+        : LoadingIndicator(
+            polygons: _polygonsForSeed(shapeSeed),
+            constraints: const BoxConstraints.tightFor(
+              width: _materialSize,
+              height: _materialSize,
+            ),
+          );
+    final padded = Padding(padding: const EdgeInsets.all(8), child: indicator);
+    return centered ? Center(child: padded) : padded;
+  }
+}
+
 /// `[img0]`：对齐网页端默认显示「显示图片」按钮，点击后再加载并展示图片。
 class _NgaManualImage extends StatefulWidget {
   const _NgaManualImage({
@@ -1395,6 +1430,7 @@ class _NgaManualImage extends StatefulWidget {
     this.insideLink = false,
     this.memCacheWidth,
     this.storageKey,
+    this.loadingShapeSeed = 0,
   });
 
   final String url;
@@ -1402,6 +1438,7 @@ class _NgaManualImage extends StatefulWidget {
   final bool insideLink;
   final int? memCacheWidth;
   final Object? storageKey;
+  final int loadingShapeSeed;
 
   @override
   State<_NgaManualImage> createState() => _NgaManualImageState();
@@ -1490,14 +1527,9 @@ class _NgaManualImageState extends State<_NgaManualImage> {
     Widget image = CachedNetworkImage(
       imageUrl: widget.url,
       memCacheWidth: widget.memCacheWidth,
-      placeholder: (context, _) => Padding(
-        padding: const EdgeInsets.all(8),
-        child: isApple
-            ? const SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const AppActivityIndicator(radius: 10, strokeWidth: 2),
+      placeholder: (_, _) => _NgaImageLoadingIndicator(
+        shapeSeed: widget.loadingShapeSeed,
+        centered: false,
       ),
       errorWidget: (context, _, _) => Icon(
         Icons.broken_image_outlined,
