@@ -14,6 +14,7 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
+import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
@@ -731,6 +732,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       showControls: true,
       showControlsOnInitialize: true,
       customControls: _buildChewieControls(context),
+      overlay: const DarkMediaDimOverlay(),
       allowFullScreen: true,
       allowMuting: true,
       allowPlaybackSpeedChanging: true,
@@ -1004,7 +1006,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           Center(
             child: AspectRatio(
               aspectRatio: controller.value.aspectRatio,
-              child: VideoPlayer(controller),
+              child: DarkMediaDimmer(child: VideoPlayer(controller)),
             ),
           ),
           ValueListenableBuilder<_ChromelessOverlayMode>(
@@ -1585,16 +1587,21 @@ class _VideoPosterImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CachedNetworkImage(
-      imageUrl: posterUrl,
-      fit: BoxFit.contain,
-      memCacheWidth: resolveContentImageDecodeWidthOf(context, url: posterUrl),
-      fadeInDuration: Motion.resolveDuration(
-        context,
-        const Duration(milliseconds: 120),
+    return DarkMediaDimmer(
+      child: CachedNetworkImage(
+        imageUrl: posterUrl,
+        fit: BoxFit.contain,
+        memCacheWidth: resolveContentImageDecodeWidthOf(
+          context,
+          url: posterUrl,
+        ),
+        fadeInDuration: Motion.resolveDuration(
+          context,
+          const Duration(milliseconds: 120),
+        ),
+        placeholder: (_, _) => const SizedBox.expand(),
+        errorWidget: (_, _, _) => fallbackIcon,
       ),
-      placeholder: (_, _) => const SizedBox.expand(),
-      errorWidget: (_, _, _) => fallbackIcon,
     );
   }
 }

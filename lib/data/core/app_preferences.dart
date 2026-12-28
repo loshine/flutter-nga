@@ -16,6 +16,8 @@ abstract final class PrefsKeys {
   // ThemeNotifier
   static const seedColorValue = 'seed_color_value';
   static const useDynamicColor = 'use_dynamic_color';
+  static const darkModeMediaDimEnabled = 'dark_mode_media_dim_enabled';
+  static const darkModeMediaDimOpacity = 'dark_mode_media_dim_opacity';
   static const designStyle = 'design_style';
 
   // InterfaceSettingsNotifier
@@ -67,6 +69,8 @@ abstract final class PrefsKeys {
     customUserAgentValue,
     seedColorValue,
     useDynamicColor,
+    darkModeMediaDimEnabled,
+    darkModeMediaDimOpacity,
     designStyle,
     uiContentSizeMultiple,
     uiTitleSizeMultiple,

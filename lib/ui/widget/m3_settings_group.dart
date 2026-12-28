@@ -479,6 +479,114 @@ class M3SettingsSwitchTile extends StatelessWidget {
   }
 }
 
+/// 分组设置卡片内的滑块条目，支持可选图标容器与右侧数值标签。
+class M3SettingsSliderTile extends StatelessWidget {
+  const M3SettingsSliderTile({
+    super.key,
+    this.icon,
+    this.appleIconColor,
+    required this.title,
+    this.subtitle,
+    required this.valueLabel,
+    required this.value,
+    required this.min,
+    required this.max,
+    this.divisions,
+    required this.onChanged,
+  });
+
+  final IconData? icon;
+  final Color? appleIconColor;
+  final String title;
+  final String? subtitle;
+  final String valueLabel;
+  final double value;
+  final double min;
+  final double max;
+  final int? divisions;
+  final ValueChanged<double>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final enabled = onChanged != null;
+    final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
+    final disabledForeground = colorScheme.onSurface.withValues(alpha: 0.38);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        isApple ? (isMacDesktop ? 8 : 11) : 12,
+        16,
+        isApple ? 6 : 8,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                _SettingsTileIconBadge(
+                  icon: icon!,
+                  appleIconColor: appleIconColor,
+                  enabled: enabled,
+                ),
+                SizedBox(width: isApple ? 12 : Dimen.spacingL),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: textTheme.bodyLarge?.copyWith(
+                        fontSize: isApple ? (isMacDesktop ? 13 : 16) : null,
+                        color: enabled
+                            ? colorScheme.onSurface
+                            : disabledForeground,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: enabled
+                              ? colorScheme.onSurfaceVariant
+                              : disabledForeground,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: Dimen.spacingS),
+              Text(
+                valueLabel,
+                style: textTheme.labelLarge?.copyWith(
+                  color: enabled ? colorScheme.primary : disabledForeground,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Dimen.spacingXS),
+          AppSlider(
+            value: value,
+            min: min,
+            max: max,
+            divisions: divisions,
+            label: valueLabel,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 分组设置卡片内的只读信息条目。
 class M3SettingsInfoTile extends StatelessWidget {
   const M3SettingsInfoTile({

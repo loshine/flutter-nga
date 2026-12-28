@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/core/app_preferences.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
+import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/utils/dynamic_color_service.dart';
 import 'package:flutter_nga/utils/native_theme_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -14,11 +15,18 @@ import 'package:flutter_nga/utils/theme_builder.dart';
 import '../../test_utils/preferences.dart';
 
 /// 模拟冷启动前新存储（SharedPreferencesWithCache）里已保存的主题色。
-void _mockSavedTheme({Color? color, bool? useDynamicColor}) {
+void _mockSavedTheme({
+  Color? color,
+  bool? useDynamicColor,
+  bool? darkModeMediaDimEnabled,
+  double? darkModeMediaDimOpacity,
+}) {
   setUpTestPreferences(
     current: {
       if (color != null) PrefsKeys.seedColorValue: color.toARGB32(),
       PrefsKeys.useDynamicColor: ?useDynamicColor,
+      PrefsKeys.darkModeMediaDimEnabled: ?darkModeMediaDimEnabled,
+      PrefsKeys.darkModeMediaDimOpacity: ?darkModeMediaDimOpacity,
     },
   );
 }
@@ -105,6 +113,44 @@ void main() {
 
     expect(saved.seedColor, ThemeColors.defaultColor);
     expect(saved.useDynamicColor, isFalse);
+    expect(saved.darkMediaDimEnabled, isTrue);
+    expect(saved.darkMediaDimOpacity, kDefaultDarkMediaDimOpacity);
+  });
+
+  test('loadSaved 与 setDarkMediaDimEnabled / Opacity 持久化深色媒体调暗配置', () async {
+    _mockSavedTheme(
+      darkModeMediaDimEnabled: false,
+      darkModeMediaDimOpacity: 0.45,
+    );
+    final saved = await ThemeNotifier.loadSaved();
+    expect(saved.darkMediaDimEnabled, isFalse);
+    expect(saved.darkMediaDimOpacity, 0.45);
+
+    final container = ProviderContainer(
+      overrides: [themeProvider.overrideWith(() => ThemeNotifier(saved))],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(themeProvider.notifier).setDarkMediaDimEnabled(true);
+    await container.read(themeProvider.notifier).setDarkMediaDimOpacity(0.35);
+    expect(container.read(themeProvider).darkMediaDimEnabled, isTrue);
+    expect(container.read(themeProvider).darkMediaDimOpacity, 0.35);
+
+    final reloaded = await ThemeNotifier.loadSaved();
+    expect(reloaded.darkMediaDimEnabled, isTrue);
+    expect(reloaded.darkMediaDimOpacity, 0.35);
+
+    // 越界值应被安全钳位在 [min, max] 范围内。
+    await container.read(themeProvider.notifier).setDarkMediaDimOpacity(0.95);
+    expect(
+      container.read(themeProvider).darkMediaDimOpacity,
+      kMaxDarkMediaDimOpacity,
+    );
+    await container.read(themeProvider.notifier).setDarkMediaDimOpacity(0.0);
+    expect(
+      container.read(themeProvider).darkMediaDimOpacity,
+      kMinDarkMediaDimOpacity,
+    );
   });
 
   test('老用户升级后首次启动读取迁移过来的主题色', () async {

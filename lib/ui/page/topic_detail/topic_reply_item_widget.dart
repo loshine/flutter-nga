@@ -26,6 +26,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/blocked_content.dart';
+import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/ui/widget/dash.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
@@ -1249,18 +1250,20 @@ class _ReplyAttachmentsSectionState extends State<_ReplyAttachmentsSection> {
                 final tile = Stack(
                   fit: StackFit.expand,
                   children: [
-                    CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      fit: BoxFit.cover,
-                      memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-                        180,
-                        dpr,
-                        url: imageUrl,
+                    DarkMediaDimmer(
+                      child: CachedNetworkImage(
+                        imageUrl: imageUrl,
+                        fit: BoxFit.cover,
+                        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
+                          180,
+                          dpr,
+                          url: imageUrl,
+                        ),
+                        placeholder: (context, url) =>
+                            const AttachmentPlaceholder(),
+                        errorWidget: (context, url, err) =>
+                            const AttachmentPlaceholder(failed: true),
                       ),
-                      placeholder: (context, url) =>
-                          const AttachmentPlaceholder(),
-                      errorWidget: (context, url, err) =>
-                          const AttachmentPlaceholder(failed: true),
                     ),
                     // 水波纹盖在图片上方，点击查看大图。
                     Material(

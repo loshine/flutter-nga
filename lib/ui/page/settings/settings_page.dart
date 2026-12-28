@@ -19,6 +19,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/base_url_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/check_in_button.dart';
+import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/ui/widget/design_style_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
@@ -302,6 +303,32 @@ class SettingsPage extends HookConsumerWidget {
                         ),
                         onTap: () => ThemeSelectionDialog.show(context),
                       ),
+                      M3SettingsSwitchTile(
+                        icon: AppIcons.darkMode(context),
+                        appleIconColor: appearanceTint,
+                        title: "深色模式图片与视频调暗",
+                        subtitle: "深色模式下为图片和视频叠加暗化遮罩，减轻夜间刺眼",
+                        value: themeState.darkMediaDimEnabled,
+                        onChanged: (enabled) => ref
+                            .read(themeProvider.notifier)
+                            .setDarkMediaDimEnabled(enabled),
+                      ),
+                      if (themeState.darkMediaDimEnabled)
+                        M3SettingsSliderTile(
+                          icon: AppIcons.autoBrightness(context),
+                          appleIconColor: appearanceTint,
+                          title: "调暗程度",
+                          subtitle: "调整遮罩不透明度，数值越大画面越暗",
+                          valueLabel:
+                              "${(themeState.darkMediaDimOpacity * 100).round()}%",
+                          value: themeState.darkMediaDimOpacity,
+                          min: kMinDarkMediaDimOpacity,
+                          max: kMaxDarkMediaDimOpacity,
+                          divisions: kDarkMediaDimDivisions,
+                          onChanged: (value) => ref
+                              .read(themeProvider.notifier)
+                              .setDarkMediaDimOpacity(value),
+                        ),
                       M3SettingsTile(
                         icon: AppIcons.style(context),
                         appleIconColor: appearanceTint,
