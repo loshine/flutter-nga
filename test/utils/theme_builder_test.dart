@@ -97,7 +97,28 @@ void main() {
 
       expect(theme.sliderTheme.trackShape, isA<GappedSliderTrackShape>());
       expect(theme.sliderTheme.thumbShape, isA<HandleThumbShape>());
+      expect(theme.sliderTheme.thumbSize?.resolve(const {}), const Size(4, 44));
+      expect(
+        theme.sliderTheme.thumbSize?.resolve(const {WidgetState.pressed}),
+        const Size(2, 44),
+      );
+      expect(
+        theme.sliderTheme.thumbSize?.resolve(const {WidgetState.focused}),
+        const Size(2, 44),
+      );
+      expect(
+        theme.sliderTheme.tickMarkShape,
+        const RoundSliderTickMarkShape(tickMarkRadius: 2.0),
+      );
       expect(theme.sliderTheme.showValueIndicator, ShowValueIndicator.onDrag);
+      expect(
+        theme.pageTransitionsTheme.builders[TargetPlatform.windows],
+        isA<FadeForwardsPageTransitionsBuilder>(),
+      );
+      expect(
+        theme.pageTransitionsTheme.builders[TargetPlatform.linux],
+        isA<FadeForwardsPageTransitionsBuilder>(),
+      );
 
       expect(theme.progressIndicatorTheme.strokeCap, StrokeCap.round);
       expect(theme.progressIndicatorTheme.trackGap, 4);
@@ -184,6 +205,7 @@ void main() {
         material.floatingActionButtonTheme.variant,
         StyleVariant.material3Expressive,
       );
+      expect(material.floatingActionButtonTheme.elevation, isNull);
 
       // 导航区域在所有断点下保持一致的 surfaceContainer 角色与 M3E 高度/字阶
       expect(
@@ -240,6 +262,26 @@ void main() {
         material.colorScheme.surfaceContainer,
       );
       expect(material.navigationDrawerTheme.tileHeight, 56);
+      final selectedDrawerLabel = material.navigationDrawerTheme.labelTextStyle
+          ?.resolve(const {WidgetState.selected});
+      final unselectedDrawerLabel = material
+          .navigationDrawerTheme
+          .labelTextStyle
+          ?.resolve(const {});
+      expect(selectedDrawerLabel?.fontSize, 14.0);
+      expect(selectedDrawerLabel?.fontWeight, FontWeight.w700);
+      expect(
+        selectedDrawerLabel?.color,
+        material.colorScheme.onSecondaryContainer,
+      );
+      expect(selectedDrawerLabel?.inherit, isTrue);
+      expect(unselectedDrawerLabel?.fontSize, 14.0);
+      expect(unselectedDrawerLabel?.fontWeight, FontWeight.w500);
+      expect(
+        unselectedDrawerLabel?.color,
+        material.colorScheme.onSurfaceVariant,
+      );
+      expect(unselectedDrawerLabel?.inherit, isTrue);
 
       // M3E 菜单与底栏主题
       expect(

@@ -16,6 +16,7 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/import_cookies_dialog.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/constant.dart' show LOGIN_URL_PATH;
@@ -217,7 +218,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             WebViewWidget(key: ObjectKey(controller), controller: controller),
           if (_loadState != _LoadState.ready)
             ColoredBox(
-              color: _loginFormBgColor,
+              color: Theme.of(context).colorScheme.surface,
               child: Center(
                 child: _loadState == _LoadState.loading
                     ? const AppActivityIndicator()
@@ -230,25 +231,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Widget _buildLoadError() {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            AppIcons.resolve(context, Icons.cloud_off_outlined),
-            size: 36,
-            color: Colors.black54,
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            '登录页加载超时或异常中断',
-            style: TextStyle(color: Colors.black87, fontSize: 15),
-          ),
-          const SizedBox(height: 12),
-          FilledButton(onPressed: _reloadLoginPage, child: const Text('重新加载')),
-        ],
-      ),
+    return ListStatusView(
+      icon: Icons.cloud_off_outlined,
+      message: '登录页加载超时或异常中断',
+      actionLabel: '重新加载',
+      onAction: _reloadLoginPage,
     );
   }
 

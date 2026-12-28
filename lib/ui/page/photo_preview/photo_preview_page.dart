@@ -253,9 +253,9 @@ class PhotoPreviewPage extends HookConsumerWidget {
                         opacity: visible ? 1.0 : 0.0,
                         duration: Motion.resolveDuration(
                           context,
-                          Motion.durationShort4,
+                          Motion.expressiveFastEffectsDuration,
                         ),
-                        curve: Motion.emphasized,
+                        curve: Motion.expressiveFastEffectsCurve,
                         child: child,
                       ),
                     ),

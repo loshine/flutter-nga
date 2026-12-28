@@ -890,9 +890,12 @@ class _TopicDetailBody extends HookConsumerWidget {
             child: IgnorePointer(
               ignoring: progress == null,
               child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
+                duration: Motion.resolveDuration(
+                  context,
+                  Motion.expressiveFastEffectsDuration,
+                ),
+                switchInCurve: Motion.expressiveFastEffectsCurve,
+                switchOutCurve: Motion.expressiveFastEffectsCurve,
                 transitionBuilder: (child, animation) => FadeTransition(
                   opacity: animation,
                   child: SlideTransition(

@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
@@ -104,22 +103,6 @@ class _ExternalLoginState extends State<ExternalLogin> {
 
   @override
   Widget build(BuildContext context) {
-    if (context.isAppleStyle) {
-      return Center(
-        child: _opening
-            ? const CircularProgressIndicator()
-            : _window != null
-            ? Text(_error ?? '请在独立窗口中完成登录')
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_error != null) Text(_error!),
-                  FilledButton(onPressed: _open, child: const Text('打开登录窗口')),
-                ],
-              ),
-      );
-    }
-
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Center(

@@ -233,11 +233,11 @@ class _MaterialExpressiveVideoControlsState
           children: [
             if (isBuffering && hideControls)
               Center(
-                child: SizedBox.square(
-                  dimension: 36,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 3,
-                    color: accentOnDark,
+                child: LoadingIndicator(
+                  color: accentOnDark,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 40,
+                    height: 40,
                   ),
                 ),
               ),
@@ -462,11 +462,11 @@ class _MaterialExpressiveVideoControlsState
       ],
       onTap: () => unawaited(togglePlayPause()),
       child: isBuffering
-          ? SizedBox.square(
-              dimension: playButtonSize >= 44 ? 24 : 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.8,
-                color: centerForeground,
+          ? LoadingIndicator(
+              color: centerForeground,
+              constraints: BoxConstraints.tightFor(
+                width: playButtonSize >= 44 ? 28 : 22,
+                height: playButtonSize >= 44 ? 28 : 22,
               ),
             )
           : Icon(playIcon, color: centerForeground, size: playIconSize),

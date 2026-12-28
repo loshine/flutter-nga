@@ -40,9 +40,9 @@ class ThemeBuilder {
           TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.linux: ZoomPageTransitionsBuilder(),
-          TargetPlatform.windows: ZoomPageTransitionsBuilder(),
-          TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(),
+          TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(),
         },
       ),
       // AppBar 主题
@@ -197,11 +197,27 @@ class ThemeBuilder {
         trackShape: const GappedSliderTrackShape(),
         thumbShape: const HandleThumbShape(),
         thumbSize: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.dragged)) {
+          if (states.contains(WidgetState.pressed) ||
+              states.contains(WidgetState.focused)) {
             return const Size(2, 44);
           }
           return const Size(4, 44);
         }),
+        tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 2.0),
+        activeTickMarkColor: colorScheme.onPrimary,
+        inactiveTickMarkColor: colorScheme.onSecondaryContainer,
+        disabledActiveTickMarkColor: colorScheme.onSurface.withValues(
+          alpha: 0.38,
+        ),
+        disabledInactiveTickMarkColor: colorScheme.onSurface.withValues(
+          alpha: 0.38,
+        ),
+        disabledThumbColor: colorScheme.onSurface.withValues(alpha: 0.38),
+        disabledActiveTrackColor: colorScheme.onSurface.withValues(alpha: 0.38),
+        disabledInactiveTrackColor: colorScheme.onSurface.withValues(
+          alpha: 0.12,
+        ),
+        overlayColor: colorScheme.primary.withValues(alpha: 0.12),
         valueIndicatorShape: const RoundedRectSliderValueIndicatorShape(),
         showValueIndicator: ShowValueIndicator.onDrag,
         activeTrackColor: colorScheme.primary,
@@ -209,6 +225,7 @@ class ThemeBuilder {
         thumbColor: colorScheme.primary,
         valueIndicatorColor: colorScheme.inverseSurface,
         valueIndicatorTextStyle: TextStyle(
+          fontSize: Dimen.labelLarge,
           color: colorScheme.onInverseSurface,
           fontWeight: FontWeight.w500,
         ),
@@ -355,6 +372,16 @@ class ThemeBuilder {
         inherit: true,
         color: colorScheme.onSurfaceVariant.withValues(alpha: 0.38),
       );
+      final drawerSelectedLabelStyle =
+          (navTextTheme.labelLargeEmphasized ?? navTextTheme.labelLarge)
+              ?.copyWith(
+                inherit: true,
+                color: colorScheme.onSecondaryContainer,
+              );
+      final drawerUnselectedLabelStyle = navTextTheme.labelLarge?.copyWith(
+        inherit: true,
+        color: colorScheme.onSurfaceVariant,
+      );
       OutlineInputBorder outlineBorder(Color color, [double width = 1]) =>
           OutlineInputBorder(
             borderRadius: BorderRadius.circular(Dimen.radiusXS),
@@ -420,7 +447,6 @@ class ThemeBuilder {
         floatingActionButtonTheme: FloatingActionButtonThemeData(
           backgroundColor: colorScheme.primaryContainer,
           foregroundColor: colorScheme.onPrimaryContainer,
-          elevation: 2,
           variant: StyleVariant.material3Expressive,
         ),
         popupMenuTheme: PopupMenuThemeData(
@@ -461,6 +487,11 @@ class ThemeBuilder {
         navigationDrawerTheme: base.navigationDrawerTheme.copyWith(
           backgroundColor: colorScheme.surfaceContainer,
           tileHeight: 56,
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            return states.contains(WidgetState.selected)
+                ? drawerSelectedLabelStyle
+                : drawerUnselectedLabelStyle;
+          }),
         ),
         cupertinoOverrideTheme: cupertinoTheme,
       );

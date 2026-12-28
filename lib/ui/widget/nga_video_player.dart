@@ -21,6 +21,7 @@ import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/picture_utils.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
 
@@ -958,11 +959,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
             _buildPosterBackground(context),
             const ColoredBox(color: Color(0x52000000)),
             const Center(
-              child: AppActivityIndicator(
-                radius: 14,
-                strokeWidth: 2.6,
-                color: Colors.white,
-              ),
+              child: AppActivityIndicator(radius: 14, color: Colors.white),
             ),
             _buildTopRightMoreMenu(),
           ],
@@ -1053,6 +1050,15 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               ];
 
               if (!isApple) {
+                final isDark = colorScheme.brightness == Brightness.dark;
+                final buttonBg =
+                    (isDark
+                            ? colorScheme.primary
+                            : colorScheme.primaryContainer)
+                        .withValues(alpha: 0.92);
+                final buttonFg = isDark
+                    ? colorScheme.onPrimary
+                    : colorScheme.onPrimaryContainer;
                 return Center(
                   child: MaterialExpressiveMorphButton(
                     key: buttonKey,
@@ -1062,17 +1068,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
                     tooltip: tooltip,
                     size: 48,
                     borderRadius: isPauseAction ? 14 : 24,
-                    backgroundColor: colorScheme.primaryContainer.withValues(
-                      alpha: 0.92,
-                    ),
-                    foregroundColor: colorScheme.onPrimaryContainer,
+                    backgroundColor: buttonBg,
+                    foregroundColor: buttonFg,
                     boxShadow: shadows,
                     onTap: onButtonTap,
-                    child: Icon(
-                      icon,
-                      color: colorScheme.onPrimaryContainer,
-                      size: 24,
-                    ),
+                    child: Icon(icon, color: buttonFg, size: 24),
                   ),
                 );
               }
@@ -1149,32 +1149,38 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               const ColoredBox(color: Color(0x38000000)),
               if (showPlayButton)
                 Center(
-                  child: Container(
-                    width: isApple ? 54 : 56,
-                    height: isApple ? 54 : 56,
-                    decoration: BoxDecoration(
-                      color: isApple
-                          ? const Color(0x88242428)
-                          : Theme.of(context).colorScheme.primaryContainer
-                                .withValues(alpha: 0.92),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isApple
-                            ? Colors.white.withValues(alpha: 0.72)
-                            : Theme.of(context).colorScheme.onPrimaryContainer
-                                  .withValues(alpha: 0.18),
-                        width: isApple ? 1.2 : 1.5,
-                      ),
-                    ),
-                    child: Icon(
-                      isApple
-                          ? CupertinoIcons.play_fill
-                          : Icons.play_arrow_rounded,
-                      color: isApple
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onPrimaryContainer,
-                      size: isApple ? 26 : 32,
-                    ),
+                  child: Builder(
+                    builder: (context) {
+                      final scheme = Theme.of(context).colorScheme;
+                      final isDark = scheme.brightness == Brightness.dark;
+                      final materialBg =
+                          (isDark ? scheme.primary : scheme.primaryContainer)
+                              .withValues(alpha: 0.92);
+                      final materialFg = isDark
+                          ? scheme.onPrimary
+                          : scheme.onPrimaryContainer;
+                      return Container(
+                        width: isApple ? 54 : 56,
+                        height: isApple ? 54 : 56,
+                        decoration: BoxDecoration(
+                          color: isApple ? const Color(0x88242428) : materialBg,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isApple
+                                ? Colors.white.withValues(alpha: 0.72)
+                                : materialFg.withValues(alpha: 0.18),
+                            width: isApple ? 1.2 : 1.5,
+                          ),
+                        ),
+                        child: Icon(
+                          isApple
+                              ? CupertinoIcons.play_fill
+                              : Icons.play_arrow_rounded,
+                          color: isApple ? Colors.white : materialFg,
+                          size: isApple ? 26 : 32,
+                        ),
+                      );
+                    },
                   ),
                 ),
               Positioned(
@@ -1582,7 +1588,10 @@ class _VideoPosterImage extends StatelessWidget {
       imageUrl: posterUrl,
       fit: BoxFit.contain,
       memCacheWidth: resolveContentImageDecodeWidthOf(context, url: posterUrl),
-      fadeInDuration: const Duration(milliseconds: 120),
+      fadeInDuration: Motion.resolveDuration(
+        context,
+        const Duration(milliseconds: 120),
+      ),
       placeholder: (_, _) => const SizedBox.expand(),
       errorWidget: (_, _, _) => fallbackIcon,
     );
