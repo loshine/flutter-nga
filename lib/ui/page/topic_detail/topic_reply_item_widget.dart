@@ -26,6 +26,7 @@ import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/blocked_content.dart';
 import 'package:flutter_nga/ui/widget/dash.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/post_effect_background.dart';
 import 'package:flutter_nga/ui/widget/post_items_bar.dart';
@@ -896,11 +897,74 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     }
   }
 
-  List<Container> _getCommentListWidgets(
+  List<Widget> _getCommentListWidgets(
     List<(Reply, BlockMode?)> comments,
     TimeDisplayConfig timeConfig,
   ) {
     final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
+
+    Widget buildCommentTile(int index, Reply comment, BlockMode? mode) {
+      return BlockedContent(
+        mode: mode,
+        storageKey: (
+          'comment',
+          _effectiveTid,
+          widget.reply.pid,
+          comment.pid ?? index,
+        ),
+        child: TopicReplyCommentItemWidget(
+          comment,
+          widget.usersByUid?[comment.authorId],
+          textDecoration: mode == BlockMode.DELETE_LINE
+              ? TextDecoration.lineThrough
+              : null,
+          timeConfig: timeConfig,
+        ),
+      );
+    }
+
+    if (!isApple) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      AppIcons.reply(context),
+                      size: 16,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      "评论 ${comments.length}",
+                      style: textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              for (final (index, (comment, mode)) in comments.indexed) ...[
+                if (index > 0) const SizedBox(height: kM3SegmentedCardGap),
+                M3SegmentedCardItem(
+                  index: index,
+                  count: comments.length,
+                  child: buildCommentTile(index, comment, mode),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ];
+    }
+
     return [
       Container(
         width: double.infinity,
@@ -925,7 +989,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                   const SizedBox(width: 4),
                   Text(
                     "评论 ${comments.length}",
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    style: textTheme.titleSmall?.copyWith(
                       color: colorScheme.primary,
                       fontWeight: FontWeight.w600,
                     ),
@@ -936,31 +1000,13 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
             for (final (index, (comment, mode)) in comments.indexed) ...[
               if (index > 0)
                 Divider(
-                  height: context.isAppleStyle ? 0.5 : 1,
-                  thickness: context.isAppleStyle ? 0.5 : 1,
+                  height: 0.5,
+                  thickness: 0.5,
                   indent: 12,
                   endIndent: 12,
-                  color: context.isAppleStyle
-                      ? colorScheme.outlineVariant
-                      : null,
+                  color: colorScheme.outlineVariant,
                 ),
-              BlockedContent(
-                mode: mode,
-                storageKey: (
-                  'comment',
-                  _effectiveTid,
-                  widget.reply.pid,
-                  comment.pid ?? index,
-                ),
-                child: TopicReplyCommentItemWidget(
-                  comment,
-                  widget.usersByUid?[comment.authorId],
-                  textDecoration: mode == BlockMode.DELETE_LINE
-                      ? TextDecoration.lineThrough
-                      : null,
-                  timeConfig: timeConfig,
-                ),
-              ),
+              buildCommentTile(index, comment, mode),
             ],
             const SizedBox(height: 4),
           ],

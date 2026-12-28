@@ -69,7 +69,15 @@ class NotificationListPage extends HookConsumerWidget {
     useInitialRefresh(refreshController);
 
     final entries = <Object>[
-      for (final section in state.sections) ...[section.key, ...section.value],
+      for (final section in state.sections) ...[
+        section.key,
+        for (var i = 0; i < section.value.length; i++)
+          (
+            notification: section.value[i],
+            index: i,
+            count: section.value.length,
+          ),
+      ],
     ];
 
     void onNotificationTap(NgaNotification notification) {
@@ -118,9 +126,18 @@ class NotificationListPage extends HookConsumerWidget {
                   if (entry is NotificationCategory) {
                     return _SectionHeader(category: entry);
                   }
-                  final notification = entry as NgaNotification;
+                  final item =
+                      entry
+                          as ({
+                            NgaNotification notification,
+                            int index,
+                            int count,
+                          });
+                  final notification = item.notification;
                   return NotificationItemWidget(
                     notification: notification,
+                    segmentIndex: item.index,
+                    segmentCount: item.count,
                     selected:
                         isTwoPane && selectedNotification.value == notification,
                     onTap: isTwoPane

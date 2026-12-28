@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
@@ -95,19 +96,43 @@ class _FavouriteFolderPicker extends HookConsumerWidget {
               enabled: folder.id != currentId,
               onTap: () => pick(ExistingFolderTarget(folder)),
             ),
-          M3SelectionOptionTile(
-            title: '新建收藏夹',
-            subtitle: '可自定义名称',
-            selected: false,
-            isRadio: false,
+          M3ActionListTile(
+            leading: Icon(
+              AppIcons.add(context),
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            label: '新建收藏夹',
             onTap: pickNew,
           ),
         ] else if (state.error case final error?) ...[
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Dimen.spacingXL),
-            child: Text(errorMessage(error, fallback: '加载失败')),
+            padding: const EdgeInsets.fromLTRB(
+              Dimen.spacingXL,
+              Dimen.spacingM,
+              Dimen.spacingXL,
+              Dimen.spacingM,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  AppIcons.resolve(context, Icons.cloud_off_outlined),
+                  size: 32,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(height: Dimen.spacingS),
+                Text(
+                  errorMessage(error, fallback: '加载失败'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: Dimen.spacingM),
+                FilledButton.tonal(onPressed: load, child: const Text('重试')),
+              ],
+            ),
           ),
-          TextButton(onPressed: load, child: const Text('重试')),
         ] else
           const Padding(
             padding: EdgeInsets.all(Dimen.spacingXL),

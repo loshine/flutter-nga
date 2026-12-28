@@ -15,17 +15,19 @@ class M3SegmentedCardItem extends StatelessWidget {
     super.key,
     required this.index,
     required this.count,
+    this.color,
     required this.child,
   });
 
   final int index;
   final int count;
+  final Color? color;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Theme.of(context).colorScheme.surfaceContainer,
+      color: color ?? Theme.of(context).colorScheme.surfaceContainer,
       shape: RoundedRectangleBorder(
         borderRadius: M3SettingsGroup.segmentedItemBorderRadius(index, count),
       ),

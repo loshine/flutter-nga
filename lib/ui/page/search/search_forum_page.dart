@@ -10,6 +10,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -98,11 +99,26 @@ class _SearchForumBody extends HookConsumerWidget {
                       _buildForumCard(context, forums[index]),
                 );
               }
+              final isApple = context.isAppleStyle;
               return ReadableListPadding(
-                builder: (context, padding) => ListView.builder(
-                  padding: padding,
-                  itemBuilder: (_, index) =>
-                      _buildForumWidget(context, forums[index]),
+                builder: (context, padding) => ListView.separated(
+                  padding: isApple
+                      ? padding
+                      : padding.add(
+                          const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                        ),
+                  separatorBuilder: (_, _) => isApple
+                      ? const SizedBox.shrink()
+                      : const SizedBox(height: kM3SegmentedCardGap),
+                  itemBuilder: (_, index) => _buildForumWidget(
+                    context,
+                    forums[index],
+                    index: index,
+                    count: forums.length,
+                  ),
                   itemCount: forums.length,
                 ),
               );
@@ -117,8 +133,12 @@ class _SearchForumBody extends HookConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Material(
-      color: colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(Dimen.radiusM),
+      color: context.isAppleStyle
+          ? colorScheme.surfaceContainerLow
+          : colorScheme.surfaceContainer,
+      borderRadius: BorderRadius.circular(
+        context.isAppleStyle ? Dimen.radiusM : Dimen.radiusL,
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _openForum(context, forum),
@@ -155,7 +175,12 @@ class _SearchForumBody extends HookConsumerWidget {
     );
   }
 
-  Widget _buildForumWidget(BuildContext context, Forum forum) {
+  Widget _buildForumWidget(
+    BuildContext context,
+    Forum forum, {
+    required int index,
+    required int count,
+  }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final nameStyle = theme.textTheme.titleMedium?.copyWith(
@@ -163,20 +188,18 @@ class _SearchForumBody extends HookConsumerWidget {
       color: colorScheme.onSurface,
     );
     if (!context.isAppleStyle) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          ListTile(
-            leading: Icon(AppIcons.forum(context), color: colorScheme.primary),
-            title: Text(forum.name, style: nameStyle),
-            trailing: Icon(
-              AppIcons.chevronRight(context),
-              color: colorScheme.onSurfaceVariant,
-            ),
-            onTap: () => _openForum(context, forum),
+      return M3SegmentedCardItem(
+        index: index,
+        count: count,
+        child: ListTile(
+          leading: Icon(AppIcons.forum(context), color: colorScheme.primary),
+          title: Text(forum.name, style: nameStyle),
+          trailing: Icon(
+            AppIcons.chevronRight(context),
+            color: colorScheme.onSurfaceVariant,
           ),
-          const Divider(height: 1),
-        ],
+          onTap: () => _openForum(context, forum),
+        ),
       );
     }
     return InkWell(

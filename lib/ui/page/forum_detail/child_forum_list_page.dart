@@ -6,6 +6,7 @@ import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 
 import 'child_forum_item_widget.dart';
@@ -66,14 +67,27 @@ class ChildForumListPage extends StatelessWidget {
                     ),
                   );
                 }
+                final isApple = context.isAppleStyle;
                 return ReadableListPadding(
-                  builder: (context, padding) => ListView.builder(
+                  builder: (context, padding) => ListView.separated(
                     controller: scrollController,
-                    padding: padding,
+                    padding: isApple
+                        ? padding
+                        : padding.add(
+                            const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                          ),
                     itemCount: subForums.length,
+                    separatorBuilder: (_, _) => isApple
+                        ? const SizedBox.shrink()
+                        : const SizedBox(height: kM3SegmentedCardGap),
                     itemBuilder: (_, index) => ChildForumItemWidget(
                       subForums[index],
                       onToggleSubscription: onToggleSubscription,
+                      segmentIndex: index,
+                      segmentCount: subForums.length,
                     ),
                   ),
                 );

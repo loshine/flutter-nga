@@ -6,6 +6,7 @@ import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -23,12 +24,18 @@ class NotificationItemWidget extends StatelessWidget {
   /// 是否在大屏双栏列表中处于选中状态
   final bool selected;
 
+  /// 在 M3E 分组列表中的分段索引与总数。
+  final int? segmentIndex;
+  final int? segmentCount;
+
   const NotificationItemWidget({
     super.key,
     required this.notification,
     this.onNoHint,
     this.onTap,
     this.selected = false,
+    this.segmentIndex,
+    this.segmentCount,
   });
 
   @override
@@ -213,6 +220,43 @@ class NotificationItemWidget extends StatelessWidget {
             color: colorScheme.outlineVariant,
           ),
         ],
+      );
+    }
+
+    final useSegmentedCard = segmentIndex != null && segmentCount != null;
+    if (useSegmentedCard) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          segmentIndex == 0 ? 4 : kM3SegmentedCardGap,
+          12,
+          0,
+        ),
+        child: GestureDetector(
+          onSecondaryTapDown: menuActions.isEmpty
+              ? null
+              : (details) => _showMenu(
+                  context,
+                  menuActions,
+                  globalPosition: details.globalPosition,
+                ),
+          child: M3SegmentedCardItem(
+            index: segmentIndex!,
+            count: segmentCount!,
+            color: selected ? colorScheme.secondaryContainer : null,
+            child: InkWell(
+              onTap: handleTap,
+              onLongPress: handleLongPress,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: bodyContent,
+              ),
+            ),
+          ),
+        ),
       );
     }
 

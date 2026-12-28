@@ -9,6 +9,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
@@ -77,19 +78,37 @@ class _AccountManagementState extends ConsumerState<AccountManagementPage>
           emptyIcon: Icons.person_outline,
           onRetry: _refreshController.callRefreshImmediately,
           child: ReadableListPadding(
-            builder: (context, padding) => ListView.builder(
-              padding: AppScaffold.applyMaterialFabClearance(context, padding),
-              itemCount: state.list.length,
-              itemBuilder: (context, position) {
-                final user = state.list[position];
-                return _AccountItem(
-                  key: ValueKey(user.uid),
-                  user: user,
-                  onSetDefault: () => _setDefault(notifier, user),
-                  onDelete: () => _confirmDelete(notifier, state.list, user),
-                );
-              },
-            ),
+            builder: (context, padding) {
+              final isApple = context.isAppleStyle;
+              final listPadding = AppScaffold.applyMaterialFabClearance(
+                context,
+                isApple
+                    ? padding
+                    : padding +
+                          const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+              );
+              return ListView.separated(
+                padding: listPadding,
+                itemCount: state.list.length,
+                separatorBuilder: (_, _) => isApple
+                    ? const SizedBox.shrink()
+                    : const SizedBox(height: kM3SegmentedCardGap),
+                itemBuilder: (context, position) {
+                  final user = state.list[position];
+                  return _AccountItem(
+                    key: ValueKey(user.uid),
+                    user: user,
+                    index: position,
+                    count: state.list.length,
+                    onSetDefault: () => _setDefault(notifier, user),
+                    onDelete: () => _confirmDelete(notifier, state.list, user),
+                  );
+                },
+              );
+            },
           ),
         ),
       ),
@@ -174,11 +193,15 @@ class _AccountItem extends StatefulWidget {
   const _AccountItem({
     super.key,
     required this.user,
+    required this.index,
+    required this.count,
     required this.onSetDefault,
     required this.onDelete,
   });
 
   final CacheUser user;
+  final int index;
+  final int count;
   final VoidCallback onSetDefault;
   final VoidCallback onDelete;
 
@@ -259,22 +282,11 @@ class _AccountItemState extends State<_AccountItem> {
       return Column(children: [tile, const Divider(height: 1)]);
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Material(
-            color: user.enabled
-                ? colorScheme.secondaryContainer
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(Dimen.radiusM),
-            clipBehavior: Clip.antiAlias,
-            child: tile,
-          ),
-        ),
-        if (!user.enabled) const Divider(height: 1),
-      ],
+    return M3SegmentedCardItem(
+      index: widget.index,
+      count: widget.count,
+      color: user.enabled ? colorScheme.secondaryContainer : null,
+      child: tile,
     );
   }
 }

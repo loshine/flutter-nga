@@ -8,6 +8,7 @@ import 'package:flutter_nga/ui/page/send_message/contact_edit_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
@@ -73,34 +74,58 @@ class MessageBlockListPage extends HookConsumerWidget {
           onRetry: refreshController.callRefreshImmediately,
           child: ReadableListPadding(
             builder: (context, padding) => ListView.separated(
-              padding: AppScaffold.applyMaterialFabClearance(context, padding),
-              itemCount: users.length,
-              separatorBuilder: (_, _) => Divider(
-                height: isApple ? 0.5 : 1,
-                thickness: isApple ? 0.5 : 1,
-                indent: 16,
-                color: isApple ? colorScheme.outlineVariant : null,
+              padding: AppScaffold.applyMaterialFabClearance(
+                context,
+                isApple
+                    ? padding
+                    : padding +
+                          const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
               ),
+              itemCount: users.length,
+              separatorBuilder: (_, _) => isApple
+                  ? Divider(
+                      height: 0.5,
+                      thickness: 0.5,
+                      indent: 16,
+                      color: colorScheme.outlineVariant,
+                    )
+                  : const SizedBox(height: kM3SegmentedCardGap),
               itemBuilder: (context, index) {
                 final user = users[index];
-                return ListTile(
+                Future<void> unblock() async {
+                  try {
+                    final message = await notifier.remove(user);
+                    AppToast.success(message ?? '已解除屏蔽');
+                  } catch (err) {
+                    AppToast.error(err);
+                  }
+                }
+
+                final tile = ListTile(
                   title: Text(user.username),
                   subtitle: Text('UID: ${user.uid}'),
                   onTap: () => Routes.navigateTo(
                     context,
                     "${Routes.USER}?uid=${user.uid}",
                   ),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      try {
-                        final message = await notifier.remove(user);
-                        AppToast.success(message ?? '已解除屏蔽');
-                      } catch (err) {
-                        AppToast.error(err);
-                      }
-                    },
-                    child: const Text('解除屏蔽'),
-                  ),
+                  trailing: isApple
+                      ? TextButton(
+                          onPressed: unblock,
+                          child: const Text('解除屏蔽'),
+                        )
+                      : FilledButton.tonal(
+                          onPressed: unblock,
+                          child: const Text('解除屏蔽'),
+                        ),
+                );
+                if (isApple) return tile;
+                return M3SegmentedCardItem(
+                  index: index,
+                  count: users.length,
+                  child: tile,
                 );
               },
             ),

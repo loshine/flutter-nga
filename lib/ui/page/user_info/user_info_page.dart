@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/info_widget.dart';
+import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/money_span.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
@@ -43,19 +44,27 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
   Widget build(BuildContext context) {
     final query = _query;
     final loadFinished = useState(false);
+    final loadError = useState<Object?>(null);
+    final retryAttempt = useState(0);
     usePostFrameEffect(() {
       loadFinished.value = false;
+      loadError.value = null;
       ref
           .read(userInfoProvider(query).notifier)
           .load()
           .catchError((err) {
-            if (mounted) AppToast.error(err);
+            if (mounted) {
+              loadError.value = err;
+              final hasLoadedUser =
+                  (ref.read(userInfoProvider(query)).uid ?? 0) > 0;
+              if (hasLoadedUser) AppToast.error(err);
+            }
             return UserInfoState.initial();
           })
           .whenComplete(() {
             if (mounted) loadFinished.value = true;
           });
-    }, [widget.uid, widget.username]);
+    }, [widget.uid, widget.username, retryAttempt.value]);
 
     final userInfo = ref.watch(userInfoProvider(query));
     final currentUid = ref.watch(currentLoginUidProvider).asData?.value;
@@ -122,6 +131,12 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
       // 应用栏保持全宽，其余内容在大屏下分左右两栏，中小屏居中收窄。
       body: showMaterialLoading
           ? const Center(child: AppActivityIndicator())
+          : (loadError.value != null && (targetUid ?? 0) <= 0)
+          ? ListStatusView.error(
+              loadError.value!,
+              onRetry: () => retryAttempt.value++,
+              scrollable: true,
+            )
           : LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= kExpandedBreakpoint;
