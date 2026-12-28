@@ -170,6 +170,17 @@ class MainFlutterWindow: NSWindow {
           item.target = self
           item.action = #selector(handleMenuNavigate(_:))
           item.representedObject = "/settings"
+        } else if item.submenu === NSApp.servicesMenu || item.title == "Services" {
+          item.title = "服务"
+          item.submenu?.title = "服务"
+        } else if item.action == #selector(NSApplication.hide(_:)) {
+          item.title = "隐藏 FNGA"
+        } else if item.action == #selector(NSApplication.hideOtherApplications(_:)) {
+          item.title = "隐藏其他"
+        } else if item.action == #selector(NSApplication.unhideAllApplications(_:)) {
+          item.title = "全部显示"
+        } else if item.action == #selector(NSApplication.terminate(_:)) {
+          item.title = "退出 FNGA"
         }
       }
     }
@@ -198,13 +209,16 @@ class MainFlutterWindow: NSWindow {
       mainMenu.insertItem(fileMenuItem, at: min(1, mainMenu.items.count))
     }
 
-    // 3. 完整保留原生 Edit 菜单以保障 WKWebView 粘贴与系统自动填充；仅清理 Edit→Find 的 ⌘F。
+    // 3. 完整保留原生 Edit 菜单以保障 WKWebView 粘贴与系统自动填充；
+    //    同步中文化菜单栏标题（AppKit 顶栏显示 submenu.title）及各子项，并清理 Edit→Find 的 ⌘F。
     if let editMenuItem = mainMenu.items.first(where: {
       $0.submenu?.title == "Edit" || $0.title == "Edit" || $0.title == "编辑"
     }) {
       editMenuItem.title = "编辑"
       if let editSubmenu = editMenuItem.submenu {
+        editSubmenu.title = "编辑"
         clearFindShortcut(in: editSubmenu)
+        localizeEditMenu(editSubmenu)
       }
     }
 
@@ -290,6 +304,14 @@ class MainFlutterWindow: NSWindow {
         }
       }
     }
+
+    // 7. 帮助菜单（保留原生 systemMenu="help" 行为并中文化标题）
+    if let helpMenuItem = mainMenu.items.first(where: {
+      $0.submenu === NSApp.helpMenu || $0.submenu?.title == "Help" || $0.title == "Help" || $0.title == "帮助"
+    }) {
+      helpMenuItem.title = "帮助"
+      helpMenuItem.submenu?.title = "帮助"
+    }
   }
 
   private func applyMenuState(_ args: [String: Any]) {
@@ -348,6 +370,60 @@ class MainFlutterWindow: NSWindow {
       }
       if let submenu = item.submenu {
         clearFindShortcut(in: submenu)
+      }
+    }
+  }
+
+  /// 将 MainMenu.xib 中默认英文的 Edit 菜单及其子菜单项中文化，同时完整保留原有 Responder Action。
+  private func localizeEditMenu(_ menu: NSMenu) {
+    let titleMap: [String: String] = [
+      "Undo": "撤销",
+      "Redo": "重做",
+      "Cut": "剪切",
+      "Copy": "拷贝",
+      "Paste": "粘贴",
+      "Paste and Match Style": "粘贴并匹配样式",
+      "Delete": "删除",
+      "Select All": "全选",
+      "Find": "查找",
+      "Find…": "查找…",
+      "Find and Replace…": "查找和替换…",
+      "Find Next": "查找下一个",
+      "Find Previous": "查找上一个",
+      "Use Selection for Find": "使用所选内容查找",
+      "Jump to Selection": "跳到所选内容",
+      "Spelling and Grammar": "拼写和语法",
+      "Spelling": "拼写和语法",
+      "Show Spelling and Grammar": "显示拼写和语法",
+      "Check Document Now": "立即检查文稿",
+      "Check Spelling While Typing": "键入时检查拼写",
+      "Check Grammar With Spelling": "检查拼写和语法",
+      "Correct Spelling Automatically": "自动纠正拼写",
+      "Substitutions": "替换",
+      "Show Substitutions": "显示替换",
+      "Smart Copy/Paste": "智能拷贝/粘贴",
+      "Smart Quotes": "智能引号",
+      "Smart Dashes": "智能破折号",
+      "Smart Links": "智能链接",
+      "Data Detectors": "数据检测器",
+      "Text Replacement": "文本替换",
+      "Transformations": "转换",
+      "Make Upper Case": "变为大写",
+      "Make Lower Case": "变为小写",
+      "Capitalize": "首字母大写",
+      "Speech": "语音",
+      "Start Speaking": "开始朗读",
+      "Stop Speaking": "停止朗读",
+    ]
+    for item in menu.items {
+      if let localized = titleMap[item.title] {
+        item.title = localized
+      }
+      if let submenu = item.submenu {
+        if let localizedSub = titleMap[submenu.title] {
+          submenu.title = localizedSub
+        }
+        localizeEditMenu(submenu)
       }
     }
   }

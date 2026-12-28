@@ -32,6 +32,7 @@ import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
 import 'package:flutter_nga/ui/page/home/home_page.dart';
 import 'package:flutter_nga/ui/page/mine/mine_page.dart';
+import 'package:flutter_nga/ui/page/settings/settings_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/apple_native_service.dart';
@@ -1306,6 +1307,32 @@ void main() {
         ),
         isFalse,
       );
+    },
+  );
+
+  testWidgets(
+    'macOS Settings modal clears 52pt traffic light titlebar on short windows',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await _pumpHome(
+          tester,
+          size: const Size(1024, 620),
+          user: const UserInfo(uid: 1, username: '测试用户'),
+          style: AppDesignStyle.apple,
+          macTitlebarInset: 52,
+        );
+
+        await tester.tap(find.byTooltip('偏好设置 (⌘,)'));
+        await tester.pumpAndSettle();
+
+        final dialog = tester.widget<Dialog>(find.byType(Dialog));
+        expect(dialog.insetPadding?.top, greaterThanOrEqualTo(56));
+        final settingsRect = tester.getRect(find.byType(SettingsPage));
+        expect(settingsRect.top, greaterThanOrEqualTo(56));
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     },
   );
 }

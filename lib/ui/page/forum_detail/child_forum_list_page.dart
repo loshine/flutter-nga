@@ -44,6 +44,7 @@ class ChildForumListPage extends StatelessWidget {
                 if (constraints.maxWidth >= kCompactBreakpoint) {
                   final mediaPadding = MediaQuery.paddingOf(context);
                   final isApple = context.isAppleStyle;
+                  final isMacDesktop = context.isMacDesktopAppleStyle;
                   return GridView.builder(
                     controller: scrollController,
                     padding: EdgeInsets.fromLTRB(
@@ -54,7 +55,7 @@ class ChildForumListPage extends StatelessWidget {
                     ),
                     gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: 420,
-                      mainAxisExtent: 84,
+                      mainAxisExtent: isMacDesktop ? 60 : 84,
                       crossAxisSpacing: 12,
                       mainAxisSpacing: isApple ? 4 : 12,
                     ),

@@ -481,9 +481,14 @@ class _AdaptiveModalPage<T> extends Page<T> {
         final isApple = dialogContext.isAppleStyle;
         final isCompact = MediaQuery.sizeOf(dialogContext).width < 600;
         final radius = isCompact ? 0.0 : (isApple ? 14.0 : Dimen.radiusXL);
+        final topInset = !isCompact && dialogContext.macTitlebarInset > 0
+            ? 56.0
+            : 32.0;
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: isCompact ? EdgeInsets.zero : const EdgeInsets.all(32),
+          insetPadding: isCompact
+              ? EdgeInsets.zero
+              : EdgeInsets.fromLTRB(32, topInset, 32, 32),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: isCompact ? double.infinity : maxWidth,

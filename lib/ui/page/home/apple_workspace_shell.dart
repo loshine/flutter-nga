@@ -170,39 +170,43 @@ class AppleWorkspaceShell extends HookConsumerWidget {
     void openSettingsSheet() {
       showDialog<void>(
         context: context,
-        builder: (sheetContext) => Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.all(32),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 880, maxHeight: 620),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant,
-                    width: 0.5,
+        builder: (sheetContext) {
+          // 非全屏 macOS 窗口顶部 52pt 为红绿灯与工具栏区域，弹窗顶边距需避让以防重叠。
+          final topInset = sheetContext.macTitlebarInset > 0 ? 56.0 : 32.0;
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            insetPadding: EdgeInsets.fromLTRB(32, topInset, 32, 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880, maxHeight: 620),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: colorScheme.outlineVariant,
+                      width: 0.5,
+                    ),
                   ),
-                ),
-                child: MediaQuery.removePadding(
-                  context: sheetContext,
-                  removeTop: true,
-                  removeBottom: true,
-                  removeLeft: true,
-                  removeRight: true,
-                  child: ScaffoldMessenger(
-                    child: SettingsPage(
-                      embedded: true,
-                      onClose: () => Navigator.of(sheetContext).pop(),
+                  child: MediaQuery.removePadding(
+                    context: sheetContext,
+                    removeTop: true,
+                    removeBottom: true,
+                    removeLeft: true,
+                    removeRight: true,
+                    child: ScaffoldMessenger(
+                      child: SettingsPage(
+                        embedded: true,
+                        onClose: () => Navigator.of(sheetContext).pop(),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       );
     }
 

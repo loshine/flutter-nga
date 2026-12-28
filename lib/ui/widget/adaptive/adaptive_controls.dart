@@ -18,11 +18,20 @@ class AppSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (context.isAppleStyle) {
-      return CupertinoSwitch(
+      final sw = CupertinoSwitch(
         value: value,
         activeTrackColor: Theme.of(context).colorScheme.primary,
         onChanged: onChanged,
       );
+      if (context.isMacDesktopAppleStyle) {
+        // 对齐 macOS 原生 NSSwitch 比例，避免 iOS 触控大号开关在桌面端过于突兀。
+        return SizedBox(
+          width: 44,
+          height: 28,
+          child: FittedBox(fit: BoxFit.contain, child: sw),
+        );
+      }
+      return sw;
     }
     return Switch(value: value, onChanged: onChanged);
   }

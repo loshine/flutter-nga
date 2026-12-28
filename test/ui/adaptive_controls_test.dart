@@ -7,6 +7,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
         CupertinoSlider,
         CupertinoSlidingSegmentedControl,
         CupertinoSwitch;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -653,6 +654,57 @@ void main() {
       );
       expect(find.byKey(const ValueKey('apple_sheet_close')), findsNothing);
       expect(find.text('关闭'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AppSwitch scales to compact desktop proportions on macOS Apple only',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 52,
+          child: MaterialApp(
+            theme: ThemeBuilder.applyDesignStyle(
+              ThemeBuilder.buildLightTheme(Colors.brown),
+              isAppleStyle: true,
+              isMacDesktop: true,
+            ).copyWith(platform: TargetPlatform.macOS),
+            home: Scaffold(
+              body: Center(child: AppSwitch(value: true, onChanged: (_) {})),
+            ),
+          ),
+        ),
+      );
+      final macSize = tester.getSize(find.byType(AppSwitch));
+      expect(macSize.width, 44);
+      expect(macSize.height, 28);
+      expect(find.byType(CupertinoSwitch), findsOneWidget);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await tester.pumpWidget(
+        AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp(
+            theme: ThemeBuilder.applyDesignStyle(
+              ThemeBuilder.buildLightTheme(Colors.brown),
+              isAppleStyle: true,
+            ).copyWith(platform: TargetPlatform.iOS),
+            home: Scaffold(
+              body: Center(child: AppSwitch(value: true, onChanged: (_) {})),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final iosSize = tester.getSize(find.byType(AppSwitch));
+      expect(iosSize.width, greaterThan(macSize.width));
+      expect(iosSize.height, greaterThan(macSize.height));
     },
   );
 }
