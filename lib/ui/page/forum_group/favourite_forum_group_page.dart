@@ -98,28 +98,62 @@ class _FavouriteForumGroupState extends ConsumerState<FavouriteForumGroupPage> {
                         ),
                       ],
                     )
+                  : context.isAppleStyle
+                  ? CustomScrollView(
+                      controller: scrollController,
+                      physics: physics,
+                      slivers: [
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            math.max(baseHorizontal, mediaPadding.left),
+                            useAppleCards ? 16 : (isWide ? Dimen.spacingS : 0),
+                            math.max(baseHorizontal, mediaPadding.right),
+                            mediaPadding.bottom + 16,
+                          ),
+                          sliver: SliverAppleForumGrid(
+                            availableWidth: constraints.maxWidth,
+                            contentWidth: math.max(
+                              0.0,
+                              constraints.maxWidth -
+                                  math.max(baseHorizontal, mediaPadding.left) -
+                                  math.max(baseHorizontal, mediaPadding.right),
+                            ),
+                            useAppleCards: useAppleCards,
+                            itemCount: forums.length,
+                            itemBuilder: (_, index) => ForumGridItemWidget(
+                              forums[index],
+                              cardStyle: useAppleCards,
+                              onTap: widget.onForumTap != null
+                                  ? () => widget.onForumTap!(forums[index])
+                                  : null,
+                              onLongPress: () =>
+                                  _showDeleteDialog(notifier, forums[index]),
+                              onSecondaryTapDown: (_) =>
+                                  _showDeleteDialog(notifier, forums[index]),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
                   : GridView.builder(
                       controller: scrollController,
                       physics: physics,
                       padding: EdgeInsets.fromLTRB(
                         math.max(baseHorizontal, mediaPadding.left),
-                        useAppleCards ? 16 : (isWide ? Dimen.spacingS : 0),
+                        isWide ? Dimen.spacingS : 0,
                         math.max(baseHorizontal, mediaPadding.right),
-                        mediaPadding.bottom +
-                            (context.isAppleStyle
-                                ? 16
-                                : AppScaffold.materialFabClearance),
+                        mediaPadding.bottom + AppScaffold.materialFabClearance,
                       ),
                       gridDelegate: buildForumGridDelegate(
                         availableWidth: constraints.maxWidth,
                         isWide: isWide,
-                        useAppleCards: useAppleCards,
+                        useAppleCards: false,
                         textScaler: MediaQuery.textScalerOf(context),
                       ),
                       itemCount: forums.length,
                       itemBuilder: (_, index) => ForumGridItemWidget(
                         forums[index],
-                        cardStyle: useAppleCards,
+                        cardStyle: false,
                         onTap: widget.onForumTap != null
                             ? () => widget.onForumTap!(forums[index])
                             : null,
