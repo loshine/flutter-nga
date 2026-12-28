@@ -11,6 +11,7 @@ import 'package:flutter_nga/data/entity/lor_deck.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
+import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/ui/widget/finite_width.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_achieve_card.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_nga/ui/widget/nga_album.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_code_block.dart';
+import 'package:flutter_nga/ui/widget/nga_emoticon_image.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_hs_deck_card.dart';
@@ -405,14 +407,13 @@ Widget? _buildEmoticonWidget(dom.Element element, {double? devicePixelRatio}) {
       descent: double.tryParse(element.attributes['descent'] ?? '') ?? 0,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: CachedNetworkImage(
-          imageUrl: src,
+        child: NgaEmoticonImage(
+          url: src,
           height: height,
           memCacheHeight: memCacheHeight,
-          fadeInDuration: Duration.zero,
-          fadeOutDuration: Duration.zero,
-          placeholder: (_, _) => SizedBox.square(dimension: height ?? 0),
-          errorWidget: (_, _, _) => const Text('[表情]'),
+          disableFade: true,
+          placeholder: SizedBox.square(dimension: height ?? 0),
+          errorWidget: const Text('[表情]'),
         ),
       ),
     ),
@@ -1277,7 +1278,7 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       semanticLabel: semanticLabel,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
         if (wasSynchronouslyLoaded || frame != null) {
-          return child;
+          return DarkMediaDimmer(child: child);
         }
         return _buildLoadingIndicator(shapeSeed: shapeSeed);
       },
@@ -1528,16 +1529,18 @@ class _NgaManualImageState extends State<_NgaManualImage> {
       );
     }
 
-    Widget image = CachedNetworkImage(
-      imageUrl: widget.url,
-      memCacheWidth: widget.memCacheWidth,
-      placeholder: (_, _) => _NgaImageLoadingIndicator(
-        shapeSeed: widget.loadingShapeSeed,
-        centered: false,
-      ),
-      errorWidget: (context, _, _) => Icon(
-        Icons.broken_image_outlined,
-        color: colorScheme.onSurfaceVariant,
+    Widget image = DarkMediaDimmer(
+      child: CachedNetworkImage(
+        imageUrl: widget.url,
+        memCacheWidth: widget.memCacheWidth,
+        placeholder: (_, _) => _NgaImageLoadingIndicator(
+          shapeSeed: widget.loadingShapeSeed,
+          centered: false,
+        ),
+        errorWidget: (context, _, _) => Icon(
+          Icons.broken_image_outlined,
+          color: colorScheme.onSurfaceVariant,
+        ),
       ),
     );
     if (!picture_utils.isOriginalUrl(widget.url)) {

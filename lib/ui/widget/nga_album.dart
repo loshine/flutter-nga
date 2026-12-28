@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
+import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
@@ -174,8 +175,9 @@ class _TileImage extends StatelessWidget {
   final bool showIcon;
 
   @override
-  Widget build(BuildContext context) =>
-      _buildImage(context, url, canFallBack: url != fallbackUrl);
+  Widget build(BuildContext context) => DarkMediaDimmer(
+    child: _buildImage(context, url, canFallBack: url != fallbackUrl),
+  );
 
   Widget _buildImage(
     BuildContext context,

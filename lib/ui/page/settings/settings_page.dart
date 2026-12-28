@@ -94,12 +94,24 @@ class SettingsPage extends HookConsumerWidget {
     final selectedPaneNotifier = ref.read(
       settingsSelectedPaneProvider.notifier,
     );
-    final themeState = ref.watch(themeProvider);
+    final isApple = context.isAppleStyle;
+    final themeSummary = ref.watch(
+      themeProvider.select(
+        (s) => (
+          modeName: s.modeName,
+          colorName: s.colorDisplayNameFor(isAppleStyle: isApple),
+          seedColor: s.seedColor,
+          effectiveSeedColor: s.effectiveSeedColor,
+        ),
+      ),
+    );
+    final darkMediaDimEnabled = ref.watch(
+      themeProvider.select((s) => s.darkMediaDimEnabled),
+    );
     final designStyleState = ref.watch(designStyleProvider);
     final baseUrlState = ref.watch(baseUrlSettingsProvider);
     final userAgentState = ref.watch(userAgentSettingsProvider);
     final backgroundNotification = ref.watch(backgroundNotificationProvider);
-    final isApple = context.isAppleStyle;
     final colorScheme = Theme.of(context).colorScheme;
     final accountTint = CupertinoDynamicColor.resolve(
       CupertinoColors.systemBlue,
@@ -279,20 +291,20 @@ class SettingsPage extends HookConsumerWidget {
                         appleIconColor: appearanceTint,
                         title: "主题与配色",
                         subtitle:
-                            "${themeState.modeName} · ${themeState.colorDisplayNameFor(isAppleStyle: isApple)}",
+                            "${themeSummary.modeName} · ${themeSummary.colorName}",
                         trailing: Container(
                           width: 20,
                           height: 20,
                           decoration: BoxDecoration(
                             color: isApple
                                 ? ThemeBuilder.resolveAppleAccentColor(
-                                    themeState.seedColor,
+                                    themeSummary.seedColor,
                                     brightness: Theme.of(context).brightness,
                                     isHighContrast: MediaQuery.highContrastOf(
                                       context,
                                     ),
                                   )
-                                : themeState.effectiveSeedColor,
+                                : themeSummary.effectiveSeedColor,
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: colorScheme.outlineVariant,
@@ -302,6 +314,46 @@ class SettingsPage extends HookConsumerWidget {
                         ),
                         onTap: () => ThemeSelectionDialog.show(context),
                       ),
+                      M3SettingsSwitchTile(
+                        icon: AppIcons.darkMode(context),
+                        appleIconColor: appearanceTint,
+                        title: "深色模式图片与视频调暗",
+                        subtitle: "深色模式下为图片和视频叠加暗化遮罩，减轻夜间刺眼",
+                        value: darkMediaDimEnabled,
+                        onChanged: (enabled) => ref
+                            .read(themeProvider.notifier)
+                            .setDarkMediaDimEnabled(enabled),
+                      ),
+                      if (darkMediaDimEnabled)
+                        Consumer(
+                          builder: (context, ref, _) {
+                            final opacity = ref.watch(
+                              themeProvider.select(
+                                (s) => s.darkMediaDimOpacity,
+                              ),
+                            );
+                            return M3SettingsSliderTile(
+                              icon: AppIcons.autoBrightness(context),
+                              appleIconColor: appearanceTint,
+                              title: "调暗程度",
+                              subtitle: "调整遮罩不透明度，数值越大画面越暗",
+                              valueLabel: "${(opacity * 100).round()}%",
+                              value: opacity,
+                              min: kMinDarkMediaDimOpacity,
+                              max: kMaxDarkMediaDimOpacity,
+                              divisions: kDarkMediaDimDivisions,
+                              onChanged: (value) => ref
+                                  .read(themeProvider.notifier)
+                                  .setDarkMediaDimOpacity(
+                                    value,
+                                    persist: false,
+                                  ),
+                              onChangeEnd: (value) => ref
+                                  .read(themeProvider.notifier)
+                                  .setDarkMediaDimOpacity(value),
+                            );
+                          },
+                        ),
                       M3SettingsTile(
                         icon: AppIcons.style(context),
                         appleIconColor: appearanceTint,

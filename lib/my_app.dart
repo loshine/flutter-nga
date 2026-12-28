@@ -23,6 +23,7 @@ import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
+import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
@@ -508,12 +509,22 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       child: adaptiveThemeApp,
       builder: (context, ref, child) {
         final designState = ref.watch(designStyleProvider);
-        return AppDesignStyleScope(
-          style: designState.effectiveStyle,
-          nativeLiquidGlassSupported: designState.nativeLiquidGlassSupported,
-          macTitlebarInset: designState.macTitlebarInset,
-          reduceTransparency: designState.reduceTransparency,
-          child: child!,
+        final darkMediaDimEnabled = ref.watch(
+          themeProvider.select((s) => s.darkMediaDimEnabled),
+        );
+        final darkMediaDimOpacity = ref.watch(
+          themeProvider.select((s) => s.darkMediaDimOpacity),
+        );
+        return DarkMediaDimScope(
+          enabled: darkMediaDimEnabled,
+          opacity: darkMediaDimOpacity,
+          child: AppDesignStyleScope(
+            style: designState.effectiveStyle,
+            nativeLiquidGlassSupported: designState.nativeLiquidGlassSupported,
+            macTitlebarInset: designState.macTitlebarInset,
+            reduceTransparency: designState.reduceTransparency,
+            child: child!,
+          ),
         );
       },
     );

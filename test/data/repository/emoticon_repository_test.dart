@@ -55,4 +55,39 @@ void main() {
       }
     }
   });
+
+  test('maps dark assets only for monochrome dark line-art groups', () {
+    const darkAssetGroups = {'AC娘', '新AC娘', '外域三人组'};
+    for (final group in groups) {
+      final expectsDarkAsset = darkAssetGroups.contains(group.name);
+      for (final emoticon in group.expressionList) {
+        final fileName = emoticon.url.split('/').last;
+        final expectedAsset = expectsDarkAsset
+            ? '$emoticonDarkAssetBase$fileName'
+            : null;
+        expect(emoticon.darkAsset, expectedAsset, reason: emoticon.content);
+        expect(
+          darkEmoticonAssetForUrl(emoticon.url),
+          expectedAsset,
+          reason: emoticon.url,
+        );
+      }
+    }
+
+    expect(
+      darkEmoticonAssetForUrl(
+        'https://img4.nga.cn/ngabbs/post/smile/ac0.png?v=1#top',
+      ),
+      '${emoticonDarkAssetBase}ac0.png',
+    );
+    expect(
+      darkEmoticonAssetForUrl('https://img4.nga.cn/ngabbs/post/smile/dt28.png'),
+      '${emoticonDarkAssetBase}dt28.png',
+    );
+    expect(
+      darkEmoticonAssetForUrl('https://img4.nga.cn/ngabbs/post/smile/ng_1.png'),
+      isNull,
+    );
+    expect(darkEmoticonAssetForUrl('https://example.com/ac0.png'), isNull);
+  });
 }

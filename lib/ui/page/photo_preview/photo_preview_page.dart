@@ -10,6 +10,7 @@ import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
+import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/motion.dart';
@@ -386,20 +387,22 @@ class _ZoomablePhoto extends StatelessWidget {
               viewport: viewport,
               fitted: fitted,
               onZoomChanged: onZoomChanged,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // 透明图片直接放在黑底上会看不见（如黑色线稿的表情），垫上与
-                  // 网页版相册页相同的灰底；略小于图片，避免不透明图片露出灰边。
-                  Center(
-                    child: SizedBox(
-                      width: math.max(0, fitted.width - 1),
-                      height: math.max(0, fitted.height - 1),
-                      child: const ColoredBox(color: Color(0xFF888888)),
+              child: DarkMediaDimmer(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // 透明图片直接放在黑底上会看不见（如黑色线稿的表情），垫上与
+                    // 网页版相册页相同的灰底；略小于图片，避免不透明图片露出灰边。
+                    Center(
+                      child: SizedBox(
+                        width: math.max(0, fitted.width - 1),
+                        height: math.max(0, fitted.height - 1),
+                        child: const ColoredBox(color: Color(0xFF888888)),
+                      ),
                     ),
-                  ),
-                  Semantics(image: true, child: child),
-                ],
+                    Semantics(image: true, child: child),
+                  ],
+                ),
               ),
             );
           },
