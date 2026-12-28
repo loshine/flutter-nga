@@ -26,13 +26,14 @@ class M3SegmentedCardItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: M3SettingsGroup.segmentedItemBorderRadius(index, count),
+    );
     return Material(
       color: color ?? Theme.of(context).colorScheme.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: M3SettingsGroup.segmentedItemBorderRadius(index, count),
-      ),
+      shape: shape,
       clipBehavior: Clip.antiAlias,
-      child: child,
+      child: ListTileTheme.merge(shape: shape, child: child),
     );
   }
 }
@@ -325,77 +326,81 @@ class M3SettingsSwitchTile extends StatelessWidget {
     final disabledForeground = colorScheme.onSurface.withValues(alpha: 0.38);
     final disabledContainer = colorScheme.onSurface.withValues(alpha: 0.12);
 
-    return InkWell(
-      onTap: enabled ? () => onChanged!(!value) : null,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: isApple ? 8 : 10,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  if (icon != null) ...[
-                    Container(
-                      width: isApple ? 30 : 40,
-                      height: isApple ? 30 : 40,
-                      decoration: BoxDecoration(
-                        color: !enabled
-                            ? disabledContainer
-                            : (isApple
-                                  ? colorScheme.primary.withValues(alpha: 0.14)
-                                  : colorScheme.primaryContainer),
-                        borderRadius: BorderRadius.circular(
-                          isApple ? 7 : Dimen.radiusFull,
-                        ),
-                      ),
-                      child: Icon(
-                        icon,
-                        color: !enabled
-                            ? disabledForeground
-                            : (isApple
-                                  ? colorScheme.primary
-                                  : colorScheme.onPrimaryContainer),
-                        size: isApple ? 17 : Dimen.iconSmall,
-                      ),
-                    ),
-                    SizedBox(width: isApple ? 12 : Dimen.spacingL),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: textTheme.bodyLarge?.copyWith(
-                            fontSize: isApple ? 15 : null,
-                            color: enabled
-                                ? colorScheme.onSurface
-                                : disabledForeground,
+    return MergeSemantics(
+      child: InkWell(
+        onTap: enabled ? () => onChanged!(!value) : null,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: isApple ? 8 : 10,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    if (icon != null) ...[
+                      Container(
+                        width: isApple ? 30 : 40,
+                        height: isApple ? 30 : 40,
+                        decoration: BoxDecoration(
+                          color: !enabled
+                              ? disabledContainer
+                              : (isApple
+                                    ? colorScheme.primary.withValues(
+                                        alpha: 0.14,
+                                      )
+                                    : colorScheme.primaryContainer),
+                          borderRadius: BorderRadius.circular(
+                            isApple ? 7 : Dimen.radiusFull,
                           ),
                         ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 2),
+                        child: Icon(
+                          icon,
+                          color: !enabled
+                              ? disabledForeground
+                              : (isApple
+                                    ? colorScheme.primary
+                                    : colorScheme.onPrimaryContainer),
+                          size: isApple ? 17 : Dimen.iconSmall,
+                        ),
+                      ),
+                      SizedBox(width: isApple ? 12 : Dimen.spacingL),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            subtitle!,
-                            style: textTheme.bodySmall?.copyWith(
+                            title,
+                            style: textTheme.bodyLarge?.copyWith(
+                              fontSize: isApple ? 15 : null,
                               color: enabled
-                                  ? colorScheme.onSurfaceVariant
+                                  ? colorScheme.onSurface
                                   : disabledForeground,
                             ),
                           ),
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle!,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: enabled
+                                    ? colorScheme.onSurfaceVariant
+                                    : disabledForeground,
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: Dimen.spacingS),
-            AppSwitch(value: value, onChanged: onChanged),
-          ],
+              const SizedBox(width: Dimen.spacingS),
+              AppSwitch(value: value, onChanged: onChanged),
+            ],
+          ),
         ),
       ),
     );

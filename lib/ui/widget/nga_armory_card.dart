@@ -122,76 +122,79 @@ class NgaArmoryCard extends ConsumerWidget {
       D3Armory(:final heroes, :final updatedAt) => (heroes, updatedAt),
       _ => (const <D3Hero>[], null),
     };
-    final card = Container(
+    final radius = BorderRadius.circular(
+      context.isAppleStyle ? Dimen.radiusS : Dimen.radiusM,
+    );
+    final content = SizedBox(
       width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(
-          context.isAppleStyle ? Dimen.radiusS : Dimen.radiusM,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 4,
+          children: [
+            Text(
+              [
+                ?_games[game],
+                ?_regions[region],
+                if (subtitle.isNotEmpty) subtitle,
+              ].join(' · '),
+              style: secondary,
+            ),
+            Text(
+              title,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: colorScheme.onSurface,
+              ),
+            ),
+            if (heroes.isNotEmpty)
+              Wrap(
+                spacing: 12,
+                runSpacing: 2,
+                children: [
+                  for (final hero in heroes)
+                    Text('${hero.name} ${hero.summary}', style: secondary),
+                ],
+              ),
+            if (loading != null && data == null)
+              if (loading is AsyncLoading)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const AppActivityIndicator(radius: 8, strokeWidth: 2),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text('正在读取角色信息…', style: secondary)),
+                  ],
+                )
+              else
+                Text(switch (loading) {
+                  AsyncError() => '读取失败',
+                  AsyncData() => '没有这个角色的数据',
+                  _ => '正在读取角色信息…',
+                }, style: secondary),
+            if (updatedAt != null)
+              Text(NgaArmoryFrame.dateLabel(updatedAt), style: secondary),
+          ],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
-        children: [
-          Text(
-            [
-              ?_games[game],
-              ?_regions[region],
-              if (subtitle.isNotEmpty) subtitle,
-            ].join(' · '),
-            style: secondary,
-          ),
-          Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          if (heroes.isNotEmpty)
-            Wrap(
-              spacing: 12,
-              runSpacing: 2,
-              children: [
-                for (final hero in heroes)
-                  Text('${hero.name} ${hero.summary}', style: secondary),
-              ],
-            ),
-          if (loading != null && data == null)
-            if (loading is AsyncLoading)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const AppActivityIndicator(radius: 8, strokeWidth: 2),
-                  const SizedBox(width: 8),
-                  Flexible(child: Text('正在读取角色信息…', style: secondary)),
-                ],
-              )
-            else
-              Text(switch (loading) {
-                AsyncError() => '读取失败',
-                AsyncData() => '没有这个角色的数据',
-                _ => '正在读取角色信息…',
-              }, style: secondary),
-          if (updatedAt != null)
-            Text(NgaArmoryFrame.dateLabel(updatedAt), style: secondary),
-        ],
+    );
+    final card = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Material(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: profileUrl == null
+            ? content
+            : InkWell(
+                borderRadius: radius,
+                onTap: () => Routes.onLinkTap(context, profileUrl),
+                child: content,
+              ),
       ),
     );
     if (profileUrl == null) return card;
-    return Semantics(
-      button: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Dimen.radiusM),
-          onTap: () => Routes.onLinkTap(context, profileUrl),
-          child: card,
-        ),
-      ),
-    );
+    return Semantics(button: true, child: card);
   }
 }

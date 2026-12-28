@@ -182,6 +182,7 @@ class OpenSourceLicensePage extends HookWidget {
         return const ListStatusView(
           icon: Icons.error_outline,
           message: '加载开源许可失败',
+          scrollable: true,
         );
       }
 
@@ -274,6 +275,7 @@ class OpenSourceLicensePage extends HookWidget {
                   ? ListStatusView(
                       icon: Icons.search_off_outlined,
                       message: '未找到匹配的依赖包',
+                      scrollable: true,
                       actionLabel: query.value.isNotEmpty ? '清除筛选' : null,
                       onAction: query.value.isNotEmpty
                           ? () {

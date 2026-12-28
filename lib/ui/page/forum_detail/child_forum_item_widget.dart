@@ -37,7 +37,6 @@ class ChildForumItemWidget extends StatelessWidget {
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final iconUrl = childForum.getIconUrl();
     final tile = ListTile(
-      onTap: asCard && !isApple ? openForum : null,
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: CachedNetworkImage(
@@ -90,7 +89,10 @@ class ChildForumItemWidget extends StatelessWidget {
         color: Theme.of(context).colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(Dimen.radiusL),
         clipBehavior: Clip.antiAlias,
-        child: Center(child: tile),
+        child: InkWell(
+          onTap: openForum,
+          child: Center(child: tile),
+        ),
       );
     }
 

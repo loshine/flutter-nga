@@ -76,23 +76,27 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
   UserInfoNotifier(this.query);
 
   final UserInfoKey query;
+  int _loadGeneration = 0;
 
   @override
   UserInfoState build() => UserInfoState.initial();
 
   Future<UserInfoState> load() async {
+    final generation = ++_loadGeneration;
     state = UserInfoState.initial().copyWith(isLoading: true);
     try {
       final repository = ref.read(userRepositoryProvider);
       final userInfo = query.uid != null && query.uid!.isNotEmpty
           ? await repository.getUserInfoByUid(query.uid)
           : await repository.getUserInfoByName(query.username);
-      if (!ref.mounted) return UserInfoState.initial();
+      if (!ref.mounted || generation != _loadGeneration) return state;
       final next = _buildStateByInfo(userInfo);
       state = next;
       return next;
     } catch (err) {
-      if (ref.mounted) state = state.copyWith(isLoading: false);
+      if (ref.mounted && generation == _loadGeneration) {
+        state = state.copyWith(isLoading: false);
+      }
       rethrow;
     }
   }

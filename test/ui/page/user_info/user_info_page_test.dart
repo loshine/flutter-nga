@@ -10,26 +10,31 @@ import 'package:toastification/toastification.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
 import 'package:flutter_nga/ui/page/send_message/send_message_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/utils/route.dart';
 
 import '../../../test_utils/widget_test_helpers.dart';
 
 class _FakeUserRepository extends Fake implements UserRepository {
-  _FakeUserRepository(this._userInfo, {this.gate});
+  _FakeUserRepository(this._userInfo, {this.gate, this.onLoad});
 
   final UserInfo _userInfo;
   final Completer<void>? gate;
+  final Future<UserInfo> Function(String? uid)? onLoad;
 
   @override
   Future<UserInfo> getUserInfoByUid(String? uid) async {
+    if (onLoad != null) return onLoad!(uid);
     if (gate != null) await gate!.future;
     return _userInfo;
   }
 
   @override
   Future<UserInfo> getUserInfoByName(String? username) async {
+    if (onLoad != null) return onLoad!(username);
     if (gate != null) await gate!.future;
     return _userInfo;
   }
@@ -38,6 +43,7 @@ class _FakeUserRepository extends Fake implements UserRepository {
 Widget _buildTestApp({
   required UserRepository userRepository,
   int? currentUserUid = 1001,
+  AppDesignStyle style = AppDesignStyle.material,
 }) {
   final router = GoRouter(
     initialLocation: '${Routes.USER}?uid=2002',
@@ -49,7 +55,12 @@ Widget _buildTestApp({
         userRepositoryProvider.overrideWithValue(userRepository),
         currentLoginUidProvider.overrideWith((_) async => currentUserUid),
       ],
-      child: MaterialApp.router(routerConfig: router),
+      child: AppDesignStyleScope(
+        style: style,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp.router(routerConfig: router),
+      ),
     ),
   );
 }
@@ -142,5 +153,38 @@ void main() {
     } finally {
       await cleanUpToasts(tester);
     }
+  });
+
+  testWidgets('Apple 风格加载失败点击重试时展示加载指示器而非空白资料页', (tester) async {
+    var attempts = 0;
+    final retryGate = Completer<UserInfo>();
+    final repo = _FakeUserRepository(
+      const UserInfo(uid: 2002, username: '艾泽拉斯旅人'),
+      onLoad: (_) {
+        attempts++;
+        if (attempts == 1) {
+          return Future<UserInfo>.error(StateError('network down'));
+        }
+        return retryGate.future;
+      },
+    );
+
+    await tester.pumpWidget(
+      _buildTestApp(userRepository: repo, style: AppDesignStyle.apple),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('重试'), findsOneWidget);
+
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    expect(find.byType(AppActivityIndicator), findsOneWidget);
+    expect(find.text('发布的主题'), findsNothing);
+
+    retryGate.complete(const UserInfo(uid: 2002, username: '艾泽拉斯旅人'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('艾泽拉斯旅人'), findsWidgets);
+    expect(find.text('发布的主题'), findsOneWidget);
   });
 }

@@ -119,7 +119,9 @@ class NotificationListPage extends HookConsumerWidget {
             onRetry: refreshController.callRefreshImmediately,
             child: ReadableListPadding(
               builder: (context, padding) => ListView.builder(
-                padding: padding,
+                padding: context.isAppleStyle
+                    ? padding
+                    : padding.add(const EdgeInsets.only(bottom: 12)),
                 itemCount: entries.length,
                 itemBuilder: (context, index) {
                   final entry = entries[index];

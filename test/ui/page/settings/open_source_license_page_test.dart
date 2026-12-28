@@ -105,4 +105,30 @@ void main() {
       expect(tester.getSize(fieldFinder).height, greaterThanOrEqualTo(48));
     },
   );
+
+  testWidgets('软键盘压缩高度时筛选无结果状态视图可滚动无溢出', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 340));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final stream = Stream<LicenseEntry>.fromIterable([
+      const LicenseEntryWithLineBreaks(['alpha_pkg'], 'Apache License 2.0'),
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OpenSourceLicensePage(
+          applicationName: 'FNGA',
+          applicationVersion: '1.1.0',
+          licenseStream: stream,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'does-not-exist');
+    await tester.pumpAndSettle();
+
+    expect(find.text('未找到匹配的依赖包'), findsOneWidget);
+    expect(find.text('清除筛选'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

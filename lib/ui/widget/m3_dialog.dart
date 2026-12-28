@@ -567,9 +567,11 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
           child: Material(
             color: widget.selected
-                ? (isApple
-                      ? colorScheme.primary.withValues(alpha: 0.12)
-                      : colorScheme.secondaryContainer)
+                ? (!widget.enabled
+                      ? colorScheme.onSurface.withValues(alpha: 0.12)
+                      : (isApple
+                            ? colorScheme.primary.withValues(alpha: 0.12)
+                            : colorScheme.secondaryContainer))
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(Dimen.radiusM),
             child: InkWell(
@@ -914,11 +916,14 @@ class M3ActionListTile extends StatelessWidget {
     );
 
     if (isApple) {
-      return InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: row,
+      return Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            child: row,
+          ),
         ),
       );
     }

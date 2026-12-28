@@ -43,26 +43,27 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
   @override
   Widget build(BuildContext context) {
     final query = _query;
+    final loadGeneration = useRef(0);
     final loadFinished = useState(false);
     final loadError = useState<Object?>(null);
     final retryAttempt = useState(0);
     usePostFrameEffect(() {
+      final requestId = ++loadGeneration.value;
       loadFinished.value = false;
       loadError.value = null;
       ref
           .read(userInfoProvider(query).notifier)
           .load()
           .catchError((err) {
-            if (mounted) {
+            if (mounted && loadGeneration.value == requestId) {
               loadError.value = err;
-              final hasLoadedUser =
-                  (ref.read(userInfoProvider(query)).uid ?? 0) > 0;
-              if (hasLoadedUser) AppToast.error(err);
             }
             return UserInfoState.initial();
           })
           .whenComplete(() {
-            if (mounted) loadFinished.value = true;
+            if (mounted && loadGeneration.value == requestId) {
+              loadFinished.value = true;
+            }
           });
     }, [widget.uid, widget.username, retryAttempt.value]);
 
@@ -75,9 +76,8 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
         targetUid != null &&
         targetUid > 0 &&
         currentUid != targetUid;
-    final showMaterialLoading =
-        !isApple &&
-        (userInfo.isLoading || (!loadFinished.value && (targetUid ?? 0) <= 0));
+    final showLoading =
+        userInfo.isLoading || (!loadFinished.value && (targetUid ?? 0) <= 0);
     final entryGroup = isApple
         ? _EntryGroup(
             title: '发布',
@@ -129,12 +129,16 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
           ),
       ],
       // 应用栏保持全宽，其余内容在大屏下分左右两栏，中小屏居中收窄。
-      body: showMaterialLoading
+      body: showLoading
           ? const Center(child: AppActivityIndicator())
           : (loadError.value != null && (targetUid ?? 0) <= 0)
           ? ListStatusView.error(
               loadError.value!,
-              onRetry: () => retryAttempt.value++,
+              onRetry: () {
+                loadError.value = null;
+                loadFinished.value = false;
+                retryAttempt.value++;
+              },
               scrollable: true,
             )
           : LayoutBuilder(

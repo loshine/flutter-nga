@@ -63,6 +63,14 @@ class CustomForumDialog extends HookConsumerWidget {
             borderRadius: radius,
             borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
           ),
+          errorBorder: OutlineInputBorder(
+            borderRadius: radius,
+            borderSide: BorderSide(color: colorScheme.error, width: 1),
+          ),
+          focusedErrorBorder: OutlineInputBorder(
+            borderRadius: radius,
+            borderSide: BorderSide(color: colorScheme.error, width: 1.5),
+          ),
           prefixIcon: Icon(icon, size: 17, color: colorScheme.onSurfaceVariant),
         );
       }
@@ -107,6 +115,7 @@ class CustomForumDialog extends HookConsumerWidget {
       canPop: !submitting.value,
       child: M3Dialog(
         title: "添加自定义版块",
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

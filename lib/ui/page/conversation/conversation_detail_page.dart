@@ -61,7 +61,11 @@ class ConversationDetailPage extends HookConsumerWidget {
       } catch (err) {
         if (!context.mounted) return;
         refreshController.finishRefresh(IndicatorResult.fail);
-        final hasData = ref.read(provider).list.isNotEmpty;
+        final current = ref.read(provider);
+        final hasData =
+            current.list.isNotEmpty ||
+            current.participants.isNotEmpty ||
+            current.isIsolated;
         if (!loadStatus.fail(err, hasData: hasData)) AppToast.error(err);
       }
     }

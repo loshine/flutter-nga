@@ -23,6 +23,7 @@ import 'package:flutter_nga/ui/widget/font_style_widget.dart';
 import 'package:flutter_nga/ui/widget/import_cookies_dialog.dart';
 import 'package:flutter_nga/ui/widget/line_height_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/user_agent_selection_dialog.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -480,5 +481,117 @@ void main() {
       expect(firstRect.top, greaterThanOrEqualTo(scrollRect.top - 0.5));
       expect(firstRect.bottom, lessThanOrEqualTo(scrollRect.bottom + 0.5));
     });
+
+    testWidgets('M3SelectionOptionTile 选中且禁用时容器退回 onSurface 12% 禁用底色', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrapApp(
+          M3SelectionOptionTile(
+            title: '当前收藏夹',
+            selected: true,
+            enabled: false,
+            onTap: () {},
+          ),
+        ),
+      );
+
+      final tileMaterial = tester.widget<Material>(
+        find.descendant(
+          of: find.byType(M3SelectionOptionTile),
+          matching: find.byType(Material),
+        ),
+      );
+      final colorScheme = Theme.of(
+        tester.element(find.byType(M3SelectionOptionTile)),
+      ).colorScheme;
+      expect(tileMaterial.color, colorScheme.onSurface.withValues(alpha: 0.12));
+    });
+
+    testWidgets('CustomForumDialog Apple 校验失败保持 10dp 错误边框且支持滚动防溢出', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrapApp(const CustomForumDialog(), style: AppDesignStyle.apple),
+      );
+      await tester.pumpAndSettle();
+
+      final dialog = tester.widget<M3Dialog>(find.byType(M3Dialog));
+      expect(dialog.scrollable, isTrue);
+
+      await tester.tap(find.text('添加'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('请输入有效的版块 ID'), findsOneWidget);
+      expect(find.text('请输入版块名称'), findsOneWidget);
+      for (final field in tester.widgetList<TextField>(
+        find.byType(TextField),
+      )) {
+        final errorBorder =
+            field.decoration?.errorBorder as OutlineInputBorder?;
+        final focusedErrorBorder =
+            field.decoration?.focusedErrorBorder as OutlineInputBorder?;
+        expect(errorBorder?.borderRadius, BorderRadius.circular(10));
+        expect(focusedErrorBorder?.borderRadius, BorderRadius.circular(10));
+      }
+    });
+
+    testWidgets(
+      'M3ActionListTile Apple 分支包裹透明 Material 且 M3SettingsSwitchTile 保留语义合并',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrapApp(
+            Column(
+              children: [
+                M3ActionListTile(
+                  leading: const Icon(Icons.add),
+                  label: '新建收藏夹',
+                  onTap: () {},
+                ),
+                M3SegmentedCardItem(
+                  index: 0,
+                  count: 2,
+                  child: M3SettingsSwitchTile(
+                    title: '隐藏内容',
+                    value: false,
+                    onChanged: (_) {},
+                  ),
+                ),
+              ],
+            ),
+            style: AppDesignStyle.apple,
+          ),
+        );
+
+        final appleTileMaterial = tester.widget<Material>(
+          find.descendant(
+            of: find.byType(M3ActionListTile),
+            matching: find.byType(Material),
+          ),
+        );
+        expect(appleTileMaterial.type, MaterialType.transparency);
+
+        expect(
+          find.descendant(
+            of: find.byType(M3SettingsSwitchTile),
+            matching: find.byType(MergeSemantics),
+          ),
+          findsOneWidget,
+        );
+
+        final mergedListTileTheme = tester.widget<ListTileTheme>(
+          find.descendant(
+            of: find.byType(M3SegmentedCardItem),
+            matching: find.byType(ListTileTheme),
+          ),
+        );
+        expect(
+          mergedListTileTheme.data.shape,
+          RoundedRectangleBorder(
+            borderRadius: M3SettingsGroup.segmentedItemBorderRadius(0, 2),
+          ),
+        );
+      },
+    );
   });
 }

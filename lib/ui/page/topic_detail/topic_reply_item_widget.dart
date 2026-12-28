@@ -908,6 +908,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     Widget buildCommentTile(int index, Reply comment, BlockMode? mode) {
       return BlockedContent(
         mode: mode,
+        maskBorderRadius: isApple ? null : BorderRadius.zero,
         storageKey: (
           'comment',
           _effectiveTid,

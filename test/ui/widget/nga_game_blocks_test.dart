@@ -690,6 +690,48 @@ void main() {
       expect(repository.calls, 1);
     });
 
+    testWidgets('可点击卡片将底色绘制在 InkWell 祖先 Material 上避免水波纹被遮挡', (tester) async {
+      final repository = _FakeResourceRepository(() async => null);
+      final container = containerWith(repository);
+      const clickableCard = NgaArmoryCard(
+        game: 'd3',
+        region: 'us',
+        realm: '昵称#57',
+        name: '109',
+      );
+      await pumpCard(tester, container, child: clickableCard);
+      await tester.pump();
+
+      final material = tester.widget<Material>(
+        find.descendant(
+          of: find.byType(NgaArmoryCard),
+          matching: find.byType(Material),
+        ),
+      );
+      final colorScheme = Theme.of(tester.element(find.byType(NgaArmoryCard)))
+          .colorScheme;
+      expect(material.color, colorScheme.surfaceContainerHighest);
+      expect(material.clipBehavior, Clip.antiAlias);
+      expect(
+        find.descendant(
+          of: find.byType(NgaArmoryCard),
+          matching: find.byType(InkWell),
+        ),
+        findsOneWidget,
+      );
+      // InkWell 内不应再套带实色背景的 Container
+      expect(
+        find.descendant(
+          of: find.descendant(
+            of: find.byType(NgaArmoryCard),
+            matching: find.byType(InkWell),
+          ),
+          matching: find.byType(Container),
+        ),
+        findsNothing,
+      );
+    });
+
     group('暗黑 3', () {
       Future<void> pumpUbb(
         WidgetTester tester,
