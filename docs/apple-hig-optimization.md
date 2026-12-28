@@ -50,7 +50,7 @@
     - `窗口`：最小化、缩放、前置全部窗口。
   - 根据当前上下文同步菜单项可用状态：不可执行时置灰（disabled）而非隐藏。
 
-- [ ] **P1-4 完善 Apple 主题层（输入框、分平台字阶、语义色），收口残留 `AlertDialog` 与长文玻璃弹窗**
+- [x] **P1-4 完善 Apple 主题层（输入框、分平台字阶、语义色），收口残留 `AlertDialog` 与长文玻璃弹窗**
   - *依据*：`typography.md › Specifications`、`color.md › System colors`、`liquid-glass.md › Review checklist`（第 1–3 项）。
   - 在 `ThemeBuilder.applyDesignStyle(isAppleStyle: true)` 显式配置 Apple 风格 `inputDecorationTheme`（圆角 `isMacDesktop ? 8 : 10`、0.5pt 柔和细边框与浅填充、聚焦态 1.5pt 主色焦点环），消除继承自基础主题的 4dp 方角 Material 输入框。
   - 在 Apple 分支补齐按平台分级的 `textTheme`（iOS/iPadOS 对齐 17/15/13 pt、macOS 对齐 13/12/11 pt），同步调整 `M3SettingsTile` 在 macOS 使用 `13 pt`、iOS 使用 `16–17 pt`；在真实 Apple 平台优先解析 `CupertinoColors` 动态语义色，非 Apple 平台手动切 Apple 风格时保留色值兜底。

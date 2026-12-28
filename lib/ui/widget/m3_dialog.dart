@@ -142,6 +142,20 @@ class M3SelectionDialogFrame extends StatelessWidget {
             child: child,
           )
         : child;
+    if (context.isAppleStyle) {
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: LiquidGlassSurface(
+            borderRadius: BorderRadius.circular(24),
+            child: content,
+          ),
+        ),
+      );
+    }
     return Dialog(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Dimen.radiusXL),

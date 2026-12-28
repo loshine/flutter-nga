@@ -131,7 +131,10 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
                   ],
                   Text(
                     segment.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontSize: context.isMacDesktopAppleStyle ? 12 : 13,
                       fontWeight: segment.value == selected
                           ? FontWeight.w600
                           : FontWeight.w400,

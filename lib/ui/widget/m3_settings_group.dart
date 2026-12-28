@@ -238,6 +238,7 @@ class M3SettingsTile extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     return Material(
       color: selected
@@ -250,7 +251,7 @@ class M3SettingsTile extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: 16,
-            vertical: isApple ? 10 : 12,
+            vertical: isApple ? (isMacDesktop ? 8 : 11) : 12,
           ),
           child: Row(
             children: [
@@ -296,7 +297,7 @@ class M3SettingsTile extends StatelessWidget {
                       title,
                       style: isApple
                           ? textTheme.bodyLarge?.copyWith(
-                              fontSize: 15,
+                              fontSize: isMacDesktop ? 13 : 16,
                               color: selected
                                   ? colorScheme.primary
                                   : colorScheme.onSurface,
@@ -377,6 +378,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final enabled = onChanged != null;
     final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     final disabledForeground = colorScheme.onSurface.withValues(alpha: 0.38);
     final disabledContainer = colorScheme.onSurface.withValues(alpha: 0.12);
@@ -387,7 +389,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: 16,
-            vertical: isApple ? 8 : 10,
+            vertical: isApple ? (isMacDesktop ? 7 : 9) : 10,
           ),
           child: Row(
             children: [
@@ -424,7 +426,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
                     Text(
                       title,
                       style: textTheme.bodyLarge?.copyWith(
-                        fontSize: isApple ? 15 : null,
+                        fontSize: isApple ? (isMacDesktop ? 13 : 16) : null,
                         color: enabled
                             ? colorScheme.onSurface
                             : disabledForeground,
@@ -472,11 +474,12 @@ class M3SettingsInfoTile extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: 16,
-        vertical: isApple ? 10 : 12,
+        vertical: isApple ? (isMacDesktop ? 8 : 11) : 12,
       ),
       child: Row(
         children: [
@@ -505,7 +508,7 @@ class M3SettingsInfoTile extends StatelessWidget {
                 Text(
                   title,
                   style: textTheme.bodyLarge?.copyWith(
-                    fontSize: isApple ? 15 : null,
+                    fontSize: isApple ? (isMacDesktop ? 13 : 16) : null,
                     color: colorScheme.onSurface,
                   ),
                 ),

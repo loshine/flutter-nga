@@ -76,5 +76,32 @@ void main() {
       material.floatingActionButtonTheme.variant,
       StyleVariant.material3Expressive,
     );
+
+    // P1-4: Apple 输入框采用 8/10pt 圆角与 0.5pt 细边框 + 1.5pt 主色聚焦环，Material 保持 4dp Outlined
+    final macInputBorder =
+        macApple.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+    final macFocusedBorder =
+        macApple.inputDecorationTheme.focusedBorder! as OutlineInputBorder;
+    final iosInputBorder =
+        iosApple.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+    final materialInputBorder =
+        material.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+    expect(macInputBorder.borderRadius, BorderRadius.circular(8));
+    expect(macInputBorder.borderSide.width, 0.5);
+    expect(macFocusedBorder.borderSide.width, 1.5);
+    expect(iosInputBorder.borderRadius, BorderRadius.circular(10));
+    expect(iosInputBorder.borderSide.width, 0.5);
+    expect(material.inputDecorationTheme.filled, isFalse);
+    expect(materialInputBorder.borderRadius, BorderRadius.circular(4));
+
+    // P1-4: Apple 按平台分级的 textTheme（iOS 17/15/13 pt、macOS 13/12/11 pt）且可与 Material 平滑 lerp
+    expect(iosApple.textTheme.bodyLarge?.fontSize, 17);
+    expect(iosApple.textTheme.bodyMedium?.fontSize, 15);
+    expect(iosApple.textTheme.bodySmall?.fontSize, 13);
+    expect(macApple.textTheme.bodyLarge?.fontSize, 13);
+    expect(macApple.textTheme.bodyMedium?.fontSize, 12);
+    expect(macApple.textTheme.bodySmall?.fontSize, 11);
+    expect(() => ThemeData.lerp(material, iosApple, 0.5), returnsNormally);
+    expect(() => ThemeData.lerp(material, macApple, 0.5), returnsNormally);
   });
 }
