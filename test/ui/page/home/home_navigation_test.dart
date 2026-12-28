@@ -1079,7 +1079,7 @@ void main() {
     expect(checkIns.requestedUids, ['1', '2', '2']);
   });
 
-  testWidgets('三栏工作区侧边栏底部显示签到按钮', (tester) async {
+  testWidgets('三栏工作区侧边栏上方显示账号与签到按钮且不被窗口底边裁切', (tester) async {
     final checkIns = FakeCheckInRepository()..alreadyCheckedIn = true;
     await _pumpHome(
       tester,
@@ -1094,12 +1094,42 @@ void main() {
 
     final button = find.byTooltip('签到');
     expect(button, findsOneWidget);
+    expect(tester.getCenter(button).dy, lessThan(220));
     expect(
       tester.getCenter(button).dx,
       lessThan(tester.getCenter(find.byTooltip('偏好设置 (⌘,)')).dx),
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'P2-2: AppleWorkspaceShell auto-collapses sidebar below 920pt and hides duplicate search button when expanded',
+    (tester) async {
+      await _pumpHome(
+        tester,
+        size: const Size(1100, 800),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.macOS,
+      );
+
+      // 宽屏展开侧边栏时隐藏全部版块顶栏重复的「高级搜索」
+      expect(find.byTooltip('收起侧边栏'), findsOneWidget);
+      expect(find.byTooltip('高级搜索'), findsNothing);
+
+      // 缩小窗口到 860pt（< 920pt）时自动收起侧边栏，并恢复「高级搜索」与「展开侧边栏」
+      tester.view.physicalSize = const Size(860, 760);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('展开侧边栏'), findsOneWidget);
+      expect(find.byTooltip('高级搜索'), findsOneWidget);
+
+      // 窄窗口下用户手动展开侧边栏后保持展开状态
+      await tester.tap(find.byTooltip('展开侧边栏'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('收起侧边栏'), findsOneWidget);
+      expect(find.byTooltip('高级搜索'), findsNothing);
+    },
+  );
 
   testWidgets(
     'AppleWorkspaceShell distinguishes iPadOS touch density from macOS desktop density',

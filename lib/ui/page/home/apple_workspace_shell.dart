@@ -69,15 +69,22 @@ final class _NotificationsDestination extends _WorkspaceDestination {
 }
 
 /// macOS / iPadOS 原生三栏工作区外壳：
-/// - 左侧常驻 Source List 侧边栏（顶部 52pt 与系统红绿灯同行、内嵌搜索框、直接展开收藏版块、
-///   发现、我的模块、底部账号栏与设置 Sheet 入口）；
-/// - 中栏 + 右栏承载对应的版块帖子流/阅读器、收藏/历史、私信/提醒，侧边栏始终常驻不消失。
+/// - 左侧常驻 Source List 侧边栏（顶部 52pt 与系统红绿灯同行、内嵌搜索框、顶部收拢账号/签到/设置入口、
+///   直接展开我的模块、全部版块与收藏版块）；
+/// - 窄窗口（宽度 < 920pt）时自动收起侧边栏释放阅读区，并保留顶部展开按钮且尊重用户手动切换；
+/// - 中栏 + 右栏承载对应的版块帖子流/阅读器、收藏/历史、私信/提醒。
 class AppleWorkspaceShell extends HookConsumerWidget {
   const AppleWorkspaceShell({super.key});
 
+  /// 低于此窗口宽度时自动收起侧边栏以释放阅读空间。
+  static const double autoCollapseWidth = 920.0;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sidebarCollapsed = useState(false);
+    final isNarrowWindow = MediaQuery.sizeOf(context).width < autoCollapseWidth;
+    final sidebarCollapsed = useState(isNarrowWindow);
+    final lastNarrowWindow = useRef(isNarrowWindow);
+    final manuallyCollapsedOnWide = useRef(false);
     final sidebarFocusNode = useFocusScopeNode();
     final favouritesExpanded = useState(true);
     final allForumsTabIndex = useState(0);
@@ -85,6 +92,26 @@ class AppleWorkspaceShell extends HookConsumerWidget {
       const _AllForumsDestination(),
     );
     final autoSelectedInitial = useRef(false);
+
+    void setSidebarCollapsed(bool collapsed, {required bool manual}) {
+      if (manual && !isNarrowWindow) {
+        manuallyCollapsedOnWide.value = collapsed;
+      }
+      sidebarCollapsed.value = collapsed;
+    }
+
+    // 窗口跨越 920pt 断点时自动收起/恢复侧边栏，不覆盖用户当前宽度下的手动操作。
+    useEffect(() {
+      if (lastNarrowWindow.value != isNarrowWindow) {
+        lastNarrowWindow.value = isNarrowWindow;
+        if (isNarrowWindow) {
+          sidebarCollapsed.value = true;
+        } else if (!manuallyCollapsedOnWide.value) {
+          sidebarCollapsed.value = false;
+        }
+      }
+      return null;
+    }, [isNarrowWindow]);
 
     // 侧边栏折叠时移除内部焦点（如搜索框），防止隐藏后仍接收键盘输入。
     useEffect(() {
@@ -214,7 +241,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
     // 同步侧边栏折叠状态与切换命令到 macOS 原生「显示」菜单。
     final toggleSidebarRef = useRef<VoidCallback?>(null);
     toggleSidebarRef.value = () =>
-        sidebarCollapsed.value = !sidebarCollapsed.value;
+        setSidebarCollapsed(!sidebarCollapsed.value, manual: true);
     useEffect(() {
       final menuCommands = ref.read(macMenuCommandControllerProvider);
       menuCommands.setSidebar(
@@ -278,7 +305,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                   size: 16,
                   color: colorScheme.onSurfaceVariant,
                 ),
-                onPressed: () => sidebarCollapsed.value = false,
+                onPressed: () => setSidebarCollapsed(false, manual: true),
               ),
             ],
             ?extra,
@@ -326,11 +353,12 @@ class AppleWorkspaceShell extends HookConsumerWidget {
           leading: collapsedToggleLeading(),
           title: const Text('全部版块'),
           actions: [
-            IconButton(
-              tooltip: '高级搜索',
-              icon: Icon(AppIcons.search(context), size: 17),
-              onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
-            ),
+            if (sidebarCollapsed.value)
+              IconButton(
+                tooltip: '高级搜索',
+                icon: Icon(AppIcons.search(context), size: 17),
+                onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
+              ),
           ],
           body: ForumGroupTabsPage(
             initialIndex: allForumsTabIndex.value,
@@ -380,7 +408,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
           control: true,
           meta: true,
         ): () =>
-            sidebarCollapsed.value = !sidebarCollapsed.value,
+            setSidebarCollapsed(!sidebarCollapsed.value, manual: true),
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () =>
             Routes.navigateTo(context, Routes.SEARCH),
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
@@ -479,8 +507,10 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                           .onSurfaceVariant,
                                                     ),
                                                     onPressed: () =>
-                                                        sidebarCollapsed.value =
-                                                            true,
+                                                        setSidebarCollapsed(
+                                                          true,
+                                                          manual: true,
+                                                        ),
                                                   ),
                                                 ],
                                               ),
@@ -492,7 +522,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                               12,
                                               0,
                                               12,
-                                              10,
+                                              8,
                                             ),
                                             child: _SidebarSearchButton(
                                               onTap: () => Routes.navigateTo(
@@ -501,16 +531,111 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                               ),
                                             ),
                                           ),
+                                          // 账号、签到与设置入口置于侧边栏上方，避免在矮窗口底边被裁切
+                                          Padding(
+                                            padding: const EdgeInsets.fromLTRB(
+                                              10,
+                                              0,
+                                              8,
+                                              8,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: InkWell(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
+                                                    onTap: () {
+                                                      if (userInfo != null) {
+                                                        Routes.navigateTo(
+                                                          context,
+                                                          '${Routes.USER}?uid=${userInfo.uid}',
+                                                        );
+                                                      } else {
+                                                        Routes.navigateTo(
+                                                          context,
+                                                          Routes.LOGIN,
+                                                        ).then(
+                                                          (_) => ref
+                                                              .read(
+                                                                homeDrawerHeaderProvider
+                                                                    .notifier,
+                                                              )
+                                                              .refresh(),
+                                                        );
+                                                      }
+                                                    },
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 6,
+                                                            vertical: 4,
+                                                          ),
+                                                      child: Row(
+                                                        children: [
+                                                          AvatarWidget(
+                                                            userInfo?.avatar,
+                                                            buffs:
+                                                                userInfo?.buffs,
+                                                            size: 24,
+                                                          ),
+                                                          const SizedBox(
+                                                            width: 8,
+                                                          ),
+                                                          Expanded(
+                                                            child: Text(
+                                                              userInfo?.username ??
+                                                                  '点击登录',
+                                                              style: TextStyle(
+                                                                fontSize: 13,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                                color: colorScheme
+                                                                    .onSurface,
+                                                              ),
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (userInfo != null)
+                                                  const CheckInIconButton(),
+                                                IconButton(
+                                                  tooltip: '偏好设置 (⌘,)',
+                                                  icon: Icon(
+                                                    AppIcons.settings(context),
+                                                    size: 16,
+                                                    color: colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                                  onPressed: openSettingsSheet,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Divider(
+                                            height: 0.5,
+                                            thickness: 0.5,
+                                            color: colorScheme.outlineVariant,
+                                          ),
                                           // 可滚动 Source List 源列表
                                           Expanded(
                                             child: ListView(
-                                              padding:
-                                                  const EdgeInsets.fromLTRB(
-                                                    10,
-                                                    0,
-                                                    10,
-                                                    12,
-                                                  ),
+                                              padding: EdgeInsets.fromLTRB(
+                                                10,
+                                                8,
+                                                10,
+                                                12 + bottomSafeInset,
+                                              ),
                                               children: [
                                                 _SidebarSectionHeader(
                                                   title: '我的',
@@ -704,102 +829,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                         },
                                                       ),
                                                 ],
-                                              ],
-                                            ),
-                                          ),
-                                          // 底部固定账号栏 + 设置 Sheet 按钮
-                                          Divider(
-                                            height: 0.5,
-                                            thickness: 0.5,
-                                            color: colorScheme.outlineVariant,
-                                          ),
-                                          Padding(
-                                            padding: EdgeInsets.fromLTRB(
-                                              10,
-                                              8,
-                                              8,
-                                              10 + bottomSafeInset,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Expanded(
-                                                  child: InkWell(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          8,
-                                                        ),
-                                                    onTap: () {
-                                                      if (userInfo != null) {
-                                                        Routes.navigateTo(
-                                                          context,
-                                                          '${Routes.USER}?uid=${userInfo.uid}',
-                                                        );
-                                                      } else {
-                                                        Routes.navigateTo(
-                                                          context,
-                                                          Routes.LOGIN,
-                                                        ).then(
-                                                          (_) => ref
-                                                              .read(
-                                                                homeDrawerHeaderProvider
-                                                                    .notifier,
-                                                              )
-                                                              .refresh(),
-                                                        );
-                                                      }
-                                                    },
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 6,
-                                                            vertical: 4,
-                                                          ),
-                                                      child: Row(
-                                                        children: [
-                                                          AvatarWidget(
-                                                            userInfo?.avatar,
-                                                            buffs:
-                                                                userInfo?.buffs,
-                                                            size: 26,
-                                                          ),
-                                                          const SizedBox(
-                                                            width: 8,
-                                                          ),
-                                                          Expanded(
-                                                            child: Text(
-                                                              userInfo?.username ??
-                                                                  '点击登录',
-                                                              style: TextStyle(
-                                                                fontSize: 13,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w500,
-                                                                color: colorScheme
-                                                                    .onSurface,
-                                                              ),
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                if (userInfo != null)
-                                                  const CheckInIconButton(),
-                                                IconButton(
-                                                  tooltip: '偏好设置 (⌘,)',
-                                                  icon: Icon(
-                                                    AppIcons.settings(context),
-                                                    size: 17,
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                  onPressed: openSettingsSheet,
-                                                ),
                                               ],
                                             ),
                                           ),

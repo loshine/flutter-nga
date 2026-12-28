@@ -64,7 +64,7 @@
   - 表单与页码跳转类 iOS Sheet（如 `TopicPageSelectDialog`）改为顶栏 Leading「取消」+ Trailing 强调态「跳转/确认」按钮，纯单选列表 Sheet 用右上角标准关闭按钮替代底部右对齐「关闭」行，并保持下滑关闭手势。
   - `showAppActionMenu` 在 iPad 宽屏（`width >= 600`）且存在 `globalPosition` 锚点时改用锚定位置弹出菜单，避免全宽底部 `CupertinoActionSheet` 远离操作点；iPhone 端 `CupertinoActionSheet` 将 destructive 操作置于顶部醒目位置。
 
-- [ ] **P2-2 改善 macOS 楼层操作键盘/触控可达性、侧边栏响应与去重冗余入口**
+- [x] **P2-2 改善 macOS 楼层操作键盘/触控可达性、侧边栏响应与去重冗余入口**
   - *依据*：`pointing-devices.md › Touch support for hidden controls`、`accessibility.md › Speech`、`sidebars.md › Desktop (macOS)`、`layout.md › Desktop (macOS)`、`toolbars.md › Best practices`。
   - `TopicReplyItemWidget` 的 macOS 楼层快捷操作保留悬停淡入视觉，同时在楼层获得键盘焦点或轻触楼层头部空白区时短暂显露，保证全键盘导航与 Mac 触控/Sidecar 同样可达。
   - `AppleWorkspaceShell` 侧边栏：在窄窗口（如宽度 `< 920 pt`）时自动收起侧边栏释放阅读区（保留顶部展开按钮并尊重用户手动展开）；在侧边栏展开时隐藏 `全部版块` 中栏顶栏重复的「高级搜索」图标；收拢侧边栏底部的关键入口（设置以菜单栏 `⌘,` 为主，签到与账号操作移至不易被窗口底边裁切的位置）。
