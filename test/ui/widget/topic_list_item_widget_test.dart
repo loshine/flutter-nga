@@ -648,7 +648,9 @@ void main() {
       expect(find.text('恢复默认布局'), findsNothing);
 
       // 切换到三行
-      await tester.ensureVisible(find.text('三行'));
+      await tester.ensureVisible(find.text('卡片显示行数'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('卡片显示行数'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('三行'));
       await tester.pumpAndSettle();

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/page/settings/interface_settings_page.dart';
+import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -140,16 +141,30 @@ void main() {
       ReplyOpenMode.locateInTopic,
     );
 
-    await tester.scrollUntilVisible(find.text('回复打开方式'), 200);
+    final replyModeTile = find.byKey(const ValueKey('setting_reply_open_mode'));
+    await tester.scrollUntilVisible(replyModeTile, 200);
     await tester.pumpAndSettle();
 
+    expect(
+      find.descendant(of: replyModeTile, matching: find.text('定位原帖')),
+      findsOneWidget,
+    );
+
+    await tester.tap(replyModeTile);
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byKey(const ValueKey('setting_reply_open_mode')),
+        of: find.byType(M3SelectionSheet),
         matching: find.text('单条回复'),
       ),
     );
     await tester.pumpAndSettle();
+
+    expect(find.byType(M3SelectionSheet), findsNothing);
+    expect(
+      find.descendant(of: replyModeTile, matching: find.text('单条回复')),
+      findsOneWidget,
+    );
 
     expect(
       container.read(interfaceSettingsProvider).replyOpenMode,
@@ -181,23 +196,33 @@ void main() {
       ReadingResumeMode.prompt,
     );
 
-    await tester.scrollUntilVisible(find.text('书签打开方式'), 200);
+    final bookmarkModeTile = find.byKey(
+      const ValueKey('setting_bookmark_open_mode'),
+    );
+    await tester.scrollUntilVisible(bookmarkModeTile, 200);
     await tester.pumpAndSettle();
 
+    await tester.tap(bookmarkModeTile);
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byKey(const ValueKey('setting_bookmark_open_mode')),
+        of: find.byType(M3SelectionSheet),
         matching: find.text('定位原帖'),
       ),
     );
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('断点续读'), 200);
+    final resumeModeTile = find.byKey(
+      const ValueKey('setting_reading_resume_mode'),
+    );
+    await tester.scrollUntilVisible(resumeModeTile, 200);
     await tester.pumpAndSettle();
 
+    await tester.tap(resumeModeTile);
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
-        of: find.byKey(const ValueKey('setting_reading_resume_mode')),
+        of: find.byType(M3SelectionSheet),
         matching: find.text('自动跳转'),
       ),
     );
@@ -253,7 +278,20 @@ void main() {
     await tester.pumpAndSettle();
 
     // 切换为「全部显示」
-    await tester.tap(find.text('全部显示'));
+    final timeModeTile = find.byKey(
+      const ValueKey('setting_time_display_mode'),
+    );
+    await tester.ensureVisible(timeModeTile);
+    await tester.pumpAndSettle();
+    await tester.tap(timeModeTile);
+    await tester.pumpAndSettle();
+    expect(find.text('时间显示方式'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(M3SelectionSheet),
+        matching: find.text('全部显示'),
+      ),
+    );
     await tester.pumpAndSettle();
     // 开启「当年显示年份」
     await tester.tap(find.text('当年显示年份'));
@@ -328,7 +366,9 @@ void main() {
     expect(previewBadge, findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  testWidgets('Material 窄屏下分段控制器独立换行展示且槽位编辑按钮保持 48dp 热区', (tester) async {
+  testWidgets('Material 窄屏下选择项右侧展示当前值并弹出 BottomSheet，且槽位编辑按钮保持 48dp 热区', (
+    tester,
+  ) async {
     setUpTestPreferences();
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(390, 844);
@@ -336,14 +376,49 @@ void main() {
 
     await pumpSettingsPage(tester);
 
-    await tester.scrollUntilVisible(find.text('卡片显示行数'), 200);
+    final rowCountTile = find.byKey(
+      const ValueKey('setting_topic_meta_row_count'),
+    );
+    await tester.scrollUntilVisible(rowCountTile, 200);
     await tester.pumpAndSettle();
 
+    expect(find.byType(SegmentedButton<TopicMetaRowCount>), findsNothing);
     final titleRect = tester.getRect(find.text('卡片显示行数'));
-    final segmentedRect = tester.getRect(
-      find.byType(SegmentedButton<TopicMetaRowCount>),
+    final valueFinder = find.descendant(
+      of: rowCountTile,
+      matching: find.text('两行'),
     );
-    expect(segmentedRect.top, greaterThan(titleRect.bottom));
+    expect(valueFinder, findsOneWidget);
+    final valueRect = tester.getRect(valueFinder);
+    expect(valueRect.left, greaterThan(titleRect.right));
+
+    // 点击卡片显示行数弹出 BottomSheet，可切换选项并自动关闭
+    await tester.tap(rowCountTile);
+    await tester.pumpAndSettle();
+    expect(find.byType(M3SelectionSheet), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(M3SelectionSheet),
+        matching: find.text('三行'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(M3SelectionSheet), findsNothing);
+    expect(
+      find.descendant(of: rowCountTile, matching: find.text('三行')),
+      findsOneWidget,
+    );
+
+    // 切回两行以验证「元信息左侧」槽位编辑按钮 48dp 最小触控热区
+    await tester.tap(rowCountTile);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(M3SelectionSheet),
+        matching: find.text('两行'),
+      ),
+    );
+    await tester.pumpAndSettle();
 
     // 打开槽位编辑表验证上移/下移/移除按钮维持 48dp 最小触控热区
     await tester.scrollUntilVisible(find.text('元信息左侧'), 200);
@@ -389,10 +464,27 @@ void main() {
     await tester.scrollUntilVisible(weightSettingFinder, 200);
     await tester.pumpAndSettle();
 
+    expect(
+      find.descendant(of: weightSettingFinder, matching: find.text('常规')),
+      findsOneWidget,
+    );
+
+    await tester.tap(weightSettingFinder);
+    await tester.pumpAndSettle();
+    expect(find.byType(M3SelectionSheet), findsOneWidget);
     await tester.tap(
-      find.descendant(of: weightSettingFinder, matching: find.text('Medium')),
+      find.descendant(
+        of: find.byType(M3SelectionSheet),
+        matching: find.text('Medium'),
+      ),
     );
     await tester.pumpAndSettle();
+
+    expect(find.byType(M3SelectionSheet), findsNothing);
+    expect(
+      find.descendant(of: weightSettingFinder, matching: find.text('Medium')),
+      findsOneWidget,
+    );
 
     expect(
       container.read(interfaceSettingsProvider).titleFontWeight,

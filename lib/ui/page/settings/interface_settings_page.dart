@@ -10,7 +10,6 @@ import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart'
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
-import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
 import 'package:flutter_nga/ui/widget/dash.dart';
 import 'package:flutter_nga/ui/widget/line_height_selection_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
@@ -81,15 +80,20 @@ class InterfaceSettingsPage extends HookConsumerWidget {
               notifier.setTitleSizeMultiple(value);
             },
           ),
-          _SegmentedSettingTile<TopicTitleFontWeight>(
+          _SelectionSettingTile<TopicTitleFontWeight>(
             key: const ValueKey('setting_title_font_weight'),
             title: "帖子列表标题粗细",
-            subtitle: state.titleFontWeight == TopicTitleFontWeight.normal
-                ? "常规字重，与服务端加粗标题区分更明显"
-                : "Medium 字重，标题层次更突出",
-            segments: [
-              for (final weight in TopicTitleFontWeight.values)
-                AppSegment(value: weight, label: weight.label),
+            options: [
+              _SelectionOption(
+                value: TopicTitleFontWeight.normal,
+                label: TopicTitleFontWeight.normal.label,
+                description: "常规字重，与服务端加粗标题区分更明显",
+              ),
+              _SelectionOption(
+                value: TopicTitleFontWeight.medium,
+                label: TopicTitleFontWeight.medium.label,
+                description: "Medium 字重，标题层次更突出",
+              ),
             ],
             selected: state.titleFontWeight,
             onChanged: (weight) {
@@ -111,7 +115,6 @@ class InterfaceSettingsPage extends HookConsumerWidget {
             },
           ),
           M3SettingsTile(
-            icon: AppIcons.lineSpacing(context),
             title: "帖子正文行间距",
             subtitle: "控制帖子正文及列表标题的行间距",
             trailing: context.isAppleStyle
@@ -143,14 +146,20 @@ class InterfaceSettingsPage extends HookConsumerWidget {
         title: "帖子列表卡片",
         dividerIndent: 16,
         children: [
-          _SegmentedSettingTile<TopicMetaRowCount>(
+          _SelectionSettingTile<TopicMetaRowCount>(
+            key: const ValueKey('setting_topic_meta_row_count'),
             title: '卡片显示行数',
-            subtitle: metaLayout.rowCount == TopicMetaRowCount.twoLines
-                ? '标题 + 1 行元信息（默认）'
-                : '标题 + 2 行元信息（可自由组合）',
-            segments: [
-              for (final count in TopicMetaRowCount.values)
-                AppSegment(value: count, label: count.label),
+            options: [
+              _SelectionOption(
+                value: TopicMetaRowCount.twoLines,
+                label: TopicMetaRowCount.twoLines.label,
+                description: '标题 + 1 行元信息（默认）',
+              ),
+              _SelectionOption(
+                value: TopicMetaRowCount.threeLines,
+                label: TopicMetaRowCount.threeLines.label,
+                description: '标题 + 2 行元信息（可自由组合）',
+              ),
             ],
             selected: metaLayout.rowCount,
             onChanged: (count) {
@@ -195,43 +204,61 @@ class InterfaceSettingsPage extends HookConsumerWidget {
         title: "帖子详情",
         dividerIndent: 16,
         children: [
-          _SegmentedSettingTile<ReplyOpenMode>(
+          _SelectionSettingTile<ReplyOpenMode>(
             key: const ValueKey('setting_reply_open_mode'),
             title: "回复打开方式",
-            subtitle: state.replyOpenMode == ReplyOpenMode.locateInTopic
-                ? "点击发布的回复或回复链接时，直接进入原帖并定位楼层"
-                : "对齐网页端与 MNGA：先以单条回复页展示，再按需进入主题",
-            segments: [
-              for (final mode in ReplyOpenMode.values)
-                AppSegment(value: mode, label: mode.label),
+            options: [
+              _SelectionOption(
+                value: ReplyOpenMode.locateInTopic,
+                label: ReplyOpenMode.locateInTopic.label,
+                description: "点击发布的回复或回复链接时，直接进入原帖并定位楼层",
+              ),
+              _SelectionOption(
+                value: ReplyOpenMode.singleReply,
+                label: ReplyOpenMode.singleReply.label,
+                description: "对齐网页端与 MNGA：先以单条回复页展示，再按需进入主题",
+              ),
             ],
             selected: state.replyOpenMode,
             onChanged: notifier.setReplyOpenMode,
           ),
-          _SegmentedSettingTile<ReplyOpenMode>(
+          _SelectionSettingTile<ReplyOpenMode>(
             key: const ValueKey('setting_bookmark_open_mode'),
             title: "书签打开方式",
-            subtitle: state.bookmarkOpenMode == ReplyOpenMode.singleReply
-                ? "点击书签时先以单条回复页展示，可随时点击「进入主题」定位原楼"
-                : "点击书签时直接打开原帖并滚动定位至该楼层",
-            segments: const [
-              AppSegment(value: ReplyOpenMode.singleReply, label: '单条回复'),
-              AppSegment(value: ReplyOpenMode.locateInTopic, label: '定位原帖'),
+            options: [
+              _SelectionOption(
+                value: ReplyOpenMode.singleReply,
+                label: ReplyOpenMode.singleReply.label,
+                description: "点击书签时先以单条回复页展示，可随时点击「进入主题」定位原楼",
+              ),
+              _SelectionOption(
+                value: ReplyOpenMode.locateInTopic,
+                label: ReplyOpenMode.locateInTopic.label,
+                description: "点击书签时直接打开原帖并滚动定位至该楼层",
+              ),
             ],
             selected: state.bookmarkOpenMode,
             onChanged: notifier.setBookmarkOpenMode,
           ),
-          _SegmentedSettingTile<ReadingResumeMode>(
+          _SelectionSettingTile<ReadingResumeMode>(
             key: const ValueKey('setting_reading_resume_mode'),
             title: "断点续读",
-            subtitle: switch (state.readingResumeMode) {
-              ReadingResumeMode.prompt => "重新进入已读帖子时，在底部展示轻提示条一键继续阅读",
-              ReadingResumeMode.auto => "重新进入已读帖子时，直接跳转到上次阅读页码与楼层",
-              ReadingResumeMode.off => "不自动跳转也不弹提示，仅在浏览历史中展示阅读进度",
-            },
-            segments: [
-              for (final mode in ReadingResumeMode.values)
-                AppSegment(value: mode, label: mode.label),
+            options: [
+              _SelectionOption(
+                value: ReadingResumeMode.prompt,
+                label: ReadingResumeMode.prompt.label,
+                description: "重新进入已读帖子时，在底部展示轻提示条一键继续阅读",
+              ),
+              _SelectionOption(
+                value: ReadingResumeMode.auto,
+                label: ReadingResumeMode.auto.label,
+                description: "重新进入已读帖子时，直接跳转到上次阅读页码与楼层",
+              ),
+              _SelectionOption(
+                value: ReadingResumeMode.off,
+                label: ReadingResumeMode.off.label,
+                description: "不自动跳转也不弹提示，仅在浏览历史中展示阅读进度",
+              ),
             ],
             selected: state.readingResumeMode,
             onChanged: notifier.setReadingResumeMode,
@@ -284,14 +311,21 @@ class InterfaceSettingsPage extends HookConsumerWidget {
         title: "时间显示",
         dividerIndent: 16,
         children: [
-          _SegmentedSettingTile<TimeDisplayMode>(
+          _SelectionSettingTile<TimeDisplayMode>(
+            key: const ValueKey('setting_time_display_mode'),
             title: "显示方式",
-            subtitle: timeConfig.mode == TimeDisplayMode.social
-                ? "2 天内显示相对时间（如 5 分钟前），超过后按格式显示"
-                : "始终按下方格式完整显示具体时间",
-            segments: [
-              for (final mode in TimeDisplayMode.values)
-                AppSegment(value: mode, label: mode.label),
+            sheetTitle: "时间显示方式",
+            options: [
+              _SelectionOption(
+                value: TimeDisplayMode.social,
+                label: TimeDisplayMode.social.label,
+                description: "2 天内显示相对时间（如 5 分钟前），超过后按格式显示",
+              ),
+              _SelectionOption(
+                value: TimeDisplayMode.absolute,
+                label: TimeDisplayMode.absolute.label,
+                description: "始终按下方格式完整显示具体时间",
+              ),
             ],
             selected: timeConfig.mode,
             onChanged: notifier.setTimeDisplayMode,
@@ -1025,79 +1059,78 @@ class _SelectedFieldTile extends StatelessWidget {
   }
 }
 
-class _SegmentedSettingTile<T extends Object> extends StatelessWidget {
-  const _SegmentedSettingTile({
+class _SelectionOption<T extends Object> {
+  const _SelectionOption({
+    required this.value,
+    required this.label,
+    required this.description,
+  });
+
+  final T value;
+  final String label;
+  final String description;
+}
+
+class _SelectionSettingTile<T extends Object> extends StatelessWidget {
+  const _SelectionSettingTile({
     super.key,
     required this.title,
-    required this.subtitle,
-    required this.segments,
+    this.sheetTitle,
+    required this.options,
     required this.selected,
     required this.onChanged,
   });
 
   final String title;
-  final String subtitle;
-  final List<AppSegment<T>> segments;
+  final String? sheetTitle;
+  final List<_SelectionOption<T>> options;
   final T selected;
   final ValueChanged<T> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    Widget buildInlineTile() => M3SettingsTile(
-      title: title,
-      subtitle: subtitle,
-      showChevron: false,
-      trailing: AppSegmentedControl<T>(
-        expand: false,
-        showSelectedIcon: false,
-        segments: segments,
-        selected: selected,
-        onChanged: onChanged,
-      ),
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final current = options.firstWhere(
+      (option) => option.value == selected,
+      orElse: () => options.first,
     );
 
-    if (context.isAppleStyle) {
-      return buildInlineTile();
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= kCompactBreakpoint) {
-          return buildInlineTile();
-        }
-
-        final colorScheme = Theme.of(context).colorScheme;
-        final textTheme = Theme.of(context).textTheme;
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: textTheme.bodyLarge?.copyWith(
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: Dimen.spacingM),
-              AppSegmentedControl<T>(
-                expand: true,
-                showSelectedIcon: false,
-                segments: segments,
-                selected: selected,
-                onChanged: onChanged,
-              ),
-            ],
+    return M3SettingsTile(
+      title: title,
+      subtitle: current.description,
+      trailing: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 140),
+        child: Text(
+          current.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.end,
+          style: textTheme.bodyMedium?.copyWith(
+            color: colorScheme.primary,
+            fontWeight: FontWeight.w500,
           ),
-        );
-      },
+        ),
+      ),
+      onTap: () => showM3SelectionSheet<void>(
+        context: context,
+        builder: (sheetContext) => M3SelectionSheet(
+          title: sheetTitle ?? title,
+          selectOnArrowNavigation: false,
+          children: [
+            for (final option in options)
+              M3SelectionOptionTile(
+                title: option.label,
+                subtitle: option.description,
+                selected: option.value == selected,
+                onTap: () {
+                  onChanged(option.value);
+                  Navigator.of(sheetContext).pop();
+                },
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
