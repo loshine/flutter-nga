@@ -9,6 +9,7 @@ import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart'
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/ui/page/settings/interface_settings_page.dart';
+import 'package:flutter_nga/ui/page/user_info/user_reply_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_history_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/topic_title_text.dart';
@@ -854,6 +855,88 @@ void main() {
           FontWeight.w700,
           reason: '$style bold title',
         );
+      }
+    },
+  );
+
+  testWidgets(
+    'TopicHistoryListItemWidget and UserReplyListItemWidget follow interface titleFontWeight setting',
+    (tester) async {
+      setUpTestPreferences();
+      final materialTheme = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: false,
+      );
+      final appleTheme = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: true,
+      );
+
+      final history = TopicHistory(
+        tid: 1001,
+        fid: 7,
+        subject: '历史记录普通标题',
+        author: '作者A',
+        type: 0,
+        topicParentName: '',
+      );
+      final userReplyTopic = Topic(
+        tid: 1002,
+        fid: 7,
+        subject: '用户回复帖子标题',
+        author: '作者B',
+        lastPost: _sampleLastPostSec,
+        replies: 12,
+        type: 0,
+      );
+
+      for (final (style, theme) in [
+        (AppDesignStyle.material, materialTheme),
+        (AppDesignStyle.apple, appleTheme),
+      ]) {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: AppDesignStyleScope(
+              style: style,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: theme,
+                home: Scaffold(
+                  body: Column(
+                    children: [
+                      TopicHistoryListItemWidget(topicHistory: history),
+                      UserReplyListItemWidget(topic: userReplyTopic),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        for (final weight in TopicTitleFontWeight.values) {
+          await container
+              .read(interfaceSettingsProvider.notifier)
+              .setTitleFontWeight(weight);
+          await tester.pump();
+
+          expect(
+            findRichTitleStyle(tester, '历史记录普通标题')?.fontWeight,
+            weight.fontWeight,
+            reason: '$style history title with $weight',
+          );
+          expect(
+            findRichTitleStyle(tester, '用户回复帖子标题')?.fontWeight,
+            weight.fontWeight,
+            reason: '$style user reply title with $weight',
+          );
+        }
       }
     },
   );
