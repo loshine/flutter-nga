@@ -89,7 +89,8 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
       final userInfo = query.uid != null && query.uid!.isNotEmpty
           ? await repository.getUserInfoByUid(query.uid)
           : await repository.getUserInfoByName(query.username);
-      if (!ref.mounted || generation != _loadGeneration) return state;
+      if (!ref.mounted) return UserInfoState.initial();
+      if (generation != _loadGeneration) return state;
       final next = _buildStateByInfo(userInfo);
       state = next;
       return next;

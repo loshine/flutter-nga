@@ -1,5 +1,9 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_nga/ui/page/login/login_page.dart';
 import 'package:flutter_nga/ui/page/login/login_script.dart';
 import 'package:flutter_nga/utils/constant.dart' show LOGIN_URL_PATH;
 
@@ -64,5 +68,22 @@ void main() {
     ]) {
       expect(() => parseLoginResult(value), throwsFormatException);
     }
+  });
+
+  testWidgets('移动端登录失败态在矮屏下可滚动无溢出', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 220));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: LoginPage())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('登录页加载超时或异常中断'), findsOneWidget);
+    expect(find.text('重新加载'), findsOneWidget);
+    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -219,11 +219,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           if (_loadState != _LoadState.ready)
             ColoredBox(
               color: Theme.of(context).colorScheme.surface,
-              child: Center(
-                child: _loadState == _LoadState.loading
-                    ? const AppActivityIndicator()
-                    : _buildLoadError(),
-              ),
+              child: _loadState == _LoadState.loading
+                  ? const Center(child: AppActivityIndicator())
+                  : _buildLoadError(),
             ),
         ],
       ),
@@ -236,6 +234,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       message: '登录页加载超时或异常中断',
       actionLabel: '重新加载',
       onAction: _reloadLoginPage,
+      scrollable: true,
     );
   }
 

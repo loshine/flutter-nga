@@ -12,6 +12,7 @@ import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/user/account_list_provider.dart';
+import 'package:flutter_nga/providers/user/user_info_provider.dart';
 import 'package:flutter_nga/ui/page/send_message/send_message_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/utils/route.dart';
@@ -186,5 +187,25 @@ void main() {
 
     expect(find.text('艾泽拉斯旅人'), findsWidgets);
     expect(find.text('发布的主题'), findsOneWidget);
+  });
+
+  test('UserInfoNotifier 在请求返回前被释放时返回初始状态且不抛异常', () async {
+    final gate = Completer<void>();
+    final repo = _FakeUserRepository(
+      const UserInfo(uid: 2002, username: '艾泽拉斯旅人'),
+      gate: gate,
+    );
+    final container = ProviderContainer(
+      overrides: [userRepositoryProvider.overrideWithValue(repo)],
+    );
+
+    final query = (uid: '2002', username: null);
+    final future = container.read(userInfoProvider(query).notifier).load();
+    container.dispose();
+    gate.complete();
+
+    final result = await future;
+    expect(result.uid, 0);
+    expect(result.isLoading, isFalse);
   });
 }
