@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/utils/app_snack_bar.dart';
 
@@ -228,4 +229,62 @@ void main() {
       },
     );
   }
+
+  testWidgets('Apple AppTopBar 与底部分段栏在 AX5 超大辅助字体下零溢出并限制缩放上限', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      AppDesignStyleScope(
+        style: AppDesignStyle.apple,
+        nativeLiquidGlassSupported: false,
+        macTitlebarInset: 0,
+        child: MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.iOS),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(3.1)),
+            child: child!,
+          ),
+          home: AppScaffold(
+            title: const Text('漩涡书院'),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(44),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: AppSegmentedControl<int>(
+                  segments: const [
+                    AppSegment(value: 0, label: '最新'),
+                    AppSegment(value: 1, label: '精华'),
+                    AppSegment(value: 2, label: '子版'),
+                  ],
+                  selected: 0,
+                  onChanged: (_) {},
+                ),
+              ),
+            ),
+            body: const Center(child: Text('正文内容')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final titleScale = MediaQuery.textScalerOf(
+      tester.element(find.text('漩涡书院')),
+    ).scale(17);
+    expect(titleScale, closeTo(17 * 1.30, 0.01));
+
+    final segmentScale = MediaQuery.textScalerOf(
+      tester.element(find.text('最新')),
+    ).scale(13);
+    expect(segmentScale, closeTo(13 * 1.20, 0.01));
+
+    // 正文不受顶栏缩放上限限制，仍完整响应 AX5 缩放
+    final bodyScale = MediaQuery.textScalerOf(tester.element(find.text('正文内容')))
+        .scale(17);
+    expect(bodyScale, closeTo(17 * 3.1, 0.01));
+  });
 }

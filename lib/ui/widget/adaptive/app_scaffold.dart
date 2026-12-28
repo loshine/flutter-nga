@@ -533,54 +533,57 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
     final baseHorizontal = isMacDesktop ? 10.0 : 8.0;
     final showDivider = scrolledUnder || MediaQuery.highContrastOf(context);
 
-    return LiquidGlassSurface(
-      variant: LiquidGlassVariant.bar,
-      borderRadius: BorderRadius.zero,
-      showShadow: false,
-      child: Stack(
-        children: [
-          Padding(
-            padding: EdgeInsets.only(top: topPadding),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: _baseHeight,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      baseHorizontal + mediaPadding.left,
-                      0,
-                      baseHorizontal + mediaPadding.right,
-                      0,
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.30,
+      child: LiquidGlassSurface(
+        variant: LiquidGlassVariant.bar,
+        borderRadius: BorderRadius.zero,
+        showShadow: false,
+        child: Stack(
+          children: [
+            Padding(
+              padding: EdgeInsets.only(top: topPadding),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: _baseHeight,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        baseHorizontal + mediaPadding.left,
+                        0,
+                        baseHorizontal + mediaPadding.right,
+                        0,
+                      ),
+                      child: toolbarContent,
                     ),
-                    child: toolbarContent,
                   ),
-                ),
-                ?bottom,
-              ],
+                  ?bottom,
+                ],
+              ),
             ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                key: const ValueKey('app_top_bar_scroll_edge_divider'),
-                opacity: showDivider ? 1.0 : 0.0,
-                duration: Motion.resolveDuration(
-                  context,
-                  Motion.durationShort3,
-                ),
-                curve: Curves.easeOut,
-                child: ColoredBox(
-                  color: colorScheme.outlineVariant,
-                  child: const SizedBox(height: 0.5),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  key: const ValueKey('app_top_bar_scroll_edge_divider'),
+                  opacity: showDivider ? 1.0 : 0.0,
+                  duration: Motion.resolveDuration(
+                    context,
+                    Motion.durationShort3,
+                  ),
+                  curve: Curves.easeOut,
+                  child: ColoredBox(
+                    color: colorScheme.outlineVariant,
+                    child: const SizedBox(height: 0.5),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

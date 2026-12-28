@@ -1599,27 +1599,30 @@ Widget _buildAppleBottomBar(
   required Widget child,
   double horizontalPadding = 12,
 }) {
-  return LiquidGlassSurface(
-    variant: LiquidGlassVariant.bar,
-    borderRadius: BorderRadius.zero,
-    showShadow: false,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant
-                .withValues(alpha: 0.65),
-            width: 0.5,
+  return MediaQuery.withClampedTextScaling(
+    maxScaleFactor: 1.35,
+    child: LiquidGlassSurface(
+      variant: LiquidGlassVariant.bar,
+      borderRadius: BorderRadius.zero,
+      showShadow: false,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant
+                  .withValues(alpha: 0.65),
+              width: 0.5,
+            ),
           ),
         ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 52,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-            child: ReadableWidth(alignment: Alignment.center, child: child),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 52,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+              child: ReadableWidth(alignment: Alignment.center, child: child),
+            ),
           ),
         ),
       ),

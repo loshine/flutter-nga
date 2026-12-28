@@ -129,7 +129,7 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
         children: {
           for (final segment in segments)
             segment.value: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -138,16 +138,18 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
                     Icon(segment.icon, size: 16, color: colorScheme.onSurface),
                     const SizedBox(width: 6),
                   ],
-                  Text(
-                    segment.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontSize: context.isMacDesktopAppleStyle ? 12 : 13,
-                      fontWeight: segment.value == selected
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: colorScheme.onSurface,
+                  Flexible(
+                    child: Text(
+                      segment.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontSize: context.isMacDesktopAppleStyle ? 12 : 13,
+                        fontWeight: segment.value == selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: colorScheme.onSurface,
+                      ),
                     ),
                   ),
                 ],
@@ -155,9 +157,14 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
             ),
         },
       );
-      return expand
+      final wrapped = expand
           ? SizedBox(width: double.infinity, child: control)
           : control;
+      // 顶栏与弹窗内的分段控件高度固定，限制辅助字号缩放上限以防 AX3–AX5 溢出。
+      return MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.20,
+        child: wrapped,
+      );
     }
 
     final button = SegmentedButton<T>(

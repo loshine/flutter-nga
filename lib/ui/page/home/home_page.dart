@@ -482,6 +482,9 @@ class _HomePageContent extends HookConsumerWidget {
       2 => InboxHubPage.buildAppleBottomBar(context, ref),
       _ => null,
     };
+    final tab0TopOffset =
+        MediaQuery.paddingOf(context).top +
+        (context.isMacDesktopAppleStyle ? 52.0 : 48.0);
 
     return AppScaffold(
       title: _buildAnimatedTitle(context, index, onTitleTap),
@@ -489,9 +492,10 @@ class _HomePageContent extends HookConsumerWidget {
       bottom: topBarBottom,
       automaticallyImplyLeading: false,
       extendBody: true,
-      // 「版块」内含 PinnedHeaderSliver 分组吸顶，保持从顶栏下方起始；
-      // 「收藏 / 消息 / 我的」列表直接从统一液态玻璃顶栏后滚过。
-      extendBodyBehindAppBar: index != 0,
+      // 始终保持 extendBodyBehindAppBar 为 true，避免切换 Tab 时 IndexedStack
+      // 整体高度跳变 48pt 导致后台保活的 Tab 0 滚动位置被 maxScrollExtent 钳回；
+      // Tab 0（「版块」含 PinnedHeaderSliver）在子项内固定扣除顶栏高度。
+      extendBodyBehindAppBar: true,
       notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
       scrollEdgeKey: index,
       primaryAction: _buildPrimaryAction(context, ref, index),
@@ -502,10 +506,25 @@ class _HomePageContent extends HookConsumerWidget {
         children: [
           for (var i = 0; i < pageList.length; i++)
             if (visitedTabs.contains(i))
-              AppBarScrollGate(
-                isActive: () => activeIndexRef.value == i,
-                child: pageList[i],
-              )
+              if (i == 0)
+                Builder(
+                  builder: (innerContext) => Padding(
+                    padding: EdgeInsets.only(top: tab0TopOffset),
+                    child: MediaQuery.removePadding(
+                      context: innerContext,
+                      removeTop: true,
+                      child: AppBarScrollGate(
+                        isActive: () => activeIndexRef.value == 0,
+                        child: pageList[0],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                AppBarScrollGate(
+                  isActive: () => activeIndexRef.value == i,
+                  child: pageList[i],
+                )
             else
               const SizedBox.shrink(),
         ],
