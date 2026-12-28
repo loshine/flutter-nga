@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
@@ -15,8 +16,11 @@ import 'package:flutter_nga/utils/dimen.dart';
 const double kSelectionSheetBreakpoint = 600.0;
 
 /// 按屏幕宽度与当前设计风格自动展示选择面板：
-/// - Material You：窄屏 Modal Bottom Sheet，宽屏居中 M3 Dialog；
-/// - Apple 风格：窄屏液态玻璃浮起 Sheet，宽屏居中液态玻璃 Sheet Dialog。
+/// - Material You：窄屏 Modal Bottom Sheet（带 M3 拖动手柄），宽屏居中 M3 Dialog；
+/// - Apple 风格：窄屏贴底无拖条 Sheet，宽屏居中液态玻璃 / 经典层级 Dialog。
+///
+/// 外壳在 route `builder` 内实时读取 `isAppleStyle`，确保在面板打开期间原地切换
+/// 界面风格（如 [DesignStyleSelectionDialog]）时，拖动手柄、圆角与材质同步更新。
 Future<T?> showM3SelectionSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -24,73 +28,141 @@ Future<T?> showM3SelectionSheet<T>({
 }) {
   final isCompact =
       MediaQuery.sizeOf(context).width < kSelectionSheetBreakpoint;
-  final isApple = context.isAppleStyle;
 
   if (isCompact) {
-    if (isApple) {
-      return showModalBottomSheet<T>(
-        context: context,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (sheetContext) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
-          child: LiquidGlassSurface(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            child: SafeArea(top: false, child: builder(sheetContext)),
-          ),
-        ),
-      );
-    }
-
     return showModalBottomSheet<T>(
       context: context,
-      showDragHandle: true,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      showDragHandle: false,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
-          child: builder(sheetContext),
-        ),
-      ),
-    );
-  }
-
-  if (isApple) {
-    return showDialog<T>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxDialogWidth),
-          child: LiquidGlassSurface(
-            borderRadius: BorderRadius.circular(20),
-            child: builder(dialogContext),
-          ),
-        ),
-      ),
+      builder: (sheetContext) =>
+          _AdaptiveSelectionBottomSheetShell(child: builder(sheetContext)),
     );
   }
 
   return showDialog<T>(
     context: context,
-    builder: (dialogContext) => M3SelectionDialogFrame(
-      maxWidth: maxDialogWidth,
-      // 子面板在 embedded 模式下按带 DragHandle 的 BottomSheet 预留了 4dp 顶部间距，
-      // Dialog 无拖动手柄，在此补足 20dp 以对齐 M3 Dialog 的 24dp 顶部规范。
-      topPadding: 20,
-      child: builder(dialogContext),
-    ),
+    builder: (dialogContext) {
+      if (dialogContext.isAppleStyle) {
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 24,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxDialogWidth),
+            child: LiquidGlassSurface(
+              borderRadius: BorderRadius.circular(20),
+              child: builder(dialogContext),
+            ),
+          ),
+        );
+      }
+
+      return M3SelectionDialogFrame(
+        maxWidth: maxDialogWidth,
+        // 子面板在 embedded 模式下按带 DragHandle 的 BottomSheet 预留了 4dp 顶部间距，
+        // Dialog 无拖动手柄，在此补足 20dp 以对齐 M3 Dialog 的 24dp 顶部规范。
+        topPadding: 20,
+        child: builder(dialogContext),
+      );
+    },
   );
+}
+
+/// [showM3SelectionSheet] 窄屏响应式外壳：根据当前 `isAppleStyle` 实时切换
+/// Apple 贴底无拖条 Sheet 与 Material 3 带 DragHandle 的 BottomSheet。
+class _AdaptiveSelectionBottomSheetShell extends StatelessWidget {
+  const _AdaptiveSelectionBottomSheetShell({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    if (context.isAppleStyle) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: LiquidGlassSurface(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          child: SafeArea(top: false, child: child),
+        ),
+      );
+    }
+
+    final theme = Theme.of(context);
+    final sheetTheme = theme.bottomSheetTheme;
+    final colorScheme = theme.colorScheme;
+    final shape =
+        sheetTheme.shape ??
+        const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        );
+    final backgroundColor =
+        sheetTheme.modalBackgroundColor ??
+        sheetTheme.backgroundColor ??
+        colorScheme.surfaceContainerLow;
+    final elevation = sheetTheme.modalElevation ?? sheetTheme.elevation ?? 1.0;
+    final surfaceTintColor = sheetTheme.surfaceTintColor ?? Colors.transparent;
+    final shadowColor = sheetTheme.shadowColor ?? Colors.transparent;
+    final clipBehavior = sheetTheme.clipBehavior ?? Clip.none;
+    final handleSize = sheetTheme.dragHandleSize ?? const Size(32, 4);
+    final handleColor =
+        WidgetStateProperty.resolveAs<Color?>(
+          sheetTheme.dragHandleColor,
+          const <WidgetState>{},
+        ) ??
+        colorScheme.onSurfaceVariant;
+
+    return Material(
+      color: backgroundColor,
+      elevation: elevation,
+      surfaceTintColor: surfaceTintColor,
+      shadowColor: shadowColor,
+      shape: shape,
+      clipBehavior: clipBehavior,
+      child: Stack(
+        alignment: Alignment.topCenter,
+        children: [
+          Semantics(
+            label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+            container: true,
+            button: true,
+            onTap: () => Navigator.of(context).maybePop(),
+            child: SizedBox(
+              width: math.max(handleSize.width, kMinInteractiveDimension),
+              height: math.max(handleSize.height, kMinInteractiveDimension),
+              child: Center(
+                child: Container(
+                  key: const ValueKey('m3_sheet_drag_handle'),
+                  width: handleSize.width,
+                  height: handleSize.height,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(handleSize.height / 2),
+                    color: handleColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: kMinInteractiveDimension),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: bottomInset),
+                child: child,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 独立展示模式（`!embedded`）下的标准 M3 Dialog 外壳。

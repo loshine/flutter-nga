@@ -15,6 +15,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
+import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/m3_list_tile.dart';
@@ -707,6 +708,117 @@ void main() {
       final iosSize = tester.getSize(find.byType(AppSwitch));
       expect(iosSize.width, greaterThan(macSize.width));
       expect(iosSize.height, greaterThan(macSize.height));
+    },
+  );
+
+  testWidgets(
+    'showM3SelectionSheet updates sheet shell and drag handle live when switching Material <-> Apple',
+    (tester) async {
+      final styleNotifier = ValueNotifier<AppDesignStyle>(
+        AppDesignStyle.material,
+      );
+      addTearDown(styleNotifier.dispose);
+
+      Widget buildApp() {
+        return ValueListenableBuilder<AppDesignStyle>(
+          valueListenable: styleNotifier,
+          builder: (context, style, _) {
+            final isApple = style == AppDesignStyle.apple;
+            return AppDesignStyleScope(
+              style: style,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                theme: ThemeBuilder.applyDesignStyle(
+                  ThemeBuilder.buildLightTheme(Colors.brown),
+                  isAppleStyle: isApple,
+                ),
+                home: Scaffold(
+                  body: Builder(
+                    builder: (sheetHostContext) => FilledButton(
+                      onPressed: () => showM3SelectionSheet<void>(
+                        context: sheetHostContext,
+                        builder: (_) => M3SelectionSheet(
+                          title: '界面风格',
+                          children: [
+                            M3SelectionOptionTile(
+                              title: '选项 A',
+                              selected: true,
+                              onTap: () {},
+                            ),
+                          ],
+                        ),
+                      ),
+                      child: const Text('打开面板'),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      }
+
+      // 1. 窄屏：Material 打开时带 M3 拖条 -> 原地切 Apple 立即移除拖条并换用 LiquidGlassSurface -> 切回 Material 恢复拖条
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(buildApp());
+      await tester.tap(find.text('打开面板'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('m3_sheet_drag_handle')),
+        findsOneWidget,
+      );
+      expect(find.byType(LiquidGlassSurface), findsNothing);
+      expect(find.text('关闭'), findsOneWidget);
+
+      styleNotifier.value = AppDesignStyle.apple;
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('m3_sheet_drag_handle')), findsNothing);
+      expect(find.byType(LiquidGlassSurface), findsOneWidget);
+      expect(find.text('完成'), findsOneWidget);
+      expect(find.text('关闭'), findsNothing);
+
+      styleNotifier.value = AppDesignStyle.material;
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('m3_sheet_drag_handle')),
+        findsOneWidget,
+      );
+      expect(find.byType(LiquidGlassSurface), findsNothing);
+      expect(find.text('关闭'), findsOneWidget);
+
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+
+      // 2. 宽屏：Material 打开为 M3SelectionDialogFrame -> 原地切 Apple 立即换用 LiquidGlassSurface 且不残留 topPadding
+      tester.view.physicalSize = const Size(900, 768);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('打开面板'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(M3SelectionDialogFrame), findsOneWidget);
+      expect(find.byType(LiquidGlassSurface), findsNothing);
+
+      styleNotifier.value = AppDesignStyle.apple;
+      await tester.pumpAndSettle();
+
+      expect(find.byType(M3SelectionDialogFrame), findsNothing);
+      expect(find.byType(LiquidGlassSurface), findsOneWidget);
+      expect(find.text('完成'), findsOneWidget);
+
+      styleNotifier.value = AppDesignStyle.material;
+      await tester.pumpAndSettle();
+
+      expect(find.byType(M3SelectionDialogFrame), findsOneWidget);
+      expect(find.byType(LiquidGlassSurface), findsNothing);
+      expect(find.text('关闭'), findsOneWidget);
     },
   );
 }
