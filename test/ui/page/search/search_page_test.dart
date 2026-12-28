@@ -1,3 +1,5 @@
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoButton, CupertinoIcons, CupertinoSearchTextField;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -199,5 +201,62 @@ void main() {
     await tester.tap(find.text('打开搜索'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.close), findsNothing);
+  });
+
+  testWidgets('P2-4: iOS 搜索页顶栏右侧显示「取消」关闭动作且无冗余返回与「搜索」按钮', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      tester.view.reset();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp(
+            theme: ThemeBuilder.applyDesignStyle(
+              ThemeBuilder.buildLightTheme(Colors.brown),
+              isAppleStyle: true,
+            ),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      fullscreenDialog: true,
+                      builder: (_) => const SearchPage(fid: -7),
+                    ),
+                  ),
+                  child: const Text('打开搜索'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('打开搜索'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CupertinoSearchTextField), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.back), findsNothing);
+    expect(find.widgetWithText(TextButton, '搜索'), findsNothing);
+
+    final cancelButton = find.widgetWithText(CupertinoButton, '取消');
+    expect(cancelButton, findsOneWidget);
+    final cancelSize = tester.getSize(cancelButton);
+    expect(cancelSize.width, greaterThanOrEqualTo(44));
+    expect(cancelSize.height, greaterThanOrEqualTo(44));
+
+    await tester.tap(cancelButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPage), findsNothing);
   });
 }

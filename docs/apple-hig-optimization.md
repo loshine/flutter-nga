@@ -74,7 +74,7 @@
   - 将 `SettingsPage` 的 `selectedPane` 提升为轻量内存级 Riverpod 状态，记住上次查看的分栏；在 macOS 嵌入设置窗顶栏随当前选中面板动态更新标题（如「设置 — 界面设置」）。
   - 优化 `M3SettingsTile` 在 Apple 端的图标着色策略：按功能分组使用克制的语义色调或中性图标，避免满屏统一主题色块稀释主操作焦点。
 
-- [ ] **P2-4 重构 Apple 搜索页历史记录列表与 iOS 搜索顶栏动作**
+- [x] **P2-4 重构 Apple 搜索页历史记录列表与 iOS 搜索顶栏动作**
   - *依据*：`cross-platform.md › Conventions to check`、`designing-for-ios.md › Best practices`。
   - `SearchPage` 在 Apple 端将搜索历史由 Material `InputChip` 替换为 Inset Grouped 列表行（时钟图标 + 关键词 + 行尾轻删），贴合 Safari / App Store / Spotlight 交互直觉。
   - iOS 搜索页顶栏右侧将冗余「搜索」文字按钮改为标准「取消」关闭动作（由键盘搜索键提交查询）。

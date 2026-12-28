@@ -175,6 +175,7 @@ Future<void> _submitSearch(
   WidgetTester tester,
   String keyword, {
   Finder? submitButton,
+  bool submitWithKeyboard = false,
   int closeAtFrame = 1,
   bool settle = true,
 }) async {
@@ -182,7 +183,11 @@ Future<void> _submitSearch(
   await tester.pump();
   await tester.enterText(find.byType(EditableText).first, keyword);
   await tester.pump();
-  await tester.tap(submitButton ?? find.byIcon(Icons.search));
+  if (submitWithKeyboard) {
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+  } else {
+    await tester.tap(submitButton ?? find.byIcon(Icons.search));
+  }
 
   const keyboardCloseFrames = 10;
   final endFrame = closeAtFrame + keyboardCloseFrames;
@@ -295,7 +300,7 @@ void main() {
     await _submitSearch(
       tester,
       '123',
-      submitButton: find.text('搜索'),
+      submitWithKeyboard: true,
       closeAtFrame: 1,
     );
 

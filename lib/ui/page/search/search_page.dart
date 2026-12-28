@@ -1,5 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoIcons, CupertinoSearchTextField;
+    show CupertinoButton, CupertinoIcons, CupertinoSearchTextField;
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -83,6 +83,7 @@ class SearchPage extends HookConsumerWidget {
     final isApple = context.isAppleStyle;
 
     return AppScaffold(
+      automaticallyImplyLeading: !isApple,
       toolbarHeight: isApple ? 54 : 72,
       scrolledUnderElevation: isApple ? null : 0,
       notificationPredicate: isApple ? null : AppScaffold.neverScrollPredicate,
@@ -91,7 +92,7 @@ class SearchPage extends HookConsumerWidget {
       title: Padding(
         padding: EdgeInsets.only(
           left: isApple
-              ? 0
+              ? Dimen.spacingS
               : (hasBackButton ? Dimen.spacingXS : Dimen.spacingL),
           right: isApple ? 0 : Dimen.spacingL,
         ),
@@ -141,9 +142,17 @@ class SearchPage extends HookConsumerWidget {
       ),
       actions: isApple
           ? [
-              TextButton(
-                onPressed: () => onSearch(searchQuery.text),
-                child: const Text('搜索'),
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(44, 44),
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: Text(
+                  '取消',
+                  style: TextStyle(
+                    color: colorScheme.primary,
+                    fontSize: context.isMacDesktopAppleStyle ? 13 : 16,
+                  ),
+                ),
               ),
             ]
           : null,
@@ -740,6 +749,9 @@ class _SearchHistorySection extends ConsumerWidget {
     if (history.isEmpty) return const SizedBox.shrink();
     final notifier = ref.read(searchHistoryProvider(type).notifier);
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     return Padding(
       padding: const EdgeInsets.only(top: Dimen.spacingM),
@@ -749,42 +761,179 @@ class _SearchHistorySection extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  '搜索记录',
-                  style: theme.textTheme.adaptiveTitleSmallEmphasized(
-                    isApple: context.isAppleStyle,
-                    color: context.isAppleStyle
-                        ? theme.colorScheme.onSurfaceVariant
-                        : theme.colorScheme.primary,
+                child: Padding(
+                  padding: EdgeInsets.only(left: isApple ? 4 : 0),
+                  child: Text(
+                    '搜索记录',
+                    style: theme.textTheme.adaptiveTitleSmallEmphasized(
+                      isApple: isApple,
+                      color: isApple
+                          ? colorScheme.onSurfaceVariant
+                          : colorScheme.primary,
+                    ),
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: () => _confirmClear(context, notifier),
-                child: const Text('清空'),
-              ),
+              if (isApple)
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: isMacDesktop
+                      ? const Size(32, 28)
+                      : const Size(44, 44),
+                  onPressed: () => _confirmClear(context, notifier),
+                  child: Text(
+                    '清空',
+                    style: TextStyle(
+                      color: colorScheme.primary,
+                      fontSize: isMacDesktop ? 12 : 14,
+                    ),
+                  ),
+                )
+              else
+                TextButton(
+                  onPressed: () => _confirmClear(context, notifier),
+                  child: const Text('清空'),
+                ),
             ],
           ),
           const SizedBox(height: Dimen.spacingXS),
-          Wrap(
-            spacing: Dimen.spacingS,
-            runSpacing: Dimen.spacingXS,
-            children: [
-              for (final keyword in history)
-                InputChip(
-                  key: ValueKey(keyword),
-                  label: Text(
-                    keyword,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+          if (isApple)
+            _buildAppleHistoryList(
+              context,
+              history: history,
+              notifier: notifier,
+              isMacDesktop: isMacDesktop,
+            )
+          else
+            Wrap(
+              spacing: Dimen.spacingS,
+              runSpacing: Dimen.spacingXS,
+              children: [
+                for (final keyword in history)
+                  InputChip(
+                    key: ValueKey(keyword),
+                    label: Text(
+                      keyword,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: () => onSelected(keyword),
+                    onDeleted: () => notifier.remove(keyword),
+                    deleteButtonTooltipMessage: '删除',
                   ),
-                  onPressed: () => onSelected(keyword),
-                  onDeleted: () => notifier.remove(keyword),
-                  deleteButtonTooltipMessage: '删除',
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Apple 端采用 Inset Grouped 列表行呈现历史记录（时钟图标 + 关键词 + 行尾轻删）。
+  Widget _buildAppleHistoryList(
+    BuildContext context, {
+    required List<String> history,
+    required SearchHistoryNotifier notifier,
+    required bool isMacDesktop,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final radius = isMacDesktop ? 10.0 : 12.0;
+    final rowMinHeight = isMacDesktop ? 34.0 : 44.0;
+    final iconSize = isMacDesktop ? 14.0 : 17.0;
+    final horizontalPad = isMacDesktop ? 12.0 : 14.0;
+    final iconGap = isMacDesktop ? 8.0 : 10.0;
+    final dividerIndent = horizontalPad + iconSize + iconGap;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: colorScheme.outlineVariant, width: 0.5),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < history.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 0.5,
+                    thickness: 0.5,
+                    indent: dividerIndent,
+                    color: colorScheme.outlineVariant,
+                  ),
+                KeyedSubtree(
+                  key: ValueKey(history[i]),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => onSelected(history[i]),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: rowMinHeight,
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                horizontalPad,
+                                isMacDesktop ? 6 : 10,
+                                4,
+                                isMacDesktop ? 6 : 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    AppIcons.history(context),
+                                    size: iconSize,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                  SizedBox(width: iconGap),
+                                  Expanded(
+                                    child: Text(
+                                      history[i],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontSize: isMacDesktop ? 13 : 15,
+                                            color: colorScheme.onSurface,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '删除',
+                        onPressed: () => notifier.remove(history[i]),
+                        padding: EdgeInsets.zero,
+                        visualDensity: isMacDesktop
+                            ? VisualDensity.compact
+                            : VisualDensity.standard,
+                        constraints: isMacDesktop
+                            ? const BoxConstraints(minWidth: 32, minHeight: 32)
+                            : const BoxConstraints(minWidth: 44, minHeight: 44),
+                        icon: Icon(
+                          AppIcons.close(context),
+                          size: isMacDesktop ? 13 : 16,
+                          color: colorScheme.onSurfaceVariant.withValues(
+                            alpha: 0.7,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+              ],
             ],
           ),
-        ],
+        ),
       ),
     );
   }
