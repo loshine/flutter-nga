@@ -336,12 +336,12 @@ class ThemeBuilder {
     bool isMacDesktop = false,
     bool isHighContrast = false,
   }) {
-    final cupertinoTheme = buildCupertinoTheme(
-      base.colorScheme,
-      isMacDesktop: isMacDesktop,
-      isHighContrast: isHighContrast,
-    );
     if (!isAppleStyle) {
+      final cupertinoTheme = buildCupertinoTheme(
+        base.colorScheme,
+        isMacDesktop: isMacDesktop,
+        isHighContrast: isHighContrast,
+      );
       final colorScheme = base.colorScheme;
       final isDark = base.brightness == Brightness.dark;
       final expressiveTypography = Typography.material2025(
@@ -502,19 +502,11 @@ class ThemeBuilder {
     final useNativeCupertinoColors = AppleNativeService.isRealApplePlatform;
     // macOS：内容区纯白/深炭灰 + 柔和浅灰侧边栏；iOS：标准系统分组灰底 + 卡片白底；
     // 真实 Apple 平台优先解析 CupertinoColors 动态语义色；高对比度模式下保留 contrastLevel: 1.0 高对比色阶。
-    final canvasBg = isHighContrast
-        ? base.colorScheme.surface
-        : (isMacDesktop
-              ? (isDark ? const Color(0xFF1A1A1C) : const Color(0xFFFFFFFF))
-              : (useNativeCupertinoColors
-                    ? _resolveCupertinoColor(
-                        CupertinoColors.systemGroupedBackground,
-                        isDark: isDark,
-                        isHighContrast: isHighContrast,
-                      )
-                    : (isDark
-                          ? const Color(0xFF000000)
-                          : const Color(0xFFF2F2F7))));
+    final canvasBg = _appleCanvasBackground(
+      base.colorScheme,
+      isMacDesktop: isMacDesktop,
+      isHighContrast: isHighContrast,
+    );
     final sidebarOrCardBg = isHighContrast
         ? base.colorScheme.surfaceContainerLow
         : (isMacDesktop
@@ -523,7 +515,6 @@ class ThemeBuilder {
                     ? _resolveCupertinoColor(
                         CupertinoColors.secondarySystemGroupedBackground,
                         isDark: isDark,
-                        isHighContrast: isHighContrast,
                       )
                     : (isDark
                           ? const Color(0xFF1C1C1E)
@@ -538,7 +529,6 @@ class ThemeBuilder {
                             ? CupertinoColors.tertiarySystemBackground
                             : CupertinoColors.systemBackground,
                         isDark: isDark,
-                        isHighContrast: isHighContrast,
                       )
                     : (isDark
                           ? const Color(0xFF2C2C2E)
@@ -549,7 +539,6 @@ class ThemeBuilder {
               ? _resolveCupertinoColor(
                   CupertinoColors.separator,
                   isDark: isDark,
-                  isHighContrast: isHighContrast,
                 )
               : (isDark
                     ? Colors.white.withValues(alpha: 0.11)
@@ -594,7 +583,6 @@ class ThemeBuilder {
               ? _resolveCupertinoColor(
                   CupertinoColors.tertiarySystemFill,
                   isDark: isDark,
-                  isHighContrast: isHighContrast,
                 )
               : colorScheme.surfaceContainerHighest.withValues(
                   alpha: isDark ? 0.55 : 0.65,
@@ -712,12 +700,25 @@ class ThemeBuilder {
   static Color _resolveCupertinoColor(
     CupertinoDynamicColor dynamic, {
     required bool isDark,
+  }) => isDark ? dynamic.darkColor : dynamic.color;
+
+  static Color _appleCanvasBackground(
+    ColorScheme colorScheme, {
+    required bool isMacDesktop,
     required bool isHighContrast,
   }) {
-    if (isDark) {
-      return isHighContrast ? dynamic.darkHighContrastColor : dynamic.darkColor;
+    if (isHighContrast) return colorScheme.surface;
+    final isDark = colorScheme.brightness == Brightness.dark;
+    if (isMacDesktop) {
+      return isDark ? const Color(0xFF1A1A1C) : const Color(0xFFFFFFFF);
     }
-    return isHighContrast ? dynamic.highContrastColor : dynamic.color;
+    if (AppleNativeService.isRealApplePlatform) {
+      return _resolveCupertinoColor(
+        CupertinoColors.systemGroupedBackground,
+        isDark: isDark,
+      );
+    }
+    return isDark ? const Color(0xFF000000) : const Color(0xFFF2F2F7);
   }
 
   /// 按 Apple HIG 分平台构建字阶（iOS/iPadOS 17/15/13 pt；macOS 13/12/11 pt），
@@ -772,24 +773,15 @@ class ThemeBuilder {
     bool isHighContrast = false,
   }) {
     final isDark = colorScheme.brightness == Brightness.dark;
-    final useNativeCupertinoColors = AppleNativeService.isRealApplePlatform;
     return CupertinoThemeData(
       brightness: colorScheme.brightness,
       primaryColor: colorScheme.primary,
       primaryContrastingColor: colorScheme.onPrimary,
-      scaffoldBackgroundColor: isHighContrast
-          ? colorScheme.surface
-          : (isMacDesktop
-                ? (isDark ? const Color(0xFF1A1A1C) : const Color(0xFFFFFFFF))
-                : (useNativeCupertinoColors
-                      ? _resolveCupertinoColor(
-                          CupertinoColors.systemGroupedBackground,
-                          isDark: isDark,
-                          isHighContrast: isHighContrast,
-                        )
-                      : (isDark
-                            ? const Color(0xFF000000)
-                            : const Color(0xFFF2F2F7)))),
+      scaffoldBackgroundColor: _appleCanvasBackground(
+        colorScheme,
+        isMacDesktop: isMacDesktop,
+        isHighContrast: isHighContrast,
+      ),
       barBackgroundColor: isHighContrast
           ? colorScheme.surfaceContainerHigh
           : (isDark ? const Color(0xCC1E1E20) : const Color(0xDDF9F9FB)),

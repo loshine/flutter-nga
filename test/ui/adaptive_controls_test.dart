@@ -796,7 +796,7 @@ void main() {
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
 
-      // 2. 宽屏：Material 打开为 M3SelectionDialogFrame -> 原地切 Apple 立即换用 LiquidGlassSurface 且不残留 topPadding
+      // 2. 宽屏：Material 打开为带 20dp 顶补位的 M3 Dialog -> 原地切 Apple 立即换用 LiquidGlassSurface 且不残留 topPadding
       tester.view.physicalSize = const Size(900, 768);
       await tester.pumpAndSettle();
 
@@ -805,12 +805,30 @@ void main() {
 
       expect(find.byType(M3SelectionDialogFrame), findsOneWidget);
       expect(find.byType(LiquidGlassSurface), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(M3SelectionDialogFrame),
+          matching: find.byWidgetPredicate(
+            (w) => w is Padding && w.padding == const EdgeInsets.only(top: 20),
+          ),
+        ),
+        findsOneWidget,
+      );
 
       styleNotifier.value = AppDesignStyle.apple;
       await tester.pumpAndSettle();
 
-      expect(find.byType(M3SelectionDialogFrame), findsNothing);
+      expect(find.byType(M3SelectionDialogFrame), findsOneWidget);
       expect(find.byType(LiquidGlassSurface), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(M3SelectionDialogFrame),
+          matching: find.byWidgetPredicate(
+            (w) => w is Padding && w.padding == const EdgeInsets.only(top: 20),
+          ),
+        ),
+        findsNothing,
+      );
       expect(find.text('完成'), findsOneWidget);
 
       styleNotifier.value = AppDesignStyle.material;

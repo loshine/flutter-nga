@@ -127,7 +127,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
                         ),
                         const Spacer(),
                         Text(
-                          _selectedColorLabel(state),
+                          state.colorDisplayName,
                           style: textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -220,17 +220,6 @@ class ThemeSelectionDialog extends ConsumerWidget {
 
     return M3SelectionDialogFrame(embedded: embedded, child: body);
   }
-
-  static String _selectedColorLabel(ThemeState state) {
-    if (state.isDynamicColorActive) return '动态配色';
-    final selectedValue = state.seedColor.toARGB32();
-    for (var i = 0; i < ThemeColors.presets.length; i++) {
-      if (ThemeColors.presets[i].toARGB32() == selectedValue) {
-        return ThemeColors.names[i];
-      }
-    }
-    return '自定义';
-  }
 }
 
 /// 颜色选择器组件
@@ -250,15 +239,14 @@ class _ColorPicker extends StatelessWidget {
     final brightness = Theme.of(context).brightness;
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
+    final spacing = isMacDesktop ? 6.0 : 8.0;
+    final selectedValue = selectedColor.toARGB32();
 
     return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: isApple ? 20 : 20,
-        vertical: isApple ? 10 : 8,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: 20, vertical: isApple ? 10 : 8),
       child: Wrap(
-        spacing: isApple ? (isMacDesktop ? 6 : 8) : 8,
-        runSpacing: isApple ? (isMacDesktop ? 6 : 8) : 8,
+        spacing: spacing,
+        runSpacing: spacing,
         children: [
           for (var i = 0; i < ThemeColors.presets.length; i++)
             if (isApple)
@@ -269,8 +257,7 @@ class _ColorPicker extends StatelessWidget {
                 isMacDesktop: isMacDesktop,
                 isSelected:
                     !isDynamicActive &&
-                    ThemeColors.presets[i].toARGB32() ==
-                        selectedColor.toARGB32(),
+                    ThemeColors.presets[i].toARGB32() == selectedValue,
                 onTap: () => onColorSelected(ThemeColors.presets[i]),
               )
             else
@@ -280,8 +267,7 @@ class _ColorPicker extends StatelessWidget {
                 brightness: brightness,
                 isSelected:
                     !isDynamicActive &&
-                    ThemeColors.presets[i].toARGB32() ==
-                        selectedColor.toARGB32(),
+                    ThemeColors.presets[i].toARGB32() == selectedValue,
                 onTap: () => onColorSelected(ThemeColors.presets[i]),
               ),
         ],
@@ -313,9 +299,10 @@ class _AppleAccentSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final previewScheme = brightness == Brightness.dark
-        ? ThemeBuilder.buildDarkTheme(seedColor).colorScheme
-        : ThemeBuilder.buildLightTheme(seedColor).colorScheme;
+    final previewScheme = ColorScheme.fromSeed(
+      seedColor: seedColor,
+      brightness: brightness,
+    );
     final accentColor = previewScheme.primary;
     final isDark = brightness == Brightness.dark;
     final hitSize = isMacDesktop ? 32.0 : 44.0;
@@ -408,7 +395,6 @@ class _PaletteSwatch extends StatelessWidget {
         ? ThemeBuilder.buildDarkTheme(seedColor).colorScheme
         : ThemeBuilder.buildLightTheme(seedColor).colorScheme;
     final hostScheme = Theme.of(context).colorScheme;
-    final isApple = context.isAppleStyle;
 
     return Semantics(
       label: label,
@@ -430,13 +416,9 @@ class _PaletteSwatch extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: Motion.resolveDuration(
                     context,
-                    isApple
-                        ? Motion.durationShort4
-                        : Motion.expressiveFastEffectsDuration,
+                    Motion.expressiveFastEffectsDuration,
                   ),
-                  curve: isApple
-                      ? Curves.linear
-                      : Motion.expressiveFastEffectsCurve,
+                  curve: Motion.expressiveFastEffectsCurve,
                   width: 40,
                   height: 40,
                   padding: EdgeInsets.all(isSelected ? 2 : 0),
@@ -486,17 +468,12 @@ class _PaletteSwatch extends StatelessWidget {
                             child: Container(
                               width: 22,
                               height: 22,
-                              decoration: isApple
-                                  ? BoxDecoration(
-                                      color: previewScheme.primaryContainer,
-                                      shape: BoxShape.circle,
-                                    )
-                                  : ShapeDecoration(
-                                      color: previewScheme.primaryContainer,
-                                      shape: MaterialShapeBorder(
-                                        shape: MaterialShapes.softBurst,
-                                      ),
-                                    ),
+                              decoration: ShapeDecoration(
+                                color: previewScheme.primaryContainer,
+                                shape: MaterialShapeBorder(
+                                  shape: MaterialShapes.softBurst,
+                                ),
+                              ),
                               child: Icon(
                                 AppIcons.check(context),
                                 size: 15,

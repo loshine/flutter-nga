@@ -12,7 +12,6 @@ import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/topic_reading_progress.dart';
 import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
-import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -42,6 +41,7 @@ import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/hooks/material_tab_controller_hook.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -961,79 +961,33 @@ class _TopicDetailBody extends HookConsumerWidget {
       );
     }
 
-    final menuToken = useMemoized(Object.new);
     final canReply = fid != null || state.topic != null;
-    final canCloseEmbedded = embedded && onClose != null;
-    final canJump = onOpenPageSelector != null;
-    final menuReplyRef = useRef<VoidCallback?>(null);
-    final menuCloseRef = useRef<VoidCallback?>(null);
-    final menuRefreshRef = useRef<VoidCallback?>(null);
-    final menuPrevRef = useRef<VoidCallback?>(null);
-    final menuNextRef = useRef<VoidCallback?>(null);
-    final menuJumpRef = useRef<VoidCallback?>(null);
-    menuReplyRef.value = canReply ? openReply : null;
-    menuCloseRef.value = canCloseEmbedded ? onClose : null;
-    menuRefreshRef.value = () {
-      unawaited(
-        ref
-            .read(
-              topicSinglePageProvider((
-                tid: tid,
-                page: effectiveCurrentPage,
-                authorid: authorid,
-              )).notifier,
-            )
-            .refresh()
-            .catchError((err) {
-              if (context.mounted) AppToast.error(err);
-              return TopicSinglePageState.initial();
-            }),
-      );
-    };
-    menuPrevRef.value = hasPrevious
-        ? () => goToPage(tabController.index - 1)
-        : null;
-    menuNextRef.value = hasNext
-        ? () => goToPage(tabController.index + 1)
-        : null;
-    menuJumpRef.value = onOpenPageSelector;
-
-    final currentRoute = ModalRoute.of(context);
-    useEffect(
-      () {
-        final menuCommands = ref.read(macMenuCommandControllerProvider);
-        if (!isMacDesktop) {
-          menuCommands.clearTopicDetail(menuToken);
-          return null;
-        }
-        menuCommands.setTopicDetail(
-          menuToken,
-          MacTopicDetailMenuSlot(
-            onReply: canReply ? () => menuReplyRef.value?.call() : null,
-            onClose: canCloseEmbedded ? () => menuCloseRef.value?.call() : null,
-            onRefresh: () => menuRefreshRef.value?.call(),
-            onPrevPage: hasPrevious ? () => menuPrevRef.value?.call() : null,
-            onNextPage: hasNext ? () => menuNextRef.value?.call() : null,
-            onJumpPage: canJump ? () => menuJumpRef.value?.call() : null,
-            isActive: () => currentRoute?.isCurrent ?? true,
-          ),
+    useMacTopicDetailMenu(
+      ref,
+      enabled: isMacDesktop,
+      onReply: canReply ? openReply : null,
+      onClose: embedded ? onClose : null,
+      onRefresh: () {
+        unawaited(
+          ref
+              .read(
+                topicSinglePageProvider((
+                  tid: tid,
+                  page: effectiveCurrentPage,
+                  authorid: authorid,
+                )).notifier,
+              )
+              .refresh()
+              .catchError((err) {
+                if (context.mounted) AppToast.error(err);
+                return TopicSinglePageState.initial();
+              }),
         );
-        return null;
       },
-      [
-        isMacDesktop,
-        canReply,
-        canCloseEmbedded,
-        hasPrevious,
-        hasNext,
-        canJump,
-        currentRoute,
-      ],
+      onPrevPage: hasPrevious ? () => goToPage(tabController.index - 1) : null,
+      onNextPage: hasNext ? () => goToPage(tabController.index + 1) : null,
+      onJumpPage: onOpenPageSelector,
     );
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      return () => menuCommands.clearTopicDetail(menuToken);
-    }, const []);
 
     final moreActionWidget = _buildTopicMoreMenuButton(
       context,
@@ -1818,33 +1772,12 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
             displaySubject: displaySubject,
           );
 
-    final currentRoute = ModalRoute.of(context);
-    final menuToken = useMemoized(Object.new);
-    final canCloseEmbedded = embedded && onClose != null;
-    final menuCloseRef = useRef<VoidCallback?>(null);
-    final menuRefreshRef = useRef<VoidCallback?>(null);
-    menuCloseRef.value = canCloseEmbedded ? onClose : null;
-    menuRefreshRef.value = loadReply;
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      if (!isMacDesktop) {
-        menuCommands.clearTopicDetail(menuToken);
-        return null;
-      }
-      menuCommands.setTopicDetail(
-        menuToken,
-        MacTopicDetailMenuSlot(
-          onClose: canCloseEmbedded ? () => menuCloseRef.value?.call() : null,
-          onRefresh: () => menuRefreshRef.value?.call(),
-          isActive: () => currentRoute?.isCurrent ?? true,
-        ),
-      );
-      return null;
-    }, [isMacDesktop, canCloseEmbedded, currentRoute]);
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      return () => menuCommands.clearTopicDetail(menuToken);
-    }, const []);
+    useMacTopicDetailMenu(
+      ref,
+      enabled: isMacDesktop,
+      onClose: embedded ? onClose : null,
+      onRefresh: loadReply,
+    );
 
     final scaffold = AppScaffold(
       embedded: embedded,

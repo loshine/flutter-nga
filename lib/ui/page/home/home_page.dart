@@ -301,9 +301,13 @@ class _HomePageContent extends HookConsumerWidget {
     final isTabletOrDesktop =
         isDesktopPlatform || size.shortestSide >= kCompactBreakpoint;
     final isAppleWorkspace = isApple && isLargeScreen && isTabletOrDesktop;
-    final pageList = _buildPageList(
-      scrollToTop,
-      embedHubSegmentInTopBar: isApple && !isAppleWorkspace,
+    final embedHubSegmentInTopBar = isApple && !isAppleWorkspace;
+    final pageList = useMemoized(
+      () => _buildPageList(
+        scrollToTop,
+        embedHubSegmentInTopBar: embedHubSegmentInTopBar,
+      ),
+      [scrollToTop, embedHubSegmentInTopBar],
     );
     final safeIndex = index.clamp(0, pageList.length - 1);
     final activeIndexRef = useRef(safeIndex);
@@ -316,7 +320,9 @@ class _HomePageContent extends HookConsumerWidget {
     // Apple 风格大屏（macOS / 桌面端或 iPad 等平板设备）采用完整的三栏 Source List 工作区；
     // iPhone 横屏虽然宽度 >= 600，但 shortestSide < 600，继续保持 Apple 4-Tab 移动端布局。
     if (isAppleWorkspace) {
-      return const AppleWorkspaceShell();
+      return size.width < AppleWorkspaceShell.autoCollapseWidth
+          ? const AppleWorkspaceShell(isNarrowWindow: true)
+          : const AppleWorkspaceShell(isNarrowWindow: false);
     }
 
     // 单次重选当前激活 Tab 立即触发回顶（符合 iOS 原生 TabBar 与 Material 习惯）
@@ -477,14 +483,16 @@ class _HomePageContent extends HookConsumerWidget {
     ValueChanged<int> onDestinationSelected,
     VoidCallback? onTitleTap,
   ) {
-    final topBarBottom = switch (index) {
-      1 => LibraryHubPage.buildAppleBottomBar(context, ref),
-      2 => InboxHubPage.buildAppleBottomBar(context, ref),
+    final PreferredSizeWidget? topBarBottom = switch (index) {
+      1 => const LibraryHubBottomBar(),
+      2 => const InboxHubBottomBar(),
       _ => null,
     };
     final tab0TopOffset =
         MediaQuery.paddingOf(context).top +
-        (context.isMacDesktopAppleStyle ? 52.0 : 48.0);
+        AppTopBar.defaultToolbarHeight(
+          isMacDesktop: context.isMacDesktopAppleStyle,
+        );
 
     return AppScaffold(
       title: _buildAnimatedTitle(context, index, onTitleTap),

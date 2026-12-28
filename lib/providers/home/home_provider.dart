@@ -136,6 +136,33 @@ class MacTopicDetailMenuSlot {
   final bool Function()? isActive;
 }
 
+class _MenuSlotStack<T> {
+  final List<(Object token, T slot)> _entries = [];
+
+  void set(Object token, T slot) {
+    final idx = _entries.indexWhere((e) => identical(e.$1, token));
+    if (idx >= 0) {
+      _entries[idx] = (token, slot);
+    } else {
+      _entries.add((token, slot));
+    }
+  }
+
+  bool clear(Object token) {
+    final before = _entries.length;
+    _entries.removeWhere((e) => identical(e.$1, token));
+    return _entries.length != before;
+  }
+
+  T? active(bool Function(T slot) isActive) {
+    for (var i = _entries.length - 1; i >= 0; i--) {
+      final slot = _entries[i].$2;
+      if (isActive(slot)) return slot;
+    }
+    return null;
+  }
+}
+
 /// 协调 macOS 原生菜单栏上下文命令（⌘N / ⌘W / ⌃⌘S / ⌘R / ⌘[ / ⌘] / ⇧⌘G）
 /// 与其可用态同步；不可执行的命令在菜单中置灰而非隐藏。
 class MacMenuCommandController {
@@ -145,8 +172,8 @@ class MacMenuCommandController {
   final ValueChanged<AppleMenuState>? _stateChangedCallback;
 
   MacSidebarMenuSlot? _sidebar;
-  final List<(Object token, MacListPaneMenuSlot slot)> _listPanes = [];
-  final List<(Object token, MacTopicDetailMenuSlot slot)> _topicDetails = [];
+  final _MenuSlotStack<MacListPaneMenuSlot> _listPanes = _MenuSlotStack();
+  final _MenuSlotStack<MacTopicDetailMenuSlot> _topicDetails = _MenuSlotStack();
   bool _routeCanPop = false;
   VoidCallback? _fallbackClose;
   AppleMenuState _lastSynced = const AppleMenuState();
@@ -159,35 +186,21 @@ class MacMenuCommandController {
   }
 
   void setListPane(Object token, MacListPaneMenuSlot slot) {
-    final idx = _listPanes.indexWhere((e) => identical(e.$1, token));
-    if (idx >= 0) {
-      _listPanes[idx] = (token, slot);
-    } else {
-      _listPanes.add((token, slot));
-    }
+    _listPanes.set(token, slot);
     _sync();
   }
 
   void clearListPane(Object token) {
-    final before = _listPanes.length;
-    _listPanes.removeWhere((e) => identical(e.$1, token));
-    if (_listPanes.length != before) _sync();
+    if (_listPanes.clear(token)) _sync();
   }
 
   void setTopicDetail(Object token, MacTopicDetailMenuSlot slot) {
-    final idx = _topicDetails.indexWhere((e) => identical(e.$1, token));
-    if (idx >= 0) {
-      _topicDetails[idx] = (token, slot);
-    } else {
-      _topicDetails.add((token, slot));
-    }
+    _topicDetails.set(token, slot);
     _sync();
   }
 
   void clearTopicDetail(Object token) {
-    final before = _topicDetails.length;
-    _topicDetails.removeWhere((e) => identical(e.$1, token));
-    if (_topicDetails.length != before) _sync();
+    if (_topicDetails.clear(token)) _sync();
   }
 
   void setRouteCloseFallback({required bool canPop, VoidCallback? onClose}) {
@@ -205,21 +218,11 @@ class MacMenuCommandController {
   MacSidebarMenuSlot? get _activeSidebar =>
       _sidebar != null && _isSlotActive(_sidebar!.isActive) ? _sidebar : null;
 
-  MacListPaneMenuSlot? get _activeListPane {
-    for (var i = _listPanes.length - 1; i >= 0; i--) {
-      final slot = _listPanes[i].$2;
-      if (_isSlotActive(slot.isActive)) return slot;
-    }
-    return null;
-  }
+  MacListPaneMenuSlot? get _activeListPane =>
+      _listPanes.active((slot) => _isSlotActive(slot.isActive));
 
-  MacTopicDetailMenuSlot? get _activeTopicDetail {
-    for (var i = _topicDetails.length - 1; i >= 0; i--) {
-      final slot = _topicDetails[i].$2;
-      if (_isSlotActive(slot.isActive)) return slot;
-    }
-    return null;
-  }
+  MacTopicDetailMenuSlot? get _activeTopicDetail =>
+      _topicDetails.active((slot) => _isSlotActive(slot.isActive));
 
   AppleMenuState _computeState() {
     final topic = _activeTopicDetail;

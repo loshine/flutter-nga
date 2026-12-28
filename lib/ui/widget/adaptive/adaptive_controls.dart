@@ -184,6 +184,84 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
   }
 }
 
+/// 嵌入 [AppTopBar.bottom] 的居中限宽分段栏（高度固定 44pt，最大宽 420pt）。
+class AppSegmentedTopBarBottom<T extends Object> extends StatelessWidget
+    implements PreferredSizeWidget {
+  const AppSegmentedTopBarBottom({
+    super.key,
+    required this.segments,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  static const double barHeight = 44.0;
+  static const double maxControlWidth = 420.0;
+
+  final List<AppSegment<T>> segments;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(barHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: maxControlWidth),
+          child: AppSegmentedControl<T>(
+            segments: segments,
+            selected: selected,
+            onChanged: onChanged,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 独立展示在页面顶部的内联居中限宽分段栏（Material 风格附带底部分割线）。
+class AppSegmentedHeaderBar<T extends Object> extends StatelessWidget {
+  const AppSegmentedHeaderBar({
+    super.key,
+    required this.segments,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<AppSegment<T>> segments;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          color: Theme.of(context).colorScheme.surface,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: AppSegmentedTopBarBottom.maxControlWidth,
+              ),
+              child: AppSegmentedControl<T>(
+                segments: segments,
+                selected: selected,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ),
+        if (!context.isAppleStyle) const Divider(height: 1),
+      ],
+    );
+  }
+}
+
 /// 平台自适应加载指示器：
 /// - Apple 风格：始终使用 [CupertinoActivityIndicator]；
 /// - Material You 常规尺寸（`radius >= 12` 且未指定 `strokeWidth`）：使用 M3 Expressive [LoadingIndicator]；

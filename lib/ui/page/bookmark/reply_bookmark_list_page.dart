@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/reply_bookmark.dart';
-import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
@@ -24,6 +23,7 @@ import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/link_actions.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -100,28 +100,11 @@ class ReplyBookmarkListPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
-    final isMacDesktop = context.isMacDesktopAppleStyle && showAppBar;
-    final currentRoute = ModalRoute.of(context);
-    final menuToken = useMemoized(Object.new);
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      if (!isMacDesktop) {
-        menuCommands.clearListPane(menuToken);
-        return null;
-      }
-      menuCommands.setListPane(
-        menuToken,
-        MacListPaneMenuSlot(
-          onRefresh: () => refreshController.callRefreshImmediately(),
-          isActive: () => currentRoute?.isCurrent ?? true,
-        ),
-      );
-      return null;
-    }, [isMacDesktop, refreshController, currentRoute]);
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      return () => menuCommands.clearListPane(menuToken);
-    }, const []);
+    useMacListPaneMenu(
+      ref,
+      enabled: context.isMacDesktopAppleStyle && showAppBar,
+      onRefresh: () => refreshController.callRefreshImmediately(),
+    );
 
     Future<void> remove(
       BuildContext hostContext,

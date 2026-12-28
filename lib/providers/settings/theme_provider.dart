@@ -79,9 +79,11 @@ class ThemeState {
   }
 
   String get seedColorName {
-    final index = ThemeColors.presets.indexOf(seedColor);
-    if (index >= 0 && index < ThemeColors.names.length) {
-      return ThemeColors.names[index];
+    final target = seedColor.toARGB32();
+    for (var i = 0; i < ThemeColors.presets.length; i++) {
+      if (ThemeColors.presets[i].toARGB32() == target) {
+        return ThemeColors.names[i];
+      }
     }
     return "自定义";
   }

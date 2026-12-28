@@ -19,7 +19,10 @@ enum LiquidGlassVariant {
   sidebar,
 
   /// 顶栏 / 底栏通栏材质。
-  bar,
+  bar;
+
+  /// 通栏材质（`bar` / `sidebar`）由外层绘制单侧分割线，不叠加四边描边与外阴影。
+  bool get isFullBleed => this == bar || this == sidebar;
 }
 
 /// 跨平台分级 Liquid Glass 材质容器：
@@ -66,9 +69,7 @@ class LiquidGlassSurface extends StatelessWidget {
     // 高对比度或降低透明度无障碍模式下退回清晰不透明表面，确保可读性。
     // bar / sidebar 变体由外层容器绘制单侧分割线，避免四边描边叠加出双底边。
     if (highContrast || reduceTransparency) {
-      final isFullBleed =
-          variant == LiquidGlassVariant.bar ||
-          variant == LiquidGlassVariant.sidebar;
+      final isFullBleed = variant.isFullBleed;
       final fillColor = highContrast
           ? theme.colorScheme.surfaceContainerHigh
           : switch (variant) {
@@ -83,27 +84,22 @@ class LiquidGlassSurface extends StatelessWidget {
           ? theme.colorScheme.outline
           : theme.colorScheme.outlineVariant;
       final borderWidth = highContrast ? 1.0 : 0.5;
-      final clipped = borderRadius != BorderRadius.zero
-          ? ClipRRect(borderRadius: borderRadius, child: content)
-          : content;
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          color: fillColor,
-          borderRadius: borderRadius,
-          border: isFullBleed
-              ? null
-              : Border.all(color: borderColor, width: borderWidth),
-          boxShadow: showShadow && !highContrast && !isFullBleed
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
-                    blurRadius: 14,
-                    offset: const Offset(0, 5),
-                  ),
-                ]
-              : null,
-        ),
-        child: clipped,
+      return _buildOpaqueAppleSurface(
+        borderRadius: borderRadius,
+        color: fillColor,
+        border: isFullBleed
+            ? null
+            : Border.all(color: borderColor, width: borderWidth),
+        shadows: showShadow && !highContrast && !isFullBleed
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ]
+            : null,
+        child: content,
       );
     }
 
@@ -123,12 +119,9 @@ class LiquidGlassSurface extends StatelessWidget {
     // 仅在真正悬浮于滚动内容或底层视图之上的容器（regular / clear）启用原生
     // PlatformView，避免把 AppKitView/UiKitView 铺满在纯色背景的通栏顶栏/侧边栏上
     // 产生发灰割裂感。
-    final supportsNativeVariant =
-        variant == LiquidGlassVariant.regular ||
-        variant == LiquidGlassVariant.clear;
     final useNative =
         useNativeView &&
-        supportsNativeVariant &&
+        !variant.isFullBleed &&
         context.supportsNativeLiquidGlass;
 
     if (useNative) {
@@ -152,6 +145,26 @@ class LiquidGlassSurface extends StatelessWidget {
   }
 }
 
+Widget _buildOpaqueAppleSurface({
+  required BorderRadius borderRadius,
+  required Color color,
+  required BoxBorder? border,
+  required List<BoxShadow>? shadows,
+  required Widget child,
+}) {
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: borderRadius,
+      border: border,
+      boxShadow: shadows,
+    ),
+    child: borderRadius != BorderRadius.zero
+        ? ClipRRect(borderRadius: borderRadius, child: child)
+        : child,
+  );
+}
+
 /// 非 Apple 平台（Android / Windows / Linux）使用 Apple 风格时的经典质感降级容器：
 /// 跳过 `BackdropFilter`，以 Apple 系统纯净表面色阶 + 0.5pt 细描边 + 柔和投影呈现层级。
 class _ClassicAppleSurfaceContainer extends StatelessWidget {
@@ -173,9 +186,7 @@ class _ClassicAppleSurfaceContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isFullBleed =
-        variant == LiquidGlassVariant.bar ||
-        variant == LiquidGlassVariant.sidebar;
+    final isFullBleed = variant.isFullBleed;
     final isClear = variant == LiquidGlassVariant.clear;
 
     final baseColor = switch (variant) {
@@ -222,18 +233,12 @@ class _ClassicAppleSurfaceContainer extends StatelessWidget {
                 ])
         : null;
 
-    final clipped = borderRadius != BorderRadius.zero
-        ? ClipRRect(borderRadius: borderRadius, child: child)
-        : child;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: baseColor,
-        borderRadius: borderRadius,
-        border: isFullBleed ? null : Border.all(color: borderColor, width: 0.5),
-        boxShadow: shadows,
-      ),
-      child: clipped,
+    return _buildOpaqueAppleSurface(
+      borderRadius: borderRadius,
+      color: baseColor,
+      border: isFullBleed ? null : Border.all(color: borderColor, width: 0.5),
+      shadows: shadows,
+      child: child,
     );
   }
 }
@@ -344,9 +349,7 @@ class _FlutterLiquidGlassContainer extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.16)
         : Colors.black.withValues(alpha: 0.08);
 
-    final isFullBleed =
-        variant == LiquidGlassVariant.sidebar ||
-        variant == LiquidGlassVariant.bar;
+    final isFullBleed = variant.isFullBleed;
 
     final surface = DecoratedBox(
       decoration: BoxDecoration(

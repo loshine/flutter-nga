@@ -44,33 +44,14 @@ Future<T?> showM3SelectionSheet<T>({
 
   return showDialog<T>(
     context: context,
-    builder: (dialogContext) {
-      if (dialogContext.isAppleStyle) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 24,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxDialogWidth),
-            child: LiquidGlassSurface(
-              borderRadius: BorderRadius.circular(20),
-              child: builder(dialogContext),
-            ),
-          ),
-        );
-      }
-
-      return M3SelectionDialogFrame(
-        maxWidth: maxDialogWidth,
-        // 子面板在 embedded 模式下按带 DragHandle 的 BottomSheet 预留了 4dp 顶部间距，
-        // Dialog 无拖动手柄，在此补足 20dp 以对齐 M3 Dialog 的 24dp 顶部规范。
-        topPadding: 20,
-        child: builder(dialogContext),
-      );
-    },
+    builder: (dialogContext) => M3SelectionDialogFrame(
+      maxWidth: maxDialogWidth,
+      // 子面板在 embedded 模式下按带 DragHandle 的 BottomSheet 预留了 4dp 顶部间距，
+      // Material Dialog 无拖动手柄，在此补足 20dp 以对齐 M3 Dialog 的 24dp 顶部规范；
+      // Apple 分支在 M3SelectionDialogFrame 内部自动忽略该补位。
+      topPadding: 20,
+      child: builder(dialogContext),
+    ),
   );
 }
 
@@ -183,12 +164,6 @@ class M3SelectionDialogFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (embedded) return child;
-    final content = topPadding > 0
-        ? Padding(
-            padding: EdgeInsets.only(top: topPadding),
-            child: child,
-          )
-        : child;
     if (context.isAppleStyle) {
       return Dialog(
         backgroundColor: Colors.transparent,
@@ -197,12 +172,18 @@ class M3SelectionDialogFrame extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
           child: LiquidGlassSurface(
-            borderRadius: BorderRadius.circular(24),
-            child: content,
+            borderRadius: BorderRadius.circular(20),
+            child: child,
           ),
         ),
       );
     }
+    final content = topPadding > 0
+        ? Padding(
+            padding: EdgeInsets.only(top: topPadding),
+            child: child,
+          )
+        : child;
     return Dialog(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Dimen.radiusXL),
@@ -653,6 +634,7 @@ class M3SelectionOptionTile extends StatefulWidget {
     required this.title,
     this.subtitle,
     this.subtitleMaxLines,
+    this.subtitleFontSize,
     this.icon,
     required this.selected,
     required this.onTap,
@@ -663,6 +645,7 @@ class M3SelectionOptionTile extends StatefulWidget {
   final String title;
   final String? subtitle;
   final int? subtitleMaxLines;
+  final double? subtitleFontSize;
   final IconData? icon;
   final bool selected;
   final VoidCallback onTap;
@@ -804,6 +787,7 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
                                   : null,
                               style: textTheme.bodySmall?.copyWith(
                                 color: subtitleColor,
+                                fontSize: widget.subtitleFontSize,
                               ),
                             ),
                           ],

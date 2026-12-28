@@ -1,19 +1,23 @@
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/entity/forum.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/forum_icon_widget.dart';
 import 'package:flutter_nga/utils/dimen.dart';
-import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 /// 手机竖屏及以下宽度的版块网格断点：小于此宽度固定为 3 列，确保从老小屏
 /// （如 320dp）到现代大屏手机（如 411dp–440dp）均保持每行 3 个版块。
 const double kForumGridMobileBreakpoint = 480.0;
 
-/// 版块网格卡片的单一尺寸与排版规格，确保 [buildForumGridDelegate] 与
+const double _kMaterialGridBottomReserve = 12.0;
+const double _kMaterialGridLineHeightReserveMultiplier = 1.35;
+const double _kMaterialGridBaseHeightCompact = 114.0;
+const double _kMaterialGridBaseHeightWide = 116.0;
+
+/// 版块网格项的单一尺寸与排版规格，确保 [buildForumGridDelegate] 与
 /// [ForumGridItemWidget] 使用完全一致的布局度量，避免高度估算与实际渲染漂移。
 class _ForumCardMetrics {
   const _ForumCardMetrics({
@@ -21,51 +25,24 @@ class _ForumCardMetrics {
     required this.iconSize,
     required this.iconRadius,
     required this.iconGap,
-    required this.bottomReserve,
     required this.fontSize,
     required this.lineHeight,
-    required this.lineHeightReserveMultiplier,
-    required this.baseHeightCompact,
-    required this.baseHeightWide,
   });
 
   final double topPadding;
   final double iconSize;
   final double iconRadius;
   final double iconGap;
-  final double bottomReserve;
   final double fontSize;
   final double lineHeight;
-
-  /// 为中英文混排字形上下伸部与系统字号缩放预留的估算行高倍率。
-  final double lineHeightReserveMultiplier;
-  final double baseHeightCompact;
-  final double baseHeightWide;
-
-  double get chromeHeight => topPadding + iconSize + iconGap + bottomReserve;
-
-  double mainAxisExtent({
-    required bool isWide,
-    required TextScaler textScaler,
-  }) {
-    final scaledTwoLineHeight =
-        (textScaler.scale(fontSize) * lineHeightReserveMultiplier * 2)
-            .ceilToDouble();
-    final baseHeight = isWide ? baseHeightWide : baseHeightCompact;
-    return math.max(baseHeight, chromeHeight + scaledTwoLineHeight);
-  }
 
   static const apple = _ForumCardMetrics(
     topPadding: 10.0,
     iconSize: 40.0,
     iconRadius: 10.0,
     iconGap: 6.0,
-    bottomReserve: 10.0,
     fontSize: 12.0,
     lineHeight: 1.25,
-    lineHeightReserveMultiplier: 1.25,
-    baseHeightCompact: 80.0,
-    baseHeightWide: 80.0,
   );
 
   static const appleCompact = _ForumCardMetrics(
@@ -73,25 +50,17 @@ class _ForumCardMetrics {
     iconSize: 44.0,
     iconRadius: 11.0,
     iconGap: 6.0,
-    bottomReserve: 8.0,
     fontSize: 13.0,
     lineHeight: 1.25,
-    lineHeightReserveMultiplier: 1.25,
-    baseHeightCompact: 80.0,
-    baseHeightWide: 80.0,
   );
 
   static const material = _ForumCardMetrics(
     topPadding: 14.0,
     iconSize: 48.0,
-    iconRadius: Dimen.radiusL,
+    iconRadius: Dimen.radiusM,
     iconGap: 6.0,
-    bottomReserve: 12.0,
     fontSize: 13.0,
     lineHeight: 1.25,
-    lineHeightReserveMultiplier: 1.35,
-    baseHeightCompact: 114.0,
-    baseHeightWide: 116.0,
   );
 
   static _ForumCardMetrics of({
@@ -104,24 +73,32 @@ class _ForumCardMetrics {
   }
 }
 
-/// 为版块网格（收藏版块 / 分类版块）构造统一的列数与尺寸代理。
+/// 为 Material 版块网格（收藏版块 / 分类版块）构造统一的列数与尺寸代理。
 ///
 /// 会结合系统文字缩放（[textScaler]）为两行版块名预留足够垂直空间，避免
 /// 大字号或中英文混排时出现底部溢出。
 SliverGridDelegate buildForumGridDelegate({
   required double availableWidth,
   required bool isWide,
-  required bool useAppleCards,
-  bool? isAppleStyle,
   TextScaler textScaler = TextScaler.noScaling,
 }) {
-  final metrics = _ForumCardMetrics.of(
-    isAppleCard: useAppleCards,
-    isAppleStyle: isAppleStyle ?? useAppleCards,
-  );
-  final mainAxisExtent = metrics.mainAxisExtent(
-    isWide: isWide,
-    textScaler: textScaler,
+  const metrics = _ForumCardMetrics.material;
+  final chromeHeight =
+      metrics.topPadding +
+      metrics.iconSize +
+      metrics.iconGap +
+      _kMaterialGridBottomReserve;
+  final scaledTwoLineHeight =
+      (textScaler.scale(metrics.fontSize) *
+              _kMaterialGridLineHeightReserveMultiplier *
+              2)
+          .ceilToDouble();
+  final baseHeight = isWide
+      ? _kMaterialGridBaseHeightWide
+      : _kMaterialGridBaseHeightCompact;
+  final mainAxisExtent = math.max(
+    baseHeight,
+    chromeHeight + scaledTwoLineHeight,
   );
 
   if (availableWidth < kForumGridMobileBreakpoint) {
@@ -131,11 +108,54 @@ SliverGridDelegate buildForumGridDelegate({
     );
   }
   return SliverGridDelegateWithMaxCrossAxisExtent(
-    maxCrossAxisExtent: useAppleCards ? 156 : 136,
+    maxCrossAxisExtent: 136,
     mainAxisExtent: mainAxisExtent,
-    crossAxisSpacing: useAppleCards ? 12 : 0,
-    mainAxisSpacing: useAppleCards ? 12 : 0,
   );
+}
+
+/// 平台自适应版块网格 Sliver：
+/// - Apple 风格：按行自适应高度（[SliverAppleForumGrid]），通过 [SliverLayoutBuilder]
+///   直接读取真实内容宽，消除调用方手动扣边距耦合；
+/// - Material You：固定 `mainAxisExtent` 的 [SliverGrid.builder]。
+class SliverForumGrid extends StatelessWidget {
+  const SliverForumGrid({
+    super.key,
+    required this.availableWidth,
+    required this.isWide,
+    required this.useAppleCards,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final double availableWidth;
+  final bool isWide;
+  final bool useAppleCards;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.isAppleStyle) {
+      return SliverLayoutBuilder(
+        builder: (_, sliverConstraints) => SliverAppleForumGrid(
+          availableWidth: availableWidth,
+          contentWidth: sliverConstraints.crossAxisExtent,
+          useAppleCards: useAppleCards,
+          itemCount: itemCount,
+          itemBuilder: itemBuilder,
+        ),
+      );
+    }
+    return SliverGrid.builder(
+      gridDelegate: buildForumGridDelegate(
+        availableWidth: availableWidth,
+        isWide: isWide,
+        textScaler: MediaQuery.textScalerOf(context),
+      ),
+      itemCount: itemCount,
+      itemBuilder: itemBuilder,
+    );
+  }
 }
 
 /// Apple 风格版块网格的按行自适应高度 Sliver。
@@ -248,9 +268,6 @@ class ForumGridItemWidget extends StatelessWidget {
       isAppleCard: isAppleCard,
       isAppleStyle: isApple,
     );
-    final iconRadius = !isAppleCard && !isApple
-        ? Dimen.radiusM
-        : metrics.iconRadius;
 
     void handleTap() {
       if (onTap != null) {
@@ -264,32 +281,10 @@ class ForumGridItemWidget extends StatelessWidget {
       });
     }
 
-    final defaultIcon = Image.asset(
-      'images/default_forum_icon.png',
-      width: metrics.iconSize,
-      height: metrics.iconSize,
-    );
-
-    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final iconUrl = forum.getIconUrl();
-    final iconBox = Container(
-      width: metrics.iconSize,
-      height: metrics.iconSize,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(iconRadius),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: CachedNetworkImage(
-        imageUrl: iconUrl,
-        fit: BoxFit.cover,
-        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-          metrics.iconSize,
-          dpr,
-          url: iconUrl,
-        ),
-        placeholder: (context, url) => defaultIcon,
-        errorWidget: (context, url, err) => defaultIcon,
-      ),
+    final iconBox = ForumIconWidget(
+      forum,
+      size: metrics.iconSize,
+      radius: metrics.iconRadius,
     );
     final labelText = Text(
       forum.name,

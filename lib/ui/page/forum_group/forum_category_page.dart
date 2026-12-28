@@ -69,19 +69,6 @@ class ForumCategoryPage extends HookConsumerWidget {
           baseHeaderHorizontal,
           mediaPadding.right,
         );
-        final isApple = context.isAppleStyle;
-        final gridDelegate = isApple
-            ? null
-            : buildForumGridDelegate(
-                availableWidth: constraints.maxWidth,
-                isWide: isWide,
-                useAppleCards: false,
-                textScaler: MediaQuery.textScalerOf(context),
-              );
-        final gridContentWidth = math.max(
-          0.0,
-          constraints.maxWidth - gridLeftPadding - gridRightPadding,
-        );
 
         return EasyRefresh.builder(
           header: context.isAppleStyle
@@ -124,31 +111,19 @@ class ForumCategoryPage extends HookConsumerWidget {
                           gridRightPadding,
                           useAppleCards ? 18 : 0,
                         ),
-                        sliver: isApple
-                            ? SliverAppleForumGrid(
-                                availableWidth: constraints.maxWidth,
-                                contentWidth: gridContentWidth,
-                                useAppleCards: useAppleCards,
-                                itemCount: group.forumList.length,
-                                itemBuilder: (_, i) => ForumGridItemWidget(
-                                  group.forumList[i],
-                                  cardStyle: useAppleCards,
-                                  onTap: onForumTap != null
-                                      ? () => onForumTap!(group.forumList[i])
-                                      : null,
-                                ),
-                              )
-                            : SliverGrid.builder(
-                                gridDelegate: gridDelegate!,
-                                itemCount: group.forumList.length,
-                                itemBuilder: (_, i) => ForumGridItemWidget(
-                                  group.forumList[i],
-                                  cardStyle: useAppleCards,
-                                  onTap: onForumTap != null
-                                      ? () => onForumTap!(group.forumList[i])
-                                      : null,
-                                ),
-                              ),
+                        sliver: SliverForumGrid(
+                          availableWidth: constraints.maxWidth,
+                          isWide: isWide,
+                          useAppleCards: useAppleCards,
+                          itemCount: group.forumList.length,
+                          itemBuilder: (_, i) => ForumGridItemWidget(
+                            group.forumList[i],
+                            cardStyle: useAppleCards,
+                            onTap: onForumTap != null
+                                ? () => onForumTap!(group.forumList[i])
+                                : null,
+                          ),
+                        ),
                       ),
                     ),
                   ],

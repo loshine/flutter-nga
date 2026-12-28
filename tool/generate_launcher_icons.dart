@@ -54,12 +54,10 @@ Future<void> main(List<String> args) async {
   compositeImage(full, foreground);
   final round = _circularMask(full);
 
+  final darkForeground = _tintForeground(foreground, _darkSplashForeground);
   final darkSplash = Image(width: size, height: size, numChannels: 4);
   fill(darkSplash, color: _darkSplashBackground);
-  compositeImage(
-    darkSplash,
-    _tintForeground(foreground, _darkSplashForeground),
-  );
+  compositeImage(darkSplash, darkForeground);
 
   _writePng('images/launcher/icon_1024.png', full);
   _writePng('images/launcher/splash_icon_1024.png', full);
@@ -88,7 +86,7 @@ Future<void> main(List<String> args) async {
   _writePng('$iosIconDir/Icon-App-1024x1024@1x.png', _toOpaqueRgb(full));
   _writePng(
     '$iosIconDir/Icon-App-1024x1024-Dark@1x.png',
-    _iosDarkIcon(foreground),
+    _iosDarkIcon(darkForeground),
   );
   _writePng(
     '$iosIconDir/Icon-App-1024x1024-Tinted@1x.png',
@@ -279,20 +277,20 @@ Image _toOpaqueRgb(Image src) {
 }
 
 /// 生成 iOS 深色外观（luminosity: dark）图标：柔和暖炭深底渐变 + 暖奶油色爪印前景。
-Image _iosDarkIcon(Image foreground) {
-  final canvas = _verticalGradient(
-    foreground.width,
-    foreground.height,
+Image _iosDarkIcon(Image darkForeground) {
+  final canvas = _verticalGradientRgb(
+    darkForeground.width,
+    darkForeground.height,
     top: ColorRgba8(0x34, 0x29, 0x24, 0xFF),
     bottom: ColorRgba8(0x1C, 0x16, 0x13, 0xFF),
   );
-  compositeImage(canvas, _tintForeground(foreground, _darkSplashForeground));
-  return _toOpaqueRgb(canvas);
+  compositeImage(canvas, darkForeground);
+  return canvas;
 }
 
 /// 生成 iOS 着色外观（luminosity: tinted）图标：纯灰度暗底渐变 + 高对比白色前景，供系统统一着色。
 Image _iosTintedIcon(Image foreground) {
-  final canvas = _verticalGradient(
+  final canvas = _verticalGradientRgb(
     foreground.width,
     foreground.height,
     top: ColorRgba8(0x1A, 0x1A, 0x1A, 0xFF),
@@ -302,16 +300,16 @@ Image _iosTintedIcon(Image foreground) {
     canvas,
     _tintForeground(foreground, ColorRgba8(0xFF, 0xFF, 0xFF, 0xFF)),
   );
-  return _toOpaqueRgb(canvas);
+  return canvas;
 }
 
-Image _verticalGradient(
+Image _verticalGradientRgb(
   int width,
   int height, {
   required ColorRgba8 top,
   required ColorRgba8 bottom,
 }) {
-  final out = Image(width: width, height: height, numChannels: 4);
+  final out = Image(width: width, height: height, numChannels: 3);
   final denom = math.max(1, height - 1);
   for (var y = 0; y < height; y++) {
     final t = y / denom;
@@ -319,7 +317,7 @@ Image _verticalGradient(
     final g = (top.g + (bottom.g - top.g) * t).round();
     final b = (top.b + (bottom.b - top.b) * t).round();
     for (var x = 0; x < width; x++) {
-      out.setPixelRgba(x, y, r, g, b, 255);
+      out.setPixelRgb(x, y, r, g, b);
     }
   }
   return out;

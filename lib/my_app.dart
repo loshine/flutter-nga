@@ -380,8 +380,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     final isDynamic = ref.watch(
       themeProvider.select((s) => s.isDynamicColorActive),
     );
-    final designState = ref.watch(designStyleProvider);
-    final effectiveStyle = designState.effectiveStyle;
+    final effectiveStyle = ref.watch(
+      designStyleProvider.select((s) => s.effectiveStyle),
+    );
     final isAppleStyle = effectiveStyle == AppDesignStyle.apple;
     final isMacDesktop =
         isAppleStyle &&
@@ -389,105 +390,113 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
             defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.linux);
 
-    return AppDesignStyleScope(
-      style: effectiveStyle,
-      nativeLiquidGlassSupported: designState.nativeLiquidGlassSupported,
-      macTitlebarInset: designState.macTitlebarInset,
-      reduceTransparency: designState.reduceTransparency,
-      child: AppAdaptiveTheme(
-        initialMode: widget.savedThemeMode,
-        builder: (theme, darkTheme) {
-          final styledLight = ThemeBuilder.applyDesignStyle(
-            theme,
-            isAppleStyle: isAppleStyle,
-            isMacDesktop: isMacDesktop,
-          );
-          final styledDark = ThemeBuilder.applyDesignStyle(
-            darkTheme,
-            isAppleStyle: isAppleStyle,
-            isMacDesktop: isMacDesktop,
-          );
-          final highContrastLight = ThemeBuilder.applyDesignStyle(
-            ThemeBuilder.buildHighContrastLightTheme(
-              seedColor,
-              isDynamic: isDynamic,
-            ),
-            isAppleStyle: isAppleStyle,
-            isMacDesktop: isMacDesktop,
-            isHighContrast: true,
-          );
-          final highContrastDark = ThemeBuilder.applyDesignStyle(
-            ThemeBuilder.buildHighContrastDarkTheme(
-              seedColor,
-              isDynamic: isDynamic,
-            ),
-            isAppleStyle: isAppleStyle,
-            isMacDesktop: isMacDesktop,
-            isHighContrast: true,
-          );
+    final adaptiveThemeApp = AppAdaptiveTheme(
+      initialMode: widget.savedThemeMode,
+      builder: (theme, darkTheme) {
+        final styledLight = ThemeBuilder.applyDesignStyle(
+          theme,
+          isAppleStyle: isAppleStyle,
+          isMacDesktop: isMacDesktop,
+        );
+        final styledDark = ThemeBuilder.applyDesignStyle(
+          darkTheme,
+          isAppleStyle: isAppleStyle,
+          isMacDesktop: isMacDesktop,
+        );
+        final highContrastLight = ThemeBuilder.applyDesignStyle(
+          ThemeBuilder.buildHighContrastLightTheme(
+            seedColor,
+            isDynamic: isDynamic,
+          ),
+          isAppleStyle: isAppleStyle,
+          isMacDesktop: isMacDesktop,
+          isHighContrast: true,
+        );
+        final highContrastDark = ThemeBuilder.applyDesignStyle(
+          ThemeBuilder.buildHighContrastDarkTheme(
+            seedColor,
+            isDynamic: isDynamic,
+          ),
+          isAppleStyle: isAppleStyle,
+          isMacDesktop: isMacDesktop,
+          isHighContrast: true,
+        );
 
-          return MaterialApp.router(
-            debugShowCheckedModeBanner: false,
-            routerConfig: _router,
-            shortcuts: TextUndoService.buildAppShortcuts(),
-            builder: (context, child) {
-              final appTheme = Theme.of(context);
-              final colorScheme = appTheme.colorScheme;
-              final isDark = appTheme.brightness == Brightness.dark;
-              final overlayStyle =
-                  (isDark
-                          ? SystemUiOverlayStyle.light
-                          : SystemUiOverlayStyle.dark)
-                      .copyWith(
-                        statusBarColor: Colors.transparent,
-                        systemNavigationBarColor: Colors.transparent,
-                        systemNavigationBarContrastEnforced: false,
-                      );
-              if (_lastRefreshIsApple != isAppleStyle) {
-                _lastRefreshIsApple = isAppleStyle;
-                EasyRefresh.defaultHeaderBuilder = isAppleStyle
-                    ? () => const AppCupertinoRefreshHeader()
-                    : () => const M3ExpressiveRefreshHeader();
-                EasyRefresh.defaultFooterBuilder = isAppleStyle
-                    ? () => const CupertinoFooter()
-                    : () => const M3ExpressiveLoadFooter();
-              }
-              final appContent = ScrollConfiguration(
-                behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
-                child: child!,
-              );
-              // 仅 Apple 风格在根部包裹 CupertinoTheme：CupertinoTheme 会注入
-              // IconTheme(color: primary)，若包在 Material 分支外层会覆盖 Material 默认
-              // IconTheme，导致 IconButton.filled 前景色被染成 primary 与背景融为一体。
-              // Material 分支的偶发 Cupertino 控件已由 ThemeData.cupertinoOverrideTheme 覆盖。
-              return AnnotatedRegion<SystemUiOverlayStyle>(
-                value: overlayStyle,
-                child: isAppleStyle
-                    ? CupertinoTheme(
-                        data: ThemeBuilder.buildCupertinoTheme(
-                          colorScheme,
-                          isMacDesktop: isMacDesktop,
-                          isHighContrast: MediaQuery.highContrastOf(context),
-                        ),
-                        child: appContent,
-                      )
-                    : appContent,
-              );
-            },
-            theme: styledLight,
-            darkTheme: styledDark,
-            highContrastTheme: highContrastLight,
-            highContrastDarkTheme: highContrastDark,
-            localizationsDelegates: [
-              GlobalWidgetsLocalizations.delegate,
-              GlobalMaterialLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
-            supportedLocales: [const Locale('en'), const Locale('zh', 'CN')],
-            localeResolutionCallback: (locale, supportedLocales) => locale,
-          );
-        },
-      ),
+        return MaterialApp.router(
+          debugShowCheckedModeBanner: false,
+          routerConfig: _router,
+          shortcuts: TextUndoService.buildAppShortcuts(),
+          builder: (context, child) {
+            final appTheme = Theme.of(context);
+            final colorScheme = appTheme.colorScheme;
+            final isDark = appTheme.brightness == Brightness.dark;
+            final overlayStyle =
+                (isDark
+                        ? SystemUiOverlayStyle.light
+                        : SystemUiOverlayStyle.dark)
+                    .copyWith(
+                      statusBarColor: Colors.transparent,
+                      systemNavigationBarColor: Colors.transparent,
+                      systemNavigationBarContrastEnforced: false,
+                    );
+            if (_lastRefreshIsApple != isAppleStyle) {
+              _lastRefreshIsApple = isAppleStyle;
+              EasyRefresh.defaultHeaderBuilder = isAppleStyle
+                  ? () => const AppCupertinoRefreshHeader()
+                  : () => const M3ExpressiveRefreshHeader();
+              EasyRefresh.defaultFooterBuilder = isAppleStyle
+                  ? () => const CupertinoFooter()
+                  : () => const M3ExpressiveLoadFooter();
+            }
+            final appContent = ScrollConfiguration(
+              behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
+              child: child!,
+            );
+            // 仅 Apple 风格在根部包裹 CupertinoTheme：CupertinoTheme 会注入
+            // IconTheme(color: primary)，若包在 Material 分支外层会覆盖 Material 默认
+            // IconTheme，导致 IconButton.filled 前景色被染成 primary 与背景融为一体。
+            // Material 分支的偶发 Cupertino 控件已由 ThemeData.cupertinoOverrideTheme 覆盖。
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlayStyle,
+              child: isAppleStyle
+                  ? CupertinoTheme(
+                      data: ThemeBuilder.buildCupertinoTheme(
+                        colorScheme,
+                        isMacDesktop: isMacDesktop,
+                        isHighContrast: MediaQuery.highContrastOf(context),
+                      ),
+                      child: appContent,
+                    )
+                  : appContent,
+            );
+          },
+          theme: styledLight,
+          darkTheme: styledDark,
+          highContrastTheme: highContrastLight,
+          highContrastDarkTheme: highContrastDark,
+          localizationsDelegates: [
+            GlobalWidgetsLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: [const Locale('en'), const Locale('zh', 'CN')],
+          localeResolutionCallback: (locale, supportedLocales) => locale,
+        );
+      },
+    );
+
+    return Consumer(
+      child: adaptiveThemeApp,
+      builder: (context, ref, child) {
+        final designState = ref.watch(designStyleProvider);
+        return AppDesignStyleScope(
+          style: designState.effectiveStyle,
+          nativeLiquidGlassSupported: designState.nativeLiquidGlassSupported,
+          macTitlebarInset: designState.macTitlebarInset,
+          reduceTransparency: designState.reduceTransparency,
+          child: child!,
+        );
+      },
     );
   }
 }

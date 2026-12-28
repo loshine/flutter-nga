@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -26,11 +25,12 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/check_in_button.dart';
 import 'package:flutter_nga/ui/widget/custom_forum_dialog.dart';
+import 'package:flutter_nga/ui/widget/forum_icon_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/motion.dart';
-import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 /// macOS / iPadOS 横屏三栏工作区当前选中的导航目标。
@@ -74,14 +74,19 @@ final class _NotificationsDestination extends _WorkspaceDestination {
 /// - 窄窗口（宽度 < 920pt）时自动收起侧边栏释放阅读区，并保留顶部展开按钮且尊重用户手动切换；
 /// - 中栏 + 右栏承载对应的版块帖子流/阅读器、收藏/历史、私信/提醒。
 class AppleWorkspaceShell extends HookConsumerWidget {
-  const AppleWorkspaceShell({super.key});
+  const AppleWorkspaceShell({super.key, this.isNarrowWindow});
 
   /// 低于此窗口宽度时自动收起侧边栏以释放阅读空间。
   static const double autoCollapseWidth = 920.0;
 
+  /// 由父级预先判定的窄窗标记；传入后可避免窗口缩放每帧都重建整个工作区。
+  final bool? isNarrowWindow;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isNarrowWindow = MediaQuery.sizeOf(context).width < autoCollapseWidth;
+    final isNarrowWindow =
+        this.isNarrowWindow ??
+        MediaQuery.sizeOf(context).width < autoCollapseWidth;
     final sidebarCollapsed = useState(isNarrowWindow);
     final lastNarrowWindow = useRef(isNarrowWindow);
     final manuallyCollapsedOnWide = useRef(false);
@@ -93,8 +98,8 @@ class AppleWorkspaceShell extends HookConsumerWidget {
     );
     final autoSelectedInitial = useRef(false);
 
-    void setSidebarCollapsed(bool collapsed, {required bool manual}) {
-      if (manual && !isNarrowWindow) {
+    void setSidebarCollapsed(bool collapsed) {
+      if (!isNarrowWindow) {
         manuallyCollapsedOnWide.value = collapsed;
       }
       sidebarCollapsed.value = collapsed;
@@ -170,43 +175,17 @@ class AppleWorkspaceShell extends HookConsumerWidget {
     void openSettingsSheet() {
       showDialog<void>(
         context: context,
-        builder: (sheetContext) {
-          // 非全屏 macOS 窗口顶部 52pt 为红绿灯与工具栏区域，弹窗顶边距需避让以防重叠。
-          final topInset = sheetContext.macTitlebarInset > 0 ? 56.0 : 32.0;
-          return Dialog(
-            backgroundColor: Colors.transparent,
-            insetPadding: EdgeInsets.fromLTRB(32, topInset, 32, 32),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 880, maxHeight: 620),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: colorScheme.outlineVariant,
-                      width: 0.5,
-                    ),
-                  ),
-                  child: MediaQuery.removePadding(
-                    context: sheetContext,
-                    removeTop: true,
-                    removeBottom: true,
-                    removeLeft: true,
-                    removeRight: true,
-                    child: ScaffoldMessenger(
-                      child: SettingsPage(
-                        embedded: true,
-                        onClose: () => Navigator.of(sheetContext).pop(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+        builder: (sheetContext) => DesktopModalDialogShell(
+          maxWidth: 880,
+          maxHeight: 620,
+          removeHorizontalPadding: true,
+          child: ScaffoldMessenger(
+            child: SettingsPage(
+              embedded: true,
+              onClose: () => Navigator.of(sheetContext).pop(),
             ),
-          );
-        },
+          ),
+        ),
       );
     }
 
@@ -243,25 +222,11 @@ class AppleWorkspaceShell extends HookConsumerWidget {
     }, const []);
 
     // 同步侧边栏折叠状态与切换命令到 macOS 原生「显示」菜单。
-    final currentRoute = ModalRoute.of(context);
-    final toggleSidebarRef = useRef<VoidCallback?>(null);
-    toggleSidebarRef.value = () =>
-        setSidebarCollapsed(!sidebarCollapsed.value, manual: true);
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      menuCommands.setSidebar(
-        MacSidebarMenuSlot(
-          collapsed: sidebarCollapsed.value,
-          onToggle: () => toggleSidebarRef.value?.call(),
-          isActive: () => currentRoute?.isCurrent ?? true,
-        ),
-      );
-      return null;
-    }, [sidebarCollapsed.value, currentRoute]);
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      return () => menuCommands.setSidebar(null);
-    }, const []);
+    useMacSidebarMenu(
+      ref,
+      collapsed: sidebarCollapsed.value,
+      onToggle: () => setSidebarCollapsed(!sidebarCollapsed.value),
+    );
 
     Future<void> confirmRemoveFavouriteForum(Forum forum) async {
       final confirmed = await showDialog<bool>(
@@ -283,6 +248,28 @@ class AppleWorkspaceShell extends HookConsumerWidget {
         }
       } catch (e) {
         AppToast.error(e);
+      }
+    }
+
+    Future<void> showFavouriteForumMenu(
+      Forum forum, {
+      Offset? globalPosition,
+    }) async {
+      final act = await showAppActionMenu<String>(
+        context: context,
+        title: globalPosition == null ? forum.name : null,
+        globalPosition: globalPosition,
+        actions: [
+          AppMenuAction(
+            value: 'remove',
+            label: '移除收藏',
+            icon: AppIcons.delete(context),
+            destructive: true,
+          ),
+        ],
+      );
+      if (act == 'remove') {
+        await confirmRemoveFavouriteForum(forum);
       }
     }
 
@@ -311,7 +298,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                   size: 16,
                   color: colorScheme.onSurfaceVariant,
                 ),
-                onPressed: () => setSidebarCollapsed(false, manual: true),
+                onPressed: () => setSidebarCollapsed(false),
               ),
             ],
             ?extra,
@@ -414,7 +401,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
           control: true,
           meta: true,
         ): () =>
-            setSidebarCollapsed(!sidebarCollapsed.value, manual: true),
+            setSidebarCollapsed(!sidebarCollapsed.value),
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () =>
             Routes.navigateTo(context, Routes.SEARCH),
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
@@ -461,7 +448,9 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                           children: [
                                             // 顶部 52pt 与 macOS 红绿灯同一水平线
                                             SizedBox(
-                                              height: 52 + viewPadding.top,
+                                              height:
+                                                  AppTopBar.macToolbarHeight +
+                                                  viewPadding.top,
                                               child: Padding(
                                                 padding: EdgeInsets.only(
                                                   top: viewPadding.top,
@@ -526,7 +515,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                       onPressed: () =>
                                                           setSidebarCollapsed(
                                                             true,
-                                                            manual: true,
                                                           ),
                                                     ),
                                                   ],
@@ -777,10 +765,15 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                       for (final forum
                                                           in favForums)
                                                         _SidebarRow(
-                                                          icon:
-                                                              _SidebarForumIcon(
-                                                                forum: forum,
-                                                              ),
+                                                          icon: ForumIconWidget(
+                                                            forum,
+                                                            size:
+                                                                context
+                                                                    .isMacDesktopAppleStyle
+                                                                ? 18.0
+                                                                : 22.0,
+                                                            radius: 4,
+                                                          ),
                                                           label: forum.name,
                                                           selected: switch (destination
                                                               .value) {
@@ -798,61 +791,19 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                                   _FavouriteForumDestination(
                                                                     forum,
                                                                   ),
-                                                          onLongPress: () async {
-                                                            final act =
-                                                                await showAppActionMenu<
-                                                                  String
-                                                                >(
-                                                                  context:
-                                                                      context,
-                                                                  title: forum
-                                                                      .name,
-                                                                  actions: [
-                                                                    AppMenuAction(
-                                                                      value: 'remove',
-                                                                      label: '移除收藏',
-                                                                      icon: AppIcons.delete(
-                                                                        context,
-                                                                      ),
-                                                                      destructive:
-                                                                          true,
-                                                                    ),
-                                                                  ],
-                                                                );
-                                                            if (act ==
-                                                                'remove') {
-                                                              await confirmRemoveFavouriteForum(
+                                                          onLongPress: () =>
+                                                              showFavouriteForumMenu(
                                                                 forum,
-                                                              );
-                                                            }
-                                                          },
-                                                          onSecondaryTapDown: (details) async {
-                                                            final act = await showAppActionMenu<String>(
-                                                              context: context,
-                                                              globalPosition:
-                                                                  details
-                                                                      .globalPosition,
-                                                              actions: [
-                                                                AppMenuAction(
-                                                                  value:
-                                                                      'remove',
-                                                                  label: '移除收藏',
-                                                                  icon:
-                                                                      AppIcons.delete(
-                                                                        context,
-                                                                      ),
-                                                                  destructive:
-                                                                      true,
-                                                                ),
-                                                              ],
-                                                            );
-                                                            if (act ==
-                                                                'remove') {
-                                                              await confirmRemoveFavouriteForum(
+                                                              ),
+                                                          onSecondaryTapDown:
+                                                              (
+                                                                details,
+                                                              ) => showFavouriteForumMenu(
                                                                 forum,
-                                                              );
-                                                            }
-                                                          },
+                                                                globalPosition:
+                                                                    details
+                                                                        .globalPosition,
+                                                              ),
                                                         ),
                                                   ],
                                                 ],
@@ -1124,43 +1075,6 @@ class _SidebarSearchButton extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SidebarForumIcon extends StatelessWidget {
-  const _SidebarForumIcon({required this.forum});
-
-  final Forum forum;
-
-  @override
-  Widget build(BuildContext context) {
-    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final iconSize = context.isMacDesktopAppleStyle ? 18.0 : 22.0;
-    final iconUrl = forum.getIconUrl();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: CachedNetworkImage(
-        imageUrl: iconUrl,
-        width: iconSize,
-        height: iconSize,
-        fit: BoxFit.cover,
-        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-          iconSize,
-          dpr,
-          url: iconUrl,
-        ),
-        placeholder: (_, _) => Image.asset(
-          'images/default_forum_icon.png',
-          width: iconSize,
-          height: iconSize,
-        ),
-        errorWidget: (_, _, _) => Image.asset(
-          'images/default_forum_icon.png',
-          width: iconSize,
-          height: iconSize,
         ),
       ),
     );

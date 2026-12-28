@@ -3,7 +3,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
-import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
@@ -20,6 +19,7 @@ import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/hooks/undo_snack_bar_hook.dart';
 import 'package:flutter_nga/utils/link_actions.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -87,28 +87,11 @@ class TopicHistoryListPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
-    final isMacDesktop = context.isMacDesktopAppleStyle && showAppBar;
-    final currentRoute = ModalRoute.of(context);
-    final menuToken = useMemoized(Object.new);
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      if (!isMacDesktop) {
-        menuCommands.clearListPane(menuToken);
-        return null;
-      }
-      menuCommands.setListPane(
-        menuToken,
-        MacListPaneMenuSlot(
-          onRefresh: () => refreshController.callRefreshImmediately(),
-          isActive: () => currentRoute?.isCurrent ?? true,
-        ),
-      );
-      return null;
-    }, [isMacDesktop, refreshController, currentRoute]);
-    useEffect(() {
-      final menuCommands = ref.read(macMenuCommandControllerProvider);
-      return () => menuCommands.clearListPane(menuToken);
-    }, const []);
+    useMacListPaneMenu(
+      ref,
+      enabled: context.isMacDesktopAppleStyle && showAppBar,
+      onRefresh: () => refreshController.callRefreshImmediately(),
+    );
 
     final showUndo = useUndoSnackBar(
       hasPending: () => notifier.hasPendingDeletion,
