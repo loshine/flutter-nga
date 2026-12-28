@@ -211,6 +211,7 @@ class M3SettingsTile extends StatelessWidget {
   const M3SettingsTile({
     super.key,
     this.icon,
+    this.appleIconColor,
     required this.title,
     this.subtitle,
     this.trailing,
@@ -222,6 +223,10 @@ class M3SettingsTile extends StatelessWidget {
   });
 
   final IconData? icon;
+
+  /// Apple 风格下可选的克制功能语义色调；未指定时默认使用中性图标配色，
+  /// 避免整页设置列表统一高亮主题色块稀释主操作焦点。Material 分支忽略此参数。
+  final Color? appleIconColor;
   final String title;
   final String? subtitle;
   final Widget? trailing;
@@ -239,6 +244,11 @@ class M3SettingsTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appleTintBg = appleIconColor != null
+        ? appleIconColor!.withValues(alpha: isDark ? 0.22 : 0.14)
+        : colorScheme.onSurfaceVariant.withValues(alpha: 0.10);
+    final appleTintFg = appleIconColor ?? colorScheme.onSurfaceVariant;
 
     return Material(
       color: selected
@@ -264,9 +274,7 @@ class M3SettingsTile extends StatelessWidget {
                     height: isApple ? 30 : 40,
                     decoration: BoxDecoration(
                       color: isApple
-                          ? (selected
-                                ? colorScheme.primary
-                                : colorScheme.primary.withValues(alpha: 0.14))
+                          ? (selected ? colorScheme.primary : appleTintBg)
                           : (selected
                                 ? colorScheme.primary
                                 : colorScheme.primaryContainer),
@@ -277,9 +285,7 @@ class M3SettingsTile extends StatelessWidget {
                     child: Icon(
                       icon,
                       color: isApple
-                          ? (selected
-                                ? colorScheme.onPrimary
-                                : colorScheme.primary)
+                          ? (selected ? colorScheme.onPrimary : appleTintFg)
                           : (selected
                                 ? colorScheme.onPrimary
                                 : colorScheme.onPrimaryContainer),
@@ -360,6 +366,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
   const M3SettingsSwitchTile({
     super.key,
     this.icon,
+    this.appleIconColor,
     required this.title,
     this.subtitle,
     required this.value,
@@ -367,6 +374,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
   });
 
   final IconData? icon;
+  final Color? appleIconColor;
   final String title;
   final String? subtitle;
   final bool value;
@@ -379,6 +387,11 @@ class M3SettingsSwitchTile extends StatelessWidget {
     final enabled = onChanged != null;
     final isApple = context.isAppleStyle;
     final isMacDesktop = context.isMacDesktopAppleStyle;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appleTintBg = appleIconColor != null
+        ? appleIconColor!.withValues(alpha: isDark ? 0.22 : 0.14)
+        : colorScheme.onSurfaceVariant.withValues(alpha: 0.10);
+    final appleTintFg = appleIconColor ?? colorScheme.onSurfaceVariant;
 
     final disabledForeground = colorScheme.onSurface.withValues(alpha: 0.38);
     final disabledContainer = colorScheme.onSurface.withValues(alpha: 0.12);
@@ -401,7 +414,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
                     color: !enabled
                         ? disabledContainer
                         : (isApple
-                              ? colorScheme.primary.withValues(alpha: 0.14)
+                              ? appleTintBg
                               : colorScheme.primaryContainer),
                     borderRadius: BorderRadius.circular(
                       isApple ? 7 : Dimen.radiusFull,
@@ -412,7 +425,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
                     color: !enabled
                         ? disabledForeground
                         : (isApple
-                              ? colorScheme.primary
+                              ? appleTintFg
                               : colorScheme.onPrimaryContainer),
                     size: isApple ? 17 : Dimen.iconSmall,
                   ),
