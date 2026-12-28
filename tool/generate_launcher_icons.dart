@@ -82,29 +82,18 @@ Future<void> main(List<String> args) async {
     _writePng('$dir/ic_launcher_round.png', _resize(round, px));
   }
 
-  const iosIcons = <String, int>{
-    'Icon-App-20x20@1x.png': 20,
-    'Icon-App-20x20@2x.png': 40,
-    'Icon-App-20x20@3x.png': 60,
-    'Icon-App-29x29@1x.png': 29,
-    'Icon-App-29x29@2x.png': 58,
-    'Icon-App-29x29@3x.png': 87,
-    'Icon-App-40x40@1x.png': 40,
-    'Icon-App-40x40@2x.png': 80,
-    'Icon-App-40x40@3x.png': 120,
-    'Icon-App-60x60@2x.png': 120,
-    'Icon-App-60x60@3x.png': 180,
-    'Icon-App-76x76@1x.png': 76,
-    'Icon-App-76x76@2x.png': 152,
-    'Icon-App-83.5x83.5@2x.png': 167,
-    'Icon-App-1024x1024@1x.png': 1024,
-  };
-  for (final MapEntry(key: name, value: px) in iosIcons.entries) {
-    _writePng(
-      'ios/Runner/Assets.xcassets/AppIcon.appiconset/$name',
-      _resize(full, px),
-    );
-  }
+  // iOS 18+ 单尺寸通用 AppIcon（1024×1024），提供 Default / Dark / Tinted 三套外观变体；
+  // Xcode / actool 会在构建时自动按需生成 iOS 15+ 所需的全部尺寸。
+  const iosIconDir = 'ios/Runner/Assets.xcassets/AppIcon.appiconset';
+  _writePng('$iosIconDir/Icon-App-1024x1024@1x.png', _toOpaqueRgb(full));
+  _writePng(
+    '$iosIconDir/Icon-App-1024x1024-Dark@1x.png',
+    _iosDarkIcon(foreground),
+  );
+  _writePng(
+    '$iosIconDir/Icon-App-1024x1024-Tinted@1x.png',
+    _iosTintedIcon(foreground),
+  );
 
   const webIcons = <String, int>{
     'web/favicon.png': 16,
@@ -275,6 +264,62 @@ Image _tintForeground(Image src, ColorRgba8 color) {
       p.r = color.r;
       p.g = color.g;
       p.b = color.b;
+    }
+  }
+  return out;
+}
+
+/// 将不透明 RGBA 图像转为无 Alpha 通道的 RGB 图像（符合 iOS AppIcon 规范）。
+Image _toOpaqueRgb(Image src) {
+  final out = Image(width: src.width, height: src.height, numChannels: 3);
+  for (final p in src) {
+    out.setPixelRgb(p.x, p.y, p.r, p.g, p.b);
+  }
+  return out;
+}
+
+/// 生成 iOS 深色外观（luminosity: dark）图标：柔和暖炭深底渐变 + 暖奶油色爪印前景。
+Image _iosDarkIcon(Image foreground) {
+  final canvas = _verticalGradient(
+    foreground.width,
+    foreground.height,
+    top: ColorRgba8(0x34, 0x29, 0x24, 0xFF),
+    bottom: ColorRgba8(0x1C, 0x16, 0x13, 0xFF),
+  );
+  compositeImage(canvas, _tintForeground(foreground, _darkSplashForeground));
+  return _toOpaqueRgb(canvas);
+}
+
+/// 生成 iOS 着色外观（luminosity: tinted）图标：纯灰度暗底渐变 + 高对比白色前景，供系统统一着色。
+Image _iosTintedIcon(Image foreground) {
+  final canvas = _verticalGradient(
+    foreground.width,
+    foreground.height,
+    top: ColorRgba8(0x1A, 0x1A, 0x1A, 0xFF),
+    bottom: ColorRgba8(0x00, 0x00, 0x00, 0xFF),
+  );
+  compositeImage(
+    canvas,
+    _tintForeground(foreground, ColorRgba8(0xFF, 0xFF, 0xFF, 0xFF)),
+  );
+  return _toOpaqueRgb(canvas);
+}
+
+Image _verticalGradient(
+  int width,
+  int height, {
+  required ColorRgba8 top,
+  required ColorRgba8 bottom,
+}) {
+  final out = Image(width: width, height: height, numChannels: 4);
+  final denom = math.max(1, height - 1);
+  for (var y = 0; y < height; y++) {
+    final t = y / denom;
+    final r = (top.r + (bottom.r - top.r) * t).round();
+    final g = (top.g + (bottom.g - top.g) * t).round();
+    final b = (top.b + (bottom.b - top.b) * t).round();
+    for (var x = 0; x < width; x++) {
+      out.setPixelRgba(x, y, r, g, b, 255);
     }
   }
   return out;

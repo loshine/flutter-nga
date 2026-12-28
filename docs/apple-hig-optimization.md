@@ -79,9 +79,9 @@
   - `SearchPage` 在 Apple 端将搜索历史由 Material `InputChip` 替换为 Inset Grouped 列表行（时钟图标 + 关键词 + 行尾轻删），贴合 Safari / App Store / Spotlight 交互直觉。
   - iOS 搜索页顶栏右侧将冗余「搜索」文字按钮改为标准「取消」关闭动作（由键盘搜索键提交查询）。
 
-- [ ] **P2-5 补齐 iOS / macOS App Icon 深色、着色与分层变体**
+- [x] **P2-5 补齐 iOS / macOS App Icon 深色、着色与分层变体**
   - *依据*：`app-icons.md › Icon formats / Appearances`。
-  - 基于现有单一爪印 SVG 与 `tool/generate_launcher_icons.dart`，为 `ios/Runner/Assets.xcassets/AppIcon.appiconset/` 与 macOS 补充 Dark / Tinted 外观变体，或导出 Xcode Icon Composer 分层 `.icon` 资产。
+  - 基于现有单一爪印 SVG 与 `tool/generate_launcher_icons.dart`，将 `ios/Runner/Assets.xcassets/AppIcon.appiconset/` 升级为 Xcode 16+ 单尺寸 1024×1024 通用图标，补齐 Default / Dark（暖炭深底 + 暖奶油色爪印）/ Tinted（纯灰度高对比）三套无 Alpha 变体并清理 14 个冗余旧尺寸 PNG；macOS 经 `actool` 验证 `AppIcon.appiconset` 不支持 `luminosity` 变体，且 CI 当前使用 `macos-latest`，保留兼容 macOS 12+ 的 HIG 超椭圆位图图标（macOS 26 自动完成前后景分层与深色/着色适配）。
 
 ## 收尾验证与实机复测清单
 
