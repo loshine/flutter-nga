@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoButton;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -99,6 +100,7 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
+    final isMac = context.isMacDesktopAppleStyle;
     final maxVal = _maxVal;
     final unit = _isPage ? '页' : '楼';
     final sliderDivisions = maxVal > 1
@@ -107,12 +109,57 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
 
     final body = SingleChildScrollView(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(24, widget.embedded ? 4 : 24, 24, 20),
+        padding: EdgeInsets.fromLTRB(
+          isApple ? 16 : 24,
+          widget.embedded ? 4 : (isApple ? 12 : 24),
+          isApple ? 16 : 24,
+          20,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text("跳转", style: M3Dialog.titleStyle(context)),
+            if (isApple)
+              Row(
+                children: [
+                  CupertinoButton(
+                    key: const ValueKey('apple_sheet_cancel'),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: Size(isMac ? 36 : 44, isMac ? 32 : 44),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(
+                      '取消',
+                      style: TextStyle(
+                        fontSize: isMac ? 13 : 16,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '跳转',
+                      textAlign: TextAlign.center,
+                      style: M3Dialog.titleStyle(context),
+                    ),
+                  ),
+                  CupertinoButton(
+                    key: const ValueKey('apple_sheet_confirm'),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: Size(isMac ? 36 : 44, isMac ? 32 : 44),
+                    onPressed: _submit,
+                    child: Text(
+                      '确认',
+                      style: TextStyle(
+                        fontSize: isMac ? 13 : 16,
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text("跳转", style: M3Dialog.titleStyle(context)),
             const SizedBox(height: 16),
             // 精确步进与数字直输，高楼帖无需反复微调滑块
             Row(
@@ -212,18 +259,20 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
                 ),
               ),
             ],
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  child: const Text("取消"),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(onPressed: _submit, child: const Text("确认")),
-              ],
-            ),
+            if (!isApple) ...[
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    child: const Text("取消"),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(onPressed: _submit, child: const Text("确认")),
+                ],
+              ),
+            ],
           ],
         ),
       ),

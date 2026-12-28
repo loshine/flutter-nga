@@ -99,6 +99,17 @@ void main() {
 
     expect(find.byType(CupertinoSlider), findsOneWidget);
     expect(find.byType(CupertinoSlidingSegmentedControl<bool>), findsOneWidget);
+    // P2-1: Apple Sheet 顶栏采用 Leading「取消」+ Trailing「确认」
+    final cancelTop = tester.getTopLeft(
+      find.byKey(const ValueKey('apple_sheet_cancel')),
+    );
+    final confirmTop = tester.getTopLeft(
+      find.byKey(const ValueKey('apple_sheet_confirm')),
+    );
+    final sliderTop = tester.getTopLeft(find.byType(CupertinoSlider));
+    expect(cancelTop.dx, lessThan(confirmTop.dx));
+    expect(cancelTop.dy, lessThan(sliderTop.dy));
+    expect(confirmTop.dy, lessThan(sliderTop.dy));
   });
 
   testWidgets('maxFloor 为 null 时隐藏楼层切换并仅支持页码跳转', (tester) async {

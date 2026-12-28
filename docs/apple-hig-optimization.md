@@ -59,7 +59,7 @@
 
 ### P2：跨端交互精雕与原生资产补齐
 
-- [ ] **P2-1 对齐 iOS Sheet 顶栏动作布局、iPadOS 锚定菜单与 ActionSheet 排序**
+- [x] **P2-1 对齐 iOS Sheet 顶栏动作布局、iPadOS 锚定菜单与 ActionSheet 排序**
   - *依据*：`sheets.md › Mobile (iOS, iPadOS)`、`action-sheets.md › Best practices`。
   - 表单与页码跳转类 iOS Sheet（如 `TopicPageSelectDialog`）改为顶栏 Leading「取消」+ Trailing 强调态「跳转/确认」按钮，纯单选列表 Sheet 用右上角标准关闭按钮替代底部右对齐「关闭」行，并保持下滑关闭手势。
   - `showAppActionMenu` 在 iPad 宽屏（`width >= 600`）且存在 `globalPosition` 锚点时改用锚定位置弹出菜单，避免全宽底部 `CupertinoActionSheet` 远离操作点；iPhone 端 `CupertinoActionSheet` 将 destructive 操作置于顶部醒目位置。

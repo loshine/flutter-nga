@@ -123,6 +123,8 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
       },
     );
 
+    final isMac = context.isMacDesktopAppleStyle;
+    final closeSize = isMac ? 32.0 : 44.0;
     final sheetContent = Padding(
       padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
       child: Column(
@@ -130,30 +132,40 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
-              '选择服务器',
-              textAlign: TextAlign.center,
-              style: textTheme.titleMedium?.copyWith(
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Flexible(child: optionList),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
+                SizedBox(width: closeSize),
+                Expanded(
+                  child: Text(
+                    '选择服务器',
+                    textAlign: TextAlign.center,
+                    style: textTheme.titleMedium?.copyWith(
+                      color: colorScheme.onSurface,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('apple_sheet_close'),
+                  tooltip: '关闭',
+                  constraints: BoxConstraints.tightFor(
+                    width: closeSize,
+                    height: closeSize,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    AppIcons.close(context),
+                    size: isMac ? 16 : 18,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('关闭'),
                 ),
               ],
             ),
           ),
+          const SizedBox(height: 8),
+          Flexible(child: optionList),
         ],
       ),
     );

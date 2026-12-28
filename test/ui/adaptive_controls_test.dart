@@ -1,5 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart'
     show
+        CupertinoActionSheet,
+        CupertinoActionSheetAction,
         CupertinoActivityIndicator,
         CupertinoAlertDialog,
         CupertinoSlider,
@@ -533,6 +535,124 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -200));
       await tester.pumpAndSettle();
       expect(scrollCount, greaterThan(0));
+    },
+  );
+
+  testWidgets(
+    'P2-1: iPhone CupertinoActionSheet places destructive actions first while iPad wide screen uses anchored menu',
+    (tester) async {
+      const actions = [
+        AppMenuAction(value: 'copy', label: '复制链接', icon: Icons.link),
+        AppMenuAction(
+          value: 'delete',
+          label: '删除条目',
+          icon: Icons.delete_outline,
+          destructive: true,
+        ),
+        AppMenuAction(value: 'share', label: '分享', icon: Icons.share),
+      ];
+
+      // 1. iPhone 紧凑屏：弹出 CupertinoActionSheet 且 destructive 操作置顶
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.iOS),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => FilledButton(
+                  onPressed: () => showAppActionMenu<String>(
+                    context: context,
+                    title: '操作',
+                    globalPosition: const Offset(200, 200),
+                    actions: actions,
+                  ),
+                  child: const Text('触发菜单'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('触发菜单'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoActionSheet), findsOneWidget);
+      final sheetActions = tester
+          .widgetList<CupertinoActionSheetAction>(
+            find.descendant(
+              of: find.byType(CupertinoActionSheet),
+              matching: find.byType(CupertinoActionSheetAction),
+            ),
+          )
+          .toList();
+      // 首个动作为 destructive「删除条目」
+      expect(sheetActions.first.isDestructiveAction, isTrue);
+      expect((sheetActions.first.child as Text).data, '删除条目');
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      // 2. iPad 宽屏（width >= 600）带锚点：改用锚定 PopupMenuItem（高度 44pt）而非底部 ActionSheet
+      tester.view.physicalSize = const Size(1024, 768);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('触发菜单'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoActionSheet), findsNothing);
+      final popupItems = tester
+          .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
+          .toList();
+      expect(popupItems, hasLength(3));
+      expect(popupItems.first.height, 44);
+    },
+  );
+
+  testWidgets(
+    'P2-1: M3SelectionSheet uses top-right close button on Apple and keeps bottom close button on Material',
+    (tester) async {
+      await tester.pumpWidget(
+        _wrapWithStyle(
+          AppDesignStyle.apple,
+          M3SelectionSheet(
+            title: '选项',
+            children: [
+              M3SelectionOptionTile(
+                title: '条目 A',
+                selected: true,
+                onTap: () {},
+              ),
+            ],
+          ),
+          useAppTheme: true,
+        ),
+      );
+      expect(find.byKey(const ValueKey('apple_sheet_close')), findsOneWidget);
+      expect(find.text('关闭'), findsNothing);
+
+      await tester.pumpWidget(
+        _wrapWithStyle(
+          AppDesignStyle.material,
+          M3SelectionSheet(
+            title: '选项',
+            children: [
+              M3SelectionOptionTile(
+                title: '条目 A',
+                selected: true,
+                onTap: () {},
+              ),
+            ],
+          ),
+          useAppTheme: true,
+        ),
+      );
+      expect(find.byKey(const ValueKey('apple_sheet_close')), findsNothing);
+      expect(find.text('关闭'), findsOneWidget);
     },
   );
 }

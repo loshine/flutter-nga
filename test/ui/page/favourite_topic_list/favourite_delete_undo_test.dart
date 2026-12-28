@@ -426,6 +426,10 @@ void main() {
     });
 
     testWidgets('iOS shows folder actions in an action sheet', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       await pumpPage(
         tester,
         _FakeRepository(),

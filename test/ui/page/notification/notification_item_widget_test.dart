@@ -66,6 +66,10 @@ void main() {
   });
 
   testWidgets('Apple 风格下长按弹出 CupertinoActionSheet', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     NoHintTarget? received;
     await tester.pumpWidget(
       AppDesignStyleScope(

@@ -193,25 +193,59 @@ class M3SelectionSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;
+    final isMac = context.isMacDesktopAppleStyle;
     final optionColumn = Column(
       mainAxisSize: MainAxisSize.min,
       children: children,
     );
 
+    final closeSize = isMac ? 32.0 : 44.0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
-              title,
-              textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style: _dialogTitleStyle(context, isApple: isApple),
+          if (isApple)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  SizedBox(width: closeSize),
+                  Expanded(
+                    child: Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: _dialogTitleStyle(context, isApple: true),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('apple_sheet_close'),
+                    tooltip: closeLabel,
+                    constraints: BoxConstraints.tightFor(
+                      width: closeSize,
+                      height: closeSize,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      AppIcons.close(context),
+                      size: isMac ? 16 : 18,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                title,
+                textAlign: TextAlign.start,
+                style: _dialogTitleStyle(context, isApple: false),
+              ),
             ),
-          ),
           const SizedBox(height: 12),
           Flexible(
             child: SingleChildScrollView(
@@ -223,19 +257,21 @@ class M3SelectionSheet extends StatelessWidget {
                   : optionColumn,
             ),
           ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(closeLabel),
-                ),
-              ],
+          if (!isApple) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(closeLabel),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
