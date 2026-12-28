@@ -1,7 +1,83 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// 封装 iOS / macOS 专属原生能力（Liquid Glass 检测、macOS 融合标题栏控制）。
+/// macOS 原生系统菜单栏触发的上下文命令标识。
+abstract final class AppleMenuCommand {
+  static const String newPost = 'new_post';
+  static const String closeDetail = 'close_detail';
+  static const String toggleSidebar = 'toggle_sidebar';
+  static const String refresh = 'refresh';
+  static const String prevPage = 'prev_page';
+  static const String nextPage = 'next_page';
+  static const String jumpPage = 'jump_page';
+}
+
+/// 同步到 macOS 原生系统菜单栏的上下文可用状态（不可执行时置灰而非隐藏）。
+@immutable
+class AppleMenuState {
+  const AppleMenuState({
+    this.canNewPost = false,
+    this.newPostLabel = '新建主题/回复',
+    this.canCloseDetail = false,
+    this.canToggleSidebar = false,
+    this.sidebarCollapsed = false,
+    this.canRefresh = false,
+    this.canPrevPage = false,
+    this.canNextPage = false,
+    this.canJumpPage = false,
+  });
+
+  final bool canNewPost;
+  final String newPostLabel;
+  final bool canCloseDetail;
+  final bool canToggleSidebar;
+  final bool sidebarCollapsed;
+  final bool canRefresh;
+  final bool canPrevPage;
+  final bool canNextPage;
+  final bool canJumpPage;
+
+  Map<String, Object> toMap() => {
+    'canNewPost': canNewPost,
+    'newPostLabel': newPostLabel,
+    'canCloseDetail': canCloseDetail,
+    'canToggleSidebar': canToggleSidebar,
+    'sidebarCollapsed': sidebarCollapsed,
+    'canRefresh': canRefresh,
+    'canPrevPage': canPrevPage,
+    'canNextPage': canNextPage,
+    'canJumpPage': canJumpPage,
+  };
+
+  @override
+  bool operator ==(Object other) {
+    return other is AppleMenuState &&
+        canNewPost == other.canNewPost &&
+        newPostLabel == other.newPostLabel &&
+        canCloseDetail == other.canCloseDetail &&
+        canToggleSidebar == other.canToggleSidebar &&
+        sidebarCollapsed == other.sidebarCollapsed &&
+        canRefresh == other.canRefresh &&
+        canPrevPage == other.canPrevPage &&
+        canNextPage == other.canNextPage &&
+        canJumpPage == other.canJumpPage;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    canNewPost,
+    newPostLabel,
+    canCloseDetail,
+    canToggleSidebar,
+    sidebarCollapsed,
+    canRefresh,
+    canPrevPage,
+    canNextPage,
+    canJumpPage,
+  );
+}
+
+/// 封装 iOS / macOS 专属原生能力（Liquid Glass 检测、macOS 融合标题栏与系统菜单栏控制）。
 ///
 /// 非 Apple 平台或原生侧未注册通道时均安全降级，不抛异常。
 abstract final class AppleNativeService {
@@ -16,6 +92,7 @@ abstract final class AppleNativeService {
   static bool? _cachedLiquidGlassSupported;
   static ValueChanged<double>? _trafficLightInsetListener;
   static ValueChanged<String>? _menuNavigateListener;
+  static ValueChanged<String>? _menuCommandListener;
   static ValueChanged<bool>? _reduceTransparencyListener;
 
   @visibleForTesting
@@ -36,6 +113,12 @@ abstract final class AppleNativeService {
     _syncMethodCallHandler();
   }
 
+  /// 监听 macOS 原生系统菜单栏触发的上下文命令（⌘N / ⌘W / ⌃⌘S / ⌘R / ⌘[ / ⌘] / ⇧⌘G）。
+  static void setMenuCommandListener(ValueChanged<String>? listener) {
+    _menuCommandListener = listener;
+    _syncMethodCallHandler();
+  }
+
   /// 监听 iOS / macOS 系统「降低透明度」无障碍设置变化。
   static void setReduceTransparencyListener(ValueChanged<bool>? listener) {
     _reduceTransparencyListener = listener;
@@ -47,6 +130,7 @@ abstract final class AppleNativeService {
     final hasListener =
         _trafficLightInsetListener != null ||
         _menuNavigateListener != null ||
+        _menuCommandListener != null ||
         _reduceTransparencyListener != null;
     channel.setMethodCallHandler(
       hasListener
@@ -59,6 +143,11 @@ abstract final class AppleNativeService {
                   final path = call.arguments as String?;
                   if (path != null && path.isNotEmpty) {
                     _menuNavigateListener?.call(path);
+                  }
+                case 'onMenuCommand':
+                  final command = call.arguments as String?;
+                  if (command != null && command.isNotEmpty) {
+                    _menuCommandListener?.call(command);
                   }
                 case 'onReduceTransparencyChanged':
                   final enabled = call.arguments as bool? ?? false;
@@ -149,11 +238,24 @@ abstract final class AppleNativeService {
     }
   }
 
+  /// 同步上下文菜单可用状态与动态标题到 macOS 原生菜单栏；非 macOS 直接忽略。
+  static Future<void> updateMacMenuState(AppleMenuState state) async {
+    if (!isRealMacOS) return;
+    try {
+      await channel.invokeMethod<void>('updateMenuState', state.toMap());
+    } on MissingPluginException {
+      // 测试或非原生壳层忽略
+    } on PlatformException {
+      // 忽略瞬时平台通道异常
+    }
+  }
+
   @visibleForTesting
   static void resetForTesting() {
     _cachedLiquidGlassSupported = null;
     _trafficLightInsetListener = null;
     _menuNavigateListener = null;
+    _menuCommandListener = null;
     _reduceTransparencyListener = null;
     debugOverrideLiquidGlassSupported = null;
     debugOverrideReduceTransparency = null;

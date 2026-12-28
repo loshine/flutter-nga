@@ -34,6 +34,7 @@ import 'package:flutter_nga/ui/page/home/home_page.dart';
 import 'package:flutter_nga/ui/page/mine/mine_page.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
+import 'package:flutter_nga/utils/apple_native_service.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
@@ -1161,6 +1162,119 @@ void main() {
       expect(
         MediaQuery.textScalerOf(tabContext).scale(11),
         lessThanOrEqualTo(15),
+      );
+    },
+  );
+
+  testWidgets(
+    'MacMenuCommandController prioritizes topic detail over list pane, syncs enabled state, and ignores commands under modal',
+    (tester) async {
+      final syncedStates = <AppleMenuState>[];
+      final events = <String>[];
+      final menuCommands = MacMenuCommandController(
+        onStateChanged: syncedStates.add,
+      );
+      final listToken = Object();
+      final topicToken = Object();
+      var collapsed = false;
+
+      menuCommands.setSidebar(
+        MacSidebarMenuSlot(
+          collapsed: collapsed,
+          onToggle: () {
+            collapsed = !collapsed;
+            events.add('toggle_sidebar');
+          },
+        ),
+      );
+      menuCommands.setListPane(
+        listToken,
+        MacListPaneMenuSlot(
+          onRefresh: () => events.add('list_refresh'),
+          onNewPost: () => events.add('forum_new_post'),
+          newPostLabel: '新建主题',
+        ),
+      );
+      expect(menuCommands.currentState.canNewPost, isTrue);
+      expect(menuCommands.currentState.newPostLabel, '新建主题');
+      expect(menuCommands.currentState.canPrevPage, isFalse);
+      expect(menuCommands.dispatch(AppleMenuCommand.newPost), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.refresh), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.prevPage), isFalse);
+
+      menuCommands.setTopicDetail(
+        topicToken,
+        MacTopicDetailMenuSlot(
+          onReply: () => events.add('topic_reply'),
+          onClose: () => events.add('topic_close'),
+          onRefresh: () => events.add('topic_refresh'),
+          onPrevPage: () => events.add('topic_prev'),
+          onNextPage: () => events.add('topic_next'),
+          onJumpPage: () => events.add('topic_jump'),
+        ),
+      );
+      expect(menuCommands.currentState.newPostLabel, '回复主题');
+      expect(menuCommands.currentState.canCloseDetail, isTrue);
+      expect(menuCommands.currentState.canPrevPage, isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.newPost), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.refresh), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.prevPage), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.nextPage), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.jumpPage), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.closeDetail), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.toggleSidebar), isTrue);
+
+      expect(events, [
+        'forum_new_post',
+        'list_refresh',
+        'topic_reply',
+        'topic_refresh',
+        'topic_prev',
+        'topic_next',
+        'topic_jump',
+        'topic_close',
+        'toggle_sidebar',
+      ]);
+
+      // 关闭详情栏后回落到列表栏上下文，翻页项置灰
+      menuCommands.clearTopicDetail(topicToken);
+      expect(menuCommands.currentState.newPostLabel, '新建主题');
+      expect(menuCommands.currentState.canPrevPage, isFalse);
+      expect(syncedStates, isNotEmpty);
+
+      // 模态弹窗打开时 dispatchNativeMenuCommand 忽略命令
+      final observer = TopRouteObserver();
+      late BuildContext homeContext;
+      final router = GoRouter(
+        initialLocation: Routes.HOME,
+        observers: [observer],
+        routes: [
+          GoRoute(
+            path: Routes.HOME,
+            builder: (context, _) {
+              homeContext = context;
+              return const Scaffold(body: Text('HOME'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+
+      showDialog<void>(
+        context: homeContext,
+        builder: (_) => const AlertDialog(content: Text('MODAL')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        dispatchNativeMenuCommand(
+          router: router,
+          routeObserver: observer,
+          menuCommands: menuCommands,
+          commandId: AppleMenuCommand.refresh,
+        ),
+        isFalse,
       );
     },
   );

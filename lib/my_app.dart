@@ -39,6 +39,7 @@ import 'package:flutter_nga/utils/unread_notification_service.dart';
 
 const _workspaceMenuPaths = {
   Routes.FAVOURITE_TOPICS,
+  Routes.BOOKMARKS,
   Routes.TOPIC_HISTORY,
   Routes.CONVERSATIONS,
   Routes.NOTIFICATIONS,
@@ -107,6 +108,24 @@ void dispatchNativeMenuNavigate({
   }
 
   router.push(path);
+}
+
+/// 分发 macOS 原生系统菜单触发的上下文命令（⌘N / ⌘W / ⌃⌘S / ⌘R / ⌘[ / ⌘] / ⇧⌘G）：
+/// 顶层存在模态弹窗/Sheet 或处于启动页/发帖页时忽略。
+@visibleForTesting
+bool dispatchNativeMenuCommand({
+  required GoRouter router,
+  required TopRouteObserver routeObserver,
+  required MacMenuCommandController menuCommands,
+  required String commandId,
+}) {
+  if (routeObserver.hasPopupOnTop) return false;
+  final config = router.routerDelegate.currentConfiguration;
+  final topPath = config.isEmpty ? null : router.state.uri.path;
+  if (topPath == Routes.SPLASH || topPath == Routes.TOPIC_PUBLISH) {
+    return false;
+  }
+  return menuCommands.dispatch(commandId);
 }
 
 /// 分发来自系统应用链接（Deep Link）的外部 NGA URL：
@@ -206,6 +225,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     Routes.configureRoutes(_router);
     if (AppleNativeService.isRealMacOS) {
       AppleNativeService.setMenuNavigateListener(_handleNativeMenuNavigate);
+      AppleNativeService.setMenuCommandListener(_handleNativeMenuCommand);
     }
     if (DeepLinkService.isAndroid) {
       DeepLinkService.setLinkListener(_deepLinkController.handleIncomingLink);
@@ -227,6 +247,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     }
     if (AppleNativeService.isRealMacOS) {
       AppleNativeService.setMenuNavigateListener(null);
+      AppleNativeService.setMenuCommandListener(null);
     }
     WidgetsBinding.instance.removeObserver(this);
     Data().close();
@@ -234,6 +255,20 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   }
 
   void _onRouterChanged() {
+    if (AppleNativeService.isRealMacOS) {
+      final config = _router.routerDelegate.currentConfiguration;
+      final topPath = config.isEmpty ? null : _router.state.uri.path;
+      final canCloseRoute =
+          _router.canPop() &&
+          topPath != Routes.SPLASH &&
+          topPath != Routes.HOME;
+      ref
+          .read(macMenuCommandControllerProvider)
+          .setRouteCloseFallback(
+            canPop: canCloseRoute,
+            onClose: canCloseRoute ? () => _router.pop() : null,
+          );
+    }
     if (_deepLinkController.isReady) return;
     final config = _router.routerDelegate.currentConfiguration;
     if (config.isEmpty) return;
@@ -300,6 +335,15 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       routeObserver: _topRouteObserver,
       workspaceMenu: ref.read(workspaceMenuControllerProvider),
       path: path,
+    );
+  }
+
+  void _handleNativeMenuCommand(String commandId) {
+    dispatchNativeMenuCommand(
+      router: _router,
+      routeObserver: _topRouteObserver,
+      menuCommands: ref.read(macMenuCommandControllerProvider),
+      commandId: commandId,
     );
   }
 

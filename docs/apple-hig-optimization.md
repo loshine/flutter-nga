@@ -40,7 +40,7 @@
   - 为 `AppScaffold` Apple 分支补齐渐进式 `extendBodyBehindAppBar` 支持（通过 `MediaQuery.padding.top` 向滚动列表安全注入顶栏高度，避免遮挡首行），让核心列表页（首页、版块帖子流、帖子详情、收藏/历史/消息/设置）的内容真正从液态玻璃顶栏下方滚过。
   - 列表位于顶部静止态时隐藏 `AppTopBar` 底部 0.5pt 硬边框，内容滚动经过顶栏下方时柔和淡入顶栏边界（Scroll Edge 效果），消除「有模糊开销却无透出效果」的问题。
 
-- [ ] **P1-3 补齐 macOS 原生菜单栏命令体系并统一桌面快捷键**
+- [x] **P1-3 补齐 macOS 原生菜单栏命令体系并统一桌面快捷键**
   - *依据*：`toolbars.md › Desktop (macOS)`、`the-menu-bar.md › Anatomy / Best practices / View menu / App-specific menus / Window menu`。
   - 在 `macos/Runner/MainFlutterWindow.swift` 与 `AppleNativeService` 中按 macOS 标准菜单顺序补齐 `FNGA → 文件 → 编辑 → 显示 → 前往 → 窗口`：
     - `文件`：新建主题/回复（`⌘N`）、关闭当前阅读栏（`⌘W`）；

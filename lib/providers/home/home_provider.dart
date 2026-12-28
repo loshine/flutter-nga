@@ -1,4 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:flutter_nga/utils/apple_native_service.dart';
 
 class HomeIndexNotifier extends Notifier<int> {
   @override
@@ -74,4 +79,211 @@ class WorkspaceMenuController {
 
 final workspaceMenuControllerProvider = Provider<WorkspaceMenuController>(
   (_) => WorkspaceMenuController(),
+);
+
+/// 侧边栏菜单命令槽位（由 [AppleWorkspaceShell] 注册）。
+class MacSidebarMenuSlot {
+  const MacSidebarMenuSlot({required this.collapsed, required this.onToggle});
+
+  final bool collapsed;
+  final VoidCallback onToggle;
+}
+
+/// 列表栏菜单命令槽位（由当前活跃版块/列表页注册）。
+class MacListPaneMenuSlot {
+  const MacListPaneMenuSlot({
+    this.onRefresh,
+    this.onNewPost,
+    this.newPostLabel = '新建主题',
+  });
+
+  final VoidCallback? onRefresh;
+  final VoidCallback? onNewPost;
+  final String newPostLabel;
+}
+
+/// 帖子详情阅读栏菜单命令槽位（由当前活跃 [TopicDetailPage] 注册，优先级高于列表栏）。
+class MacTopicDetailMenuSlot {
+  const MacTopicDetailMenuSlot({
+    this.onReply,
+    this.onClose,
+    this.onRefresh,
+    this.onPrevPage,
+    this.onNextPage,
+    this.onJumpPage,
+  });
+
+  final VoidCallback? onReply;
+  final VoidCallback? onClose;
+  final VoidCallback? onRefresh;
+  final VoidCallback? onPrevPage;
+  final VoidCallback? onNextPage;
+  final VoidCallback? onJumpPage;
+}
+
+/// 协调 macOS 原生菜单栏上下文命令（⌘N / ⌘W / ⌃⌘S / ⌘R / ⌘[ / ⌘] / ⇧⌘G）
+/// 与其可用态同步；不可执行的命令在菜单中置灰而非隐藏。
+class MacMenuCommandController {
+  MacMenuCommandController({ValueChanged<AppleMenuState>? onStateChanged})
+    : _stateChangedCallback = onStateChanged;
+
+  final ValueChanged<AppleMenuState>? _stateChangedCallback;
+
+  MacSidebarMenuSlot? _sidebar;
+  final List<(Object token, MacListPaneMenuSlot slot)> _listPanes = [];
+  final List<(Object token, MacTopicDetailMenuSlot slot)> _topicDetails = [];
+  bool _routeCanPop = false;
+  VoidCallback? _fallbackClose;
+  AppleMenuState _lastSynced = const AppleMenuState();
+
+  AppleMenuState get currentState => _computeState();
+
+  void setSidebar(MacSidebarMenuSlot? slot) {
+    _sidebar = slot;
+    _sync();
+  }
+
+  void setListPane(Object token, MacListPaneMenuSlot slot) {
+    final idx = _listPanes.indexWhere((e) => identical(e.$1, token));
+    if (idx >= 0) {
+      _listPanes[idx] = (token, slot);
+    } else {
+      _listPanes.add((token, slot));
+    }
+    _sync();
+  }
+
+  void clearListPane(Object token) {
+    final before = _listPanes.length;
+    _listPanes.removeWhere((e) => identical(e.$1, token));
+    if (_listPanes.length != before) _sync();
+  }
+
+  void setTopicDetail(Object token, MacTopicDetailMenuSlot slot) {
+    final idx = _topicDetails.indexWhere((e) => identical(e.$1, token));
+    if (idx >= 0) {
+      _topicDetails[idx] = (token, slot);
+    } else {
+      _topicDetails.add((token, slot));
+    }
+    _sync();
+  }
+
+  void clearTopicDetail(Object token) {
+    final before = _topicDetails.length;
+    _topicDetails.removeWhere((e) => identical(e.$1, token));
+    if (_topicDetails.length != before) _sync();
+  }
+
+  void setRouteCloseFallback({required bool canPop, VoidCallback? onClose}) {
+    _routeCanPop = canPop;
+    _fallbackClose = onClose;
+    _sync();
+  }
+
+  MacListPaneMenuSlot? get _activeListPane =>
+      _listPanes.isEmpty ? null : _listPanes.last.$2;
+
+  MacTopicDetailMenuSlot? get _activeTopicDetail =>
+      _topicDetails.isEmpty ? null : _topicDetails.last.$2;
+
+  AppleMenuState _computeState() {
+    final topic = _activeTopicDetail;
+    final list = _activeListPane;
+    final canReply = topic?.onReply != null;
+    final canListNewPost = list?.onNewPost != null;
+    return AppleMenuState(
+      canNewPost: canReply || canListNewPost,
+      newPostLabel: canReply
+          ? '回复主题'
+          : (canListNewPost ? list!.newPostLabel : '新建主题/回复'),
+      canCloseDetail:
+          topic?.onClose != null || (_routeCanPop && _fallbackClose != null),
+      canToggleSidebar: _sidebar != null,
+      sidebarCollapsed: _sidebar?.collapsed ?? false,
+      canRefresh: topic?.onRefresh != null || list?.onRefresh != null,
+      canPrevPage: topic?.onPrevPage != null,
+      canNextPage: topic?.onNextPage != null,
+      canJumpPage: topic?.onJumpPage != null,
+    );
+  }
+
+  void _sync() {
+    final next = _computeState();
+    if (next == _lastSynced) return;
+    _lastSynced = next;
+    if (_stateChangedCallback != null) {
+      _stateChangedCallback(next);
+    } else {
+      unawaited(AppleNativeService.updateMacMenuState(next));
+    }
+  }
+
+  /// 分发来自 macOS 原生菜单栏的上下文命令；命中可执行处理器返回 `true`。
+  bool dispatch(String commandId) {
+    final topic = _activeTopicDetail;
+    final list = _activeListPane;
+    switch (commandId) {
+      case AppleMenuCommand.newPost:
+        if (topic?.onReply != null) {
+          topic!.onReply!();
+          return true;
+        }
+        if (list?.onNewPost != null) {
+          list!.onNewPost!();
+          return true;
+        }
+        return false;
+      case AppleMenuCommand.closeDetail:
+        if (topic?.onClose != null) {
+          topic!.onClose!();
+          return true;
+        }
+        if (_routeCanPop && _fallbackClose != null) {
+          _fallbackClose!();
+          return true;
+        }
+        return false;
+      case AppleMenuCommand.toggleSidebar:
+        if (_sidebar != null) {
+          _sidebar!.onToggle();
+          return true;
+        }
+        return false;
+      case AppleMenuCommand.refresh:
+        if (topic?.onRefresh != null) {
+          topic!.onRefresh!();
+          return true;
+        }
+        if (list?.onRefresh != null) {
+          list!.onRefresh!();
+          return true;
+        }
+        return false;
+      case AppleMenuCommand.prevPage:
+        if (topic?.onPrevPage != null) {
+          topic!.onPrevPage!();
+          return true;
+        }
+        return false;
+      case AppleMenuCommand.nextPage:
+        if (topic?.onNextPage != null) {
+          topic!.onNextPage!();
+          return true;
+        }
+        return false;
+      case AppleMenuCommand.jumpPage:
+        if (topic?.onJumpPage != null) {
+          topic!.onJumpPage!();
+          return true;
+        }
+        return false;
+      default:
+        return false;
+    }
+  }
+}
+
+final macMenuCommandControllerProvider = Provider<MacMenuCommandController>(
+  (_) => MacMenuCommandController(),
 );

@@ -185,6 +185,9 @@ class AppleWorkspaceShell extends HookConsumerWidget {
         case Routes.FAVOURITE_TOPICS:
           destination.value = const _FavouriteTopicsDestination();
           return true;
+        case Routes.BOOKMARKS:
+          destination.value = const _BookmarksDestination();
+          return true;
         case Routes.TOPIC_HISTORY:
           destination.value = const _HistoryDestination();
           return true;
@@ -206,6 +209,25 @@ class AppleWorkspaceShell extends HookConsumerWidget {
       bool dispatch(String path) => menuHandlerRef.value?.call(path) ?? false;
       controller.register(dispatch);
       return () => controller.unregister(dispatch);
+    }, const []);
+
+    // 同步侧边栏折叠状态与切换命令到 macOS 原生「显示」菜单。
+    final toggleSidebarRef = useRef<VoidCallback?>(null);
+    toggleSidebarRef.value = () =>
+        sidebarCollapsed.value = !sidebarCollapsed.value;
+    useEffect(() {
+      final menuCommands = ref.read(macMenuCommandControllerProvider);
+      menuCommands.setSidebar(
+        MacSidebarMenuSlot(
+          collapsed: sidebarCollapsed.value,
+          onToggle: () => toggleSidebarRef.value?.call(),
+        ),
+      );
+      return null;
+    }, [sidebarCollapsed.value]);
+    useEffect(() {
+      final menuCommands = ref.read(macMenuCommandControllerProvider);
+      return () => menuCommands.setSidebar(null);
     }, const []);
 
     Future<void> confirmRemoveFavouriteForum(Forum forum) async {
@@ -359,6 +381,8 @@ class AppleWorkspaceShell extends HookConsumerWidget {
           meta: true,
         ): () =>
             sidebarCollapsed.value = !sidebarCollapsed.value,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () =>
+            Routes.navigateTo(context, Routes.SEARCH),
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
             Routes.navigateTo(context, Routes.SEARCH),
       },

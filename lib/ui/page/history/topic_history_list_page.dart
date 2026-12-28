@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic_history.dart';
+import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
@@ -85,6 +86,27 @@ class TopicHistoryListPage extends HookConsumerWidget {
     }
 
     useInitialRefresh(refreshController);
+
+    final isMacDesktop = context.isMacDesktopAppleStyle && showAppBar;
+    final menuToken = useMemoized(Object.new);
+    useEffect(() {
+      final menuCommands = ref.read(macMenuCommandControllerProvider);
+      if (!isMacDesktop) {
+        menuCommands.clearListPane(menuToken);
+        return null;
+      }
+      menuCommands.setListPane(
+        menuToken,
+        MacListPaneMenuSlot(
+          onRefresh: () => refreshController.callRefreshImmediately(),
+        ),
+      );
+      return null;
+    }, [isMacDesktop, refreshController]);
+    useEffect(() {
+      final menuCommands = ref.read(macMenuCommandControllerProvider);
+      return () => menuCommands.clearListPane(menuToken);
+    }, const []);
 
     final showUndo = useUndoSnackBar(
       hasPending: () => notifier.hasPendingDeletion,

@@ -165,4 +165,44 @@ void main() {
       expect(updates, [true, false]);
     },
   );
+
+  test('forwards native macOS menu commands and syncs menu state', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    final commands = <String>[];
+    final syncedPayloads = <Object?>[];
+
+    messenger.setMockMethodCallHandler(AppleNativeService.channel, (
+      call,
+    ) async {
+      if (call.method == 'updateMenuState') {
+        syncedPayloads.add(call.arguments);
+      }
+      return null;
+    });
+
+    AppleNativeService.setMenuCommandListener(commands.add);
+    const codec = StandardMethodCodec();
+    await messenger.handlePlatformMessage(
+      AppleNativeService.channel.name,
+      codec.encodeMethodCall(
+        const MethodCall('onMenuCommand', AppleMenuCommand.toggleSidebar),
+      ),
+      (_) {},
+    );
+    expect(commands, [AppleMenuCommand.toggleSidebar]);
+
+    const menuState = AppleMenuState(
+      canNewPost: true,
+      newPostLabel: '回复主题',
+      canCloseDetail: true,
+      canToggleSidebar: true,
+      sidebarCollapsed: true,
+      canRefresh: true,
+      canPrevPage: true,
+      canNextPage: false,
+      canJumpPage: true,
+    );
+    await AppleNativeService.updateMacMenuState(menuState);
+    expect(syncedPayloads, [menuState.toMap()]);
+  });
 }

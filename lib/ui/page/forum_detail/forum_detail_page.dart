@@ -8,6 +8,7 @@ import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/forum/favourite_forum_list_provider.dart';
 import 'package:flutter_nga/providers/forum/favourite_forum_provider.dart';
 import 'package:flutter_nga/providers/forum/forum_detail_provider.dart';
+import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_favourite_button_widet.dart';
@@ -229,6 +230,33 @@ class ForumDetailPage extends HookConsumerWidget {
         refreshController.callRefreshImmediately();
       }
     }
+
+    final isMacDesktop = context.isMacDesktopAppleStyle;
+    final menuToken = useMemoized(Object.new);
+    final refreshRef = useRef<VoidCallback?>(null);
+    final publishRef = useRef<VoidCallback?>(null);
+    refreshRef.value = () => refreshController.callRefreshImmediately();
+    publishRef.value = hasLoadedData ? openPublish : null;
+    useEffect(() {
+      final menuCommands = ref.read(macMenuCommandControllerProvider);
+      if (!isMacDesktop) {
+        menuCommands.clearListPane(menuToken);
+        return null;
+      }
+      menuCommands.setListPane(
+        menuToken,
+        MacListPaneMenuSlot(
+          onRefresh: () => refreshRef.value?.call(),
+          onNewPost: hasLoadedData ? () => publishRef.value?.call() : null,
+          newPostLabel: '新建主题',
+        ),
+      );
+      return null;
+    }, [isMacDesktop, hasLoadedData]);
+    useEffect(() {
+      final menuCommands = ref.read(macMenuCommandControllerProvider);
+      return () => menuCommands.clearListPane(menuToken);
+    }, const []);
 
     Widget buildApplePublishButton() => IconButton(
       key: const ValueKey('forum_publish_fab'),

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
+import 'package:flutter_nga/providers/home/home_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
@@ -434,6 +435,27 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
     }
 
     useInitialRefresh(refreshController);
+
+    final isMacDesktop = context.isMacDesktopAppleStyle;
+    final menuToken = useMemoized(Object.new);
+    useEffect(() {
+      final menuCommands = ref.read(macMenuCommandControllerProvider);
+      if (!isMacDesktop) {
+        menuCommands.clearListPane(menuToken);
+        return null;
+      }
+      menuCommands.setListPane(
+        menuToken,
+        MacListPaneMenuSlot(
+          onRefresh: () => refreshController.callRefreshImmediately(),
+        ),
+      );
+      return null;
+    }, [isMacDesktop, refreshController]);
+    useEffect(() {
+      final menuCommands = ref.read(macMenuCommandControllerProvider);
+      return () => menuCommands.clearListPane(menuToken);
+    }, const []);
 
     final showUndo = useUndoSnackBar(
       hasPending: () => notifier.hasPendingDeletion,
