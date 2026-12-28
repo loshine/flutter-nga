@@ -188,6 +188,8 @@ void main() {
     final titleWidget = tester.widget<Text>(find.text('主题与配色'));
     expect(titleWidget.textAlign, TextAlign.center);
     expect(find.byKey(const ValueKey('apple_sheet_close')), findsOneWidget);
+    expect(find.text('完成'), findsOneWidget);
+    expect(find.byType(IconButton), findsNothing);
     expect(find.widgetWithText(TextButton, '关闭'), findsNothing);
 
     // Apple 分支采用纯色强调色圆点（无 Material 三色盘 ClipOval），并展示当前色名

@@ -634,6 +634,8 @@ void main() {
         ),
       );
       expect(find.byKey(const ValueKey('apple_sheet_close')), findsOneWidget);
+      expect(find.text('完成'), findsOneWidget);
+      expect(find.byType(IconButton), findsNothing);
       expect(find.text('关闭'), findsNothing);
 
       await tester.pumpWidget(

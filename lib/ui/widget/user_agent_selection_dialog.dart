@@ -136,58 +136,20 @@ class UserAgentSelectionDialog extends ConsumerWidget {
       },
     );
 
-    final isMac = context.isMacDesktopAppleStyle;
-    final closeSize = isMac ? 32.0 : 44.0;
     final sheetContent = Padding(
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
+      padding: const EdgeInsets.fromLTRB(0, 0, 0, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                SizedBox(width: closeSize),
-                Expanded(
-                  child: Text(
-                    '选择 User-Agent',
-                    textAlign: TextAlign.center,
-                    style: textTheme.titleMedium?.copyWith(
-                      color: colorScheme.onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  key: const ValueKey('apple_sheet_close'),
-                  tooltip: '关闭',
-                  constraints: BoxConstraints.tightFor(
-                    width: closeSize,
-                    height: closeSize,
-                  ),
-                  padding: EdgeInsets.zero,
-                  icon: Icon(
-                    AppIcons.close(context),
-                    size: isMac ? 16 : 18,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-          ),
+          const AppleSheetHeader(title: '选择 User-Agent', trailingLabel: '完成'),
           const SizedBox(height: 8),
           Flexible(child: optionList),
         ],
       ),
     );
 
-    return M3SelectionDialogFrame(
-      embedded: embedded,
-      topPadding: embedded ? 0 : 16,
-      child: sheetContent,
-    );
+    return M3SelectionDialogFrame(embedded: embedded, child: sheetContent);
   }
 
   Future<void> _onSelectConfig(

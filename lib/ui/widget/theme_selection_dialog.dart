@@ -35,48 +35,19 @@ class ThemeSelectionDialog extends ConsumerWidget {
 
     final body = SingleChildScrollView(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(0, embedded ? 4 : 24, 0, 16),
+        padding: EdgeInsets.fromLTRB(
+          0,
+          isApple ? 0 : (embedded ? 4 : 24),
+          0,
+          16,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 标题
             if (isApple)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: context.isMacDesktopAppleStyle ? 32.0 : 44.0,
-                    ),
-                    Expanded(
-                      child: Text(
-                        "主题与配色",
-                        textAlign: TextAlign.center,
-                        style: textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      key: const ValueKey('apple_sheet_close'),
-                      tooltip: '关闭',
-                      constraints: BoxConstraints.tightFor(
-                        width: context.isMacDesktopAppleStyle ? 32.0 : 44.0,
-                        height: context.isMacDesktopAppleStyle ? 32.0 : 44.0,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        AppIcons.close(context),
-                        size: context.isMacDesktopAppleStyle ? 16 : 18,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              )
+              const AppleSheetHeader(title: '主题与配色', trailingLabel: '完成')
             else
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -87,7 +58,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
                   ),
                 ),
               ),
-            const SizedBox(height: 16),
+            SizedBox(height: isApple ? 12 : 16),
 
             // 主题模式区域
             Padding(
