@@ -52,6 +52,8 @@ class MainFlutterWindow: NSWindow {
           }
         #endif
         result(false)
+      case "isReduceTransparencyEnabled":
+        result(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
       case "setWindowStyle":
         let args = call.arguments as? [String: Any]
         let appleStyle = args?["appleStyle"] as? Bool ?? false
@@ -89,6 +91,12 @@ class MainFlutterWindow: NSWindow {
       name: NSWindow.didExitFullScreenNotification,
       object: self
     )
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self,
+      selector: #selector(handleAccessibilityDisplayOptionsChange),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+      object: nil
+    )
 
     let registrar = flutterViewController.registrar(forPlugin: "MacOSLiquidGlassBridge")
     registrar.register(
@@ -105,6 +113,16 @@ class MainFlutterWindow: NSWindow {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+    NSWorkspace.shared.notificationCenter.removeObserver(self)
+  }
+
+  @objc private func handleAccessibilityDisplayOptionsChange(
+    _ notification: Notification
+  ) {
+    appleNativeChannel?.invokeMethod(
+      "onReduceTransparencyChanged",
+      arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    )
   }
 
   /// 在保留 MainMenu.xib 原生 Edit 菜单（保证 WKWebView 粘贴/复制/全选/撤销与系统自动填充菜单可用）

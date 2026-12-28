@@ -99,4 +99,70 @@ void main() {
       expect(routes, ['/search']);
     },
   );
+
+  test('isReduceTransparencyEnabled returns false without channel call on non-Apple platforms', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    var invoked = false;
+    messenger.setMockMethodCallHandler(AppleNativeService.channel, (
+      call,
+    ) async {
+      invoked = true;
+      return true;
+    });
+
+    expect(await AppleNativeService.isReduceTransparencyEnabled(), isFalse);
+    expect(invoked, isFalse);
+  });
+
+  test(
+    'isReduceTransparencyEnabled queries native channel on iOS and macOS',
+    () async {
+      var mockValue = true;
+      messenger.setMockMethodCallHandler(AppleNativeService.channel, (
+        call,
+      ) async {
+        if (call.method == 'isReduceTransparencyEnabled') {
+          return mockValue;
+        }
+        return null;
+      });
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      expect(await AppleNativeService.isReduceTransparencyEnabled(), isTrue);
+
+      mockValue = false;
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      expect(await AppleNativeService.isReduceTransparencyEnabled(), isFalse);
+    },
+  );
+
+  test(
+    'forwards native reduce transparency updates on both iOS and macOS',
+    () async {
+      const codec = StandardMethodCodec();
+      final updates = <bool>[];
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      AppleNativeService.setReduceTransparencyListener(updates.add);
+      await messenger.handlePlatformMessage(
+        AppleNativeService.channel.name,
+        codec.encodeMethodCall(
+          const MethodCall('onReduceTransparencyChanged', true),
+        ),
+        (_) {},
+      );
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      AppleNativeService.setReduceTransparencyListener(updates.add);
+      await messenger.handlePlatformMessage(
+        AppleNativeService.channel.name,
+        codec.encodeMethodCall(
+          const MethodCall('onReduceTransparencyChanged', false),
+        ),
+        (_) {},
+      );
+
+      expect(updates, [true, false]);
+    },
+  );
 }

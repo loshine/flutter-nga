@@ -14,7 +14,7 @@
 
 ### P0：无障碍底线与核心规范修正
 
-- [ ] **P0-1 接入系统「降低透明度（Reduce Transparency）」与修正原生 `isInteractive` 玻璃交互**
+- [x] **P0-1 接入系统「降低透明度（Reduce Transparency）」与修正原生 `isInteractive` 玻璃交互**
   - *依据*：`liquid-glass.md › Review checklist`（第 5 项）、`code-audit.md › Liquid Glass in code`、`liquid-glass.md › Which variant`。
   - 在 `ios/Runner/AppDelegate.swift`（`UIAccessibility.isReduceTransparencyEnabled` + `reduceTransparencyStatusDidChangeNotification`）与 `macos/Runner/MainFlutterWindow.swift`（`NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency` + `accessibilityDisplayOptionsDidChangeNotification`）通过 `apple_native` 通道查询并实时推送系统降低透明度状态。
   - 在 `AppleNativeService`、`DesignStyleNotifier` 与 `AppDesignStyleScope` 透传 `reduceTransparency`；`LiquidGlassSurface` 在开启降低透明度时回退为清晰不透明表面（保持 0.5pt 细描边，高对比度模式保留 1.0pt 高对比边框）。

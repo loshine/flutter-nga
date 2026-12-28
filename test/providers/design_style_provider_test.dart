@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -62,10 +64,12 @@ void main() {
       },
     );
     AppleNativeService.debugOverrideLiquidGlassSupported = true;
+    AppleNativeService.debugOverrideReduceTransparency = true;
 
     final loaded = await DesignStyleNotifier.loadSaved();
     expect(loaded.preference, DesignStylePreference.apple);
     expect(loaded.nativeLiquidGlassSupported, isTrue);
+    expect(loaded.reduceTransparency, isTrue);
 
     final container = ProviderContainer(
       overrides: [
@@ -89,24 +93,53 @@ void main() {
     );
   });
 
+  test(
+    'DesignStyleNotifier reacts to native reduce transparency changes',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      expect(container.read(designStyleProvider).reduceTransparency, isFalse);
+
+      const codec = StandardMethodCodec();
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            AppleNativeService.channel.name,
+            codec.encodeMethodCall(
+              const MethodCall('onReduceTransparencyChanged', true),
+            ),
+            (_) {},
+          );
+
+      expect(container.read(designStyleProvider).reduceTransparency, isTrue);
+    },
+  );
+
   testWidgets('AppDesignStyleScope propagates style and capabilities', (
     tester,
   ) async {
     late AppDesignStyle resolved;
     late bool liquidGlass;
     late double inset;
+    late bool reduceTransparency;
 
     await tester.pumpWidget(
       AppDesignStyleScope(
         style: AppDesignStyle.apple,
         nativeLiquidGlassSupported: true,
         macTitlebarInset: 28,
+        reduceTransparency: true,
         child: MaterialApp(
           home: Builder(
             builder: (context) {
               resolved = context.designStyle;
               liquidGlass = context.supportsNativeLiquidGlass;
               inset = context.macTitlebarInset;
+              reduceTransparency = context.reduceTransparency;
               return const SizedBox.shrink();
             },
           ),
@@ -117,5 +150,6 @@ void main() {
     expect(resolved, AppDesignStyle.apple);
     expect(liquidGlass, isTrue);
     expect(inset, 28);
+    expect(reduceTransparency, isTrue);
   });
 }

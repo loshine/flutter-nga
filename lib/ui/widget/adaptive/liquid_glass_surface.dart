@@ -23,7 +23,7 @@ enum LiquidGlassVariant {
 }
 
 /// 跨平台分级 Liquid Glass 材质容器：
-/// 1. 高对比度无障碍模式 → 实色高对比度表面；
+/// 1. 高对比度或系统「降低透明度」无障碍模式 → 清晰不透明表面；
 /// 2. iOS 26+ / macOS 26+ 原生宿主且允许原生视图 → 底层嵌入 `UIGlassEffect` / `NSGlassEffectView`；
 /// 3. iOS 15–18 / macOS 12–15 或非 Apple 平台手动切 Apple 风格 →
 ///    通过 `BackdropFilter` + 镜面高光描边 + 柔和投影模拟液态玻璃。
@@ -35,7 +35,6 @@ class LiquidGlassSurface extends StatelessWidget {
     this.borderRadius = const BorderRadius.all(Radius.circular(20)),
     this.padding,
     this.tintColor,
-    this.interactive = false,
     this.useNativeView = true,
     this.showShadow = true,
   });
@@ -45,7 +44,6 @@ class LiquidGlassSurface extends StatelessWidget {
   final BorderRadius borderRadius;
   final EdgeInsetsGeometry? padding;
   final Color? tintColor;
-  final bool interactive;
 
   /// 是否在支持原生 Liquid Glass 的设备上启用 PlatformView 底层渲染。
   /// 频繁滚动的列表项内建议设为 false，仅在导航栏、TabBar、Sidebar 等壳层开启。
@@ -57,26 +55,52 @@ class LiquidGlassSurface extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final highContrast = MediaQuery.highContrastOf(context);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final reduceTransparency = context.reduceTransparency;
     final content = padding != null
         ? Padding(padding: padding!, child: child)
         : child;
 
-    // 高对比度无障碍模式下退回清晰不透明表面，确保可读性。
+    // 高对比度或降低透明度无障碍模式下退回清晰不透明表面，确保可读性。
     // bar / sidebar 变体由外层容器绘制单侧分割线，避免四边描边叠加出双底边。
-    if (highContrast) {
+    if (highContrast || reduceTransparency) {
       final isFullBleed =
           variant == LiquidGlassVariant.bar ||
           variant == LiquidGlassVariant.sidebar;
+      final fillColor = highContrast
+          ? theme.colorScheme.surfaceContainerHigh
+          : switch (variant) {
+              LiquidGlassVariant.sidebar =>
+                isDark ? const Color(0xFF232326) : const Color(0xFFF4F4F6),
+              LiquidGlassVariant.bar =>
+                isDark ? const Color(0xFF1D1D20) : const Color(0xFFFAFAFC),
+              LiquidGlassVariant.regular || LiquidGlassVariant.clear =>
+                theme.colorScheme.surfaceContainerHigh,
+            };
+      final borderColor = highContrast
+          ? theme.colorScheme.outline
+          : theme.colorScheme.outlineVariant;
+      final borderWidth = highContrast ? 1.0 : 0.5;
+      final clipped = borderRadius != BorderRadius.zero
+          ? ClipRRect(borderRadius: borderRadius, child: content)
+          : content;
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHigh,
+          color: fillColor,
           borderRadius: borderRadius,
           border: isFullBleed
               ? null
-              : Border.all(color: theme.colorScheme.outline, width: 1),
+              : Border.all(color: borderColor, width: borderWidth),
+          boxShadow: showShadow && !highContrast && !isFullBleed
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
+                  ),
+                ]
+              : null,
         ),
-        child: ClipRRect(borderRadius: borderRadius, child: content),
+        child: clipped,
       );
     }
 
@@ -97,7 +121,6 @@ class LiquidGlassSurface extends StatelessWidget {
         borderRadius: borderRadius,
         variant: variant,
         isDark: isDark,
-        interactive: interactive && !disableAnimations,
         tintColor: tintColor,
         child: content,
       );
@@ -119,7 +142,6 @@ class _NativeLiquidGlassContainer extends StatelessWidget {
     required this.borderRadius,
     required this.variant,
     required this.isDark,
-    required this.interactive,
     required this.tintColor,
     required this.child,
   });
@@ -127,7 +149,6 @@ class _NativeLiquidGlassContainer extends StatelessWidget {
   final BorderRadius borderRadius;
   final LiquidGlassVariant variant;
   final bool isDark;
-  final bool interactive;
   final Color? tintColor;
   final Widget child;
 
@@ -139,12 +160,11 @@ class _NativeLiquidGlassContainer extends StatelessWidget {
       'cornerRadius': radius,
       'variant': variant.name,
       'isDark': isDark,
-      'interactive': interactive,
       'tintColor': ?tintArgb,
     };
     // 原生 PlatformView 仅在创建时读取 creationParams，明暗模式、材质或着色变化时
     // 通过 ValueKey 强制重建以同步原生外观。
-    final viewKey = ValueKey((isDark, variant, tintArgb, radius, interactive));
+    final viewKey = ValueKey((isDark, variant, tintArgb, radius));
 
     final platformView = switch (defaultTargetPlatform) {
       TargetPlatform.iOS => UiKitView(

@@ -3,6 +3,15 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var appleNativeChannel: FlutterMethodChannel?
+  private var reduceTransparencyObserver: NSObjectProtocol?
+
+  deinit {
+    if let observer = reduceTransparencyObserver {
+      NotificationCenter.default.removeObserver(observer)
+    }
+  }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -20,6 +29,7 @@ import UIKit
       name: "io.github.loshine.flutternga/apple_native",
       binaryMessenger: registrar.messenger()
     )
+    appleNativeChannel = channel
     channel.setMethodCallHandler { call, result in
       switch call.method {
       case "isLiquidGlassSupported":
@@ -30,9 +40,25 @@ import UIKit
           }
         #endif
         result(false)
+      case "isReduceTransparencyEnabled":
+        result(UIAccessibility.isReduceTransparencyEnabled)
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+
+    if let observer = reduceTransparencyObserver {
+      NotificationCenter.default.removeObserver(observer)
+    }
+    reduceTransparencyObserver = NotificationCenter.default.addObserver(
+      forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.appleNativeChannel?.invokeMethod(
+        "onReduceTransparencyChanged",
+        arguments: UIAccessibility.isReduceTransparencyEnabled
+      )
     }
 
     registrar.register(
@@ -62,7 +88,6 @@ private final class IOSLiquidGlassPlatformView: NSObject, FlutterPlatformView {
   init(frame: CGRect, args: [String: Any]?) {
     let cornerRadius = (args?["cornerRadius"] as? NSNumber)?.doubleValue ?? 0
     let variant = args?["variant"] as? String ?? "regular"
-    let interactive = args?["interactive"] as? Bool ?? false
     let tintValue = (args?["tintColor"] as? NSNumber)?.uint32Value
     let isDark = args?["isDark"] as? Bool ?? false
 
@@ -71,7 +96,9 @@ private final class IOSLiquidGlassPlatformView: NSObject, FlutterPlatformView {
       if #available(iOS 26.0, *) {
         let style: UIGlassEffect.Style = variant == "clear" ? .clear : .regular
         let glassEffect = UIGlassEffect(style: style)
-        glassEffect.isInteractive = interactive
+        // 底层 PlatformView 仅作为非交互背景材质层（由 Flutter 上层承载触控与交互），
+        // 因此保持 isInteractive = false，避免与 isUserInteractionEnabled = false 语义冲突。
+        glassEffect.isInteractive = false
         if let tintValue {
           glassEffect.tintColor = Self.colorFromARGB(tintValue)
         }

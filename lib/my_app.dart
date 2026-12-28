@@ -323,6 +323,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       style: effectiveStyle,
       nativeLiquidGlassSupported: designState.nativeLiquidGlassSupported,
       macTitlebarInset: designState.macTitlebarInset,
+      reduceTransparency: designState.reduceTransparency,
       child: AppAdaptiveTheme(
         initialMode: widget.savedThemeMode,
         builder: (theme, darkTheme) {

@@ -675,7 +675,6 @@ class _AppleFloatingTabBar extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 420),
           child: LiquidGlassSurface(
             borderRadius: BorderRadius.circular(30),
-            interactive: true,
             padding: const EdgeInsets.all(4),
             child: Row(
               children: [

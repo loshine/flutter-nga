@@ -114,6 +114,38 @@ void main() {
   });
 
   testWidgets(
+    'LiquidGlassSurface uses opaque surface with 0.5pt border when reduceTransparency is enabled',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      await tester.pumpWidget(
+        const AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: true,
+          macTitlebarInset: 0,
+          reduceTransparency: true,
+          child: MaterialApp(
+            home: Scaffold(body: LiquidGlassSurface(child: Text('降低透明度'))),
+          ),
+        ),
+      );
+
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.byType(UiKitView), findsNothing);
+      final decoratedBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      final decoration = decoratedBox.decoration as BoxDecoration;
+      expect((decoration.border! as Border).top.width, 0.5);
+      expect(find.text('降低透明度'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'LiquidGlassSurface uses opaque surface in high contrast accessibility mode',
     (tester) async {
       await tester.pumpWidget(
@@ -121,6 +153,7 @@ void main() {
           style: AppDesignStyle.apple,
           nativeLiquidGlassSupported: true,
           macTitlebarInset: 0,
+          reduceTransparency: true,
           child: const MediaQuery(
             data: MediaQueryData(highContrast: true),
             child: MaterialApp(
@@ -131,6 +164,14 @@ void main() {
       );
 
       expect(find.byType(BackdropFilter), findsNothing);
+      final decoratedBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      final decoration = decoratedBox.decoration as BoxDecoration;
+      expect((decoration.border! as Border).top.width, 1.0);
       expect(find.text('高对比度'), findsOneWidget);
     },
   );
@@ -199,7 +240,9 @@ void main() {
 
       await tester.pumpWidget(buildApp(Brightness.light));
       final lightView = tester.widget<UiKitView>(find.byType(UiKitView));
-      expect((lightView.creationParams as Map)['isDark'], isFalse);
+      final lightParams = lightView.creationParams as Map;
+      expect(lightParams['isDark'], isFalse);
+      expect(lightParams.containsKey('interactive'), isFalse);
 
       await tester.pumpWidget(buildApp(Brightness.dark));
       await tester.pumpAndSettle();

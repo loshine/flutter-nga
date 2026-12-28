@@ -16,9 +16,13 @@ abstract final class AppleNativeService {
   static bool? _cachedLiquidGlassSupported;
   static ValueChanged<double>? _trafficLightInsetListener;
   static ValueChanged<String>? _menuNavigateListener;
+  static ValueChanged<bool>? _reduceTransparencyListener;
 
   @visibleForTesting
   static bool? debugOverrideLiquidGlassSupported;
+
+  @visibleForTesting
+  static bool? debugOverrideReduceTransparency;
 
   /// 监听 macOS 窗口进入/退出全屏导致的红绿灯水平安全区宽度变化。
   static void setTrafficLightInsetListener(ValueChanged<double>? listener) {
@@ -32,10 +36,18 @@ abstract final class AppleNativeService {
     _syncMethodCallHandler();
   }
 
+  /// 监听 iOS / macOS 系统「降低透明度」无障碍设置变化。
+  static void setReduceTransparencyListener(ValueChanged<bool>? listener) {
+    _reduceTransparencyListener = listener;
+    _syncMethodCallHandler();
+  }
+
   static void _syncMethodCallHandler() {
-    if (!isRealMacOS) return;
+    if (!isRealApplePlatform) return;
     final hasListener =
-        _trafficLightInsetListener != null || _menuNavigateListener != null;
+        _trafficLightInsetListener != null ||
+        _menuNavigateListener != null ||
+        _reduceTransparencyListener != null;
     channel.setMethodCallHandler(
       hasListener
           ? (call) async {
@@ -48,6 +60,9 @@ abstract final class AppleNativeService {
                   if (path != null && path.isNotEmpty) {
                     _menuNavigateListener?.call(path);
                   }
+                case 'onReduceTransparencyChanged':
+                  final enabled = call.arguments as bool? ?? false;
+                  _reduceTransparencyListener?.call(enabled);
               }
             }
           : null,
@@ -95,6 +110,26 @@ abstract final class AppleNativeService {
     }
   }
 
+  /// 查询 iOS / macOS 系统是否开启了「降低透明度（Reduce Transparency）」无障碍设置。
+  static Future<bool> isReduceTransparencyEnabled() async {
+    if (debugOverrideReduceTransparency != null) {
+      return debugOverrideReduceTransparency!;
+    }
+    if (!isRealApplePlatform) {
+      return false;
+    }
+    try {
+      final enabled = await channel.invokeMethod<bool>(
+        'isReduceTransparencyEnabled',
+      );
+      return enabled ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// 动态同步 macOS 窗口标题栏形态：
   /// - [appleStyle] 为 true 时开启融合透明标题栏并返回左上角红绿灯水平安全区宽度；
   /// - 为 false 时恢复标准标题栏并返回 0。
@@ -119,6 +154,8 @@ abstract final class AppleNativeService {
     _cachedLiquidGlassSupported = null;
     _trafficLightInsetListener = null;
     _menuNavigateListener = null;
+    _reduceTransparencyListener = null;
     debugOverrideLiquidGlassSupported = null;
+    debugOverrideReduceTransparency = null;
   }
 }
