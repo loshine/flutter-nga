@@ -1906,9 +1906,12 @@ class _ReadingResumeBanner extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     final inner = Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      padding: isApple && !isMacDesktop
+          ? const EdgeInsets.fromLTRB(14, 4, 4, 4)
+          : const EdgeInsets.fromLTRB(14, 8, 6, 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1932,7 +1935,7 @@ class _ReadingResumeBanner extends StatelessWidget {
           const SizedBox(width: 8),
           TextButton(
             key: const ValueKey('reading_resume_action'),
-            style: isApple
+            style: isMacDesktop
                 ? TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(
@@ -1940,6 +1943,11 @@ class _ReadingResumeBanner extends StatelessWidget {
                       vertical: 6,
                     ),
                     minimumSize: const Size(0, 32),
+                  )
+                : isApple
+                ? TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(44, 44),
                   )
                 : TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1950,10 +1958,12 @@ class _ReadingResumeBanner extends StatelessWidget {
           IconButton(
             key: const ValueKey('reading_resume_dismiss'),
             tooltip: '关闭提示',
-            visualDensity: isApple ? VisualDensity.compact : null,
+            visualDensity: isMacDesktop ? VisualDensity.compact : null,
             iconSize: isApple ? 16 : 20,
-            constraints: isApple
+            constraints: isMacDesktop
                 ? const BoxConstraints(minWidth: 32, minHeight: 32)
+                : isApple
+                ? const BoxConstraints(minWidth: 44, minHeight: 44)
                 : null,
             icon: Icon(
               AppIcons.close(context),

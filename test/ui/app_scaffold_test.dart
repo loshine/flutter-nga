@@ -46,6 +46,63 @@ void main() {
     },
   );
 
+  testWidgets(
+    'AppTopBar iOS back button and text primary action meet 44x44 touch target',
+    (tester) async {
+      await tester.pumpWidget(
+        AppDesignStyleScope(
+          style: AppDesignStyle.apple,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.iOS),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AppScaffold(
+                          title: const Text('详情'),
+                          primaryAction: AppPrimaryAction(
+                            tooltip: '完成',
+                            icon: const Icon(Icons.check),
+                            appleLabel: '完成',
+                            onPressed: () {},
+                          ),
+                          body: const SizedBox.expand(),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('进入'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('进入'));
+      await tester.pumpAndSettle();
+
+      final backButton = find.descendant(
+        of: find.byTooltip('返回'),
+        matching: find.byType(CupertinoButton),
+      );
+      final actionButton = find.descendant(
+        of: find.byTooltip('完成'),
+        matching: find.byType(CupertinoButton),
+      );
+      final backSize = tester.getSize(backButton);
+      final actionSize = tester.getSize(actionButton);
+      expect(backSize.width, greaterThanOrEqualTo(44));
+      expect(backSize.height, greaterThanOrEqualTo(44));
+      expect(actionSize.width, greaterThanOrEqualTo(44));
+      expect(actionSize.height, greaterThanOrEqualTo(44));
+    },
+  );
+
   for (final initiallyVisible in [true, false]) {
     testWidgets(
       'Material FAB ${initiallyVisible ? '切换为隐藏后' : '初始隐藏时'}，撤销提示仍在屏幕内且可点击',

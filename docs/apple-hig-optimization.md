@@ -20,7 +20,7 @@
   - 在 `AppleNativeService`、`DesignStyleNotifier` 与 `AppDesignStyleScope` 透传 `reduceTransparency`；`LiquidGlassSurface` 在开启降低透明度时回退为清晰不透明表面（保持 0.5pt 细描边，高对比度模式保留 1.0pt 高对比边框）。
   - 清理 `_AppleFloatingTabBar` 传入底层 `IgnorePointer` + `isUserInteractionEnabled = false` 原生玻璃视图的无效 `interactive: true` 配置，避免行为与参数预期不一致。
 
-- [ ] **P0-2 补齐 iOS / iPadOS 44×44 pt 触控目标、iPad 侧边栏分级与 Dynamic Type 大字号防溢出**
+- [x] **P0-2 补齐 iOS / iPadOS 44×44 pt 触控目标、iPad 侧边栏分级与 Dynamic Type 大字号防溢出**
   - *依据*：`accessibility.md › Mobility`（iOS/iPadOS 默认 44×44 pt、macOS 默认 28×28 pt）、`typography.md › Ensuring legibility`（iOS/iPadOS 默认 17 pt、macOS 默认 13 pt）、`typography.md › Conveying hierarchy`。
   - 将 `AppTopBar` 中 iOS 返回按钮 `minimumSize`（现 `34×34`）与 `AppScaffold` 顶栏文字主操作 `minimumSize`（现 `44×36`）统一提升至 `Size(44, 44)`。
   - `TopicDetailPage` 的阅读恢复提示条关闭按钮仅在 `isMacDesktopAppleStyle` 下保持 `32×32`，iOS / iPadOS 保持 `44×44`。

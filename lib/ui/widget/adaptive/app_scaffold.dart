@@ -233,7 +233,7 @@ class AppScaffold extends StatelessWidget {
         child: CupertinoButton(
           key: action.key,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          minimumSize: const Size(44, 36),
+          minimumSize: const Size(44, 44),
           onPressed: action.onPressed,
           child: Text(
             action.appleLabel!,
@@ -358,7 +358,7 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
               )
             : CupertinoButton(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                minimumSize: const Size(34, 34),
+                minimumSize: const Size(44, 44),
                 onPressed: () => Navigator.of(context).maybePop(),
                 child: Icon(
                   CupertinoIcons.back,

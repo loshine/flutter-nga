@@ -495,7 +495,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                 _SidebarRow(
                                                   icon: Icon(
                                                     AppIcons.star(context),
-                                                    size: 16,
                                                   ),
                                                   label: '帖子收藏',
                                                   selected:
@@ -507,7 +506,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                 _SidebarRow(
                                                   icon: Icon(
                                                     AppIcons.bookmark(context),
-                                                    size: 16,
                                                   ),
                                                   label: '书签',
                                                   selected:
@@ -519,7 +517,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                 _SidebarRow(
                                                   icon: Icon(
                                                     AppIcons.history(context),
-                                                    size: 16,
                                                   ),
                                                   label: '浏览历史',
                                                   selected:
@@ -531,7 +528,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                 _SidebarRow(
                                                   icon: Icon(
                                                     AppIcons.mail(context),
-                                                    size: 16,
                                                   ),
                                                   label: '短消息',
                                                   badgeCount: unread.messages,
@@ -546,7 +542,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                     AppIcons.notifications(
                                                       context,
                                                     ),
-                                                    size: 16,
                                                   ),
                                                   label: '提醒信息',
                                                   badgeCount:
@@ -565,7 +560,6 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                                                 _SidebarRow(
                                                   icon: Icon(
                                                     AppIcons.grid(context),
-                                                    size: 16,
                                                   ),
                                                   label: '全部版块',
                                                   selected:
@@ -837,15 +831,21 @@ class _SidebarSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isTouchSidebar = !context.isMacDesktopAppleStyle;
     final row = Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+      padding: EdgeInsets.fromLTRB(
+        10,
+        isTouchSidebar ? 6 : 4,
+        6,
+        isTouchSidebar ? 6 : 4,
+      ),
       child: Row(
         children: [
           Expanded(
             child: Text(
               title,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: isTouchSidebar ? 13 : 11,
                 fontWeight: FontWeight.w600,
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.85),
                 letterSpacing: 0.2,
@@ -857,7 +857,7 @@ class _SidebarSectionHeader extends StatelessWidget {
               expanded
                   ? CupertinoIcons.chevron_down
                   : CupertinoIcons.chevron_forward,
-              size: 11,
+              size: isTouchSidebar ? 14 : 11,
               color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
             ),
         ],
@@ -867,7 +867,10 @@ class _SidebarSectionHeader extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(6),
       onTap: onToggle,
-      child: row,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: isTouchSidebar ? 44 : 0),
+        child: Align(alignment: Alignment.centerLeft, child: row),
+      ),
     );
   }
 }
@@ -909,63 +912,69 @@ class _SidebarRow extends StatelessWidget {
           onSecondaryTapDown: onSecondaryTapDown,
           child: Material(
             color: bg,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(isTouchSidebar ? 10 : 7),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onTap,
               onLongPress: onLongPress,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: isTouchSidebar ? 10 : 6,
-                ),
-                child: Row(
-                  children: [
-                    IconTheme(
-                      data: IconThemeData(color: iconColor, size: 16),
-                      child: icon,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: fg,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: isTouchSidebar ? 44 : 0),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: isTouchSidebar ? 10 : 6,
+                  ),
+                  child: Row(
+                    children: [
+                      IconTheme(
+                        data: IconThemeData(
+                          color: iconColor,
+                          size: isTouchSidebar ? 20 : 16,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        child: icon,
                       ),
-                    ),
-                    if (badgeCount > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? colorScheme.onPrimary.withValues(alpha: 0.22)
-                              : colorScheme.onSurfaceVariant.withValues(
-                                  alpha: 0.14,
-                                ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                      const SizedBox(width: 8),
+                      Expanded(
                         child: Text(
-                          '$badgeCount',
+                          label,
                           style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
+                            fontSize: isTouchSidebar ? 16 : 13,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: fg,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (badgeCount > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
                             color: selected
-                                ? colorScheme.onPrimary
-                                : colorScheme.onSurfaceVariant,
+                                ? colorScheme.onPrimary.withValues(alpha: 0.22)
+                                : colorScheme.onSurfaceVariant.withValues(
+                                    alpha: 0.14,
+                                  ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '$badgeCount',
+                            style: TextStyle(
+                              fontSize: isTouchSidebar ? 12 : 11,
+                              fontWeight: FontWeight.w600,
+                              color: selected
+                                  ? colorScheme.onPrimary
+                                  : colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -985,6 +994,7 @@ class _SidebarSearchButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isTouchSidebar = !context.isMacDesktopAppleStyle;
 
     return Semantics(
       button: true,
@@ -996,21 +1006,23 @@ class _SidebarSearchButton extends StatelessWidget {
             alpha: isDark ? 0.55 : 0.72,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(isTouchSidebar ? 10 : 8),
             side: BorderSide(color: colorScheme.outlineVariant, width: 0.5),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             child: SizedBox(
-              height: context.isMacDesktopAppleStyle ? 30 : 38,
+              height: isTouchSidebar ? 44 : 30,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: EdgeInsets.symmetric(
+                  horizontal: isTouchSidebar ? 10 : 8,
+                ),
                 child: Row(
                   children: [
                     Icon(
                       AppIcons.search(context),
-                      size: 14,
+                      size: isTouchSidebar ? 17 : 14,
                       color: colorScheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 6),
@@ -1020,7 +1032,7 @@ class _SidebarSearchButton extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: isTouchSidebar ? 15 : 13,
                           color: colorScheme.onSurfaceVariant.withValues(
                             alpha: 0.85,
                           ),
@@ -1046,23 +1058,30 @@ class _SidebarForumIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final iconSize = context.isMacDesktopAppleStyle ? 18.0 : 22.0;
     final iconUrl = forum.getIconUrl();
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: CachedNetworkImage(
         imageUrl: iconUrl,
-        width: 18,
-        height: 18,
+        width: iconSize,
+        height: iconSize,
         fit: BoxFit.cover,
         memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-          18,
+          iconSize,
           dpr,
           url: iconUrl,
         ),
-        placeholder: (_, _) =>
-            Image.asset('images/default_forum_icon.png', width: 18, height: 18),
-        errorWidget: (_, _, _) =>
-            Image.asset('images/default_forum_icon.png', width: 18, height: 18),
+        placeholder: (_, _) => Image.asset(
+          'images/default_forum_icon.png',
+          width: iconSize,
+          height: iconSize,
+        ),
+        errorWidget: (_, _, _) => Image.asset(
+          'images/default_forum_icon.png',
+          width: iconSize,
+          height: iconSize,
+        ),
       ),
     );
   }

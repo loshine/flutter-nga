@@ -138,6 +138,8 @@ Future<void> _pumpHome(
   required Size size,
   UserInfo? user,
   AppDesignStyle style = AppDesignStyle.material,
+  TargetPlatform? platform,
+  TextScaler? textScaler,
   double macTitlebarInset = 0,
   List<Forum> favouriteForums = const [],
   List<Topic> favouriteTopics = const [],
@@ -181,7 +183,13 @@ Future<void> _pumpHome(
           theme: ThemeBuilder.applyDesignStyle(
             ThemeBuilder.buildLightTheme(Colors.brown),
             isAppleStyle: style == AppDesignStyle.apple,
-          ),
+          ).copyWith(platform: platform),
+          builder: textScaler == null
+              ? null
+              : (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+                  child: child!,
+                ),
           home: const HomePage(),
         ),
       ),
@@ -970,4 +978,69 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'AppleWorkspaceShell distinguishes iPadOS touch density from macOS desktop density',
+    (tester) async {
+      await _pumpHome(
+        tester,
+        size: const Size(1100, 800),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.iOS,
+      );
+
+      final ipadRow = find.ancestor(
+        of: find.text('帖子收藏'),
+        matching: find.byType(InkWell),
+      );
+      final ipadSearch = find.byTooltip('搜索主题、版块、用户');
+      final ipadRowText = tester.widget<Text>(find.text('帖子收藏'));
+      expect(tester.getSize(ipadRow.first).height, greaterThanOrEqualTo(44));
+      expect(tester.getSize(ipadSearch).height, greaterThanOrEqualTo(44));
+      expect(ipadRowText.style?.fontSize, greaterThanOrEqualTo(15));
+
+      await _pumpHome(
+        tester,
+        size: const Size(1100, 800),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.macOS,
+      );
+
+      final macSearch = find.byTooltip('搜索主题、版块、用户');
+      final macRowText = tester.widget<Text>(find.text('帖子收藏'));
+      expect(tester.getSize(macSearch).height, lessThan(36));
+      expect(macRowText.style?.fontSize, 13);
+    },
+  );
+
+  testWidgets(
+    'Apple floating tab bar clamps AX5 Dynamic Type scaling and prevents overflow',
+    (tester) async {
+      await _pumpHome(
+        tester,
+        size: const Size(375, 812),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.iOS,
+        textScaler: const TextScaler.linear(3.0),
+      );
+
+      expect(tester.takeException(), isNull);
+      final tabLabelFinder = find.descendant(
+        of: find.byType(LiquidGlassSurface),
+        matching: find.text('收藏'),
+      );
+      expect(tabLabelFinder, findsOneWidget);
+      final tabLabel = tester.widget<Text>(tabLabelFinder);
+      expect(tabLabel.maxLines, 1);
+      expect(tabLabel.overflow, TextOverflow.ellipsis);
+      final tabContext = tester.element(tabLabelFinder);
+      expect(
+        MediaQuery.textScalerOf(tabContext).scale(11),
+        lessThanOrEqualTo(15),
+      );
+    },
+  );
 }
