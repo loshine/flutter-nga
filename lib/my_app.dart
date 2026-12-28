@@ -21,6 +21,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
 import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
@@ -38,14 +39,18 @@ import 'package:flutter_nga/utils/unread_notification_service.dart';
 
 const _workspaceMenuPaths = {
   Routes.FAVOURITE_TOPICS,
+  Routes.BOOKMARKS,
   Routes.TOPIC_HISTORY,
   Routes.CONVERSATIONS,
   Routes.NOTIFICATIONS,
   Routes.SETTINGS,
 };
 
-/// 跟踪当前顶层路由，用于识别是否有模态弹窗 / Sheet 正在展示。
+/// 跟踪当前顶层路由，用于识别是否有模态弹窗 / Sheet 正在展示，并在路由栈变动时通知外部同步菜单态。
 class TopRouteObserver extends NavigatorObserver {
+  TopRouteObserver({this.onTopRouteChanged});
+
+  final VoidCallback? onTopRouteChanged;
   Route<dynamic>? _topRoute;
 
   bool get hasPopupOnTop => _topRoute is PopupRoute<dynamic>;
@@ -53,17 +58,20 @@ class TopRouteObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _topRoute = route;
+    onTopRouteChanged?.call();
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _topRoute = previousRoute;
+    onTopRouteChanged?.call();
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     if (identical(_topRoute, oldRoute) || _topRoute == null) {
       _topRoute = newRoute;
+      onTopRouteChanged?.call();
     }
   }
 
@@ -71,6 +79,7 @@ class TopRouteObserver extends NavigatorObserver {
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (identical(_topRoute, route)) {
       _topRoute = previousRoute;
+      onTopRouteChanged?.call();
     }
   }
 }
@@ -106,6 +115,24 @@ void dispatchNativeMenuNavigate({
   }
 
   router.push(path);
+}
+
+/// 分发 macOS 原生系统菜单触发的上下文命令（⌘N / ⌘W / ⌃⌘S / ⌘R / ⌘[ / ⌘] / ⇧⌘G）：
+/// 顶层存在模态弹窗/Sheet 或处于启动页/发帖页时忽略。
+@visibleForTesting
+bool dispatchNativeMenuCommand({
+  required GoRouter router,
+  required TopRouteObserver routeObserver,
+  required MacMenuCommandController menuCommands,
+  required String commandId,
+}) {
+  if (routeObserver.hasPopupOnTop) return false;
+  final config = router.routerDelegate.currentConfiguration;
+  final topPath = config.isEmpty ? null : router.state.uri.path;
+  if (topPath == Routes.SPLASH || topPath == Routes.TOPIC_PUBLISH) {
+    return false;
+  }
+  return menuCommands.dispatch(commandId);
 }
 
 /// 分发来自系统应用链接（Deep Link）的外部 NGA URL：
@@ -175,7 +202,8 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final GoRouter _router;
   late final DeepLinkController _deepLinkController;
-  final TopRouteObserver _topRouteObserver = TopRouteObserver();
+  late final TopRouteObserver _topRouteObserver;
+  bool _menuRouteSyncScheduled = false;
   bool? _lastRefreshIsApple;
 
   @override
@@ -196,6 +224,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _deepLinkController = DeepLinkController(onDispatch: _handleDeepLink);
+    _topRouteObserver = TopRouteObserver(
+      onTopRouteChanged: _scheduleMacMenuRouteSync,
+    );
     _router = GoRouter(
       navigatorKey: _navigatorKey,
       routes: buildRoutes(),
@@ -205,6 +236,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     Routes.configureRoutes(_router);
     if (AppleNativeService.isRealMacOS) {
       AppleNativeService.setMenuNavigateListener(_handleNativeMenuNavigate);
+      AppleNativeService.setMenuCommandListener(_handleNativeMenuCommand);
     }
     if (DeepLinkService.isAndroid) {
       DeepLinkService.setLinkListener(_deepLinkController.handleIncomingLink);
@@ -226,13 +258,42 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     }
     if (AppleNativeService.isRealMacOS) {
       AppleNativeService.setMenuNavigateListener(null);
+      AppleNativeService.setMenuCommandListener(null);
     }
     WidgetsBinding.instance.removeObserver(this);
     Data().close();
     super.dispose();
   }
 
+  void _scheduleMacMenuRouteSync() {
+    if (!AppleNativeService.isRealMacOS || _menuRouteSyncScheduled) return;
+    _menuRouteSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _menuRouteSyncScheduled = false;
+      if (!mounted) return;
+      _syncMacMenuRouteState();
+    });
+  }
+
+  void _syncMacMenuRouteState() {
+    if (!AppleNativeService.isRealMacOS) return;
+    final config = _router.routerDelegate.currentConfiguration;
+    final topPath = config.isEmpty ? null : _router.state.uri.path;
+    final canCloseRoute =
+        !_topRouteObserver.hasPopupOnTop &&
+        _router.canPop() &&
+        topPath != Routes.SPLASH &&
+        topPath != Routes.HOME;
+    ref
+        .read(macMenuCommandControllerProvider)
+        .setRouteCloseFallback(
+          canPop: canCloseRoute,
+          onClose: canCloseRoute ? () => _router.pop() : null,
+        );
+  }
+
   void _onRouterChanged() {
+    _syncMacMenuRouteState();
     if (_deepLinkController.isReady) return;
     final config = _router.routerDelegate.currentConfiguration;
     if (config.isEmpty) return;
@@ -302,121 +363,159 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     );
   }
 
+  void _handleNativeMenuCommand(String commandId) {
+    dispatchNativeMenuCommand(
+      router: _router,
+      routeObserver: _topRouteObserver,
+      menuCommands: ref.read(macMenuCommandControllerProvider),
+      commandId: commandId,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final effectiveStyle = ref.watch(
+      designStyleProvider.select((s) => s.effectiveStyle),
+    );
+    final isAppleStyle = effectiveStyle == AppDesignStyle.apple;
     final seedColor = ref.watch(
-      themeProvider.select((s) => s.effectiveSeedColor),
+      themeProvider.select(
+        (s) => s.effectiveSeedColorFor(isAppleStyle: isAppleStyle),
+      ),
     );
     final isDynamic = ref.watch(
+      themeProvider.select(
+        (s) => s.isDynamicColorActiveFor(isAppleStyle: isAppleStyle),
+      ),
+    );
+    final rawIsDynamic = ref.watch(
       themeProvider.select((s) => s.isDynamicColorActive),
     );
-    final designState = ref.watch(designStyleProvider);
-    final effectiveStyle = designState.effectiveStyle;
-    final isAppleStyle = effectiveStyle == AppDesignStyle.apple;
     final isMacDesktop =
         isAppleStyle &&
         (defaultTargetPlatform == TargetPlatform.macOS ||
             defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.linux);
 
-    return AppDesignStyleScope(
-      style: effectiveStyle,
-      nativeLiquidGlassSupported: designState.nativeLiquidGlassSupported,
-      macTitlebarInset: designState.macTitlebarInset,
-      child: AppAdaptiveTheme(
-        initialMode: widget.savedThemeMode,
-        builder: (theme, darkTheme) {
-          final styledLight = ThemeBuilder.applyDesignStyle(
-            theme,
-            isAppleStyle: isAppleStyle,
-            isMacDesktop: isMacDesktop,
-          );
-          final styledDark = ThemeBuilder.applyDesignStyle(
-            darkTheme,
-            isAppleStyle: isAppleStyle,
-            isMacDesktop: isMacDesktop,
-          );
-          final highContrastLight = ThemeBuilder.applyDesignStyle(
-            ThemeBuilder.buildHighContrastLightTheme(
-              seedColor,
-              isDynamic: isDynamic,
-            ),
-            isAppleStyle: isAppleStyle,
-            isMacDesktop: isMacDesktop,
-            isHighContrast: true,
-          );
-          final highContrastDark = ThemeBuilder.applyDesignStyle(
-            ThemeBuilder.buildHighContrastDarkTheme(
-              seedColor,
-              isDynamic: isDynamic,
-            ),
-            isAppleStyle: isAppleStyle,
-            isMacDesktop: isMacDesktop,
-            isHighContrast: true,
-          );
+    final adaptiveThemeApp = AppAdaptiveTheme(
+      initialMode: widget.savedThemeMode,
+      builder: (theme, darkTheme) {
+        // Apple 风格下动态取色失效：若底层 AdaptiveTheme 仍持有 Material 态的动态配色，
+        // 此处按用户预设 seedColor 重建基础主题，防止残留动态辅色并在切回 Material 时无缝恢复。
+        final baseLight = isAppleStyle && rawIsDynamic
+            ? ThemeBuilder.buildLightTheme(seedColor)
+            : theme;
+        final baseDark = isAppleStyle && rawIsDynamic
+            ? ThemeBuilder.buildDarkTheme(seedColor)
+            : darkTheme;
+        final styledLight = ThemeBuilder.applyDesignStyle(
+          baseLight,
+          isAppleStyle: isAppleStyle,
+          isMacDesktop: isMacDesktop,
+          seedColor: seedColor,
+        );
+        final styledDark = ThemeBuilder.applyDesignStyle(
+          baseDark,
+          isAppleStyle: isAppleStyle,
+          isMacDesktop: isMacDesktop,
+          seedColor: seedColor,
+        );
+        final highContrastLight = ThemeBuilder.applyDesignStyle(
+          ThemeBuilder.buildHighContrastLightTheme(
+            seedColor,
+            isDynamic: isDynamic,
+          ),
+          isAppleStyle: isAppleStyle,
+          isMacDesktop: isMacDesktop,
+          isHighContrast: true,
+          seedColor: seedColor,
+        );
+        final highContrastDark = ThemeBuilder.applyDesignStyle(
+          ThemeBuilder.buildHighContrastDarkTheme(
+            seedColor,
+            isDynamic: isDynamic,
+          ),
+          isAppleStyle: isAppleStyle,
+          isMacDesktop: isMacDesktop,
+          isHighContrast: true,
+          seedColor: seedColor,
+        );
 
-          return MaterialApp.router(
-            debugShowCheckedModeBanner: false,
-            routerConfig: _router,
-            shortcuts: TextUndoService.buildAppShortcuts(),
-            builder: (context, child) {
-              final appTheme = Theme.of(context);
-              final colorScheme = appTheme.colorScheme;
-              final isDark = appTheme.brightness == Brightness.dark;
-              final overlayStyle =
-                  (isDark
-                          ? SystemUiOverlayStyle.light
-                          : SystemUiOverlayStyle.dark)
-                      .copyWith(
-                        statusBarColor: Colors.transparent,
-                        systemNavigationBarColor: Colors.transparent,
-                        systemNavigationBarContrastEnforced: false,
-                      );
-              if (_lastRefreshIsApple != isAppleStyle) {
-                _lastRefreshIsApple = isAppleStyle;
-                EasyRefresh.defaultHeaderBuilder = isAppleStyle
-                    ? () => const CupertinoHeader()
-                    : () => const M3ExpressiveRefreshHeader();
-                EasyRefresh.defaultFooterBuilder = isAppleStyle
-                    ? () => const CupertinoFooter()
-                    : () => const M3ExpressiveLoadFooter();
-              }
-              final appContent = ScrollConfiguration(
-                behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
-                child: child!,
-              );
-              // 仅 Apple 风格在根部包裹 CupertinoTheme：CupertinoTheme 会注入
-              // IconTheme(color: primary)，若包在 Material 分支外层会覆盖 Material 默认
-              // IconTheme，导致 IconButton.filled 前景色被染成 primary 与背景融为一体。
-              // Material 分支的偶发 Cupertino 控件已由 ThemeData.cupertinoOverrideTheme 覆盖。
-              return AnnotatedRegion<SystemUiOverlayStyle>(
-                value: overlayStyle,
-                child: isAppleStyle
-                    ? CupertinoTheme(
-                        data: ThemeBuilder.buildCupertinoTheme(
-                          colorScheme,
-                          isMacDesktop: isMacDesktop,
-                          isHighContrast: MediaQuery.highContrastOf(context),
-                        ),
-                        child: appContent,
-                      )
-                    : appContent,
-              );
-            },
-            theme: styledLight,
-            darkTheme: styledDark,
-            highContrastTheme: highContrastLight,
-            highContrastDarkTheme: highContrastDark,
-            localizationsDelegates: [
-              GlobalWidgetsLocalizations.delegate,
-              GlobalMaterialLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
-            supportedLocales: [const Locale('en'), const Locale('zh', 'CN')],
-            localeResolutionCallback: (locale, supportedLocales) => locale,
-          );
-        },
-      ),
+        return MaterialApp.router(
+          debugShowCheckedModeBanner: false,
+          routerConfig: _router,
+          shortcuts: TextUndoService.buildAppShortcuts(),
+          builder: (context, child) {
+            final appTheme = Theme.of(context);
+            final colorScheme = appTheme.colorScheme;
+            final isDark = appTheme.brightness == Brightness.dark;
+            final overlayStyle =
+                (isDark
+                        ? SystemUiOverlayStyle.light
+                        : SystemUiOverlayStyle.dark)
+                    .copyWith(
+                      statusBarColor: Colors.transparent,
+                      systemNavigationBarColor: Colors.transparent,
+                      systemNavigationBarContrastEnforced: false,
+                    );
+            if (_lastRefreshIsApple != isAppleStyle) {
+              _lastRefreshIsApple = isAppleStyle;
+              EasyRefresh.defaultHeaderBuilder = isAppleStyle
+                  ? () => const AppCupertinoRefreshHeader()
+                  : () => const M3ExpressiveRefreshHeader();
+              EasyRefresh.defaultFooterBuilder = isAppleStyle
+                  ? () => const CupertinoFooter()
+                  : () => const M3ExpressiveLoadFooter();
+            }
+            final appContent = ScrollConfiguration(
+              behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
+              child: child!,
+            );
+            // 仅 Apple 风格在根部包裹 CupertinoTheme：CupertinoTheme 会注入
+            // IconTheme(color: primary)，若包在 Material 分支外层会覆盖 Material 默认
+            // IconTheme，导致 IconButton.filled 前景色被染成 primary 与背景融为一体。
+            // Material 分支的偶发 Cupertino 控件已由 ThemeData.cupertinoOverrideTheme 覆盖。
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlayStyle,
+              child: isAppleStyle
+                  ? CupertinoTheme(
+                      data: ThemeBuilder.buildCupertinoTheme(
+                        colorScheme,
+                        isMacDesktop: isMacDesktop,
+                        isHighContrast: MediaQuery.highContrastOf(context),
+                      ),
+                      child: appContent,
+                    )
+                  : appContent,
+            );
+          },
+          theme: styledLight,
+          darkTheme: styledDark,
+          highContrastTheme: highContrastLight,
+          highContrastDarkTheme: highContrastDark,
+          localizationsDelegates: [
+            GlobalWidgetsLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: [const Locale('en'), const Locale('zh', 'CN')],
+          localeResolutionCallback: (locale, supportedLocales) => locale,
+        );
+      },
+    );
+
+    return Consumer(
+      child: adaptiveThemeApp,
+      builder: (context, ref, child) {
+        final designState = ref.watch(designStyleProvider);
+        return AppDesignStyleScope(
+          style: designState.effectiveStyle,
+          nativeLiquidGlassSupported: designState.nativeLiquidGlassSupported,
+          macTitlebarInset: designState.macTitlebarInset,
+          reduceTransparency: designState.reduceTransparency,
+          child: child!,
+        );
+      },
     );
   }
 }

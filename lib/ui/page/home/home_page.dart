@@ -78,8 +78,6 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     int unreadTotal,
   ) {
-    final isApple = context.isAppleStyle;
-
     Widget withBadge(Widget icon) {
       return Badge.count(
         count: unreadTotal,
@@ -96,12 +94,12 @@ class _HomePageContent extends HookConsumerWidget {
       ),
       NavigationDestination(
         icon: Icon(AppIcons.bookmark(context)),
-        selectedIcon: Icon(AppIcons.bookmark(context, filled: !isApple)),
+        selectedIcon: Icon(AppIcons.bookmark(context, filled: true)),
         label: '收藏',
       ),
       NavigationDestination(
         icon: withBadge(Icon(AppIcons.mail(context))),
-        selectedIcon: withBadge(Icon(AppIcons.mail(context, filled: !isApple))),
+        selectedIcon: withBadge(Icon(AppIcons.mail(context, filled: true))),
         label: '消息',
       ),
       NavigationDestination(
@@ -112,17 +110,20 @@ class _HomePageContent extends HookConsumerWidget {
     ];
   }
 
-  List<Widget> _buildPageList(ScrollToTopSignal communityScrollToTop) {
+  List<Widget> _buildPageList(
+    ScrollToTopSignal communityScrollToTop, {
+    required bool embedHubSegmentInTopBar,
+  }) {
     return [
       ForumGroupTabsPage(scrollToTop: communityScrollToTop),
-      const LibraryHubPage(),
-      const InboxHubPage(),
+      LibraryHubPage(showSegmentedBar: !embedHubSegmentInTopBar),
+      InboxHubPage(showSegmentedBar: !embedHubSegmentInTopBar),
       const MinePage(),
     ];
   }
 
-  String _getTitleText(int index) {
-    const titles = ['FNGA', '收藏', '消息', '我的'];
+  String _getTitleText(int index, {required bool isApple}) {
+    final titles = [isApple ? '版块' : 'FNGA', '收藏', '消息', '我的'];
     return titles.elementAtOrNull(index) ?? '';
   }
 
@@ -288,11 +289,6 @@ class _HomePageContent extends HookConsumerWidget {
 
     final scrollToTop = useMemoized(ScrollToTopSignal.new);
     useEffect(() => scrollToTop.dispose, [scrollToTop]);
-    final doubleTap = useMemoized(DoubleTapDetector.new);
-    final pageList = _buildPageList(scrollToTop);
-    final safeIndex = index.clamp(0, pageList.length - 1);
-    final activeIndexRef = useRef(safeIndex);
-    activeIndexRef.value = safeIndex;
     final size = MediaQuery.sizeOf(context);
     final sizeClass = WindowSizeClass.fromWidth(size.width);
     final isLargeScreen = sizeClass.isMediumOrLarger;
@@ -304,21 +300,36 @@ class _HomePageContent extends HookConsumerWidget {
         defaultTargetPlatform == TargetPlatform.linux;
     final isTabletOrDesktop =
         isDesktopPlatform || size.shortestSide >= kCompactBreakpoint;
+    final isAppleWorkspace = isApple && isLargeScreen && isTabletOrDesktop;
+    final embedHubSegmentInTopBar = isApple && !isAppleWorkspace;
+    final pageList = useMemoized(
+      () => _buildPageList(
+        scrollToTop,
+        embedHubSegmentInTopBar: embedHubSegmentInTopBar,
+      ),
+      [scrollToTop, embedHubSegmentInTopBar],
+    );
+    final safeIndex = index.clamp(0, pageList.length - 1);
+    final activeIndexRef = useRef(safeIndex);
+    activeIndexRef.value = safeIndex;
+    final visitedAppleTabs = useRef<Set<int>>({safeIndex});
+    if (isApple) {
+      visitedAppleTabs.value.add(safeIndex);
+    }
 
     // Apple 风格大屏（macOS / 桌面端或 iPad 等平板设备）采用完整的三栏 Source List 工作区；
     // iPhone 横屏虽然宽度 >= 600，但 shortestSide < 600，继续保持 Apple 4-Tab 移动端布局。
-    if (isApple && isLargeScreen && isTabletOrDesktop) {
-      return const AppleWorkspaceShell();
+    if (isAppleWorkspace) {
+      return size.width < AppleWorkspaceShell.autoCollapseWidth
+          ? const AppleWorkspaceShell(isNarrowWindow: true)
+          : const AppleWorkspaceShell(isNarrowWindow: false);
     }
 
-    // Material 单次重选当前激活 Tab 立即触发回顶；Apple 侧保持双击回顶
+    // 单次重选当前激活 Tab 立即触发回顶（符合 iOS 原生 TabBar 与 Material 习惯）
     void onDestinationSelected(int i) {
       if (i != safeIndex) {
-        doubleTap.reset();
         ref.read(homeIndexProvider.notifier).setIndex(i);
-      } else if (!isApple) {
-        if (i == 0) scrollToTop.fire();
-      } else if (doubleTap.tap() && i == 0) {
+      } else if (i == 0) {
         scrollToTop.fire();
       }
     }
@@ -340,6 +351,8 @@ class _HomePageContent extends HookConsumerWidget {
               context,
               ref,
               safeIndex,
+              activeIndexRef,
+              visitedAppleTabs.value,
               destinations,
               pageList,
               onDestinationSelected,
@@ -408,12 +421,13 @@ class _HomePageContent extends HookConsumerWidget {
     int index,
     VoidCallback? onTap,
   ) {
+    final title = _getTitleText(index, isApple: context.isAppleStyle);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: AnimatedSwitcher(
         duration: Motion.resolveDuration(context, Motion.durationShort4),
-        child: Text(_getTitleText(index), key: ValueKey(index)),
+        child: Text(title, key: ValueKey('$index-$title')),
       ),
     );
   }
@@ -454,24 +468,75 @@ class _HomePageContent extends HookConsumerWidget {
   }
 
   /// Apple iPhone 移动端布局：Liquid Glass 顶部导航栏 + 底部悬浮胶囊 Liquid Glass TabBar（无 FAB）。
+  ///
+  /// 首页 4 个一级页面中前 3 个顶部均自带水平二级标签/分段栏且内含 EasyRefresh，
+  /// 因此统一采用 iOS 标准内联居中小标题以保持 4 Tab 视觉连贯并兼容下拉刷新；
+  /// 内容区采用懒加载保活 [IndexedStack]，切换 Tab 时保留各自滚动位置并避免 Material 垂直滑入动画。
   Widget _buildAppleMobileLayout(
     BuildContext context,
     WidgetRef ref,
     int index,
+    ObjectRef<int> activeIndexRef,
+    Set<int> visitedTabs,
     List<NavigationDestination> destinations,
     List<Widget> pageList,
     ValueChanged<int> onDestinationSelected,
     VoidCallback? onTitleTap,
   ) {
+    final PreferredSizeWidget? topBarBottom = switch (index) {
+      1 => const LibraryHubBottomBar(),
+      2 => const InboxHubBottomBar(),
+      _ => null,
+    };
+    final tab0TopOffset =
+        MediaQuery.paddingOf(context).top +
+        AppTopBar.defaultToolbarHeight(
+          isMacDesktop: context.isMacDesktopAppleStyle,
+        );
+
     return AppScaffold(
       title: _buildAnimatedTitle(context, index, onTitleTap),
       actions: _getActionsByPage(context, ref, index),
+      bottom: topBarBottom,
       automaticallyImplyLeading: false,
       extendBody: true,
+      // 始终保持 extendBodyBehindAppBar 为 true，避免切换 Tab 时 IndexedStack
+      // 整体高度跳变 48pt 导致后台保活的 Tab 0 滚动位置被 maxScrollExtent 钳回；
+      // Tab 0（「版块」含 PinnedHeaderSliver）在子项内固定扣除顶栏高度。
+      extendBodyBehindAppBar: true,
+      notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
+      scrollEdgeKey: index,
       primaryAction: _buildPrimaryAction(context, ref, index),
       // extendBody: true 会由 Scaffold 按底栏实测高度自动向 body 注入 padding.bottom，
       // 既能让滚动列表穿过液态玻璃底栏产生透出效果，又自动适配动态大字体与键盘弹出。
-      body: _buildAnimatedBody(context, index, pageList),
+      body: IndexedStack(
+        index: index,
+        children: [
+          for (var i = 0; i < pageList.length; i++)
+            if (visitedTabs.contains(i))
+              if (i == 0)
+                Builder(
+                  builder: (innerContext) => Padding(
+                    padding: EdgeInsets.only(top: tab0TopOffset),
+                    child: MediaQuery.removePadding(
+                      context: innerContext,
+                      removeTop: true,
+                      child: AppBarScrollGate(
+                        isActive: () => activeIndexRef.value == 0,
+                        child: pageList[0],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                AppBarScrollGate(
+                  isActive: () => activeIndexRef.value == i,
+                  child: pageList[i],
+                )
+            else
+              const SizedBox.shrink(),
+        ],
+      ),
       bottomNavigationBar: _AppleFloatingTabBar(
         selectedIndex: index,
         destinations: destinations,
@@ -662,33 +727,35 @@ class _AppleFloatingTabBar extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        4,
-        20,
-        bottomPadding > 0 ? bottomPadding : 12,
-      ),
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: LiquidGlassSurface(
-            borderRadius: BorderRadius.circular(30),
-            interactive: true,
-            padding: const EdgeInsets.all(4),
-            child: Row(
-              children: [
-                for (var i = 0; i < destinations.length; i++)
-                  Expanded(
-                    child: _AppleTabBarButton(
-                      destination: destinations[i],
-                      selected: i == selectedIndex,
-                      colorScheme: colorScheme,
-                      onTap: () => onSelected(i),
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.35,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          4,
+          20,
+          bottomPadding > 0 ? bottomPadding : 12,
+        ),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: LiquidGlassSurface(
+              borderRadius: BorderRadius.circular(30),
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  for (var i = 0; i < destinations.length; i++)
+                    Expanded(
+                      child: _AppleTabBarButton(
+                        destination: destinations[i],
+                        selected: i == selectedIndex,
+                        colorScheme: colorScheme,
+                        onTap: () => onSelected(i),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -720,35 +787,41 @@ class _AppleTabBarButton extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: Motion.resolveDuration(context, Motion.durationShort3),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-          decoration: BoxDecoration(
-            color: selected
-                ? colorScheme.primary.withValues(alpha: 0.14)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(26),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconTheme(
-                data: IconThemeData(color: fg, size: 22),
-                child: selected
-                    ? (destination.selectedIcon ?? destination.icon)
-                    : destination.icon,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                destination.label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: fg,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: AnimatedContainer(
+            duration: Motion.resolveDuration(context, Motion.durationShort3),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+            decoration: BoxDecoration(
+              color: selected
+                  ? colorScheme.primary.withValues(alpha: 0.14)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(26),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconTheme(
+                  data: IconThemeData(color: fg, size: 22),
+                  child: selected
+                      ? (destination.selectedIcon ?? destination.icon)
+                      : destination.icon,
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  destination.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

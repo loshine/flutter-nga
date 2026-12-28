@@ -7,6 +7,7 @@ import 'package:flutter_nga/providers/notification/notification_list_provider.da
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -17,6 +18,7 @@ import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 
 import 'notification_item_widget.dart';
 
@@ -68,6 +70,12 @@ class NotificationListPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
+    useMacListPaneMenu(
+      ref,
+      enabled: context.isMacDesktopAppleStyle && showAppBar,
+      onRefresh: () => refreshController.callRefreshImmediately(),
+    );
+
     final entries = useMemoized(
       () => <Object>[
         for (final section in state.sections) ...[
@@ -97,6 +105,7 @@ class NotificationListPage extends HookConsumerWidget {
         embedded: embedded,
         showAppBar: showAppBar,
         leading: leading,
+        extendBodyBehindAppBar: true,
         title: const Text('提醒信息'),
         actions: [
           IconButton(
@@ -113,6 +122,9 @@ class NotificationListPage extends HookConsumerWidget {
         ],
         body: EasyRefresh(
           controller: refreshController,
+          header: context.isAppleStyle
+              ? const AppCupertinoRefreshHeader()
+              : null,
           onRefresh: onRefresh,
           child: ListStatusSwitcher(
             status: loadStatus,

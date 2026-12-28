@@ -76,5 +76,117 @@ void main() {
       material.floatingActionButtonTheme.variant,
       StyleVariant.material3Expressive,
     );
+
+    // P1-4: Apple 输入框采用 8/10pt 圆角与 0.5pt 细边框 + 1.5pt 主色聚焦环，Material 保持 4dp Outlined
+    final macInputBorder =
+        macApple.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+    final macFocusedBorder =
+        macApple.inputDecorationTheme.focusedBorder! as OutlineInputBorder;
+    final iosInputBorder =
+        iosApple.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+    final materialInputBorder =
+        material.inputDecorationTheme.enabledBorder! as OutlineInputBorder;
+    expect(macInputBorder.borderRadius, BorderRadius.circular(8));
+    expect(macInputBorder.borderSide.width, 0.5);
+    expect(macFocusedBorder.borderSide.width, 1.5);
+    expect(iosInputBorder.borderRadius, BorderRadius.circular(10));
+    expect(iosInputBorder.borderSide.width, 0.5);
+    expect(material.inputDecorationTheme.filled, isFalse);
+    expect(materialInputBorder.borderRadius, BorderRadius.circular(4));
+
+    // P1-4: Apple 按平台分级的 textTheme（iOS 17/15/13 pt、macOS 13/12/11 pt）且可与 Material 平滑 lerp
+    expect(iosApple.textTheme.bodyLarge?.fontSize, 17);
+    expect(iosApple.textTheme.bodyMedium?.fontSize, 15);
+    expect(iosApple.textTheme.bodySmall?.fontSize, 13);
+    expect(macApple.textTheme.bodyLarge?.fontSize, 13);
+    expect(macApple.textTheme.bodyMedium?.fontSize, 12);
+    expect(macApple.textTheme.bodySmall?.fontSize, 11);
+    expect(() => ThemeData.lerp(material, iosApple, 0.5), returnsNormally);
+    expect(() => ThemeData.lerp(material, macApple, 0.5), returnsNormally);
+  });
+
+  test('Apple 风格使用原生 HIG 高饱和系统强调色，动态色保留原色，M3E 保留莫兰迪柔和色阶', () {
+    // 1. Apple 风格：预设映射到官方 Apple HIG 明暗 / 高对比系统色
+    final blueLight = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.blue),
+      isAppleStyle: true,
+      seedColor: Colors.blue,
+    );
+    final blueDark = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildDarkTheme(Colors.blue),
+      isAppleStyle: true,
+      seedColor: Colors.blue,
+    );
+    final blueHcLight = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildHighContrastLightTheme(Colors.blue),
+      isAppleStyle: true,
+      isHighContrast: true,
+      seedColor: Colors.blue,
+    );
+    expect(blueLight.colorScheme.primary, const Color(0xFF006EE6));
+    expect(blueLight.colorScheme.onPrimary, Colors.white);
+    expect(blueDark.colorScheme.primary, const Color(0xFF4A9EFF));
+    expect(blueDark.colorScheme.onPrimary, Colors.white);
+    expect(blueHcLight.colorScheme.primary, const Color(0xFF0055B8));
+
+    // Apple 动态色（如 macOS 系统强调色）直接保留原色，不被 tonalSpot 压灰
+    const macCustomAccent = Color(0xFF007AFF);
+    final dynamicApple = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(macCustomAccent, isDynamic: true),
+      isAppleStyle: true,
+      seedColor: macCustomAccent,
+    );
+    expect(dynamicApple.colorScheme.primary, macCustomAccent);
+
+    // 金黄暗色（#DFB448）与石墨灰（#6E6E73）自动匹配前景色对比度
+    final amberDark = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildDarkTheme(Colors.amber),
+      isAppleStyle: true,
+      seedColor: Colors.amber,
+    );
+    expect(amberDark.colorScheme.primary, const Color(0xFFDFB448));
+    expect(amberDark.colorScheme.onPrimary, Colors.black);
+    final graphiteLight = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.blueGrey),
+      isAppleStyle: true,
+      seedColor: Colors.blueGrey,
+    );
+    expect(graphiteLight.colorScheme.primary, const Color(0xFF6E6E73));
+    expect(graphiteLight.colorScheme.onPrimary, Colors.white);
+
+    // 粉色采用沉稳玫瑰莓粉，在 Apple 与 M3E 莫兰迪色阶下均与红色明显区分
+    final pinkLight = ThemeBuilder.applyDesignStyle(
+      ThemeBuilder.buildLightTheme(Colors.pink),
+      isAppleStyle: true,
+      seedColor: Colors.pink,
+    );
+    expect(pinkLight.colorScheme.primary, const Color(0xFFC43C7B));
+    final m3Pink = ThemeBuilder.buildLightTheme(Colors.pink).colorScheme;
+    final m3Red = ThemeBuilder.buildLightTheme(Colors.red).colorScheme;
+    expect(
+      m3Pink.primary,
+      ColorScheme.fromSeed(seedColor: const Color(0xFFF74F9E)).primary,
+    );
+    expect(m3Pink.primary, isNot(m3Red.primary));
+
+    // 2. M3E 保留原生 tonalSpot 莫兰迪色阶；石墨灰使用 neutral 变体保持中性灰质感
+    final m3Brown = ThemeBuilder.buildLightTheme(Colors.brown).colorScheme;
+    final m3Blue = ThemeBuilder.buildLightTheme(Colors.blue).colorScheme;
+    final m3Graphite = ThemeBuilder.buildLightTheme(Colors.blueGrey)
+        .colorScheme;
+    expect(m3Red.primary, ColorScheme.fromSeed(seedColor: Colors.red).primary);
+    expect(
+      m3Blue.primary,
+      ColorScheme.fromSeed(seedColor: Colors.blue).primary,
+    );
+    expect(
+      m3Graphite.primary,
+      ColorScheme.fromSeed(
+        seedColor: Colors.blueGrey,
+        dynamicSchemeVariant: DynamicSchemeVariant.neutral,
+      ).primary,
+    );
+    // 经典棕色仍保留暖金辅色容器
+    expect(m3Brown.secondaryContainer, const Color(0xFFFFDDB5));
   });
 }

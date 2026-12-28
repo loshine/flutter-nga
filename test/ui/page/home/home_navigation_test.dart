@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,17 +20,22 @@ import 'package:flutter_nga/providers/forum/forum_category_list_provider.dart';
 import 'package:flutter_nga/providers/forum/forum_detail_provider.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/home/home_provider.dart';
+import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
 import 'package:flutter_nga/ui/page/home/home_page.dart';
 import 'package:flutter_nga/ui/page/mine/mine_page.dart';
+import 'package:flutter_nga/ui/page/settings/settings_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
+import 'package:flutter_nga/utils/apple_native_service.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
@@ -133,11 +139,29 @@ class _FakeForumCategoryListNotifier extends ForumCategoryListNotifier {
   Future<void> ensureLoaded() async {}
 }
 
+class _FakeTopicHistoryListNotifier extends TopicHistoryListNotifier {
+  @override
+  TopicHistoryListState build() => TopicHistoryListState.initial();
+
+  @override
+  Future<TopicHistoryListState> refresh() async => state;
+}
+
+class _FakeConversationListNotifier extends ConversationListNotifier {
+  @override
+  ConversationListState build() => ConversationListState.initial();
+
+  @override
+  Future<ConversationListState> refresh() async => state;
+}
+
 Future<void> _pumpHome(
   WidgetTester tester, {
   required Size size,
   UserInfo? user,
   AppDesignStyle style = AppDesignStyle.material,
+  TargetPlatform? platform,
+  TextScaler? textScaler,
   double macTitlebarInset = 0,
   List<Forum> favouriteForums = const [],
   List<Topic> favouriteTopics = const [],
@@ -181,7 +205,13 @@ Future<void> _pumpHome(
           theme: ThemeBuilder.applyDesignStyle(
             ThemeBuilder.buildLightTheme(Colors.brown),
             isAppleStyle: style == AppDesignStyle.apple,
-          ),
+          ).copyWith(platform: platform),
+          builder: textScaler == null
+              ? null
+              : (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+                  child: child!,
+                ),
           home: const HomePage(),
         ),
       ),
@@ -395,10 +425,105 @@ void main() {
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(find.byType(LiquidGlassSurface), findsWidgets);
       expect(find.byTooltip('添加自定义版块'), findsOneWidget);
-      expect(find.text('版块'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(AppTopBar), matching: find.text('版块')),
+        findsOneWidget,
+      );
+      expect(find.text('FNGA'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface).last,
+          matching: find.text('版块'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('收藏'), findsOneWidget);
       expect(find.text('消息'), findsOneWidget);
       expect(find.text('我的'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Apple compact tab bar uses filled selected icons, lazy IndexedStack, and single-tap scroll-to-top',
+    (tester) async {
+      final manyForums = [for (var i = 1; i <= 30; i++) Forum(i, '测试版块 $i')];
+      await _pumpHome(
+        tester,
+        size: const Size(390, 844),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.iOS,
+        favouriteForums: manyForums,
+        overrides: [
+          topicHistoryListProvider.overrideWith(
+            _FakeTopicHistoryListNotifier.new,
+          ),
+          conversationListProvider.overrideWith(
+            _FakeConversationListNotifier.new,
+          ),
+        ],
+      );
+
+      // 首页第 0 个 Tab 在 Apple 端为内联「版块」标题，且内容区使用 IndexedStack 而非垂直滑入动画
+      expect(find.byType(IndexedStack), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppScaffold),
+          matching: find.byType(SlideTransition),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byIcon(CupertinoIcons.bubble_left_bubble_right_fill),
+        findsOneWidget,
+      );
+
+      // 向下滚动版块网格后，单击已选中的「版块」Tab 立即回顶
+      final scrollable = find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first;
+      await tester.drag(scrollable, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      final scrolledState = tester.state<ScrollableState>(scrollable);
+      expect(scrolledState.position.pixels, greaterThan(0));
+
+      final tabBarForumLabel = find.descendant(
+        of: find.byType(LiquidGlassSurface).last,
+        matching: find.text('版块'),
+      );
+      await tester.tap(tabBarForumLabel);
+      await tester.pumpAndSettle();
+      expect(scrolledState.position.pixels, 0);
+
+      // 再次向下滚动后切去「收藏」与「消息」，确认选中态均为实心符号且切回后保留原滚动位置
+      await tester.drag(scrollable, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      final savedOffset = scrolledState.position.pixels;
+      expect(savedOffset, greaterThan(0));
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface).last,
+          matching: find.text('收藏'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(CupertinoIcons.bookmark_fill), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface).last,
+          matching: find.text('消息'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(CupertinoIcons.chat_bubble_2_fill), findsOneWidget);
+
+      await tester.tap(tabBarForumLabel);
+      await tester.pumpAndSettle();
+      expect(scrolledState.position.pixels, closeTo(savedOffset, 1.0));
     },
   );
 
@@ -546,7 +671,13 @@ void main() {
       expect(find.byType(AppleWorkspaceShell), findsNothing);
       expect(find.byType(NavigationDrawer), findsNothing);
       expect(find.byType(LiquidGlassSurface), findsWidgets);
-      expect(find.text('版块'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface).last,
+          matching: find.text('版块'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('收藏'), findsOneWidget);
       expect(find.text('消息'), findsOneWidget);
       expect(find.text('我的'), findsOneWidget);
@@ -949,7 +1080,7 @@ void main() {
     expect(checkIns.requestedUids, ['1', '2', '2']);
   });
 
-  testWidgets('三栏工作区侧边栏底部显示签到按钮', (tester) async {
+  testWidgets('三栏工作区侧边栏上方显示账号与签到按钮且不被窗口底边裁切', (tester) async {
     final checkIns = FakeCheckInRepository()..alreadyCheckedIn = true;
     await _pumpHome(
       tester,
@@ -964,10 +1095,321 @@ void main() {
 
     final button = find.byTooltip('签到');
     expect(button, findsOneWidget);
+    expect(tester.getCenter(button).dy, lessThan(220));
     expect(
       tester.getCenter(button).dx,
       lessThan(tester.getCenter(find.byTooltip('偏好设置 (⌘,)')).dx),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'P2-2: AppleWorkspaceShell auto-collapses sidebar below 920pt and hides duplicate search button when expanded',
+    (tester) async {
+      await _pumpHome(
+        tester,
+        size: const Size(1100, 800),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.macOS,
+      );
+
+      // 宽屏展开侧边栏时隐藏全部版块顶栏重复的「高级搜索」
+      expect(find.byTooltip('收起侧边栏'), findsOneWidget);
+      expect(find.byTooltip('高级搜索'), findsNothing);
+
+      // 缩小窗口到 860pt（< 920pt）时自动收起侧边栏，并恢复「高级搜索」与「展开侧边栏」
+      tester.view.physicalSize = const Size(860, 760);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('展开侧边栏'), findsOneWidget);
+      expect(find.byTooltip('高级搜索'), findsOneWidget);
+
+      // 窄窗口下用户手动展开侧边栏后保持展开状态
+      await tester.tap(find.byTooltip('展开侧边栏'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('收起侧边栏'), findsOneWidget);
+      expect(find.byTooltip('高级搜索'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'AppleWorkspaceShell distinguishes iPadOS touch density from macOS desktop density',
+    (tester) async {
+      await _pumpHome(
+        tester,
+        size: const Size(1100, 800),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.iOS,
+      );
+
+      final ipadRow = find.ancestor(
+        of: find.text('帖子收藏'),
+        matching: find.byType(InkWell),
+      );
+      final ipadSearch = find.byTooltip('搜索主题、版块、用户');
+      final ipadRowText = tester.widget<Text>(find.text('帖子收藏'));
+      expect(tester.getSize(ipadRow.first).height, greaterThanOrEqualTo(44));
+      expect(tester.getSize(ipadSearch).height, greaterThanOrEqualTo(44));
+      expect(ipadRowText.style?.fontSize, greaterThanOrEqualTo(15));
+
+      await _pumpHome(
+        tester,
+        size: const Size(1100, 800),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.macOS,
+      );
+
+      final macSearch = find.byTooltip('搜索主题、版块、用户');
+      final macRowText = tester.widget<Text>(find.text('帖子收藏'));
+      expect(tester.getSize(macSearch).height, lessThan(36));
+      expect(macRowText.style?.fontSize, 13);
+    },
+  );
+
+  testWidgets(
+    'Apple floating tab bar clamps AX5 Dynamic Type scaling and prevents overflow',
+    (tester) async {
+      await _pumpHome(
+        tester,
+        size: const Size(375, 812),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.iOS,
+        textScaler: const TextScaler.linear(3.0),
+      );
+
+      expect(tester.takeException(), isNull);
+      final tabLabelFinder = find.descendant(
+        of: find.byType(LiquidGlassSurface),
+        matching: find.text('收藏'),
+      );
+      expect(tabLabelFinder, findsOneWidget);
+      final tabLabel = tester.widget<Text>(tabLabelFinder);
+      expect(tabLabel.maxLines, 1);
+      expect(tabLabel.overflow, TextOverflow.ellipsis);
+      final tabContext = tester.element(tabLabelFinder);
+      expect(
+        MediaQuery.textScalerOf(tabContext).scale(11),
+        lessThanOrEqualTo(15),
+      );
+    },
+  );
+
+  testWidgets(
+    'MacMenuCommandController prioritizes topic detail over list pane, syncs enabled state, and ignores commands under modal',
+    (tester) async {
+      final syncedStates = <AppleMenuState>[];
+      final events = <String>[];
+      final menuCommands = MacMenuCommandController(
+        onStateChanged: syncedStates.add,
+      );
+      final listToken = Object();
+      final topicToken = Object();
+      var collapsed = false;
+
+      menuCommands.setSidebar(
+        MacSidebarMenuSlot(
+          collapsed: collapsed,
+          onToggle: () {
+            collapsed = !collapsed;
+            events.add('toggle_sidebar');
+          },
+        ),
+      );
+      menuCommands.setListPane(
+        listToken,
+        MacListPaneMenuSlot(
+          onRefresh: () => events.add('list_refresh'),
+          onNewPost: () => events.add('forum_new_post'),
+          newPostLabel: '新建主题',
+        ),
+      );
+      expect(menuCommands.currentState.canNewPost, isTrue);
+      expect(menuCommands.currentState.newPostLabel, '新建主题');
+      expect(menuCommands.currentState.canPrevPage, isFalse);
+      expect(menuCommands.dispatch(AppleMenuCommand.newPost), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.refresh), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.prevPage), isFalse);
+
+      menuCommands.setTopicDetail(
+        topicToken,
+        MacTopicDetailMenuSlot(
+          onReply: () => events.add('topic_reply'),
+          onClose: () => events.add('topic_close'),
+          onRefresh: () => events.add('topic_refresh'),
+          onPrevPage: () => events.add('topic_prev'),
+          onNextPage: () => events.add('topic_next'),
+          onJumpPage: () => events.add('topic_jump'),
+        ),
+      );
+      expect(menuCommands.currentState.newPostLabel, '回复主题');
+      expect(menuCommands.currentState.canCloseDetail, isTrue);
+      expect(menuCommands.currentState.canPrevPage, isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.newPost), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.refresh), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.prevPage), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.nextPage), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.jumpPage), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.closeDetail), isTrue);
+      expect(menuCommands.dispatch(AppleMenuCommand.toggleSidebar), isTrue);
+
+      expect(events, [
+        'forum_new_post',
+        'list_refresh',
+        'topic_reply',
+        'topic_refresh',
+        'topic_prev',
+        'topic_next',
+        'topic_jump',
+        'topic_close',
+        'toggle_sidebar',
+      ]);
+
+      // 关闭详情栏后回落到列表栏上下文，翻页项置灰
+      menuCommands.clearTopicDetail(topicToken);
+      expect(menuCommands.currentState.newPostLabel, '新建主题');
+      expect(menuCommands.currentState.canPrevPage, isFalse);
+      expect(syncedStates, isNotEmpty);
+
+      // 模态弹窗打开时 dispatchNativeMenuCommand 忽略命令
+      final observer = TopRouteObserver();
+      late BuildContext homeContext;
+      final router = GoRouter(
+        initialLocation: Routes.HOME,
+        observers: [observer],
+        routes: [
+          GoRoute(
+            path: Routes.HOME,
+            builder: (context, _) {
+              homeContext = context;
+              return const Scaffold(body: Text('HOME'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+
+      showDialog<void>(
+        context: homeContext,
+        builder: (_) => const AlertDialog(content: Text('MODAL')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        dispatchNativeMenuCommand(
+          router: router,
+          routeObserver: observer,
+          menuCommands: menuCommands,
+          commandId: AppleMenuCommand.refresh,
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'macOS Settings modal clears 52pt traffic light titlebar on short windows',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        await _pumpHome(
+          tester,
+          size: const Size(1024, 620),
+          user: const UserInfo(uid: 1, username: '测试用户'),
+          style: AppDesignStyle.apple,
+          macTitlebarInset: 52,
+        );
+
+        await tester.tap(find.byTooltip('偏好设置 (⌘,)'));
+        await tester.pumpAndSettle();
+
+        final dialog = tester.widget<Dialog>(find.byType(Dialog));
+        expect(dialog.insetPadding?.top, greaterThanOrEqualTo(56));
+        final settingsRect = tester.getRect(find.byType(SettingsPage));
+        expect(settingsRect.top, greaterThanOrEqualTo(56));
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
+  test('MacMenuCommandController ignores slots from inactive background routes so Cmd+W pops top secondary route first', () {
+    var homeRouteActive = true;
+    var secondaryRouteActive = false;
+    final events = <String>[];
+    final menuCommands = MacMenuCommandController(onStateChanged: (_) {});
+
+    final homeListToken = Object();
+    final homeTopicToken = Object();
+    final secondaryTopicToken = Object();
+
+    menuCommands.setSidebar(
+      MacSidebarMenuSlot(
+        collapsed: false,
+        onToggle: () => events.add('home_sidebar'),
+        isActive: () => homeRouteActive,
+      ),
+    );
+    menuCommands.setListPane(
+      homeListToken,
+      MacListPaneMenuSlot(
+        onNewPost: () => events.add('home_new_post'),
+        onRefresh: () => events.add('home_list_refresh'),
+        isActive: () => homeRouteActive,
+      ),
+    );
+    menuCommands.setTopicDetail(
+      homeTopicToken,
+      MacTopicDetailMenuSlot(
+        onReply: () => events.add('home_topic_reply'),
+        onClose: () => events.add('home_topic_close'),
+        onRefresh: () => events.add('home_topic_refresh'),
+        onPrevPage: () => events.add('home_topic_prev'),
+        isActive: () => homeRouteActive,
+      ),
+    );
+
+    expect(menuCommands.currentState.newPostLabel, '回复主题');
+    expect(menuCommands.currentState.canToggleSidebar, isTrue);
+
+    // 压入二级路由（如搜索结果页）：底层主页槽位失活，⌘W 优先 pop 当前二级页
+    homeRouteActive = false;
+    secondaryRouteActive = true;
+    menuCommands.setRouteCloseFallback(
+      canPop: true,
+      onClose: () => events.add('pop_secondary_route'),
+    );
+    expect(menuCommands.currentState.canNewPost, isFalse);
+    expect(menuCommands.currentState.canToggleSidebar, isFalse);
+    expect(menuCommands.currentState.canPrevPage, isFalse);
+    expect(menuCommands.currentState.canCloseDetail, isTrue);
+    expect(menuCommands.dispatch(AppleMenuCommand.closeDetail), isTrue);
+    expect(events, ['pop_secondary_route']);
+
+    // 二级路由自身打开了右侧详情栏时，先关闭二级页详情栏，再 pop 二级页
+    menuCommands.setTopicDetail(
+      secondaryTopicToken,
+      MacTopicDetailMenuSlot(
+        onReply: () => events.add('secondary_topic_reply'),
+        onClose: () => events.add('secondary_topic_close'),
+        isActive: () => secondaryRouteActive,
+      ),
+    );
+    expect(menuCommands.currentState.newPostLabel, '回复主题');
+    expect(menuCommands.dispatch(AppleMenuCommand.closeDetail), isTrue);
+    expect(events.last, 'secondary_topic_close');
+
+    // 回到主页后底层槽位恢复活跃
+    menuCommands.clearTopicDetail(secondaryTopicToken);
+    secondaryRouteActive = false;
+    homeRouteActive = true;
+    menuCommands.setRouteCloseFallback(canPop: false);
+    expect(menuCommands.currentState.newPostLabel, '回复主题');
+    expect(menuCommands.currentState.canToggleSidebar, isTrue);
+    expect(menuCommands.dispatch(AppleMenuCommand.closeDetail), isTrue);
+    expect(events.last, 'home_topic_close');
   });
 }

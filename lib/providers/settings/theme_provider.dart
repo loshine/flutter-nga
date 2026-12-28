@@ -12,32 +12,32 @@ import 'package:flutter_nga/utils/theme_builder.dart';
 const String _keySeedColorValue = PrefsKeys.seedColorValue;
 const String _keyUseDynamicColor = PrefsKeys.useDynamicColor;
 
-/// 预设主题色列表
+/// 预设主题色列表（10 个色相均匀分布、在 M3E 莫兰迪与 Apple HIG 系统色下均高辨识度）
 class ThemeColors {
   static const List<Color> presets = [
     Colors.brown, // 默认 - 棕色
-    Colors.blue, // 蓝色
-    Colors.teal, // 青色
+    Colors.red, // 红色
+    Colors.orange, // 橙色
+    Colors.amber, // 金黄
     Colors.green, // 绿色
+    Colors.teal, // 青色
+    Colors.blue, // 蓝色
     Colors.purple, // 紫色
     Colors.pink, // 粉色
-    Colors.orange, // 橙色
-    Colors.red, // 红色
-    Colors.indigo, // 靛蓝
-    Colors.cyan, // 青蓝
+    Colors.blueGrey, // 石墨灰
   ];
 
   static const List<String> names = [
     "棕色",
-    "蓝色",
-    "青色",
+    "红色",
+    "橙色",
+    "金黄",
     "绿色",
+    "青色",
+    "蓝色",
     "紫色",
     "粉色",
-    "橙色",
-    "红色",
-    "靛蓝",
-    "青蓝",
+    "石墨灰",
   ];
 
   static Color get defaultColor => presets.first;
@@ -66,6 +66,16 @@ class ThemeState {
   Color get effectiveSeedColor =>
       isDynamicColorActive ? dynamicSeedColor! : seedColor;
 
+  /// 按当前界面风格判断是否启用动态配色（Apple 风格下动态取色失效，同时保留存储偏好供切回 Material 时恢复）。
+  bool isDynamicColorActiveFor({required bool isAppleStyle}) =>
+      !isAppleStyle && isDynamicColorActive;
+
+  /// 按当前界面风格解析实际生效的主题种子色。
+  Color effectiveSeedColorFor({required bool isAppleStyle}) =>
+      isDynamicColorActiveFor(isAppleStyle: isAppleStyle)
+      ? dynamicSeedColor!
+      : seedColor;
+
   String get modeName {
     switch (mode) {
       case AdaptiveThemeMode.light:
@@ -79,15 +89,23 @@ class ThemeState {
   }
 
   String get seedColorName {
-    final index = ThemeColors.presets.indexOf(seedColor);
-    if (index >= 0 && index < ThemeColors.names.length) {
-      return ThemeColors.names[index];
+    final target = seedColor.toARGB32();
+    for (var i = 0; i < ThemeColors.presets.length; i++) {
+      if (ThemeColors.presets[i].toARGB32() == target) {
+        return ThemeColors.names[i];
+      }
     }
     return "自定义";
   }
 
   /// 当前颜色方案展示名（动态配色优先）
   String get colorDisplayName => isDynamicColorActive ? "动态配色" : seedColorName;
+
+  /// 按当前界面风格返回颜色方案展示名（Apple 风格不展示「动态配色」）。
+  String colorDisplayNameFor({required bool isAppleStyle}) =>
+      isDynamicColorActiveFor(isAppleStyle: isAppleStyle)
+      ? "动态配色"
+      : seedColorName;
 
   ThemeState copyWith({
     AdaptiveThemeMode? mode,

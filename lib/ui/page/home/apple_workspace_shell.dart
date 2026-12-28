@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -26,11 +25,12 @@ import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/check_in_button.dart';
 import 'package:flutter_nga/ui/widget/custom_forum_dialog.dart';
+import 'package:flutter_nga/ui/widget/forum_icon_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/motion.dart';
-import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 /// macOS / iPadOS 横屏三栏工作区当前选中的导航目标。
@@ -69,15 +69,27 @@ final class _NotificationsDestination extends _WorkspaceDestination {
 }
 
 /// macOS / iPadOS 原生三栏工作区外壳：
-/// - 左侧常驻 Source List 侧边栏（顶部 52pt 与系统红绿灯同行、内嵌搜索框、直接展开收藏版块、
-///   发现、我的模块、底部账号栏与设置 Sheet 入口）；
-/// - 中栏 + 右栏承载对应的版块帖子流/阅读器、收藏/历史、私信/提醒，侧边栏始终常驻不消失。
+/// - 左侧常驻 Source List 侧边栏（顶部 52pt 与系统红绿灯同行、内嵌搜索框、顶部收拢账号/签到/设置入口、
+///   直接展开我的模块、全部版块与收藏版块）；
+/// - 窄窗口（宽度 < 920pt）时自动收起侧边栏释放阅读区，并保留顶部展开按钮且尊重用户手动切换；
+/// - 中栏 + 右栏承载对应的版块帖子流/阅读器、收藏/历史、私信/提醒。
 class AppleWorkspaceShell extends HookConsumerWidget {
-  const AppleWorkspaceShell({super.key});
+  const AppleWorkspaceShell({super.key, this.isNarrowWindow});
+
+  /// 低于此窗口宽度时自动收起侧边栏以释放阅读空间。
+  static const double autoCollapseWidth = 920.0;
+
+  /// 由父级预先判定的窄窗标记；传入后可避免窗口缩放每帧都重建整个工作区。
+  final bool? isNarrowWindow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sidebarCollapsed = useState(false);
+    final isNarrowWindow =
+        this.isNarrowWindow ??
+        MediaQuery.sizeOf(context).width < autoCollapseWidth;
+    final sidebarCollapsed = useState(isNarrowWindow);
+    final lastNarrowWindow = useRef(isNarrowWindow);
+    final manuallyCollapsedOnWide = useRef(false);
     final sidebarFocusNode = useFocusScopeNode();
     final favouritesExpanded = useState(true);
     final allForumsTabIndex = useState(0);
@@ -85,6 +97,26 @@ class AppleWorkspaceShell extends HookConsumerWidget {
       const _AllForumsDestination(),
     );
     final autoSelectedInitial = useRef(false);
+
+    void setSidebarCollapsed(bool collapsed) {
+      if (!isNarrowWindow) {
+        manuallyCollapsedOnWide.value = collapsed;
+      }
+      sidebarCollapsed.value = collapsed;
+    }
+
+    // 窗口跨越 920pt 断点时自动收起/恢复侧边栏，不覆盖用户当前宽度下的手动操作。
+    useEffect(() {
+      if (lastNarrowWindow.value != isNarrowWindow) {
+        lastNarrowWindow.value = isNarrowWindow;
+        if (isNarrowWindow) {
+          sidebarCollapsed.value = true;
+        } else if (!manuallyCollapsedOnWide.value) {
+          sidebarCollapsed.value = false;
+        }
+      }
+      return null;
+    }, [isNarrowWindow]);
 
     // 侧边栏折叠时移除内部焦点（如搜索框），防止隐藏后仍接收键盘输入。
     useEffect(() {
@@ -143,36 +175,14 @@ class AppleWorkspaceShell extends HookConsumerWidget {
     void openSettingsSheet() {
       showDialog<void>(
         context: context,
-        builder: (sheetContext) => Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.all(32),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 880, maxHeight: 620),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant,
-                    width: 0.5,
-                  ),
-                ),
-                child: MediaQuery.removePadding(
-                  context: sheetContext,
-                  removeTop: true,
-                  removeBottom: true,
-                  removeLeft: true,
-                  removeRight: true,
-                  child: ScaffoldMessenger(
-                    child: SettingsPage(
-                      embedded: true,
-                      onClose: () => Navigator.of(sheetContext).pop(),
-                    ),
-                  ),
-                ),
-              ),
+        builder: (sheetContext) => DesktopModalDialogShell(
+          maxWidth: 880,
+          maxHeight: 620,
+          removeHorizontalPadding: true,
+          child: ScaffoldMessenger(
+            child: SettingsPage(
+              embedded: true,
+              onClose: () => Navigator.of(sheetContext).pop(),
             ),
           ),
         ),
@@ -184,6 +194,9 @@ class AppleWorkspaceShell extends HookConsumerWidget {
       switch (path) {
         case Routes.FAVOURITE_TOPICS:
           destination.value = const _FavouriteTopicsDestination();
+          return true;
+        case Routes.BOOKMARKS:
+          destination.value = const _BookmarksDestination();
           return true;
         case Routes.TOPIC_HISTORY:
           destination.value = const _HistoryDestination();
@@ -208,6 +221,13 @@ class AppleWorkspaceShell extends HookConsumerWidget {
       return () => controller.unregister(dispatch);
     }, const []);
 
+    // 同步侧边栏折叠状态与切换命令到 macOS 原生「显示」菜单。
+    useMacSidebarMenu(
+      ref,
+      collapsed: sidebarCollapsed.value,
+      onToggle: () => setSidebarCollapsed(!sidebarCollapsed.value),
+    );
+
     Future<void> confirmRemoveFavouriteForum(Forum forum) async {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -228,6 +248,28 @@ class AppleWorkspaceShell extends HookConsumerWidget {
         }
       } catch (e) {
         AppToast.error(e);
+      }
+    }
+
+    Future<void> showFavouriteForumMenu(
+      Forum forum, {
+      Offset? globalPosition,
+    }) async {
+      final act = await showAppActionMenu<String>(
+        context: context,
+        title: globalPosition == null ? forum.name : null,
+        globalPosition: globalPosition,
+        actions: [
+          AppMenuAction(
+            value: 'remove',
+            label: '移除收藏',
+            icon: AppIcons.delete(context),
+            destructive: true,
+          ),
+        ],
+      );
+      if (act == 'remove') {
+        await confirmRemoveFavouriteForum(forum);
       }
     }
 
@@ -256,7 +298,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                   size: 16,
                   color: colorScheme.onSurfaceVariant,
                 ),
-                onPressed: () => sidebarCollapsed.value = false,
+                onPressed: () => setSidebarCollapsed(false),
               ),
             ],
             ?extra,
@@ -304,11 +346,12 @@ class AppleWorkspaceShell extends HookConsumerWidget {
           leading: collapsedToggleLeading(),
           title: const Text('全部版块'),
           actions: [
-            IconButton(
-              tooltip: '高级搜索',
-              icon: Icon(AppIcons.search(context), size: 17),
-              onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
-            ),
+            if (sidebarCollapsed.value)
+              IconButton(
+                tooltip: '高级搜索',
+                icon: Icon(AppIcons.search(context), size: 17),
+                onPressed: () => Routes.navigateTo(context, Routes.SEARCH),
+              ),
           ],
           body: ForumGroupTabsPage(
             initialIndex: allForumsTabIndex.value,
@@ -358,7 +401,9 @@ class AppleWorkspaceShell extends HookConsumerWidget {
           control: true,
           meta: true,
         ): () =>
-            sidebarCollapsed.value = !sidebarCollapsed.value,
+            setSidebarCollapsed(!sidebarCollapsed.value),
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () =>
+            Routes.navigateTo(context, Routes.SEARCH),
         const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
             Routes.navigateTo(context, Routes.SEARCH),
       },
@@ -389,403 +434,383 @@ class AppleWorkspaceShell extends HookConsumerWidget {
                             maxWidth: totalSidebarWidth,
                             child: Row(
                               children: [
-                                SizedBox(
-                                  width: sidebarWidth,
-                                  child: ColoredBox(
-                                    color: colorScheme.surfaceContainerLow,
-                                    child: Padding(
-                                      padding: EdgeInsets.only(
-                                        left: leftSafeInset,
-                                      ),
-                                      child: Column(
-                                        children: [
-                                          // 顶部 52pt 与 macOS 红绿灯同一水平线
-                                          SizedBox(
-                                            height: 52 + viewPadding.top,
-                                            child: Padding(
-                                              padding: EdgeInsets.only(
-                                                top: viewPadding.top,
-                                                left: hasTrafficLights
-                                                    ? trafficLightInset + 4
-                                                    : 12,
-                                                right: 8,
-                                              ),
-                                              child: Row(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.center,
-                                                spacing: 2,
-                                                children: [
-                                                  if (!hasTrafficLights)
-                                                    Text(
-                                                      'FNGA',
-                                                      style: Theme.of(context)
-                                                          .textTheme
-                                                          .titleSmall
-                                                          ?.copyWith(
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            color: colorScheme
-                                                                .onSurface,
+                                MediaQuery.withClampedTextScaling(
+                                  maxScaleFactor: 1.30,
+                                  child: SizedBox(
+                                    width: sidebarWidth,
+                                    child: ColoredBox(
+                                      color: colorScheme.surfaceContainerLow,
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          left: leftSafeInset,
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            // 顶部 52pt 与 macOS 红绿灯同一水平线
+                                            SizedBox(
+                                              height:
+                                                  AppTopBar.macToolbarHeight +
+                                                  viewPadding.top,
+                                              child: Padding(
+                                                padding: EdgeInsets.only(
+                                                  top: viewPadding.top,
+                                                  left: hasTrafficLights
+                                                      ? trafficLightInset + 4
+                                                      : 12,
+                                                  right: 8,
+                                                ),
+                                                child: Row(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.center,
+                                                  spacing: 2,
+                                                  children: [
+                                                    if (!hasTrafficLights)
+                                                      Flexible(
+                                                        child: Text(
+                                                          'FNGA',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style:
+                                                              Theme.of(context)
+                                                                  .textTheme
+                                                                  .titleSmall
+                                                                  ?.copyWith(
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w700,
+                                                                    color: colorScheme
+                                                                        .onSurface,
+                                                                  ),
+                                                        ),
+                                                      ),
+                                                    const Spacer(),
+                                                    IconButton(
+                                                      tooltip: '添加自定义版块',
+                                                      icon: Icon(
+                                                        AppIcons.addForum(
+                                                          context,
+                                                        ),
+                                                        size: 16,
+                                                        color: colorScheme
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                      onPressed: () =>
+                                                          showDialog<void>(
+                                                            context: context,
+                                                            builder: (_) =>
+                                                                const CustomForumDialog(),
                                                           ),
                                                     ),
-                                                  const Spacer(),
+                                                    IconButton(
+                                                      tooltip: '收起侧边栏',
+                                                      icon: Icon(
+                                                        AppIcons.sidebar(
+                                                          context,
+                                                        ),
+                                                        size: 16,
+                                                        color: colorScheme
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                      onPressed: () =>
+                                                          setSidebarCollapsed(
+                                                            true,
+                                                          ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            // 侧边栏搜索触发栏：点击直达完整搜索页（支持主题/正文/版块/用户）
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                    12,
+                                                    0,
+                                                    12,
+                                                    8,
+                                                  ),
+                                              child: _SidebarSearchButton(
+                                                onTap: () => Routes.navigateTo(
+                                                  context,
+                                                  Routes.SEARCH,
+                                                ),
+                                              ),
+                                            ),
+                                            // 账号、签到与设置入口置于侧边栏上方，避免在矮窗口底边被裁切
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                    10,
+                                                    0,
+                                                    8,
+                                                    8,
+                                                  ),
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: InkWell(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            8,
+                                                          ),
+                                                      onTap: () {
+                                                        if (userInfo != null) {
+                                                          Routes.navigateTo(
+                                                            context,
+                                                            '${Routes.USER}?uid=${userInfo.uid}',
+                                                          );
+                                                        } else {
+                                                          Routes.navigateTo(
+                                                            context,
+                                                            Routes.LOGIN,
+                                                          ).then(
+                                                            (_) => ref
+                                                                .read(
+                                                                  homeDrawerHeaderProvider
+                                                                      .notifier,
+                                                                )
+                                                                .refresh(),
+                                                          );
+                                                        }
+                                                      },
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 6,
+                                                              vertical: 4,
+                                                            ),
+                                                        child: Row(
+                                                          children: [
+                                                            AvatarWidget(
+                                                              userInfo?.avatar,
+                                                              buffs: userInfo
+                                                                  ?.buffs,
+                                                              size: 24,
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 8,
+                                                            ),
+                                                            Expanded(
+                                                              child: Text(
+                                                                userInfo?.username ??
+                                                                    '点击登录',
+                                                                style: TextStyle(
+                                                                  fontSize: 13,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w500,
+                                                                  color: colorScheme
+                                                                      .onSurface,
+                                                                ),
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (userInfo != null)
+                                                    const CheckInIconButton(),
                                                   IconButton(
-                                                    tooltip: '添加自定义版块',
+                                                    tooltip: '偏好设置 (⌘,)',
                                                     icon: Icon(
-                                                      AppIcons.addForum(
+                                                      AppIcons.settings(
                                                         context,
                                                       ),
                                                       size: 16,
                                                       color: colorScheme
                                                           .onSurfaceVariant,
                                                     ),
-                                                    onPressed: () =>
-                                                        showDialog<void>(
-                                                          context: context,
-                                                          builder: (_) =>
-                                                              const CustomForumDialog(),
-                                                        ),
-                                                  ),
-                                                  IconButton(
-                                                    tooltip: '收起侧边栏',
-                                                    icon: Icon(
-                                                      AppIcons.sidebar(context),
-                                                      size: 16,
-                                                      color: colorScheme
-                                                          .onSurfaceVariant,
-                                                    ),
-                                                    onPressed: () =>
-                                                        sidebarCollapsed.value =
-                                                            true,
+                                                    onPressed:
+                                                        openSettingsSheet,
                                                   ),
                                                 ],
                                               ),
                                             ),
-                                          ),
-                                          // 侧边栏搜索触发栏：点击直达完整搜索页（支持主题/正文/版块/用户）
-                                          Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                              12,
-                                              0,
-                                              12,
-                                              10,
+                                            Divider(
+                                              height: 0.5,
+                                              thickness: 0.5,
+                                              color: colorScheme.outlineVariant,
                                             ),
-                                            child: _SidebarSearchButton(
-                                              onTap: () => Routes.navigateTo(
-                                                context,
-                                                Routes.SEARCH,
-                                              ),
-                                            ),
-                                          ),
-                                          // 可滚动 Source List 源列表
-                                          Expanded(
-                                            child: ListView(
-                                              padding:
-                                                  const EdgeInsets.fromLTRB(
-                                                    10,
-                                                    0,
-                                                    10,
-                                                    12,
-                                                  ),
-                                              children: [
-                                                _SidebarSectionHeader(
-                                                  title: '我的',
-                                                  colorScheme: colorScheme,
+                                            // 可滚动 Source List 源列表
+                                            Expanded(
+                                              child: ListView(
+                                                padding: EdgeInsets.fromLTRB(
+                                                  10,
+                                                  8,
+                                                  10,
+                                                  12 + bottomSafeInset,
                                                 ),
-                                                _SidebarRow(
-                                                  icon: Icon(
-                                                    AppIcons.star(context),
-                                                    size: 16,
+                                                children: [
+                                                  _SidebarSectionHeader(
+                                                    title: '我的',
+                                                    colorScheme: colorScheme,
                                                   ),
-                                                  label: '帖子收藏',
-                                                  selected:
-                                                      destination.value
-                                                          is _FavouriteTopicsDestination,
-                                                  onTap: () => destination.value =
-                                                      const _FavouriteTopicsDestination(),
-                                                ),
-                                                _SidebarRow(
-                                                  icon: Icon(
-                                                    AppIcons.bookmark(context),
-                                                    size: 16,
-                                                  ),
-                                                  label: '书签',
-                                                  selected:
-                                                      destination.value
-                                                          is _BookmarksDestination,
-                                                  onTap: () => destination.value =
-                                                      const _BookmarksDestination(),
-                                                ),
-                                                _SidebarRow(
-                                                  icon: Icon(
-                                                    AppIcons.history(context),
-                                                    size: 16,
-                                                  ),
-                                                  label: '浏览历史',
-                                                  selected:
-                                                      destination.value
-                                                          is _HistoryDestination,
-                                                  onTap: () => destination.value =
-                                                      const _HistoryDestination(),
-                                                ),
-                                                _SidebarRow(
-                                                  icon: Icon(
-                                                    AppIcons.mail(context),
-                                                    size: 16,
-                                                  ),
-                                                  label: '短消息',
-                                                  badgeCount: unread.messages,
-                                                  selected:
-                                                      destination.value
-                                                          is _ConversationsDestination,
-                                                  onTap: () => destination.value =
-                                                      const _ConversationsDestination(),
-                                                ),
-                                                _SidebarRow(
-                                                  icon: Icon(
-                                                    AppIcons.notifications(
-                                                      context,
+                                                  _SidebarRow(
+                                                    icon: Icon(
+                                                      AppIcons.star(context),
                                                     ),
-                                                    size: 16,
+                                                    label: '帖子收藏',
+                                                    selected:
+                                                        destination.value
+                                                            is _FavouriteTopicsDestination,
+                                                    onTap: () => destination.value =
+                                                        const _FavouriteTopicsDestination(),
                                                   ),
-                                                  label: '提醒信息',
-                                                  badgeCount:
-                                                      unread.notifications,
-                                                  selected:
-                                                      destination.value
-                                                          is _NotificationsDestination,
-                                                  onTap: () => destination.value =
-                                                      const _NotificationsDestination(),
-                                                ),
-                                                const SizedBox(height: 12),
-                                                _SidebarSectionHeader(
-                                                  title: '版块',
-                                                  colorScheme: colorScheme,
-                                                ),
-                                                _SidebarRow(
-                                                  icon: Icon(
-                                                    AppIcons.grid(context),
-                                                    size: 16,
-                                                  ),
-                                                  label: '全部版块',
-                                                  selected:
-                                                      destination.value
-                                                          is _AllForumsDestination,
-                                                  onTap: () => destination.value =
-                                                      const _AllForumsDestination(),
-                                                ),
-                                                const SizedBox(height: 12),
-                                                _SidebarSectionHeader(
-                                                  title:
-                                                      '收藏版块 (${favForums.length})',
-                                                  colorScheme: colorScheme,
-                                                  collapsible: true,
-                                                  expanded:
-                                                      favouritesExpanded.value,
-                                                  onToggle: () =>
-                                                      favouritesExpanded.value =
-                                                          !favouritesExpanded
-                                                              .value,
-                                                ),
-                                                if (favouritesExpanded
-                                                    .value) ...[
-                                                  if (favForums.isEmpty)
-                                                    Padding(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 10,
-                                                            vertical: 6,
-                                                          ),
-                                                      child: Text(
-                                                        '暂无收藏版块',
-                                                        style: TextStyle(
-                                                          fontSize: 12,
-                                                          color: colorScheme
-                                                              .onSurfaceVariant,
-                                                        ),
+                                                  _SidebarRow(
+                                                    icon: Icon(
+                                                      AppIcons.bookmark(
+                                                        context,
                                                       ),
-                                                    )
-                                                  else
-                                                    for (final forum
-                                                        in favForums)
-                                                      _SidebarRow(
-                                                        icon: _SidebarForumIcon(
-                                                          forum: forum,
+                                                    ),
+                                                    label: '书签',
+                                                    selected:
+                                                        destination.value
+                                                            is _BookmarksDestination,
+                                                    onTap: () => destination.value =
+                                                        const _BookmarksDestination(),
+                                                  ),
+                                                  _SidebarRow(
+                                                    icon: Icon(
+                                                      AppIcons.history(context),
+                                                    ),
+                                                    label: '浏览历史',
+                                                    selected:
+                                                        destination.value
+                                                            is _HistoryDestination,
+                                                    onTap: () => destination.value =
+                                                        const _HistoryDestination(),
+                                                  ),
+                                                  _SidebarRow(
+                                                    icon: Icon(
+                                                      AppIcons.mail(context),
+                                                    ),
+                                                    label: '短消息',
+                                                    badgeCount: unread.messages,
+                                                    selected:
+                                                        destination.value
+                                                            is _ConversationsDestination,
+                                                    onTap: () => destination.value =
+                                                        const _ConversationsDestination(),
+                                                  ),
+                                                  _SidebarRow(
+                                                    icon: Icon(
+                                                      AppIcons.notifications(
+                                                        context,
+                                                      ),
+                                                    ),
+                                                    label: '提醒信息',
+                                                    badgeCount:
+                                                        unread.notifications,
+                                                    selected:
+                                                        destination.value
+                                                            is _NotificationsDestination,
+                                                    onTap: () => destination.value =
+                                                        const _NotificationsDestination(),
+                                                  ),
+                                                  const SizedBox(height: 12),
+                                                  _SidebarSectionHeader(
+                                                    title: '版块',
+                                                    colorScheme: colorScheme,
+                                                  ),
+                                                  _SidebarRow(
+                                                    icon: Icon(
+                                                      AppIcons.grid(context),
+                                                    ),
+                                                    label: '全部版块',
+                                                    selected:
+                                                        destination.value
+                                                            is _AllForumsDestination,
+                                                    onTap: () => destination.value =
+                                                        const _AllForumsDestination(),
+                                                  ),
+                                                  const SizedBox(height: 12),
+                                                  _SidebarSectionHeader(
+                                                    title:
+                                                        '收藏版块 (${favForums.length})',
+                                                    colorScheme: colorScheme,
+                                                    collapsible: true,
+                                                    expanded: favouritesExpanded
+                                                        .value,
+                                                    onToggle: () =>
+                                                        favouritesExpanded
+                                                                .value =
+                                                            !favouritesExpanded
+                                                                .value,
+                                                  ),
+                                                  if (favouritesExpanded
+                                                      .value) ...[
+                                                    if (favForums.isEmpty)
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 10,
+                                                              vertical: 6,
+                                                            ),
+                                                        child: Text(
+                                                          '暂无收藏版块',
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            color: colorScheme
+                                                                .onSurfaceVariant,
+                                                          ),
                                                         ),
-                                                        label: forum.name,
-                                                        selected: switch (destination
-                                                            .value) {
-                                                          _FavouriteForumDestination(
-                                                            forum: final current,
-                                                          ) =>
-                                                            current.identity ==
-                                                                forum.identity,
-                                                          _ => false,
-                                                        },
-                                                        onTap: () =>
-                                                            destination.value =
-                                                                _FavouriteForumDestination(
-                                                                  forum,
-                                                                ),
-                                                        onLongPress: () async {
-                                                          final act =
-                                                              await showAppActionMenu<
-                                                                String
-                                                              >(
-                                                                context:
-                                                                    context,
-                                                                title:
-                                                                    forum.name,
-                                                                actions: [
-                                                                  AppMenuAction(
-                                                                    value: 'remove',
-                                                                    label:
-                                                                        '移除收藏',
-                                                                    icon: AppIcons.delete(
-                                                                      context,
-                                                                    ),
-                                                                    destructive:
-                                                                        true,
+                                                      )
+                                                    else
+                                                      for (final forum
+                                                          in favForums)
+                                                        _SidebarRow(
+                                                          icon: ForumIconWidget(
+                                                            forum,
+                                                            size:
+                                                                context
+                                                                    .isMacDesktopAppleStyle
+                                                                ? 18.0
+                                                                : 22.0,
+                                                            radius: 4,
+                                                          ),
+                                                          label: forum.name,
+                                                          selected: switch (destination
+                                                              .value) {
+                                                            _FavouriteForumDestination(
+                                                              forum: final current,
+                                                            ) =>
+                                                              current.identity ==
+                                                                  forum
+                                                                      .identity,
+                                                            _ => false,
+                                                          },
+                                                          onTap: () =>
+                                                              destination
+                                                                      .value =
+                                                                  _FavouriteForumDestination(
+                                                                    forum,
                                                                   ),
-                                                                ],
-                                                              );
-                                                          if (act == 'remove') {
-                                                            await confirmRemoveFavouriteForum(
-                                                              forum,
-                                                            );
-                                                          }
-                                                        },
-                                                        onSecondaryTapDown: (details) async {
-                                                          final act =
-                                                              await showAppActionMenu<
-                                                                String
-                                                              >(
-                                                                context:
-                                                                    context,
+                                                          onLongPress: () =>
+                                                              showFavouriteForumMenu(
+                                                                forum,
+                                                              ),
+                                                          onSecondaryTapDown:
+                                                              (
+                                                                details,
+                                                              ) => showFavouriteForumMenu(
+                                                                forum,
                                                                 globalPosition:
                                                                     details
                                                                         .globalPosition,
-                                                                actions: [
-                                                                  AppMenuAction(
-                                                                    value: 'remove',
-                                                                    label:
-                                                                        '移除收藏',
-                                                                    icon: AppIcons.delete(
-                                                                      context,
-                                                                    ),
-                                                                    destructive:
-                                                                        true,
-                                                                  ),
-                                                                ],
-                                                              );
-                                                          if (act == 'remove') {
-                                                            await confirmRemoveFavouriteForum(
-                                                              forum,
-                                                            );
-                                                          }
-                                                        },
-                                                      ),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                          // 底部固定账号栏 + 设置 Sheet 按钮
-                                          Divider(
-                                            height: 0.5,
-                                            thickness: 0.5,
-                                            color: colorScheme.outlineVariant,
-                                          ),
-                                          Padding(
-                                            padding: EdgeInsets.fromLTRB(
-                                              10,
-                                              8,
-                                              8,
-                                              10 + bottomSafeInset,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Expanded(
-                                                  child: InkWell(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          8,
-                                                        ),
-                                                    onTap: () {
-                                                      if (userInfo != null) {
-                                                        Routes.navigateTo(
-                                                          context,
-                                                          '${Routes.USER}?uid=${userInfo.uid}',
-                                                        );
-                                                      } else {
-                                                        Routes.navigateTo(
-                                                          context,
-                                                          Routes.LOGIN,
-                                                        ).then(
-                                                          (_) => ref
-                                                              .read(
-                                                                homeDrawerHeaderProvider
-                                                                    .notifier,
-                                                              )
-                                                              .refresh(),
-                                                        );
-                                                      }
-                                                    },
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 6,
-                                                            vertical: 4,
-                                                          ),
-                                                      child: Row(
-                                                        children: [
-                                                          AvatarWidget(
-                                                            userInfo?.avatar,
-                                                            buffs:
-                                                                userInfo?.buffs,
-                                                            size: 26,
-                                                          ),
-                                                          const SizedBox(
-                                                            width: 8,
-                                                          ),
-                                                          Expanded(
-                                                            child: Text(
-                                                              userInfo?.username ??
-                                                                  '点击登录',
-                                                              style: TextStyle(
-                                                                fontSize: 13,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w500,
-                                                                color: colorScheme
-                                                                    .onSurface,
                                                               ),
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                if (userInfo != null)
-                                                  const CheckInIconButton(),
-                                                IconButton(
-                                                  tooltip: '偏好设置 (⌘,)',
-                                                  icon: Icon(
-                                                    AppIcons.settings(context),
-                                                    size: 17,
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                  onPressed: openSettingsSheet,
-                                                ),
-                                              ],
+                                                        ),
+                                                  ],
+                                                ],
+                                              ),
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -837,15 +862,21 @@ class _SidebarSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isTouchSidebar = !context.isMacDesktopAppleStyle;
     final row = Padding(
-      padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+      padding: EdgeInsets.fromLTRB(
+        10,
+        isTouchSidebar ? 6 : 4,
+        6,
+        isTouchSidebar ? 6 : 4,
+      ),
       child: Row(
         children: [
           Expanded(
             child: Text(
               title,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: isTouchSidebar ? 13 : 11,
                 fontWeight: FontWeight.w600,
                 color: colorScheme.onSurfaceVariant.withValues(alpha: 0.85),
                 letterSpacing: 0.2,
@@ -857,7 +888,7 @@ class _SidebarSectionHeader extends StatelessWidget {
               expanded
                   ? CupertinoIcons.chevron_down
                   : CupertinoIcons.chevron_forward,
-              size: 11,
+              size: isTouchSidebar ? 14 : 11,
               color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
             ),
         ],
@@ -867,7 +898,10 @@ class _SidebarSectionHeader extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(6),
       onTap: onToggle,
-      child: row,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: isTouchSidebar ? 44 : 0),
+        child: Align(alignment: Alignment.centerLeft, child: row),
+      ),
     );
   }
 }
@@ -909,63 +943,69 @@ class _SidebarRow extends StatelessWidget {
           onSecondaryTapDown: onSecondaryTapDown,
           child: Material(
             color: bg,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(isTouchSidebar ? 10 : 7),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onTap,
               onLongPress: onLongPress,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: isTouchSidebar ? 10 : 6,
-                ),
-                child: Row(
-                  children: [
-                    IconTheme(
-                      data: IconThemeData(color: iconColor, size: 16),
-                      child: icon,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: fg,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: isTouchSidebar ? 44 : 0),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: isTouchSidebar ? 10 : 6,
+                  ),
+                  child: Row(
+                    children: [
+                      IconTheme(
+                        data: IconThemeData(
+                          color: iconColor,
+                          size: isTouchSidebar ? 20 : 16,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        child: icon,
                       ),
-                    ),
-                    if (badgeCount > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? colorScheme.onPrimary.withValues(alpha: 0.22)
-                              : colorScheme.onSurfaceVariant.withValues(
-                                  alpha: 0.14,
-                                ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                      const SizedBox(width: 8),
+                      Expanded(
                         child: Text(
-                          '$badgeCount',
+                          label,
                           style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
+                            fontSize: isTouchSidebar ? 16 : 13,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: fg,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (badgeCount > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
                             color: selected
-                                ? colorScheme.onPrimary
-                                : colorScheme.onSurfaceVariant,
+                                ? colorScheme.onPrimary.withValues(alpha: 0.22)
+                                : colorScheme.onSurfaceVariant.withValues(
+                                    alpha: 0.14,
+                                  ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '$badgeCount',
+                            style: TextStyle(
+                              fontSize: isTouchSidebar ? 12 : 11,
+                              fontWeight: FontWeight.w600,
+                              color: selected
+                                  ? colorScheme.onPrimary
+                                  : colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -985,6 +1025,7 @@ class _SidebarSearchButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isTouchSidebar = !context.isMacDesktopAppleStyle;
 
     return Semantics(
       button: true,
@@ -996,21 +1037,23 @@ class _SidebarSearchButton extends StatelessWidget {
             alpha: isDark ? 0.55 : 0.72,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(isTouchSidebar ? 10 : 8),
             side: BorderSide(color: colorScheme.outlineVariant, width: 0.5),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             child: SizedBox(
-              height: context.isMacDesktopAppleStyle ? 30 : 38,
+              height: isTouchSidebar ? 44 : 30,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: EdgeInsets.symmetric(
+                  horizontal: isTouchSidebar ? 10 : 8,
+                ),
                 child: Row(
                   children: [
                     Icon(
                       AppIcons.search(context),
-                      size: 14,
+                      size: isTouchSidebar ? 17 : 14,
                       color: colorScheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 6),
@@ -1020,7 +1063,7 @@ class _SidebarSearchButton extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: isTouchSidebar ? 15 : 13,
                           color: colorScheme.onSurfaceVariant.withValues(
                             alpha: 0.85,
                           ),
@@ -1033,36 +1076,6 @@ class _SidebarSearchButton extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SidebarForumIcon extends StatelessWidget {
-  const _SidebarForumIcon({required this.forum});
-
-  final Forum forum;
-
-  @override
-  Widget build(BuildContext context) {
-    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final iconUrl = forum.getIconUrl();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: CachedNetworkImage(
-        imageUrl: iconUrl,
-        width: 18,
-        height: 18,
-        fit: BoxFit.cover,
-        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-          18,
-          dpr,
-          url: iconUrl,
-        ),
-        placeholder: (_, _) =>
-            Image.asset('images/default_forum_icon.png', width: 18, height: 18),
-        errorWidget: (_, _, _) =>
-            Image.asset('images/default_forum_icon.png', width: 18, height: 18),
       ),
     );
   }

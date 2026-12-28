@@ -12,6 +12,7 @@ import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/data/repository/reading_progress_repository.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/providers/core/repository_providers.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_detail_provider.dart';
@@ -314,6 +315,80 @@ void main() {
       expect(saved?.page, 5);
       expect(saved?.lou, 88);
       expect(saved?.pid, 7788);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('P0-2：阅读恢复提示条按钮在 iOS 保持 44x44 触控目标、macOS 保持 32x32 紧凑尺寸', (
+      tester,
+    ) async {
+      await repo.saveReadingProgress(
+        const TopicReadingProgress(
+          tid: 78,
+          page: 4,
+          lou: 66,
+          pid: 7866,
+          updatedAt: 1000,
+        ),
+      );
+
+      Future<void> pumpForPlatform(TargetPlatform platform) async {
+        final container = ProviderContainer(
+          overrides: [
+            readingProgressRepositoryProvider.overrideWithValue(repo),
+            topicSinglePageProvider.overrideWith2((key) {
+              return _StubTopicSinglePageNotifier(key, (k) {
+                return _pageState(
+                  tid: k.tid,
+                  page: k.page,
+                  maxPage: 5,
+                  replies: [
+                    for (var i = 0; i < 10; i++)
+                      _reply(tid: k.tid, lou: i, pid: k.tid * 100 + i),
+                  ],
+                );
+              });
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.apple,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: ToastificationWrapper(
+                child: MaterialApp(
+                  theme: ThemeData(platform: platform),
+                  home: const TopicDetailPage(78, -7, subject: '测试帖'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      await pumpForPlatform(TargetPlatform.iOS);
+      final iosDismiss = tester.getSize(
+        find.byKey(const ValueKey('reading_resume_dismiss')),
+      );
+      final iosAction = tester.getSize(
+        find.byKey(const ValueKey('reading_resume_action')),
+      );
+      expect(iosDismiss.width, greaterThanOrEqualTo(44));
+      expect(iosDismiss.height, greaterThanOrEqualTo(44));
+      expect(iosAction.height, greaterThanOrEqualTo(44));
+
+      await pumpForPlatform(TargetPlatform.macOS);
+      final macDismiss = tester.getSize(
+        find.byKey(const ValueKey('reading_resume_dismiss')),
+      );
+      expect(macDismiss.width, lessThan(40));
+      expect(macDismiss.height, lessThan(40));
       await tester.pump(const Duration(seconds: 3));
     });
 

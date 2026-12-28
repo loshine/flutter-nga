@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
-import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/data/entity/post_draft.dart';
 import 'package:flutter_nga/ui/page/account_management/account_management_page.dart';
+import 'package:flutter_nga/ui/page/bookmark/reply_bookmark_list_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_list_page.dart';
 import 'package:flutter_nga/ui/page/conversation/message_block_list_page.dart';
@@ -64,6 +65,7 @@ class Routes {
   static const String CONVERSATION_DETAIL = "/conversation_detail";
   static const String SEND_MESSAGE = "/send_message";
   static const String FAVOURITE_TOPICS = "/favourite_topics";
+  static const String BOOKMARKS = "/bookmarks";
   static const String TOPIC_HISTORY = "/topic_history";
   static const String CONVERSATIONS = "/conversations";
   static const String MESSAGE_BLOCKLIST = "/conversations/blocklist";
@@ -407,6 +409,11 @@ List<GoRoute> buildRoutes() {
       builder: (context, state) => const FavouriteTopicListPage(),
     ),
     GoRoute(
+      path: Routes.BOOKMARKS,
+      name: Routes.BOOKMARKS,
+      builder: (context, state) => const ReplyBookmarkListPage(),
+    ),
+    GoRoute(
       path: Routes.TOPIC_HISTORY,
       name: Routes.TOPIC_HISTORY,
       builder: (context, state) => const TopicHistoryListPage(),
@@ -469,50 +476,13 @@ class _AdaptiveModalPage<T> extends Page<T> {
       context: context,
       settings: this,
       barrierDismissible: barrierDismissible,
-      builder: (dialogContext) {
-        final colorScheme = Theme.of(dialogContext).colorScheme;
-        final isApple = dialogContext.isAppleStyle;
-        final isCompact = MediaQuery.sizeOf(dialogContext).width < 600;
-        final radius = isCompact ? 0.0 : (isApple ? 14.0 : Dimen.radiusXL);
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: isCompact ? EdgeInsets.zero : const EdgeInsets.all(32),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: isCompact ? double.infinity : maxWidth,
-              maxHeight: isCompact ? double.infinity : maxHeight,
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(radius),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: !isCompact && !isApple
-                      ? colorScheme.surfaceContainerHigh
-                      : colorScheme.surface,
-                  borderRadius: BorderRadius.circular(radius),
-                  border: isCompact || !isApple
-                      ? null
-                      : Border.all(
-                          color: colorScheme.outlineVariant,
-                          width: 0.5,
-                        ),
-                ),
-                child: MediaQuery.removePadding(
-                  context: dialogContext,
-                  removeTop: !isCompact,
-                  removeBottom: !isCompact,
-                  child: shrinkWrapHeight
-                      ? Material(
-                          type: MaterialType.transparency,
-                          child: SingleChildScrollView(child: child),
-                        )
-                      : child,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+      builder: (_) => DesktopModalDialogShell(
+        maxWidth: maxWidth,
+        maxHeight: maxHeight,
+        compactFullScreen: true,
+        shrinkWrapHeight: shrinkWrapHeight,
+        child: child,
+      ),
     );
   }
 }

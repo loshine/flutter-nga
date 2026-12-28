@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -183,7 +184,9 @@ void main() {
     expect(_chip('forum'), findsOneWidget);
   });
 
-  testWidgets('Apple 风格手机布局显示记录，超长关键词不溢出', (tester) async {
+  testWidgets('Apple 风格手机布局使用 Inset Grouped 列表显示记录，超长关键词不溢出且支持单条删除', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -192,11 +195,28 @@ void main() {
         PrefsKeys.searchHistoryTopic: ['长' * 100, 'wow'],
       },
     );
-    await _pumpSearch(tester, isApple: true);
+    final visited = await _pumpSearch(tester, isApple: true);
 
-    expect(_chip('wow'), findsOneWidget);
-    expect(tester.getSize(_chip('长' * 100)).width, lessThanOrEqualTo(390));
+    expect(find.byType(InputChip), findsNothing);
+    expect(find.byIcon(CupertinoIcons.clock), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('wow')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(ValueKey('长' * 100))).width,
+      lessThanOrEqualTo(390),
+    );
     expect(tester.takeException(), isNull);
+
+    // 行尾轻删仅移除单条记录，不触发搜索跳转
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('wow')),
+        matching: find.byTooltip('删除'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('wow')), findsNothing);
+    expect(find.byIcon(CupertinoIcons.clock), findsOneWidget);
+    expect(visited, isEmpty);
   });
 
   testWidgets('桌面弹窗记录较多时可滚动到末尾', (tester) async {
@@ -214,9 +234,10 @@ void main() {
     try {
       final visited = await _pumpSearch(tester, isApple: true);
       expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byType(InputChip), findsNothing);
       expect(tester.takeException(), isNull);
 
-      final last = _chip('keyword number 19');
+      final last = find.byKey(const ValueKey('keyword number 19'));
       await tester.ensureVisible(last);
       await tester.pumpAndSettle();
       await tester.tap(last);

@@ -6,6 +6,7 @@ import 'package:flutter_nga/data/entity/user.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
+import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -302,6 +303,56 @@ void main() {
       expect(find.text('2021-07-20 12:00'), findsOneWidget);
       expect(tester.getSize(find.byTooltip('赞')), const Size(48, 48));
       expect(tester.getSize(find.byTooltip('踩')), const Size(48, 48));
+    },
+  );
+
+  testWidgets(
+    'Apple ReplyDetailDialog uses high-opacity native sheet surface without LiquidGlassSurface',
+    (tester) async {
+      final reply = Reply(
+        content: 'Apple 风格高对比长文正文',
+        tid: 456,
+        pid: 130,
+        authorId: 1,
+        postDate: '2026-12-28 10:00',
+        commentList: [],
+        attachmentList: [],
+      );
+      final state = TopicReplyState(
+        replyList: [reply],
+        userList: [User(uid: 1, username: '回复用户')],
+        hasLoaded: true,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            topicReplyProvider(130)
+                .overrideWith(() => _FakeTopicReplyNotifier(130, state)),
+          ],
+          child: AppDesignStyleScope(
+            style: AppDesignStyle.apple,
+            nativeLiquidGlassSupported: true,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: ThemeBuilder.applyDesignStyle(
+                ThemeBuilder.buildLightTheme(Colors.brown),
+                isAppleStyle: true,
+              ),
+              home: const Scaffold(body: ReplyDetailDialog(pid: 130)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LiquidGlassSurface), findsNothing);
+      final surfaceBox = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('apple_reply_detail_sheet_surface')),
+      );
+      final decoration = surfaceBox.decoration as BoxDecoration;
+      expect(decoration.color?.a, 1.0);
+      expect((decoration.border! as Border).top.width, 0.5);
     },
   );
 }

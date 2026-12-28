@@ -192,12 +192,13 @@ void main() {
   });
 
   testWidgets(
-    'Apple branch keeps independent dialog layout without M3SelectionSheet',
+    'Apple branch uses M3SelectionDialogFrame instead of raw AlertDialog',
     (tester) async {
       final notifier = await _pumpDialog(tester, style: AppDesignStyle.apple);
 
-      expect(find.byType(M3SelectionSheet), findsNothing);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(AppleSheetHeader), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(M3SelectionDialogFrame), findsOneWidget);
 
       await tester.tap(find.text(BaseUrlPresets.ngaBbs.name));
       await tester.pumpAndSettle();

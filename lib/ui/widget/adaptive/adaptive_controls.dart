@@ -18,11 +18,20 @@ class AppSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (context.isAppleStyle) {
-      return CupertinoSwitch(
+      final sw = CupertinoSwitch(
         value: value,
         activeTrackColor: Theme.of(context).colorScheme.primary,
         onChanged: onChanged,
       );
+      if (context.isMacDesktopAppleStyle) {
+        // 对齐 macOS 原生 NSSwitch 比例，避免 iOS 触控大号开关在桌面端过于突兀。
+        return SizedBox(
+          width: 44,
+          height: 28,
+          child: FittedBox(fit: BoxFit.contain, child: sw),
+        );
+      }
+      return sw;
     }
     return Switch(value: value, onChanged: onChanged);
   }
@@ -120,7 +129,7 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
         children: {
           for (final segment in segments)
             segment.value: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -129,13 +138,18 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
                     Icon(segment.icon, size: 16, color: colorScheme.onSurface),
                     const SizedBox(width: 6),
                   ],
-                  Text(
-                    segment.label,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: segment.value == selected
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: colorScheme.onSurface,
+                  Flexible(
+                    child: Text(
+                      segment.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontSize: context.isMacDesktopAppleStyle ? 12 : 13,
+                        fontWeight: segment.value == selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: colorScheme.onSurface,
+                      ),
                     ),
                   ),
                 ],
@@ -143,9 +157,14 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
             ),
         },
       );
-      return expand
+      final wrapped = expand
           ? SizedBox(width: double.infinity, child: control)
           : control;
+      // 顶栏与弹窗内的分段控件高度固定，限制辅助字号缩放上限以防 AX3–AX5 溢出。
+      return MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.20,
+        child: wrapped,
+      );
     }
 
     final button = SegmentedButton<T>(
@@ -162,6 +181,84 @@ class AppSegmentedControl<T extends Object> extends StatelessWidget {
       onSelectionChanged: (values) => onChanged(values.first),
     );
     return expand ? SizedBox(width: double.infinity, child: button) : button;
+  }
+}
+
+/// 嵌入 [AppTopBar.bottom] 的居中限宽分段栏（高度固定 44pt，最大宽 420pt）。
+class AppSegmentedTopBarBottom<T extends Object> extends StatelessWidget
+    implements PreferredSizeWidget {
+  const AppSegmentedTopBarBottom({
+    super.key,
+    required this.segments,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  static const double barHeight = 44.0;
+  static const double maxControlWidth = 420.0;
+
+  final List<AppSegment<T>> segments;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(barHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: maxControlWidth),
+          child: AppSegmentedControl<T>(
+            segments: segments,
+            selected: selected,
+            onChanged: onChanged,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 独立展示在页面顶部的内联居中限宽分段栏（Material 风格附带底部分割线）。
+class AppSegmentedHeaderBar<T extends Object> extends StatelessWidget {
+  const AppSegmentedHeaderBar({
+    super.key,
+    required this.segments,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<AppSegment<T>> segments;
+  final T selected;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          color: Theme.of(context).colorScheme.surface,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: AppSegmentedTopBarBottom.maxControlWidth,
+              ),
+              child: AppSegmentedControl<T>(
+                segments: segments,
+                selected: selected,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ),
+        if (!context.isAppleStyle) const Divider(height: 1),
+      ],
+    );
   }
 }
 

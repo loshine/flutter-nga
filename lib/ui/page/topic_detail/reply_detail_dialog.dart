@@ -9,7 +9,6 @@ import 'package:flutter_nga/providers/settings/interface_settings_provider.dart'
 import 'package:flutter_nga/providers/topic/topic_reply_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
-import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
@@ -91,38 +90,68 @@ class ReplyDetailDialog extends HookConsumerWidget {
     ];
 
     if (isApple) {
+      final colorScheme = Theme.of(context).colorScheme;
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final isHighContrast = MediaQuery.highContrastOf(context);
       return Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
         child: SizedBox(
           width: dialogWidth,
-          child: LiquidGlassSurface(
-            borderRadius: BorderRadius.circular(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: _buildContent(context, state, loadReply),
-                  ),
+          child: DecoratedBox(
+            key: const ValueKey('apple_reply_detail_sheet_surface'),
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isHighContrast
+                    ? colorScheme.outline
+                    : colorScheme.outlineVariant,
+                width: isHighContrast ? 1.0 : 0.5,
+              ),
+              boxShadow: isHighContrast
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.42 : 0.16,
+                        ),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: _buildContent(context, state, loadReply),
+                      ),
+                    ),
+                    Divider(
+                      height: 0.5,
+                      thickness: 0.5,
+                      color: colorScheme.outlineVariant,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: actions,
+                      ),
+                    ),
+                  ],
                 ),
-                Divider(
-                  height: 0.5,
-                  thickness: 0.5,
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: actions,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

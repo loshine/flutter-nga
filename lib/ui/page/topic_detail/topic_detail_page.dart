@@ -41,6 +41,7 @@ import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/hooks/material_tab_controller_hook.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -960,6 +961,34 @@ class _TopicDetailBody extends HookConsumerWidget {
       );
     }
 
+    final canReply = fid != null || state.topic != null;
+    useMacTopicDetailMenu(
+      ref,
+      enabled: isMacDesktop,
+      onReply: canReply ? openReply : null,
+      onClose: embedded ? onClose : null,
+      onRefresh: () {
+        unawaited(
+          ref
+              .read(
+                topicSinglePageProvider((
+                  tid: tid,
+                  page: effectiveCurrentPage,
+                  authorid: authorid,
+                )).notifier,
+              )
+              .refresh()
+              .catchError((err) {
+                if (context.mounted) AppToast.error(err);
+                return TopicSinglePageState.initial();
+              }),
+        );
+      },
+      onPrevPage: hasPrevious ? () => goToPage(tabController.index - 1) : null,
+      onNextPage: hasNext ? () => goToPage(tabController.index + 1) : null,
+      onJumpPage: onOpenPageSelector,
+    );
+
     final moreActionWidget = _buildTopicMoreMenuButton(
       context,
       ref,
@@ -998,6 +1027,9 @@ class _TopicDetailBody extends HookConsumerWidget {
           autofocus: true,
           child: AppScaffold(
             embedded: embedded,
+            extendBodyBehindAppBar: true,
+            notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
+            scrollEdgeKey: tabController.index,
             title: Text(resolvedTitle),
             actions: [
               Container(
@@ -1185,8 +1217,10 @@ class _TopicDetailBody extends HookConsumerWidget {
     return AppScaffold(
       embedded: embedded,
       extendBody: !isApple,
+      extendBodyBehindAppBar: true,
       // 多楼列表嵌套在 TabBarView 内部（depth == 1），放行垂直滚动通知让 AppBar 正常触发 scrolledUnder 变色。
       notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
+      scrollEdgeKey: tabController.index,
       title: isApple
           ? Text(resolvedTitle)
           : _buildMaterialTopicTitle(resolvedTitle),
@@ -1519,27 +1553,30 @@ Widget _buildAppleBottomBar(
   required Widget child,
   double horizontalPadding = 12,
 }) {
-  return LiquidGlassSurface(
-    variant: LiquidGlassVariant.bar,
-    borderRadius: BorderRadius.zero,
-    showShadow: false,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant
-                .withValues(alpha: 0.65),
-            width: 0.5,
+  return MediaQuery.withClampedTextScaling(
+    maxScaleFactor: 1.35,
+    child: LiquidGlassSurface(
+      variant: LiquidGlassVariant.bar,
+      borderRadius: BorderRadius.zero,
+      showShadow: false,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant
+                  .withValues(alpha: 0.65),
+              width: 0.5,
+            ),
           ),
         ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 52,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-            child: ReadableWidth(alignment: Alignment.center, child: child),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 52,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+              child: ReadableWidth(alignment: Alignment.center, child: child),
+            ),
           ),
         ),
       ),
@@ -1735,9 +1772,17 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
             displaySubject: displaySubject,
           );
 
+    useMacTopicDetailMenu(
+      ref,
+      enabled: isMacDesktop,
+      onClose: embedded ? onClose : null,
+      onRefresh: loadReply,
+    );
+
     final scaffold = AppScaffold(
       embedded: embedded,
       extendBody: !isApple && bottomBar != null,
+      extendBodyBehindAppBar: true,
       title: isApple
           ? Text(appBarTitle)
           : _buildMaterialTopicTitle(appBarTitle),
@@ -1857,9 +1902,11 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     required VoidCallback onRetry,
   }) {
     if (replyContent != null) {
+      final mediaPadding = MediaQuery.paddingOf(context);
       return SingleChildScrollView(
         padding: EdgeInsets.only(
-          bottom: MediaQuery.paddingOf(context).bottom + Dimen.spacingM,
+          top: mediaPadding.top,
+          bottom: mediaPadding.bottom + Dimen.spacingM,
         ),
         child: replyContent,
       );
@@ -1906,9 +1953,12 @@ class _ReadingResumeBanner extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     final inner = Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      padding: isApple && !isMacDesktop
+          ? const EdgeInsets.fromLTRB(14, 4, 4, 4)
+          : const EdgeInsets.fromLTRB(14, 8, 6, 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1932,7 +1982,7 @@ class _ReadingResumeBanner extends StatelessWidget {
           const SizedBox(width: 8),
           TextButton(
             key: const ValueKey('reading_resume_action'),
-            style: isApple
+            style: isMacDesktop
                 ? TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                     padding: const EdgeInsets.symmetric(
@@ -1940,6 +1990,11 @@ class _ReadingResumeBanner extends StatelessWidget {
                       vertical: 6,
                     ),
                     minimumSize: const Size(0, 32),
+                  )
+                : isApple
+                ? TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(44, 44),
                   )
                 : TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1950,10 +2005,12 @@ class _ReadingResumeBanner extends StatelessWidget {
           IconButton(
             key: const ValueKey('reading_resume_dismiss'),
             tooltip: '关闭提示',
-            visualDensity: isApple ? VisualDensity.compact : null,
+            visualDensity: isMacDesktop ? VisualDensity.compact : null,
             iconSize: isApple ? 16 : 20,
-            constraints: isApple
+            constraints: isMacDesktop
                 ? const BoxConstraints(minWidth: 32, minHeight: 32)
+                : isApple
+                ? const BoxConstraints(minWidth: 44, minHeight: 44)
                 : null,
             icon: Icon(
               AppIcons.close(context),

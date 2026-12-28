@@ -32,7 +32,7 @@ class ChildForumListPage extends StatelessWidget {
     final subForums = forumInfo?.subForums;
     return MediaQuery.removePadding(
       context: context,
-      removeTop: true,
+      removeTop: !context.isAppleStyle,
       child: subForums == null || subForums.isEmpty
           ? const ListStatusView(
               icon: Icons.forum_outlined,
@@ -44,17 +44,18 @@ class ChildForumListPage extends StatelessWidget {
                 if (constraints.maxWidth >= kCompactBreakpoint) {
                   final mediaPadding = MediaQuery.paddingOf(context);
                   final isApple = context.isAppleStyle;
+                  final isMacDesktop = context.isMacDesktopAppleStyle;
                   return GridView.builder(
                     controller: scrollController,
                     padding: EdgeInsets.fromLTRB(
                       math.max(16.0, mediaPadding.left),
-                      12,
+                      12 + mediaPadding.top,
                       math.max(16.0, mediaPadding.right),
                       16 + mediaPadding.bottom,
                     ),
                     gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: 420,
-                      mainAxisExtent: 84,
+                      mainAxisExtent: isMacDesktop ? 60 : 84,
                       crossAxisSpacing: 12,
                       mainAxisSpacing: isApple ? 4 : 12,
                     ),

@@ -16,6 +16,7 @@ import 'package:flutter_nga/providers/topic/topic_single_page_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/hot_replies_section.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_metadata_resolver.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_reply_item_widget.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/inline_audio_dock.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
@@ -659,6 +660,7 @@ class TopicSinglePage extends HookConsumerWidget {
       },
       child: EasyRefresh(
         controller: refreshController,
+        header: isApple ? const AppCupertinoRefreshHeader() : null,
         triggerAxis: Axis.vertical,
         refreshOnStart: !hasValidTarget && needsInitialLoad,
         // 关闭 infiniteOffset，避免滑到底部时自动翻页或循环刷新；仅在主动上拉松手时触发。

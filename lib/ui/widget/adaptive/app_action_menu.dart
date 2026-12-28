@@ -24,9 +24,10 @@ class AppMenuAction<T> {
 }
 
 /// 平台原生上下文/动作菜单：
-/// - iOS（Apple 移动端）：弹出标准 [CupertinoActionSheet]；
+/// - iPhone（紧凑屏 Apple 触控）或无锚点位置：弹出标准 [CupertinoActionSheet]，破坏性操作置顶；
+/// - iPad 宽屏（`width >= 600`）带锚点位置：弹出就近锚定菜单，避免操作远离点击点；
 /// - macOS / 桌面（带鼠标右键位置 [globalPosition]）：弹出紧凑右键菜单；
-/// - Material You：弹出标准位置菜单或底部面板。
+/// - Material You：弹出标准位置菜单。
 Future<T?> showAppActionMenu<T>({
   required BuildContext context,
   required List<AppMenuAction<T>> actions,
@@ -35,14 +36,27 @@ Future<T?> showAppActionMenu<T>({
 }) async {
   if (actions.isEmpty) return null;
 
-  // iOS（非桌面 Apple）弹出标准底部 CupertinoActionSheet
-  if (context.isAppleStyle && !context.isMacDesktopAppleStyle) {
+  final isApple = context.isAppleStyle;
+  final isMac = context.isMacDesktopAppleStyle;
+  final isWideAppleTouch =
+      isApple &&
+      !isMac &&
+      MediaQuery.sizeOf(context).width >= 600 &&
+      globalPosition != null;
+
+  // iPhone / 紧凑屏 Apple 或无锚点位置弹出标准底部 CupertinoActionSheet，
+  // 按 Apple HIG（action-sheets.md）将破坏性操作置于顶部醒目位置。
+  if (isApple && !isMac && !isWideAppleTouch) {
+    final orderedActions = [
+      ...actions.where((a) => a.destructive),
+      ...actions.where((a) => !a.destructive),
+    ];
     return showCupertinoModalPopup<T>(
       context: context,
       builder: (sheetContext) => CupertinoActionSheet(
         title: title != null ? Text(title) : null,
         actions: [
-          for (final action in actions)
+          for (final action in orderedActions)
             CupertinoActionSheetAction(
               isDestructiveAction: action.destructive,
               onPressed: () => Navigator.of(sheetContext).pop(action.value),
@@ -64,7 +78,8 @@ Future<T?> showAppActionMenu<T>({
       globalPosition ?? Offset(overlaySize.width / 2, overlaySize.height / 2);
 
   final colorScheme = Theme.of(context).colorScheme;
-  final isMac = context.isMacDesktopAppleStyle;
+  final itemHeight = isMac ? 32.0 : (isWideAppleTouch ? 44.0 : 48.0);
+  final fontSize = isMac ? 13.0 : (isWideAppleTouch ? 15.0 : 14.0);
 
   return showMenu<T>(
     context: context,
@@ -76,7 +91,7 @@ Future<T?> showAppActionMenu<T>({
       for (final action in actions)
         PopupMenuItem<T>(
           value: action.value,
-          height: isMac ? 32 : 48,
+          height: itemHeight,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -94,7 +109,7 @@ Future<T?> showAppActionMenu<T>({
                 child: Text(
                   action.label,
                   style: TextStyle(
-                    fontSize: isMac ? 13 : 14,
+                    fontSize: fontSize,
                     color: action.destructive
                         ? colorScheme.error
                         : colorScheme.onSurface,

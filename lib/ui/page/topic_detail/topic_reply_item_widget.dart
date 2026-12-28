@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
@@ -120,17 +122,39 @@ class TopicReplyItemWidget extends ConsumerStatefulWidget {
 }
 
 class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
-  ValueNotifier<bool>? _hovered;
+  ValueNotifier<bool>? _quickActionsVisible;
+  bool _hovered = false;
+  bool _quickActionsFocused = false;
+  bool _tapRevealed = false;
+  Timer? _tapRevealTimer;
 
   /// 正文 SelectionArea 当前选中的纯文本，用于划词「引用回复」。
   String _selectedText = '';
 
-  ValueNotifier<bool> get _hoverNotifier =>
-      _hovered ??= ValueNotifier<bool>(false);
+  ValueNotifier<bool> get _quickActionsNotifier =>
+      _quickActionsVisible ??= ValueNotifier<bool>(false);
+
+  void _syncQuickActionsVisible() {
+    final next = _hovered || _quickActionsFocused || _tapRevealed;
+    if (_quickActionsNotifier.value != next) {
+      _quickActionsNotifier.value = next;
+    }
+  }
+
+  void _revealQuickActionsTemporarily() {
+    _tapRevealTimer?.cancel();
+    _tapRevealed = true;
+    _syncQuickActionsVisible();
+    _tapRevealTimer = Timer(const Duration(milliseconds: 3500), () {
+      _tapRevealed = false;
+      if (mounted) _syncQuickActionsVisible();
+    });
+  }
 
   @override
   void dispose() {
-    _hovered?.dispose();
+    _tapRevealTimer?.cancel();
+    _quickActionsVisible?.dispose();
     super.dispose();
   }
 
@@ -298,24 +322,33 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                     Row(
                       children: [
                         Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: UsernameText(
-                                  username: widget.user!.username ?? '',
-                                  uid: widget.user!.uid,
-                                  style: textTheme.adaptiveTitleSmallEmphasized(
-                                    isApple: isApple,
-                                    color: colorScheme.onSurface,
-                                    decoration: blockDecoration,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap:
+                                context.isMacDesktopAppleStyle &&
+                                    !showBottomActions
+                                ? _revealQuickActionsTemporarily
+                                : null,
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: UsernameText(
+                                    username: widget.user!.username ?? '',
+                                    uid: widget.user!.uid,
+                                    style: textTheme
+                                        .adaptiveTitleSmallEmphasized(
+                                          isApple: isApple,
+                                          color: colorScheme.onSurface,
+                                          decoration: blockDecoration,
+                                        ),
                                   ),
                                 ),
-                              ),
-                              if (widget.isTopicAuthor) ...[
-                                const SizedBox(width: 6),
-                                const TopicAuthorBadge(),
+                                if (widget.isTopicAuthor) ...[
+                                  const SizedBox(width: 6),
+                                  const TopicAuthorBadge(),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
                         if (showBottomActions) ...[
@@ -334,43 +367,51 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (context.isMacDesktopAppleStyle)
-                                ValueListenableBuilder<bool>(
-                                  valueListenable: _hoverNotifier,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (_effectiveTid != null &&
-                                          _hasExplicitPostTarget) ...[
-                                        IconButton(
-                                          tooltip: '引用',
-                                          icon: const Icon(
-                                            CupertinoIcons.quote_bubble,
-                                            size: 15,
+                                Focus(
+                                  canRequestFocus: false,
+                                  skipTraversal: true,
+                                  onFocusChange: (hasFocus) {
+                                    _quickActionsFocused = hasFocus;
+                                    _syncQuickActionsVisible();
+                                  },
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: _quickActionsNotifier,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (_effectiveTid != null &&
+                                            _hasExplicitPostTarget) ...[
+                                          IconButton(
+                                            tooltip: '引用',
+                                            icon: const Icon(
+                                              CupertinoIcons.quote_bubble,
+                                              size: 15,
+                                            ),
+                                            onPressed: () => _onMenuSelected(
+                                              ReplyMenuAction.quote,
+                                            ),
                                           ),
-                                          onPressed: () => _onMenuSelected(
-                                            ReplyMenuAction.quote,
+                                          IconButton(
+                                            tooltip: '回复',
+                                            icon: const Icon(
+                                              CupertinoIcons.reply,
+                                              size: 15,
+                                            ),
+                                            onPressed: () => _onMenuSelected(
+                                              ReplyMenuAction.reply,
+                                            ),
                                           ),
-                                        ),
-                                        IconButton(
-                                          tooltip: '回复',
-                                          icon: const Icon(
-                                            CupertinoIcons.reply,
-                                            size: 15,
-                                          ),
-                                          onPressed: () => _onMenuSelected(
-                                            ReplyMenuAction.reply,
-                                          ),
-                                        ),
+                                        ],
                                       ],
-                                    ],
-                                  ),
-                                  builder: (context, hovered, child) =>
-                                      ExcludeFocus(
-                                        excluding: !hovered,
-                                        child: IgnorePointer(
-                                          ignoring: !hovered,
+                                    ),
+                                    builder: (context, visible, child) =>
+                                        IgnorePointer(
+                                          ignoring: !visible,
                                           child: AnimatedOpacity(
-                                            opacity: hovered ? 1.0 : 0.0,
+                                            key: const ValueKey(
+                                              'mac_floor_quick_actions_opacity',
+                                            ),
+                                            opacity: visible ? 1.0 : 0.0,
                                             duration: Motion.resolveDuration(
                                               context,
                                               Motion.durationShort2,
@@ -378,7 +419,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                             child: child,
                                           ),
                                         ),
-                                      ),
+                                  ),
                                 ),
                               _buildFloorMenuButton(
                                 context,
@@ -617,8 +658,14 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
       );
       if (!showBottomActions) {
         wrapped = MouseRegion(
-          onEnter: (_) => _hoverNotifier.value = true,
-          onExit: (_) => _hoverNotifier.value = false,
+          onEnter: (_) {
+            _hovered = true;
+            _syncQuickActionsVisible();
+          },
+          onExit: (_) {
+            _hovered = false;
+            _syncQuickActionsVisible();
+          },
           child: wrapped,
         );
       }

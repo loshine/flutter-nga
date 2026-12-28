@@ -13,6 +13,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_favourite_button_widet.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -25,6 +26,7 @@ import 'package:flutter_nga/utils/haptics.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/hooks/material_tab_controller_hook.dart';
 import 'package:flutter_nga/utils/hooks/scroll_hooks.dart';
 import 'package:flutter_nga/utils/hooks/scroll_to_top.dart';
@@ -229,6 +231,14 @@ class ForumDetailPage extends HookConsumerWidget {
       }
     }
 
+    useMacListPaneMenu(
+      ref,
+      enabled: context.isMacDesktopAppleStyle,
+      onRefresh: () => refreshController.callRefreshImmediately(),
+      onNewPost: hasLoadedData ? openPublish : null,
+      newPostLabel: '新建主题',
+    );
+
     Widget buildApplePublishButton() => IconButton(
       key: const ValueKey('forum_publish_fab'),
       tooltip: '发帖',
@@ -299,8 +309,10 @@ class ForumDetailPage extends HookConsumerWidget {
       masterBuilder: (context, isTwoPane) => AppScaffold(
         embedded: embedded,
         leading: leading,
+        extendBodyBehindAppBar: true,
         // 各 Tab 列表嵌套在 TabBarView 内部（depth == 1），放行垂直滚动通知让 AppBar 正常触发 scrolledUnder 变色。
         notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
+        scrollEdgeKey: tabController.index,
         // 点击标题让当前 Tab 回到顶部
         title: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -363,6 +375,9 @@ class ForumDetailPage extends HookConsumerWidget {
                       onNotification: fabScroll.onNotification,
                       child: EasyRefresh(
                         controller: refreshController,
+                        header: isApple
+                            ? const AppCupertinoRefreshHeader()
+                            : null,
                         onRefresh: onRefresh,
                         onLoad: state.enablePullUp ? onLoading : null,
                         child: ListStatusSwitcher(

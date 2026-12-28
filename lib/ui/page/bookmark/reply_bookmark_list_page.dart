@@ -10,6 +10,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/reading_progress_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -22,6 +23,7 @@ import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/link_actions.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -98,6 +100,12 @@ class ReplyBookmarkListPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
+    useMacListPaneMenu(
+      ref,
+      enabled: context.isMacDesktopAppleStyle && showAppBar,
+      onRefresh: () => refreshController.callRefreshImmediately(),
+    );
+
     Future<void> remove(
       BuildContext hostContext,
       ReplyBookmark bookmark,
@@ -159,6 +167,7 @@ class ReplyBookmarkListPage extends HookConsumerWidget {
         embedded: embedded,
         showAppBar: showAppBar,
         leading: leading,
+        extendBodyBehindAppBar: true,
         title: const Text('书签'),
         actions: [
           IconButton(
@@ -171,6 +180,9 @@ class ReplyBookmarkListPage extends HookConsumerWidget {
         ],
         body: EasyRefresh(
           controller: refreshController,
+          header: paneContext.isAppleStyle
+              ? const AppCupertinoRefreshHeader()
+              : null,
           onRefresh: onRefresh,
           child: ListStatusSwitcher(
             status: loadStatus,

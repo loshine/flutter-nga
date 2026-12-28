@@ -69,12 +69,6 @@ class ForumCategoryPage extends HookConsumerWidget {
           baseHeaderHorizontal,
           mediaPadding.right,
         );
-        final gridDelegate = buildForumGridDelegate(
-          availableWidth: constraints.maxWidth,
-          isWide: isWide,
-          useAppleCards: useAppleCards,
-          textScaler: MediaQuery.textScalerOf(context),
-        );
 
         return EasyRefresh.builder(
           header: context.isAppleStyle
@@ -117,8 +111,10 @@ class ForumCategoryPage extends HookConsumerWidget {
                           gridRightPadding,
                           useAppleCards ? 18 : 0,
                         ),
-                        sliver: SliverGrid.builder(
-                          gridDelegate: gridDelegate,
+                        sliver: SliverForumGrid(
+                          availableWidth: constraints.maxWidth,
+                          isWide: isWide,
+                          useAppleCards: useAppleCards,
                           itemCount: group.forumList.length,
                           itemBuilder: (_, i) => ForumGridItemWidget(
                             group.forumList[i],

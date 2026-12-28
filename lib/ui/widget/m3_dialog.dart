@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoAlertDialog, CupertinoDialogAction;
+    show CupertinoAlertDialog, CupertinoButton, CupertinoDialogAction;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
@@ -15,8 +16,11 @@ import 'package:flutter_nga/utils/dimen.dart';
 const double kSelectionSheetBreakpoint = 600.0;
 
 /// 按屏幕宽度与当前设计风格自动展示选择面板：
-/// - Material You：窄屏 Modal Bottom Sheet，宽屏居中 M3 Dialog；
-/// - Apple 风格：窄屏液态玻璃浮起 Sheet，宽屏居中液态玻璃 Sheet Dialog。
+/// - Material You：窄屏 Modal Bottom Sheet（带 M3 拖动手柄），宽屏居中 M3 Dialog；
+/// - Apple 风格：窄屏贴底无拖条 Sheet，宽屏居中液态玻璃 / 经典层级 Dialog。
+///
+/// 外壳在 route `builder` 内实时读取 `isAppleStyle`，确保在面板打开期间原地切换
+/// 界面风格（如 [DesignStyleSelectionDialog]）时，拖动手柄、圆角与材质同步更新。
 Future<T?> showM3SelectionSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -24,85 +28,17 @@ Future<T?> showM3SelectionSheet<T>({
 }) {
   final isCompact =
       MediaQuery.sizeOf(context).width < kSelectionSheetBreakpoint;
-  final isApple = context.isAppleStyle;
 
   if (isCompact) {
-    if (isApple) {
-      return showModalBottomSheet<T>(
-        context: context,
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (sheetContext) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            8,
-            0,
-            8,
-            8 + MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
-          child: LiquidGlassSurface(
-            borderRadius: BorderRadius.circular(28),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox(height: 8),
-                  Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Theme.of(sheetContext).colorScheme.onSurfaceVariant
-                          .withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Flexible(child: builder(sheetContext)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
     return showModalBottomSheet<T>(
       context: context,
-      showDragHandle: true,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      showDragHandle: false,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-          ),
-          child: builder(sheetContext),
-        ),
-      ),
-    );
-  }
-
-  if (isApple) {
-    return showDialog<T>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxDialogWidth),
-          child: LiquidGlassSurface(
-            borderRadius: BorderRadius.circular(24),
-            child: Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: builder(dialogContext),
-            ),
-          ),
-        ),
-      ),
+      builder: (sheetContext) =>
+          _AdaptiveSelectionBottomSheetShell(child: builder(sheetContext)),
     );
   }
 
@@ -111,11 +47,103 @@ Future<T?> showM3SelectionSheet<T>({
     builder: (dialogContext) => M3SelectionDialogFrame(
       maxWidth: maxDialogWidth,
       // 子面板在 embedded 模式下按带 DragHandle 的 BottomSheet 预留了 4dp 顶部间距，
-      // Dialog 无拖动手柄，在此补足 20dp 以对齐 M3 Dialog 的 24dp 顶部规范。
+      // Material Dialog 无拖动手柄，在此补足 20dp 以对齐 M3 Dialog 的 24dp 顶部规范；
+      // Apple 分支在 M3SelectionDialogFrame 内部自动忽略该补位。
       topPadding: 20,
       child: builder(dialogContext),
     ),
   );
+}
+
+/// [showM3SelectionSheet] 窄屏响应式外壳：根据当前 `isAppleStyle` 实时切换
+/// Apple 贴底无拖条 Sheet 与 Material 3 带 DragHandle 的 BottomSheet。
+class _AdaptiveSelectionBottomSheetShell extends StatelessWidget {
+  const _AdaptiveSelectionBottomSheetShell({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    if (context.isAppleStyle) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: LiquidGlassSurface(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          child: SafeArea(top: false, child: child),
+        ),
+      );
+    }
+
+    final theme = Theme.of(context);
+    final sheetTheme = theme.bottomSheetTheme;
+    final colorScheme = theme.colorScheme;
+    final shape =
+        sheetTheme.shape ??
+        const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        );
+    final backgroundColor =
+        sheetTheme.modalBackgroundColor ??
+        sheetTheme.backgroundColor ??
+        colorScheme.surfaceContainerLow;
+    final elevation = sheetTheme.modalElevation ?? sheetTheme.elevation ?? 1.0;
+    final surfaceTintColor = sheetTheme.surfaceTintColor ?? Colors.transparent;
+    final shadowColor = sheetTheme.shadowColor ?? Colors.transparent;
+    final clipBehavior = sheetTheme.clipBehavior ?? Clip.none;
+    final handleSize = sheetTheme.dragHandleSize ?? const Size(32, 4);
+    final handleColor =
+        WidgetStateProperty.resolveAs<Color?>(
+          sheetTheme.dragHandleColor,
+          const <WidgetState>{},
+        ) ??
+        colorScheme.onSurfaceVariant;
+
+    return Material(
+      color: backgroundColor,
+      elevation: elevation,
+      surfaceTintColor: surfaceTintColor,
+      shadowColor: shadowColor,
+      shape: shape,
+      clipBehavior: clipBehavior,
+      child: Stack(
+        alignment: Alignment.topCenter,
+        children: [
+          Semantics(
+            label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+            container: true,
+            button: true,
+            onTap: () => Navigator.of(context).maybePop(),
+            child: SizedBox(
+              width: math.max(handleSize.width, kMinInteractiveDimension),
+              height: math.max(handleSize.height, kMinInteractiveDimension),
+              child: Center(
+                child: Container(
+                  key: const ValueKey('m3_sheet_drag_handle'),
+                  width: handleSize.width,
+                  height: handleSize.height,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(handleSize.height / 2),
+                    color: handleColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: kMinInteractiveDimension),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: bottomInset),
+                child: child,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 独立展示模式（`!embedded`）下的标准 M3 Dialog 外壳。
@@ -136,6 +164,20 @@ class M3SelectionDialogFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (embedded) return child;
+    if (context.isAppleStyle) {
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: LiquidGlassSurface(
+            borderRadius: BorderRadius.circular(20),
+            child: child,
+          ),
+        ),
+      );
+    }
     final content = topPadding > 0
         ? Padding(
             padding: EdgeInsets.only(top: topPadding),
@@ -151,6 +193,114 @@ class M3SelectionDialogFrame extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: content,
+      ),
+    );
+  }
+}
+
+/// Apple 风格 Sheet 顶部导航栏：
+/// - 居中半粗体标题（iOS/iPadOS 17pt，macOS 15pt）；
+/// - 右侧原生 iOS 强调色文字按钮（默认「完成」），不使用 Android 风格抓手小横条与裸 ×；
+/// - 可选左侧文字按钮（如「取消」）；
+/// - 底部可选 0.5pt 系统分割线，还原原生 Sheet 导航栏层次。
+class AppleSheetHeader extends StatelessWidget {
+  const AppleSheetHeader({
+    super.key,
+    required this.title,
+    this.trailingLabel = '完成',
+    this.onTrailingPressed,
+    this.leadingLabel,
+    this.onLeadingPressed,
+    this.trailingKey = const ValueKey('apple_sheet_close'),
+    this.leadingKey,
+    this.showDivider = true,
+  });
+
+  final String title;
+  final String trailingLabel;
+  final VoidCallback? onTrailingPressed;
+  final String? leadingLabel;
+  final VoidCallback? onLeadingPressed;
+  final Key? trailingKey;
+  final Key? leadingKey;
+  final bool showDivider;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final isMac = context.isMacDesktopAppleStyle;
+    final buttonFontSize = isMac ? 13.0 : 16.0;
+    final minHeight = isMac ? 32.0 : 44.0;
+
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.30,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: isMac ? 44.0 : 52.0,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: isMac ? 6 : 4),
+              child: NavigationToolbar(
+                centerMiddle: true,
+                middleSpacing: 8,
+                leading: leadingLabel != null
+                    ? CupertinoButton(
+                        key: leadingKey,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: isMac ? 10 : 14,
+                        ),
+                        minimumSize: Size(minHeight, minHeight),
+                        onPressed:
+                            onLeadingPressed ??
+                            () => Navigator.of(context).pop(),
+                        child: Text(
+                          leadingLabel!,
+                          style: TextStyle(
+                            fontSize: buttonFontSize,
+                            fontWeight: FontWeight.w400,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                      )
+                    : null,
+                middle: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: textTheme.titleMedium?.copyWith(
+                    fontSize: isMac ? 15 : 17,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+                trailing: CupertinoButton(
+                  key: trailingKey,
+                  padding: EdgeInsets.symmetric(horizontal: isMac ? 10 : 14),
+                  minimumSize: Size(minHeight, minHeight),
+                  onPressed:
+                      onTrailingPressed ?? () => Navigator.of(context).pop(),
+                  child: Text(
+                    trailingLabel,
+                    style: TextStyle(
+                      fontSize: buttonFontSize,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (showDivider)
+            Divider(
+              height: 0.5,
+              thickness: 0.5,
+              color: colorScheme.outlineVariant,
+            ),
+        ],
       ),
     );
   }
@@ -185,20 +335,23 @@ class M3SelectionSheet extends StatelessWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
+      padding: EdgeInsets.fromLTRB(0, isApple ? 0 : 4, 0, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
-              title,
-              textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style: _dialogTitleStyle(context, isApple: isApple),
+          if (isApple)
+            AppleSheetHeader(title: title, trailingLabel: '完成')
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Text(
+                title,
+                textAlign: TextAlign.start,
+                style: _dialogTitleStyle(context, isApple: false),
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
+          SizedBox(height: isApple ? 8 : 12),
           Flexible(
             child: SingleChildScrollView(
               child: isRadioGroup
@@ -209,19 +362,21 @@ class M3SelectionSheet extends StatelessWidget {
                   : optionColumn,
             ),
           ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(closeLabel),
-                ),
-              ],
+          if (!isApple) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(closeLabel),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -479,6 +634,7 @@ class M3SelectionOptionTile extends StatefulWidget {
     required this.title,
     this.subtitle,
     this.subtitleMaxLines,
+    this.subtitleFontSize,
     this.icon,
     required this.selected,
     required this.onTap,
@@ -489,6 +645,7 @@ class M3SelectionOptionTile extends StatefulWidget {
   final String title;
   final String? subtitle;
   final int? subtitleMaxLines;
+  final double? subtitleFontSize;
   final IconData? icon;
   final bool selected;
   final VoidCallback onTap;
@@ -630,6 +787,7 @@ class _M3SelectionOptionTileState extends State<M3SelectionOptionTile>
                                   : null,
                               style: textTheme.bodySmall?.copyWith(
                                 color: subtitleColor,
+                                fontSize: widget.subtitleFontSize,
                               ),
                             ),
                           ],

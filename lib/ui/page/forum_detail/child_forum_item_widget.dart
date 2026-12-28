@@ -23,7 +23,10 @@ class ChildForumItemWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final tid = childForum.tid;
     final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
     final desc = childForum.desc?.trim();
+    final iconSize = isMacDesktop ? 28.0 : (isApple ? 36.0 : 48.0);
+    final iconRadius = isMacDesktop ? 7.0 : (isApple ? 9.0 : 10.0);
 
     void openForum() {
       Routes.navigateToWithParams(context, Routes.FORUM_DETAIL, {
@@ -33,14 +36,26 @@ class ChildForumItemWidget extends StatelessWidget {
       });
     }
 
+    final theme = Theme.of(context);
     final tile = ListTile(
-      leading: ForumIconWidget(childForum, size: 48),
+      dense: isMacDesktop,
+      visualDensity: isMacDesktop ? const VisualDensity(vertical: -2) : null,
+      contentPadding: isMacDesktop
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 2)
+          : null,
+      horizontalTitleGap: isMacDesktop ? 10 : null,
+      minLeadingWidth: isMacDesktop ? iconSize : null,
+      leading: ForumIconWidget(childForum, size: iconSize, radius: iconRadius),
       title: Text(
         childForum.name,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.w500,
-          color: Theme.of(context).colorScheme.onSurface,
-        ),
+        style:
+            (isMacDesktop
+                    ? theme.textTheme.bodyLarge
+                    : theme.textTheme.titleMedium)
+                ?.copyWith(
+                  fontWeight: FontWeight.w500,
+                  color: theme.colorScheme.onSurface,
+                ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -60,7 +75,7 @@ class ChildForumItemWidget extends StatelessWidget {
 
     if (asCard && !isApple) {
       return Material(
-        color: Theme.of(context).colorScheme.surfaceContainer,
+        color: theme.colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(Dimen.radiusL),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -79,9 +94,8 @@ class ChildForumItemWidget extends StatelessWidget {
           Divider(
             height: isApple ? 0.5 : 1,
             thickness: isApple ? 0.5 : null,
-            color: isApple
-                ? Theme.of(context).colorScheme.outlineVariant
-                : null,
+            indent: isMacDesktop ? 52 : (isApple ? 68 : null),
+            color: isApple ? theme.colorScheme.outlineVariant : null,
           ),
         ],
       ),

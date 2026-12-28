@@ -6,6 +6,7 @@ import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
+import 'package:flutter_nga/utils/hooks/mac_menu_hooks.dart';
 import 'package:flutter_nga/utils/hooks/undo_snack_bar_hook.dart';
 import 'package:flutter_nga/utils/link_actions.dart';
 import 'package:flutter_nga/utils/nga_links.dart';
@@ -85,6 +87,12 @@ class TopicHistoryListPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
+    useMacListPaneMenu(
+      ref,
+      enabled: context.isMacDesktopAppleStyle && showAppBar,
+      onRefresh: () => refreshController.callRefreshImmediately(),
+    );
+
     final showUndo = useUndoSnackBar(
       hasPending: () => notifier.hasPendingDeletion,
       commitAll: notifier.commitAllDeletions,
@@ -123,6 +131,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
         embedded: embedded,
         showAppBar: showAppBar,
         leading: leading,
+        extendBodyBehindAppBar: true,
         title: const Text('浏览历史'),
         actions: [
           IconButton(
@@ -139,6 +148,9 @@ class TopicHistoryListPage extends HookConsumerWidget {
         ],
         body: EasyRefresh(
           controller: refreshController,
+          header: paneContext.isAppleStyle
+              ? const AppCupertinoRefreshHeader()
+              : null,
           onRefresh: onRefresh,
           onLoad: historyState.enablePullUp ? onLoading : null,
           child: _buildChild(

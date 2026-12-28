@@ -206,11 +206,70 @@ class M3SettingsGroup extends StatelessWidget {
   }
 }
 
+/// 分组设置条目统一图标容器（Apple 30×30 圆角矩形语义色块 / Material 40×40 圆形容器）。
+class _SettingsTileIconBadge extends StatelessWidget {
+  const _SettingsTileIconBadge({
+    required this.icon,
+    this.appleIconColor,
+    this.selected = false,
+    this.enabled = true,
+    this.neutral = false,
+  });
+
+  final IconData icon;
+  final Color? appleIconColor;
+  final bool selected;
+  final bool enabled;
+  final bool neutral;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isApple = context.isAppleStyle;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final Color bg;
+    final Color fg;
+    if (!enabled) {
+      bg = colorScheme.onSurface.withValues(alpha: 0.12);
+      fg = colorScheme.onSurface.withValues(alpha: 0.38);
+    } else if (neutral) {
+      bg = isApple
+          ? colorScheme.onSurfaceVariant.withValues(alpha: 0.12)
+          : colorScheme.surfaceContainerHighest;
+      fg = colorScheme.onSurfaceVariant;
+    } else if (isApple) {
+      bg = selected
+          ? colorScheme.primary
+          : (appleIconColor != null
+                ? appleIconColor!.withValues(alpha: isDark ? 0.22 : 0.14)
+                : colorScheme.onSurfaceVariant.withValues(alpha: 0.10));
+      fg = selected
+          ? colorScheme.onPrimary
+          : (appleIconColor ?? colorScheme.onSurfaceVariant);
+    } else {
+      bg = selected ? colorScheme.primary : colorScheme.primaryContainer;
+      fg = selected ? colorScheme.onPrimary : colorScheme.onPrimaryContainer;
+    }
+
+    return Container(
+      width: isApple ? 30 : 40,
+      height: isApple ? 30 : 40,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(isApple ? 7 : Dimen.radiusFull),
+      ),
+      child: Icon(icon, color: fg, size: isApple ? 17 : Dimen.iconSmall),
+    );
+  }
+}
+
 /// 分组设置卡片内的可点击条目，支持可选图标容器、未读角标与自定义尾部组件。
 class M3SettingsTile extends StatelessWidget {
   const M3SettingsTile({
     super.key,
     this.icon,
+    this.appleIconColor,
     required this.title,
     this.subtitle,
     this.trailing,
@@ -222,6 +281,10 @@ class M3SettingsTile extends StatelessWidget {
   });
 
   final IconData? icon;
+
+  /// Apple 风格下可选的克制功能语义色调；未指定时默认使用中性图标配色，
+  /// 避免整页设置列表统一高亮主题色块稀释主操作焦点。Material 分支忽略此参数。
+  final Color? appleIconColor;
   final String title;
   final String? subtitle;
   final Widget? trailing;
@@ -238,6 +301,7 @@ class M3SettingsTile extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     return Material(
       color: selected
@@ -250,7 +314,7 @@ class M3SettingsTile extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: 16,
-            vertical: isApple ? 10 : 12,
+            vertical: isApple ? (isMacDesktop ? 8 : 11) : 12,
           ),
           child: Row(
             children: [
@@ -258,32 +322,10 @@ class M3SettingsTile extends StatelessWidget {
                 Badge.count(
                   count: badgeCount,
                   isLabelVisible: badgeCount > 0,
-                  child: Container(
-                    width: isApple ? 30 : 40,
-                    height: isApple ? 30 : 40,
-                    decoration: BoxDecoration(
-                      color: isApple
-                          ? (selected
-                                ? colorScheme.primary
-                                : colorScheme.primary.withValues(alpha: 0.14))
-                          : (selected
-                                ? colorScheme.primary
-                                : colorScheme.primaryContainer),
-                      borderRadius: BorderRadius.circular(
-                        isApple ? 7 : Dimen.radiusFull,
-                      ),
-                    ),
-                    child: Icon(
-                      icon,
-                      color: isApple
-                          ? (selected
-                                ? colorScheme.onPrimary
-                                : colorScheme.primary)
-                          : (selected
-                                ? colorScheme.onPrimary
-                                : colorScheme.onPrimaryContainer),
-                      size: isApple ? 17 : Dimen.iconSmall,
-                    ),
+                  child: _SettingsTileIconBadge(
+                    icon: icon!,
+                    appleIconColor: appleIconColor,
+                    selected: selected,
                   ),
                 ),
                 SizedBox(width: isApple ? 12 : Dimen.spacingL),
@@ -296,7 +338,7 @@ class M3SettingsTile extends StatelessWidget {
                       title,
                       style: isApple
                           ? textTheme.bodyLarge?.copyWith(
-                              fontSize: 15,
+                              fontSize: isMacDesktop ? 13 : 16,
                               color: selected
                                   ? colorScheme.primary
                                   : colorScheme.onSurface,
@@ -359,6 +401,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
   const M3SettingsSwitchTile({
     super.key,
     this.icon,
+    this.appleIconColor,
     required this.title,
     this.subtitle,
     required this.value,
@@ -366,6 +409,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
   });
 
   final IconData? icon;
+  final Color? appleIconColor;
   final String title;
   final String? subtitle;
   final bool value;
@@ -377,9 +421,8 @@ class M3SettingsSwitchTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final enabled = onChanged != null;
     final isApple = context.isAppleStyle;
-
+    final isMacDesktop = context.isMacDesktopAppleStyle;
     final disabledForeground = colorScheme.onSurface.withValues(alpha: 0.38);
-    final disabledContainer = colorScheme.onSurface.withValues(alpha: 0.12);
 
     return MergeSemantics(
       child: InkWell(
@@ -387,33 +430,15 @@ class M3SettingsSwitchTile extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: 16,
-            vertical: isApple ? 8 : 10,
+            vertical: isApple ? (isMacDesktop ? 7 : 9) : 10,
           ),
           child: Row(
             children: [
               if (icon != null) ...[
-                Container(
-                  width: isApple ? 30 : 40,
-                  height: isApple ? 30 : 40,
-                  decoration: BoxDecoration(
-                    color: !enabled
-                        ? disabledContainer
-                        : (isApple
-                              ? colorScheme.primary.withValues(alpha: 0.14)
-                              : colorScheme.primaryContainer),
-                    borderRadius: BorderRadius.circular(
-                      isApple ? 7 : Dimen.radiusFull,
-                    ),
-                  ),
-                  child: Icon(
-                    icon,
-                    color: !enabled
-                        ? disabledForeground
-                        : (isApple
-                              ? colorScheme.primary
-                              : colorScheme.onPrimaryContainer),
-                    size: isApple ? 17 : Dimen.iconSmall,
-                  ),
+                _SettingsTileIconBadge(
+                  icon: icon!,
+                  appleIconColor: appleIconColor,
+                  enabled: enabled,
                 ),
                 SizedBox(width: isApple ? 12 : Dimen.spacingL),
               ],
@@ -424,7 +449,7 @@ class M3SettingsSwitchTile extends StatelessWidget {
                     Text(
                       title,
                       style: textTheme.bodyLarge?.copyWith(
-                        fontSize: isApple ? 15 : null,
+                        fontSize: isApple ? (isMacDesktop ? 13 : 16) : null,
                         color: enabled
                             ? colorScheme.onSurface
                             : disabledForeground,
@@ -472,31 +497,16 @@ class M3SettingsInfoTile extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isApple = context.isAppleStyle;
+    final isMacDesktop = context.isMacDesktopAppleStyle;
 
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: 16,
-        vertical: isApple ? 10 : 12,
+        vertical: isApple ? (isMacDesktop ? 8 : 11) : 12,
       ),
       child: Row(
         children: [
-          Container(
-            width: isApple ? 30 : 40,
-            height: isApple ? 30 : 40,
-            decoration: BoxDecoration(
-              color: isApple
-                  ? colorScheme.onSurfaceVariant.withValues(alpha: 0.12)
-                  : colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(
-                isApple ? 7 : Dimen.radiusFull,
-              ),
-            ),
-            child: Icon(
-              icon,
-              color: colorScheme.onSurfaceVariant,
-              size: isApple ? 17 : Dimen.iconSmall,
-            ),
-          ),
+          _SettingsTileIconBadge(icon: icon, neutral: true),
           SizedBox(width: isApple ? 12 : Dimen.spacingL),
           Expanded(
             child: Column(
@@ -505,7 +515,7 @@ class M3SettingsInfoTile extends StatelessWidget {
                 Text(
                   title,
                   style: textTheme.bodyLarge?.copyWith(
-                    fontSize: isApple ? 15 : null,
+                    fontSize: isApple ? (isMacDesktop ? 13 : 16) : null,
                     color: colorScheme.onSurface,
                   ),
                 ),

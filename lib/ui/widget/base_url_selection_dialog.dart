@@ -1,11 +1,9 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'package:flutter_nga/data/entity/base_url_config.dart';
 import 'package:flutter_nga/providers/settings/base_url_settings_provider.dart';
-import 'package:flutter_nga/providers/settings/design_style_provider.dart';
-import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
-import 'package:flutter_nga/utils/dimen.dart';
 
 /// BaseUrl 选择对话框 / 底部面板
 class BaseUrlSelectionDialog extends ConsumerWidget {
@@ -23,9 +21,6 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(baseUrlSettingsProvider);
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
     final options = BaseUrlPresets.all
         .map(
           (config) =>
@@ -36,139 +31,23 @@ class BaseUrlSelectionDialog extends ConsumerWidget {
         )
         .toList();
 
-    if (!isApple) {
-      return M3SelectionDialogFrame(
-        embedded: embedded,
-        topPadding: 20,
-        child: M3SelectionSheet(
-          title: '选择服务器',
-          selectOnArrowNavigation: false,
-          children: [
-            for (final config in options)
-              M3SelectionOptionTile(
-                title: config.name,
-                subtitle: config.url.isEmpty ? '点击后输入自定义地址' : config.url,
-                selected: state.currentConfig == config,
-                enabled: !state.isLoading,
-                onTap: () => _onSelectConfig(context, ref, state, config),
-              ),
-          ],
-        ),
-      );
-    }
-
-    final optionList = ListView.builder(
-      shrinkWrap: true,
-      itemCount: options.length,
-      itemBuilder: (context, index) {
-        final config = options[index];
-        final selected = state.currentConfig == config;
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Material(
-            color: selected
-                ? colorScheme.primary.withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(Dimen.radiusM),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: state.isLoading
-                  ? null
-                  : () => _onSelectConfig(context, ref, state, config),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 11,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            config.name,
-                            style: textTheme.bodyLarge?.copyWith(
-                              fontSize: 15,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: selected
-                                  ? colorScheme.primary
-                                  : colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            config.url.isEmpty ? '点击后输入自定义地址' : config.url,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (selected)
-                      Icon(
-                        AppIcons.check(context),
-                        size: 18,
-                        color: colorScheme.primary,
-                      ),
-                  ],
-                ),
-              ),
+    return M3SelectionDialogFrame(
+      embedded: embedded,
+      topPadding: 20,
+      child: M3SelectionSheet(
+        title: '选择服务器',
+        selectOnArrowNavigation: false,
+        children: [
+          for (final config in options)
+            M3SelectionOptionTile(
+              title: config.name,
+              subtitle: config.url.isEmpty ? '点击后输入自定义地址' : config.url,
+              selected: state.currentConfig == config,
+              enabled: !state.isLoading,
+              onTap: () => _onSelectConfig(context, ref, state, config),
             ),
-          ),
-        );
-      },
-    );
-
-    if (embedded) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                '选择服务器',
-                textAlign: TextAlign.center,
-                style: textTheme.titleMedium?.copyWith(
-                  color: colorScheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Flexible(child: optionList),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('关闭'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return AlertDialog(
-      title: const Text('选择服务器'),
-      content: SizedBox(width: double.maxFinite, child: optionList),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

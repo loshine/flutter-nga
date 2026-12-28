@@ -89,6 +89,13 @@ void main() {
     expect(saved.isDynamicColorActive, isTrue);
     expect(saved.effectiveSeedColor, accent);
     expect(saved.colorDisplayName, '动态配色');
+    expect(saved.isDynamicColorActiveFor(isAppleStyle: false), isTrue);
+    expect(saved.effectiveSeedColorFor(isAppleStyle: false), accent);
+    expect(saved.colorDisplayNameFor(isAppleStyle: false), '动态配色');
+    // Apple 风格下动态取色失效，回退到用户预设色且不覆盖原始偏好
+    expect(saved.isDynamicColorActiveFor(isAppleStyle: true), isFalse);
+    expect(saved.effectiveSeedColorFor(isAppleStyle: true), Colors.brown);
+    expect(saved.colorDisplayNameFor(isAppleStyle: true), '棕色');
   });
 
   test('loadSaved 无保存值时为默认色', () async {

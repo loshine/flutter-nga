@@ -122,7 +122,7 @@ class MinePage extends HookConsumerWidget {
         final isTwoColumn = constraints.maxWidth >= 720;
         final basePadding = EdgeInsets.fromLTRB(
           mediaPadding.left,
-          Dimen.spacingS,
+          Dimen.spacingS + mediaPadding.top,
           mediaPadding.right,
           Dimen.spacingL + mediaPadding.bottom,
         );

@@ -40,6 +40,7 @@ class DesignStyleState {
     this.preference = DesignStylePreference.auto,
     this.nativeLiquidGlassSupported = false,
     this.macTitlebarInset = 0,
+    this.reduceTransparency = false,
   });
 
   final DesignStylePreference preference;
@@ -49,6 +50,9 @@ class DesignStyleState {
 
   /// macOS 启用融合标题栏时左上角红绿灯预留的水平安全区宽度（全屏、非 macOS 或 Material 模式为 0）。
   final double macTitlebarInset;
+
+  /// 系统是否开启「降低透明度（Reduce Transparency）」无障碍偏好。
+  final bool reduceTransparency;
 
   /// 按指定平台解析生效的设计风格。
   AppDesignStyle resolveFor(TargetPlatform platform) {
@@ -83,12 +87,14 @@ class DesignStyleState {
     DesignStylePreference? preference,
     bool? nativeLiquidGlassSupported,
     double? macTitlebarInset,
+    bool? reduceTransparency,
   }) {
     return DesignStyleState(
       preference: preference ?? this.preference,
       nativeLiquidGlassSupported:
           nativeLiquidGlassSupported ?? this.nativeLiquidGlassSupported,
       macTitlebarInset: macTitlebarInset ?? this.macTitlebarInset,
+      reduceTransparency: reduceTransparency ?? this.reduceTransparency,
     );
   }
 }
@@ -105,28 +111,39 @@ class DesignStyleNotifier extends Notifier<DesignStyleState> {
         state = state.copyWith(macTitlebarInset: inset);
       }
     });
+    AppleNativeService.setReduceTransparencyListener((enabled) {
+      if (state.reduceTransparency != enabled) {
+        state = state.copyWith(reduceTransparency: enabled);
+      }
+    });
     ref.onDispose(() {
       AppleNativeService.setTrafficLightInsetListener(null);
+      AppleNativeService.setReduceTransparencyListener(null);
     });
     return _initialState ?? const DesignStyleState();
   }
 
   /// 启动前预读已保存的界面风格和原生能力，并同步 macOS 窗口标题栏形态。
   static Future<DesignStyleState> loadSaved() async {
+    final liquidGlassFuture = AppleNativeService.isLiquidGlassSupported();
+    final reduceTransparencyFuture =
+        AppleNativeService.isReduceTransparencyEnabled();
     final prefs = await AppPreferences.instance();
     final preference = DesignStylePreference.fromStorage(
       prefs.getString(PrefsKeys.designStyle),
     );
-    final nativeLiquidGlassSupported =
-        await AppleNativeService.isLiquidGlassSupported();
-    final initial = DesignStyleState(
+    final isAppleStyle = DesignStyleState(preference: preference).isAppleStyle;
+    final (nativeLiquidGlassSupported, reduceTransparency, macInset) = await (
+      liquidGlassFuture,
+      reduceTransparencyFuture,
+      AppleNativeService.setMacWindowStyle(appleStyle: isAppleStyle),
+    ).wait;
+    return DesignStyleState(
       preference: preference,
       nativeLiquidGlassSupported: nativeLiquidGlassSupported,
+      macTitlebarInset: macInset,
+      reduceTransparency: reduceTransparency,
     );
-    final macInset = await AppleNativeService.setMacWindowStyle(
-      appleStyle: initial.isAppleStyle,
-    );
-    return initial.copyWith(macTitlebarInset: macInset);
   }
 
   Future<void> setPreference(DesignStylePreference preference) async {
@@ -149,29 +166,45 @@ final designStyleProvider =
       DesignStyleNotifier.new,
     );
 
-/// 通过 InheritedWidget 向整棵组件树透传当前生效的设计风格与原生能力，
-/// 使普通 StatelessWidget 也能响应风格热切换而不必全部改为 ConsumerWidget。
-class AppDesignStyleScope extends InheritedWidget {
+enum AppDesignStyleAspect {
+  style,
+  nativeLiquidGlass,
+  macTitlebarInset,
+  reduceTransparency,
+}
+
+/// 通过 InheritedModel 向整棵组件树按字段粒度透传当前生效的设计风格与原生能力，
+/// 使普通 StatelessWidget 也能响应风格热切换，同时避免 `reduceTransparency` 或
+/// `macTitlebarInset` 变动触发不相关子树重建。
+class AppDesignStyleScope extends InheritedModel<AppDesignStyleAspect> {
   const AppDesignStyleScope({
     super.key,
     required this.style,
     required this.nativeLiquidGlassSupported,
     required this.macTitlebarInset,
+    this.reduceTransparency = false,
     required super.child,
   });
 
   final AppDesignStyle style;
   final bool nativeLiquidGlassSupported;
   final double macTitlebarInset;
+  final bool reduceTransparency;
 
-  static AppDesignStyleScope? maybeOf(BuildContext context) {
-    return context.dependOnInheritedWidgetOfExactType<AppDesignStyleScope>();
+  static AppDesignStyleScope? maybeOf(
+    BuildContext context, [
+    AppDesignStyleAspect? aspect,
+  ]) {
+    return InheritedModel.inheritFrom<AppDesignStyleScope>(
+      context,
+      aspect: aspect,
+    );
   }
 
   /// 读取当前上下文生效的风格。测试中若未包裹 [AppDesignStyleScope]，
   /// 自动回退为按 `Theme.of(context).platform` 解析的默认平台风格。
   static AppDesignStyle styleOf(BuildContext context) {
-    final scope = maybeOf(context);
+    final scope = maybeOf(context, AppDesignStyleAspect.style);
     if (scope != null) return scope.style;
     final platform = Theme.of(context).platform;
     return platform == TargetPlatform.iOS || platform == TargetPlatform.macOS
@@ -180,18 +213,59 @@ class AppDesignStyleScope extends InheritedWidget {
   }
 
   static bool nativeLiquidGlassOf(BuildContext context) {
-    return maybeOf(context)?.nativeLiquidGlassSupported ?? false;
+    return maybeOf(
+          context,
+          AppDesignStyleAspect.nativeLiquidGlass,
+        )?.nativeLiquidGlassSupported ??
+        false;
   }
 
   static double macTitlebarInsetOf(BuildContext context) {
-    return maybeOf(context)?.macTitlebarInset ?? 0;
+    return maybeOf(
+          context,
+          AppDesignStyleAspect.macTitlebarInset,
+        )?.macTitlebarInset ??
+        0;
+  }
+
+  static bool reduceTransparencyOf(BuildContext context) {
+    return maybeOf(
+          context,
+          AppDesignStyleAspect.reduceTransparency,
+        )?.reduceTransparency ??
+        false;
   }
 
   @override
   bool updateShouldNotify(AppDesignStyleScope oldWidget) {
     return style != oldWidget.style ||
         nativeLiquidGlassSupported != oldWidget.nativeLiquidGlassSupported ||
-        macTitlebarInset != oldWidget.macTitlebarInset;
+        macTitlebarInset != oldWidget.macTitlebarInset ||
+        reduceTransparency != oldWidget.reduceTransparency;
+  }
+
+  @override
+  bool updateShouldNotifyDependent(
+    AppDesignStyleScope oldWidget,
+    Set<AppDesignStyleAspect> dependencies,
+  ) {
+    if (dependencies.contains(AppDesignStyleAspect.style) &&
+        style != oldWidget.style) {
+      return true;
+    }
+    if (dependencies.contains(AppDesignStyleAspect.nativeLiquidGlass) &&
+        nativeLiquidGlassSupported != oldWidget.nativeLiquidGlassSupported) {
+      return true;
+    }
+    if (dependencies.contains(AppDesignStyleAspect.macTitlebarInset) &&
+        macTitlebarInset != oldWidget.macTitlebarInset) {
+      return true;
+    }
+    if (dependencies.contains(AppDesignStyleAspect.reduceTransparency) &&
+        reduceTransparency != oldWidget.reduceTransparency) {
+      return true;
+    }
+    return false;
   }
 }
 
@@ -214,4 +288,7 @@ extension AppDesignStyleContext on BuildContext {
 
   /// macOS 融合标题栏顶部安全区高度（供侧边栏和顶栏避让红绿灯）。
   double get macTitlebarInset => AppDesignStyleScope.macTitlebarInsetOf(this);
+
+  /// 系统是否开启「降低透明度（Reduce Transparency）」无障碍设置。
+  bool get reduceTransparency => AppDesignStyleScope.reduceTransparencyOf(this);
 }

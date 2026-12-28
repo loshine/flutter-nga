@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/forum/forum_detail_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
 import 'package:flutter_nga/ui/widget/topic_list_item_widget.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
@@ -88,6 +90,7 @@ class ForumRecommendTopicListPage extends HookConsumerWidget {
 
     return EasyRefresh(
       controller: refreshController,
+      header: context.isAppleStyle ? const AppCupertinoRefreshHeader() : null,
       onRefresh: onRefresh,
       onLoad: state.enablePullUp ? onLoading : null,
       child: ListStatusSwitcher(
