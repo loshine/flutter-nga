@@ -1,7 +1,7 @@
 import Cocoa
 import FlutterMacOS
 
-class MainFlutterWindow: NSWindow, NSMenuItemValidation {
+class MainFlutterWindow: NSWindow {
   private static let fileMenuItemTag = 9000
   private static let goMenuItemTag = 9001
   private static let toggleSidebarItemTag = 9101
@@ -311,7 +311,10 @@ class MainFlutterWindow: NSWindow, NSMenuItemValidation {
     sidebarMenuItem?.title = menuState.sidebarCollapsed ? "显示侧边栏" : "隐藏侧边栏"
   }
 
-  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+  override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(handleMenuNavigate(_:)) {
+      return true
+    }
     if menuItem.action == #selector(handleMenuCommand(_:)),
        let commandId = menuItem.representedObject as? String {
       switch commandId {
@@ -335,7 +338,7 @@ class MainFlutterWindow: NSWindow, NSMenuItemValidation {
         return false
       }
     }
-    return true
+    return super.validateMenuItem(menuItem)
   }
 
   private func clearFindShortcut(in menu: NSMenu) {
