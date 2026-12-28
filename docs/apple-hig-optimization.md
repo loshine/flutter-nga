@@ -1,6 +1,6 @@
 # Apple HIG (iOS / iPadOS / macOS) UI/UX 优化方案与推进清单
 
-> 基于项目当前代码现状（Flutter 3.50 / `cupertino_ui` + `AppDesignStyle.apple` + iOS/macOS 原生桥接），对照 Apple Human Interface Guidelines（见 `.agents/skills/apple-design/`）梳理出的优化项与分步落地计划。每完成一项提交一个独立 commit。
+> 基于项目当前代码现状（Flutter 3.50 / `cupertino_ui` + `AppDesignStyle.apple` + iOS/macOS 原生桥接），对照 Apple Human Interface Guidelines 梳理出的优化项与分步落地计划。每完成一项提交一个独立 commit。
 
 ## 零侵入 Material 3 Expressive 边界守则
 
