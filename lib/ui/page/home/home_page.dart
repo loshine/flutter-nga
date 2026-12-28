@@ -78,8 +78,6 @@ class _HomePageContent extends HookConsumerWidget {
     BuildContext context,
     int unreadTotal,
   ) {
-    final isApple = context.isAppleStyle;
-
     Widget withBadge(Widget icon) {
       return Badge.count(
         count: unreadTotal,
@@ -96,12 +94,12 @@ class _HomePageContent extends HookConsumerWidget {
       ),
       NavigationDestination(
         icon: Icon(AppIcons.bookmark(context)),
-        selectedIcon: Icon(AppIcons.bookmark(context, filled: !isApple)),
+        selectedIcon: Icon(AppIcons.bookmark(context, filled: true)),
         label: '收藏',
       ),
       NavigationDestination(
         icon: withBadge(Icon(AppIcons.mail(context))),
-        selectedIcon: withBadge(Icon(AppIcons.mail(context, filled: !isApple))),
+        selectedIcon: withBadge(Icon(AppIcons.mail(context, filled: true))),
         label: '消息',
       ),
       NavigationDestination(
@@ -121,8 +119,8 @@ class _HomePageContent extends HookConsumerWidget {
     ];
   }
 
-  String _getTitleText(int index) {
-    const titles = ['FNGA', '收藏', '消息', '我的'];
+  String _getTitleText(int index, {required bool isApple}) {
+    final titles = [isApple ? '版块' : 'FNGA', '收藏', '消息', '我的'];
     return titles.elementAtOrNull(index) ?? '';
   }
 
@@ -288,16 +286,19 @@ class _HomePageContent extends HookConsumerWidget {
 
     final scrollToTop = useMemoized(ScrollToTopSignal.new);
     useEffect(() => scrollToTop.dispose, [scrollToTop]);
-    final doubleTap = useMemoized(DoubleTapDetector.new);
     final pageList = _buildPageList(scrollToTop);
     final safeIndex = index.clamp(0, pageList.length - 1);
     final activeIndexRef = useRef(safeIndex);
     activeIndexRef.value = safeIndex;
+    final visitedAppleTabs = useRef<Set<int>>({safeIndex});
     final size = MediaQuery.sizeOf(context);
     final sizeClass = WindowSizeClass.fromWidth(size.width);
     final isLargeScreen = sizeClass.isMediumOrLarger;
     final isExpanded = sizeClass.isExpandedOrLarger;
     final isApple = context.isAppleStyle;
+    if (isApple) {
+      visitedAppleTabs.value.add(safeIndex);
+    }
     final isDesktopPlatform =
         defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.windows ||
@@ -311,14 +312,11 @@ class _HomePageContent extends HookConsumerWidget {
       return const AppleWorkspaceShell();
     }
 
-    // Material 单次重选当前激活 Tab 立即触发回顶；Apple 侧保持双击回顶
+    // 单次重选当前激活 Tab 立即触发回顶（符合 iOS 原生 TabBar 与 Material 习惯）
     void onDestinationSelected(int i) {
       if (i != safeIndex) {
-        doubleTap.reset();
         ref.read(homeIndexProvider.notifier).setIndex(i);
-      } else if (!isApple) {
-        if (i == 0) scrollToTop.fire();
-      } else if (doubleTap.tap() && i == 0) {
+      } else if (i == 0) {
         scrollToTop.fire();
       }
     }
@@ -340,6 +338,8 @@ class _HomePageContent extends HookConsumerWidget {
               context,
               ref,
               safeIndex,
+              activeIndexRef,
+              visitedAppleTabs.value,
               destinations,
               pageList,
               onDestinationSelected,
@@ -408,12 +408,13 @@ class _HomePageContent extends HookConsumerWidget {
     int index,
     VoidCallback? onTap,
   ) {
+    final title = _getTitleText(index, isApple: context.isAppleStyle);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: AnimatedSwitcher(
         duration: Motion.resolveDuration(context, Motion.durationShort4),
-        child: Text(_getTitleText(index), key: ValueKey(index)),
+        child: Text(title, key: ValueKey('$index-$title')),
       ),
     );
   }
@@ -454,10 +455,16 @@ class _HomePageContent extends HookConsumerWidget {
   }
 
   /// Apple iPhone 移动端布局：Liquid Glass 顶部导航栏 + 底部悬浮胶囊 Liquid Glass TabBar（无 FAB）。
+  ///
+  /// 首页 4 个一级页面中前 3 个顶部均自带水平二级标签/分段栏且内含 EasyRefresh，
+  /// 因此统一采用 iOS 标准内联居中小标题以保持 4 Tab 视觉连贯并兼容下拉刷新；
+  /// 内容区采用懒加载保活 [IndexedStack]，切换 Tab 时保留各自滚动位置并避免 Material 垂直滑入动画。
   Widget _buildAppleMobileLayout(
     BuildContext context,
     WidgetRef ref,
     int index,
+    ObjectRef<int> activeIndexRef,
+    Set<int> visitedTabs,
     List<NavigationDestination> destinations,
     List<Widget> pageList,
     ValueChanged<int> onDestinationSelected,
@@ -471,7 +478,19 @@ class _HomePageContent extends HookConsumerWidget {
       primaryAction: _buildPrimaryAction(context, ref, index),
       // extendBody: true 会由 Scaffold 按底栏实测高度自动向 body 注入 padding.bottom，
       // 既能让滚动列表穿过液态玻璃底栏产生透出效果，又自动适配动态大字体与键盘弹出。
-      body: _buildAnimatedBody(context, index, pageList),
+      body: IndexedStack(
+        index: index,
+        children: [
+          for (var i = 0; i < pageList.length; i++)
+            if (visitedTabs.contains(i))
+              AppBarScrollGate(
+                isActive: () => activeIndexRef.value == i,
+                child: pageList[i],
+              )
+            else
+              const SizedBox.shrink(),
+        ],
+      ),
       bottomNavigationBar: _AppleFloatingTabBar(
         selectedIndex: index,
         destinations: destinations,

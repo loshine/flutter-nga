@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,16 +20,19 @@ import 'package:flutter_nga/providers/forum/forum_category_list_provider.dart';
 import 'package:flutter_nga/providers/forum/forum_detail_provider.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/home/home_provider.dart';
+import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
 import 'package:flutter_nga/providers/settings/blocklist_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
+import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_provider.dart';
 import 'package:flutter_nga/ui/page/forum_detail/forum_detail_page.dart';
 import 'package:flutter_nga/ui/page/home/apple_workspace_shell.dart';
 import 'package:flutter_nga/ui/page/home/home_page.dart';
 import 'package:flutter_nga/ui/page/mine/mine_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -131,6 +135,22 @@ class _FakeForumCategoryListNotifier extends ForumCategoryListNotifier {
 
   @override
   Future<void> ensureLoaded() async {}
+}
+
+class _FakeTopicHistoryListNotifier extends TopicHistoryListNotifier {
+  @override
+  TopicHistoryListState build() => TopicHistoryListState.initial();
+
+  @override
+  Future<TopicHistoryListState> refresh() async => state;
+}
+
+class _FakeConversationListNotifier extends ConversationListNotifier {
+  @override
+  ConversationListState build() => ConversationListState.initial();
+
+  @override
+  Future<ConversationListState> refresh() async => state;
 }
 
 Future<void> _pumpHome(
@@ -403,10 +423,105 @@ void main() {
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(find.byType(LiquidGlassSurface), findsWidgets);
       expect(find.byTooltip('添加自定义版块'), findsOneWidget);
-      expect(find.text('版块'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(AppTopBar), matching: find.text('版块')),
+        findsOneWidget,
+      );
+      expect(find.text('FNGA'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface).last,
+          matching: find.text('版块'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('收藏'), findsOneWidget);
       expect(find.text('消息'), findsOneWidget);
       expect(find.text('我的'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Apple compact tab bar uses filled selected icons, lazy IndexedStack, and single-tap scroll-to-top',
+    (tester) async {
+      final manyForums = [for (var i = 1; i <= 30; i++) Forum(i, '测试版块 $i')];
+      await _pumpHome(
+        tester,
+        size: const Size(390, 844),
+        user: const UserInfo(uid: 1, username: '测试用户'),
+        style: AppDesignStyle.apple,
+        platform: TargetPlatform.iOS,
+        favouriteForums: manyForums,
+        overrides: [
+          topicHistoryListProvider.overrideWith(
+            _FakeTopicHistoryListNotifier.new,
+          ),
+          conversationListProvider.overrideWith(
+            _FakeConversationListNotifier.new,
+          ),
+        ],
+      );
+
+      // 首页第 0 个 Tab 在 Apple 端为内联「版块」标题，且内容区使用 IndexedStack 而非垂直滑入动画
+      expect(find.byType(IndexedStack), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppScaffold),
+          matching: find.byType(SlideTransition),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byIcon(CupertinoIcons.bubble_left_bubble_right_fill),
+        findsOneWidget,
+      );
+
+      // 向下滚动版块网格后，单击已选中的「版块」Tab 立即回顶
+      final scrollable = find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first;
+      await tester.drag(scrollable, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      final scrolledState = tester.state<ScrollableState>(scrollable);
+      expect(scrolledState.position.pixels, greaterThan(0));
+
+      final tabBarForumLabel = find.descendant(
+        of: find.byType(LiquidGlassSurface).last,
+        matching: find.text('版块'),
+      );
+      await tester.tap(tabBarForumLabel);
+      await tester.pumpAndSettle();
+      expect(scrolledState.position.pixels, 0);
+
+      // 再次向下滚动后切去「收藏」与「消息」，确认选中态均为实心符号且切回后保留原滚动位置
+      await tester.drag(scrollable, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      final savedOffset = scrolledState.position.pixels;
+      expect(savedOffset, greaterThan(0));
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface).last,
+          matching: find.text('收藏'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(CupertinoIcons.bookmark_fill), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface).last,
+          matching: find.text('消息'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(CupertinoIcons.chat_bubble_2_fill), findsOneWidget);
+
+      await tester.tap(tabBarForumLabel);
+      await tester.pumpAndSettle();
+      expect(scrolledState.position.pixels, closeTo(savedOffset, 1.0));
     },
   );
 
@@ -554,7 +669,13 @@ void main() {
       expect(find.byType(AppleWorkspaceShell), findsNothing);
       expect(find.byType(NavigationDrawer), findsNothing);
       expect(find.byType(LiquidGlassSurface), findsWidgets);
-      expect(find.text('版块'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(LiquidGlassSurface).last,
+          matching: find.text('版块'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('收藏'), findsOneWidget);
       expect(find.text('消息'), findsOneWidget);
       expect(find.text('我的'), findsOneWidget);

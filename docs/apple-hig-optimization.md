@@ -29,11 +29,11 @@
 
 ### P1：平台导航直觉、光学层次与主题完整性
 
-- [ ] **P1-1 修正 iOS 底部 TabBar 交互与视觉一致性，优化一级页标题**
+- [x] **P1-1 修正 iOS 底部 TabBar 交互与视觉一致性，优化一级页标题**
   - *依据*：`tab-bars.md › Best practices`、`toolbars.md › Titles`、`toolbars.md › Phone (iOS)`。
   - 修复 `HomePage._buildDestinations` 中「收藏」「消息」的 `filled: !isApple`，使 Apple 底部 4 个 Tab 选中态全部统一使用实心符号（`filled: true`）。
-  - Apple 移动端改为**单击已选中 Tab 立即回顶**（与 iOS 原生习惯一致），并使用 `IndexedStack`（或懒加载保活）保留各 Tab 滚动位置与状态，移除 Apple 分支切 Tab 时的 Material 垂直滑入（`SlideTransition`）动画。
-  - Apple 端首页第 0 个 Tab 标题由应用名 `FNGA` 改为「版块」，并评估在 iOS 一级页面（版块 / 收藏 / 消息 / 我的）引入随滚动折叠的 Large Title 导航栏。
+  - Apple 移动端改为**单击已选中 Tab 立即回顶**（与 iOS 原生习惯一致），并使用懒加载保活 `IndexedStack` 保留各 Tab 滚动位置与状态，移除 Apple 分支切 Tab 时的 Material 垂直滑入（`SlideTransition`）动画。
+  - Apple 端首页第 0 个 Tab 标题由应用名 `FNGA` 改为「版块」；经评估，前 3 个一级页（版块 / 收藏 / 消息）顶部紧接二级标签/分段栏并嵌套 `EasyRefresh`，保留统一的内联居中标题避免三层堆叠与下拉刷新冲突。
 
 - [ ] **P1-2 `AppTopBar` 滚动内容穿透（`extendBodyBehindAppBar`）与 Scroll Edge 过渡**
   - *依据*：`layout.md › Visual hierarchy`、`liquid-glass.md › Where the material belongs`、`toolbars.md › Best practices`。
