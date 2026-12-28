@@ -1,10 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/data.dart';
 import 'package:flutter_nga/data/entity/emoticon.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/font_style_widget.dart';
+import 'package:flutter_nga/ui/widget/nga_emoticon_image.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 
@@ -147,17 +147,16 @@ class _EmoticonGroupWidget extends StatelessWidget {
             onTap: () => callback?.call(expression.content, "", false),
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: CachedNetworkImage(
-                imageUrl: expression.url,
+              child: NgaEmoticonImage(
+                url: expression.url,
+                darkAsset: expression.darkAsset,
                 memCacheWidth: picture_utils.resolveImageMemCacheExtent(
                   72,
                   dpr,
                   url: expression.url,
                 ),
-                placeholder: (context, url) =>
-                    Image.asset('images/default_forum_icon.png'),
-                errorWidget: (context, url, err) =>
-                    Image.asset('images/default_forum_icon.png'),
+                placeholder: Image.asset('images/default_forum_icon.png'),
+                errorWidget: Image.asset('images/default_forum_icon.png'),
               ),
             ),
           ),

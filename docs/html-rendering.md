@@ -6,6 +6,7 @@
 
 - `NgaHtmlContentWidget` / `NgaHtmlCommentWidget` 通过 `NgaHtml`（`nga_html_extensions.dart`）用 flutter_widget_from_html_core 渲染解析结果；显式使用 `MaterialThemeMode.materialUi`，样式写在 `customStylesBuilder`，颜色取 material_ui 主题，链接经 `onTapUrl` 交给 `Routes.onLinkTap()`。
 - 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video`、`nga_achieve`、`nga_armory`、`nga_hs_deck`、`nga_lor_deck` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon`、`nga_topic_button` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `float_groups.dart` 的 `ngaBlockTags`（复制与摘要也用它）。
+- 表情图片（帖子正文 `nga_emoticon` 与发帖表情选择器）统一经 `NgaEmoticonImage` 渲染；纯黑透明线稿分组（AC娘、新AC娘、外域三人组）在深色模式下直接加载由 `tool/generate_dark_emoticons.dart` 离线生成的 `images/emoticons_dark/` 浅底贴纸资源。
 - 为与旧版 flutter_html 外观一致：块元素后紧跟的第一个 `<br>` 不占行，`buildAsync` 关闭。
 
 ## 图文环绕

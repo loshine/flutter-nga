@@ -8,6 +8,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/hs_deck.dart';
 import 'package:flutter_nga/data/entity/lor_deck.dart';
+import 'package:flutter_nga/data/repository/expression_repository.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_nga/ui/widget/nga_album.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_code_block.dart';
+import 'package:flutter_nga/ui/widget/nga_emoticon_image.dart';
 import 'package:flutter_nga/ui/widget/nga_float_layout.dart';
 import 'package:flutter_nga/ui/widget/nga_headline.dart';
 import 'package:flutter_nga/ui/widget/nga_hs_deck_card.dart';
@@ -405,14 +407,14 @@ Widget? _buildEmoticonWidget(dom.Element element, {double? devicePixelRatio}) {
       descent: double.tryParse(element.attributes['descent'] ?? '') ?? 0,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: CachedNetworkImage(
-          imageUrl: src,
+        child: NgaEmoticonImage(
+          url: src,
+          darkAsset: EmoticonDataRepository.darkAssetForUrl(src),
           height: height,
           memCacheHeight: memCacheHeight,
-          fadeInDuration: Duration.zero,
-          fadeOutDuration: Duration.zero,
-          placeholder: (_, _) => SizedBox.square(dimension: height ?? 0),
-          errorWidget: (_, _, _) => const Text('[表情]'),
+          disableFade: true,
+          placeholder: SizedBox.square(dimension: height ?? 0),
+          errorWidget: const Text('[表情]'),
         ),
       ),
     ),

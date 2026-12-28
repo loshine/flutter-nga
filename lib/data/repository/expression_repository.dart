@@ -10,6 +10,12 @@ abstract class EmoticonRepository {
 /// 表情图片的根地址。
 const emoticonImageBase = '$ngaImage4Origin/ngabbs/post/smile/';
 
+/// 深色模式专用贴纸资源的本地目录。
+const emoticonDarkAssetBase = 'images/emoticons_dark/';
+
+/// 透明底纯黑线稿表情分组代码（AC娘、新AC娘、外域三人组）。
+const _darkAssetGroupCodes = {'ac', 'a2', 'dt'};
+
 class EmoticonDataRepository implements EmoticonRepository {
   static final List<EmoticonGroup> _groups = [
     for (final (name, code, entries) in _emoticonTable)
@@ -20,9 +26,27 @@ class EmoticonDataRepository implements EmoticonRepository {
             url: '$emoticonImageBase$file',
             height: code.isEmpty ? _classicHeight : _stickerHeight,
             descent: code.isEmpty ? _classicDescent : _stickerDescent,
+            darkAsset: _darkAssetGroupCodes.contains(code)
+                ? '$emoticonDarkAssetBase$file'
+                : null,
           ),
       ]),
   ];
+
+  static final Map<String, String> _darkAssetByFile = {
+    for (final (_, code, entries) in _emoticonTable)
+      if (_darkAssetGroupCodes.contains(code))
+        for (final (_, file) in entries) file: '$emoticonDarkAssetBase$file',
+  };
+
+  /// 返回深色模式下对应的本地贴纸资源路径；非纯黑透明线稿表情返回 `null`。
+  static String? darkAssetForUrl(String url) {
+    final cleaned = url.trim().split('#').first.split('?').first;
+    final slash = cleaned.lastIndexOf('/smile/');
+    if (slash == -1) return null;
+    final fileName = cleaned.substring(slash + '/smile/'.length);
+    return _darkAssetByFile[fileName];
+  }
 
   @override
   List<EmoticonGroup> getEmoticonGroups() => _groups;

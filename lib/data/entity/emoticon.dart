@@ -5,6 +5,7 @@ class Emoticon {
     required this.url,
     required this.height,
     required this.descent,
+    this.darkAsset,
   });
 
   final String content;
@@ -15,6 +16,9 @@ class Emoticon {
 
   /// 图片底边低于文字基线的距离，对应网页的 CSS `vertical-align: -descent`。
   final double descent;
+
+  /// 深色模式专用贴纸资源的本地路径（仅透明底纯黑线稿分组：AC 娘、新 AC 娘、外域三人组）。
+  final String? darkAsset;
 }
 
 /// 表情包实体类
