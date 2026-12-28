@@ -226,7 +226,7 @@ void main() {
     expect(find.text('棕色'), findsOneWidget);
     expect(tester.getSize(find.byTooltip('棕色')), const Size(44, 44));
 
-    // Apple 色点直接呈现 Apple HIG 官方系统强调色（如蓝 #0088FF）
+    // Apple 色点直接呈现阅读级沉稳 Apple 强调色（如蓝 #006EE6）
     final blueDot = tester.widget<Container>(
       find
           .descendant(
@@ -237,7 +237,7 @@ void main() {
     );
     expect(
       (blueDot.decoration! as BoxDecoration).color,
-      const Color(0xFF0088FF),
+      const Color(0xFF006EE6),
     );
 
     await tester.tap(find.byTooltip('蓝色'));

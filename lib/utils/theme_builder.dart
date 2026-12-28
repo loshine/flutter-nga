@@ -11,88 +11,85 @@ class ThemeBuilder {
   // 经典暗金/琥珀色：与棕色 primary 完美协调，更贴近 NGA 的经典质感，同时提供足够的亮度。
   static const _secondarySeed = Color(0xFFDCA965);
 
-  /// Apple HIG 官方系统强调色表（iOS / iPadOS / macOS 26 规范，见 color.md › System colors）。
-  /// 含亮色、暗色与高对比度变体；保留旧版靛蓝/青蓝映射以兼容已保存偏好。
+  /// Apple 风格阅读级沉稳强调色表（以 classic iOS / macOS 系统色为基线，亮色下压半档明度保证白底文字与图标扎实可读，
+  /// 暗色适度降低饱和度防 OLED 刺眼；保留旧版靛蓝/青蓝映射以兼容已保存偏好）。
   static const Map<
     int,
     ({Color light, Color dark, Color hcLight, Color hcDark})
   >
   _appleAccentPalette = {
     0xFF795548: (
-      light: Color(0xFFAC7F5E),
-      dark: Color(0xFFB78A66),
-      hcLight: Color(0xFF956D51),
-      hcDark: Color(0xFFDBA679),
+      light: Color(0xFF8F6245),
+      dark: Color(0xFFC49A78),
+      hcLight: Color(0xFF744C33),
+      hcDark: Color(0xFFD9B493),
     ),
     0xFFF44336: (
-      light: Color(0xFFFF383C),
-      dark: Color(0xFFFF4245),
-      hcLight: Color(0xFFE9152D),
-      hcDark: Color(0xFFFF6165),
+      light: Color(0xFFD13438),
+      dark: Color(0xFFE56763),
+      hcLight: Color(0xFFB31E24),
+      hcDark: Color(0xFFF28B88),
     ),
     0xFFFF9800: (
-      light: Color(0xFFFF8D28),
-      dark: Color(0xFFFF9230),
-      hcLight: Color(0xFFC55300),
-      hcDark: Color(0xFFFFA056),
+      light: Color(0xFFC86414),
+      dark: Color(0xFFE8964F),
+      hcLight: Color(0xFFA64B00),
+      hcDark: Color(0xFFF6B072),
     ),
     0xFFFFC107: (
-      // 亮色微调为暖金（相比纯 #FFCC00 保持浅底文字与按钮可读），暗色/高对比遵循 Apple systemYellow
-      light: Color(0xFFE0A300),
-      dark: Color(0xFFFFD600),
-      hcLight: Color(0xFFA16A00),
-      hcDark: Color(0xFFFEDF43),
+      light: Color(0xFFB07D00),
+      dark: Color(0xFFDFB448),
+      hcLight: Color(0xFF8C6000),
+      hcDark: Color(0xFFEDCB6E),
     ),
     0xFF4CAF50: (
-      light: Color(0xFF34C759),
-      dark: Color(0xFF30D158),
-      hcLight: Color(0xFF008932),
-      hcDark: Color(0xFF4AD968),
+      light: Color(0xFF248A3D),
+      dark: Color(0xFF55B86B),
+      hcLight: Color(0xFF176E2D),
+      hcDark: Color(0xFF7AD08C),
     ),
     0xFF009688: (
-      light: Color(0xFF00C3D0),
-      dark: Color(0xFF00D2E0),
-      hcLight: Color(0xFF008198),
-      hcDark: Color(0xFF3BDDEC),
+      light: Color(0xFF0F7E8A),
+      dark: Color(0xFF4DB2BC),
+      hcLight: Color(0xFF07636E),
+      hcDark: Color(0xFF78CCD4),
     ),
     0xFF2196F3: (
-      light: Color(0xFF0088FF),
-      dark: Color(0xFF0091FF),
-      hcLight: Color(0xFF1E6EF4),
-      hcDark: Color(0xFF5CB8FF),
+      light: Color(0xFF006EE6),
+      dark: Color(0xFF4A9EFF),
+      hcLight: Color(0xFF0055B8),
+      hcDark: Color(0xFF7CB9FF),
     ),
     0xFF9C27B0: (
-      light: Color(0xFFCB30E0),
-      dark: Color(0xFFDB34F2),
-      hcLight: Color(0xFFB02FC2),
-      hcDark: Color(0xFFEA8DFF),
+      light: Color(0xFF8944AB),
+      dark: Color(0xFFB980D8),
+      hcLight: Color(0xFF6E2E8F),
+      hcDark: Color(0xFFD2A4EB),
     ),
     0xFFE91E63: (
-      // iOS systemPink (#FF2D55) 色相 349° 与红色几乎重叠；改用 macOS 系统设置真粉色（色相 332°）
-      light: Color(0xFFF74F9E),
-      dark: Color(0xFFFF66B0),
-      hcLight: Color(0xFFC81D74),
-      hcDark: Color(0xFFFF8AC4),
+      light: Color(0xFFC43C7B),
+      dark: Color(0xFFE378A9),
+      hcLight: Color(0xFFA1235E),
+      hcDark: Color(0xFFF09EC3),
     ),
     0xFF607D8B: (
-      // Apple Graphite / systemGray
-      light: Color(0xFF8E8E93),
+      light: Color(0xFF6E6E73),
       dark: Color(0xFF98989D),
-      hcLight: Color(0xFF6C6C70),
-      hcDark: Color(0xFFAEAEB2),
+      hcLight: Color(0xFF515156),
+      hcDark: Color(0xFFB4B4BA),
     ),
     // 兼容旧版已保存的靛蓝 / 青蓝预设
     0xFF3F51B5: (
-      light: Color(0xFF6155F5),
-      dark: Color(0xFF6D7CFF),
-      hcLight: Color(0xFF564ADE),
-      hcDark: Color(0xFFA7AAFF),
+      light: Color(0xFF4B47B8),
+      dark: Color(0xFF8084E6),
+      hcLight: Color(0xFF37339A),
+      hcDark: Color(0xFFA5A8F5),
     ),
     0xFF00BCD4: (
-      light: Color(0xFF00C0E8),
-      dark: Color(0xFF3CD3FE),
-      hcLight: Color(0xFF007EAE),
-      hcDark: Color(0xFF6DD9FF),
+      light: Color(0xFF0B7EA3),
+      dark: Color(0xFF56B7D9),
+      hcLight: Color(0xFF056180),
+      hcDark: Color(0xFF84CFE8),
     ),
   };
 
@@ -129,7 +126,7 @@ class ThemeBuilder {
     return seedColor;
   }
 
-  /// 计算 Apple 强调色表面上的前景色（默认保持 Apple 原生高对比纯白，极亮强调色或高对比暗色自动切黑）。
+  /// 计算 Apple 强调色表面上的前景色（默认保持高对比纯白，较亮暖色调或高对比暗色自动切黑）。
   static Color appleOnAccentColor(
     Color accent, {
     required Brightness brightness,
@@ -137,7 +134,7 @@ class ThemeBuilder {
   }) {
     final threshold = isHighContrast && brightness == Brightness.dark
         ? 0.35
-        : 0.58;
+        : 0.39;
     return accent.computeLuminance() > threshold ? Colors.black : Colors.white;
   }
 
@@ -719,8 +716,8 @@ class ThemeBuilder {
         ? Color.alphaBlend(
             appleAccent.withValues(
               alpha: isHighContrast
-                  ? (isDark ? 0.32 : 0.20)
-                  : (isDark ? 0.24 : 0.14),
+                  ? (isDark ? 0.26 : 0.18)
+                  : (isDark ? 0.16 : 0.10),
             ),
             sidebarOrCardBg,
           )

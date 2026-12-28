@@ -123,11 +123,11 @@ void main() {
       isHighContrast: true,
       seedColor: Colors.blue,
     );
-    expect(blueLight.colorScheme.primary, const Color(0xFF0088FF));
+    expect(blueLight.colorScheme.primary, const Color(0xFF006EE6));
     expect(blueLight.colorScheme.onPrimary, Colors.white);
-    expect(blueDark.colorScheme.primary, const Color(0xFF0091FF));
+    expect(blueDark.colorScheme.primary, const Color(0xFF4A9EFF));
     expect(blueDark.colorScheme.onPrimary, Colors.white);
-    expect(blueHcLight.colorScheme.primary, const Color(0xFF1E6EF4));
+    expect(blueHcLight.colorScheme.primary, const Color(0xFF0055B8));
 
     // Apple 动态色（如 macOS 系统强调色）直接保留原色，不被 tonalSpot 压灰
     const macCustomAccent = Color(0xFF007AFF);
@@ -138,29 +138,29 @@ void main() {
     );
     expect(dynamicApple.colorScheme.primary, macCustomAccent);
 
-    // 金黄暗色（#FFD600）与石墨灰（#8E8E93）自动匹配前景色对比度
+    // 金黄暗色（#DFB448）与石墨灰（#6E6E73）自动匹配前景色对比度
     final amberDark = ThemeBuilder.applyDesignStyle(
       ThemeBuilder.buildDarkTheme(Colors.amber),
       isAppleStyle: true,
       seedColor: Colors.amber,
     );
-    expect(amberDark.colorScheme.primary, const Color(0xFFFFD600));
+    expect(amberDark.colorScheme.primary, const Color(0xFFDFB448));
     expect(amberDark.colorScheme.onPrimary, Colors.black);
     final graphiteLight = ThemeBuilder.applyDesignStyle(
       ThemeBuilder.buildLightTheme(Colors.blueGrey),
       isAppleStyle: true,
       seedColor: Colors.blueGrey,
     );
-    expect(graphiteLight.colorScheme.primary, const Color(0xFF8E8E93));
+    expect(graphiteLight.colorScheme.primary, const Color(0xFF6E6E73));
     expect(graphiteLight.colorScheme.onPrimary, Colors.white);
 
-    // 粉色采用 macOS 真粉色系，在 Apple 与 M3E 莫兰迪色阶下均与红色明显区分
+    // 粉色采用沉稳玫瑰莓粉，在 Apple 与 M3E 莫兰迪色阶下均与红色明显区分
     final pinkLight = ThemeBuilder.applyDesignStyle(
       ThemeBuilder.buildLightTheme(Colors.pink),
       isAppleStyle: true,
       seedColor: Colors.pink,
     );
-    expect(pinkLight.colorScheme.primary, const Color(0xFFF74F9E));
+    expect(pinkLight.colorScheme.primary, const Color(0xFFC43C7B));
     final m3Pink = ThemeBuilder.buildLightTheme(Colors.pink).colorScheme;
     final m3Red = ThemeBuilder.buildLightTheme(Colors.red).colorScheme;
     expect(
