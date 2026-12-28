@@ -209,7 +209,9 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
     final isApple = context.isAppleStyle;
     final isMac = context.isMacDesktopAppleStyle;
     final timeConfig = ref.watch(
@@ -246,9 +248,13 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
             Expanded(
               child: Text(
                 name_utils.getShowName(widget.user.username ?? ''),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
+                style:
+                    (isApple
+                            ? textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              )
+                            : textTheme.titleSmallEmphasizedOrSemiBold)
+                        ?.copyWith(color: colorScheme.onSurface),
               ),
             ),
             if (PostItemsBar.hasVisible(widget.reply.items))
@@ -267,10 +273,9 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
               padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
               child: Text(
                 code_utils.unescapeHtml(widget.reply.subject),
-                style: TextStyle(
-                  fontSize: Dimen.titleLarge,
+                style: textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.bold,
-                  color: Theme.of(context).textTheme.bodyLarge?.color,
+                  color: colorScheme.onSurface,
                 ),
               ),
             ),

@@ -135,7 +135,10 @@ class _SearchForumBody extends HookConsumerWidget {
               Expanded(
                 child: Text(
                   forum.name,
-                  style: textTheme.bodyLarge,
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: colorScheme.onSurface,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -153,14 +156,19 @@ class _SearchForumBody extends HookConsumerWidget {
   }
 
   Widget _buildForumWidget(BuildContext context, Forum forum) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final nameStyle = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w500,
+      color: colorScheme.onSurface,
+    );
     if (!context.isAppleStyle) {
-      final colorScheme = Theme.of(context).colorScheme;
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           ListTile(
             leading: Icon(AppIcons.forum(context), color: colorScheme.primary),
-            title: Text(forum.name),
+            title: Text(forum.name, style: nameStyle),
             trailing: Icon(
               AppIcons.chevronRight(context),
               color: colorScheme.onSurfaceVariant,
@@ -175,7 +183,10 @@ class _SearchForumBody extends HookConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Padding(padding: const EdgeInsets.all(16), child: Text(forum.name)),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(forum.name, style: nameStyle),
+          ),
           const Divider(height: 1),
         ],
       ),

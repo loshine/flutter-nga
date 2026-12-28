@@ -1795,9 +1795,15 @@ class _NgaQuoteBar extends StatelessWidget {
 
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
     final baseStyle = textTheme.bodySmall?.copyWith(
       color: colorScheme.onSurfaceVariant,
     );
+    final authorStyle =
+        (isApple
+                ? textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500)
+                : textTheme.bodySmallEmphasizedOrMedium)
+            ?.copyWith(color: colorScheme.primary);
 
     final header = Row(
       children: [
@@ -1813,7 +1819,7 @@ class _NgaQuoteBar extends StatelessWidget {
                     username: author,
                     uid: int.tryParse(uid ?? ''),
                     suffix: floor == null ? '' : '($floor)',
-                    style: baseStyle?.copyWith(color: colorScheme.primary),
+                    style: authorStyle,
                   ),
                 ),
               if (date.isNotEmpty)
@@ -1829,7 +1835,6 @@ class _NgaQuoteBar extends StatelessWidget {
       ],
     );
 
-    final isApple = context.isAppleStyle;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(

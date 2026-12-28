@@ -248,6 +248,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     final contentReply = widget.commentSource ?? widget.reply;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
     final blockDecoration = widget.blockMode == BlockMode.DELETE_LINE
         ? TextDecoration.lineThrough
         : null;
@@ -302,13 +303,17 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                 child: UsernameText(
                                   username: widget.user!.username ?? '',
                                   uid: widget.user!.uid,
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .textTheme
-                                        .bodyLarge
-                                        ?.color,
-                                    decoration: blockDecoration,
-                                  ),
+                                  style:
+                                      (isApple
+                                              ? textTheme.titleSmall?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                )
+                                              : textTheme
+                                                    .titleSmallEmphasizedOrSemiBold)
+                                          ?.copyWith(
+                                            color: colorScheme.onSurface,
+                                            decoration: blockDecoration,
+                                          ),
                                 ),
                               ),
                               if (widget.isTopicAuthor) ...[

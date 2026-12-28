@@ -315,9 +315,9 @@ class _ReplyBookmarkItemWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (titleSizeMultiple, lineHeight) = ref.watch(
+    final (titleSizeMultiple, titleFontWeight, lineHeight) = ref.watch(
       interfaceSettingsProvider.select(
-        (s) => (s.titleSizeMultiple, s.lineHeight),
+        (s) => (s.titleSizeMultiple, s.titleFontWeight, s.lineHeight),
       ),
     );
     final theme = Theme.of(context);
@@ -343,7 +343,7 @@ class _ReplyBookmarkItemWidget extends ConsumerWidget {
             (isMac ? 0.92 : 1.0),
         height: lineHeight.size,
         color: effectiveColorScheme.onSurface,
-        fontWeight: FontWeight.w500,
+        fontWeight: titleFontWeight.fontWeight,
       );
       final metaStyle = effectiveTextTheme.bodySmall?.copyWith(
         fontSize: isMac ? 11.5 : 12,

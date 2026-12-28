@@ -52,11 +52,17 @@ class UserReplyListItemWidget extends ConsumerWidget {
     final isApple = context.isAppleStyle;
     final isMac = context.isMacDesktopAppleStyle;
 
-    final (titleSizeMultiple, lineHeight, timeConfig) = ref.watch(
-      interfaceSettingsProvider.select(
-        (s) => (s.titleSizeMultiple, s.lineHeight, s.timeDisplayConfig),
-      ),
-    );
+    final (titleSizeMultiple, titleFontWeight, lineHeight, timeConfig) = ref
+        .watch(
+          interfaceSettingsProvider.select(
+            (s) => (
+              s.titleSizeMultiple,
+              s.titleFontWeight,
+              s.lineHeight,
+              s.timeDisplayConfig,
+            ),
+          ),
+        );
     final topicSubject = topic.unescapedSubject;
     final isRead = ref.watch(
       readTopicIdsProvider.select((ids) => ids.contains(topic.tid)),
@@ -70,6 +76,7 @@ class UserReplyListItemWidget extends ConsumerWidget {
       subject: topicSubject,
       miscStyle: topic.miscStyle,
       titleSizeMultiple: titleSizeMultiple,
+      titleFontWeight: titleFontWeight,
       lineHeight: lineHeight,
       textTheme: textTheme,
       colorScheme: colorScheme,

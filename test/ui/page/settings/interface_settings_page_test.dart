@@ -365,4 +365,50 @@ void main() {
       expect(size.height, greaterThanOrEqualTo(48));
     }
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('帖子列表标题粗细默认常规，可切换 Medium 并实时预览与持久化恢复', (tester) async {
+    setUpTestPreferences();
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await pumpSettingsPage(tester, container: container);
+
+    expect(
+      container.read(interfaceSettingsProvider).titleFontWeight,
+      TopicTitleFontWeight.normal,
+    );
+    final previewTitleFinder = find.text('[讨论] 艾泽拉斯国家地理排版效果预览标题');
+    expect(
+      tester.widget<Text>(previewTitleFinder).style?.fontWeight,
+      FontWeight.normal,
+    );
+
+    final weightSettingFinder = find.byKey(
+      const ValueKey('setting_title_font_weight'),
+    );
+    await tester.scrollUntilVisible(weightSettingFinder, 200);
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(of: weightSettingFinder, matching: find.text('Medium')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      container.read(interfaceSettingsProvider).titleFontWeight,
+      TopicTitleFontWeight.medium,
+    );
+    expect(
+      tester.widget<Text>(previewTitleFinder).style?.fontWeight,
+      FontWeight.w500,
+    );
+
+    final fresh = ProviderContainer();
+    addTearDown(fresh.dispose);
+    await fresh.read(interfaceSettingsProvider.notifier).init();
+    expect(
+      fresh.read(interfaceSettingsProvider).titleFontWeight,
+      TopicTitleFontWeight.medium,
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

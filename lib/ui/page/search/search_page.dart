@@ -597,10 +597,8 @@ class SearchPage extends HookConsumerWidget {
                         children: [
                           Text(
                             '搜索范围',
-                            style: textTheme.titleSmall?.copyWith(
-                              color: colorScheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: textTheme.titleSmallEmphasizedOrSemiBold
+                                ?.copyWith(color: colorScheme.primary),
                           ),
                           const SizedBox(height: Dimen.spacingM),
                           AppSegmentedControl<int>(
@@ -636,10 +634,8 @@ class SearchPage extends HookConsumerWidget {
                       children: [
                         Text(
                           '搜索方式',
-                          style: textTheme.titleSmall?.copyWith(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: textTheme.titleSmallEmphasizedOrSemiBold
+                              ?.copyWith(color: colorScheme.primary),
                         ),
                         const SizedBox(height: Dimen.spacingM),
                         AppSegmentedControl<int>(
@@ -755,12 +751,17 @@ class _SearchHistorySection extends ConsumerWidget {
               Expanded(
                 child: Text(
                   '搜索记录',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: context.isAppleStyle
-                        ? theme.colorScheme.onSurfaceVariant
-                        : theme.colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style:
+                      (context.isAppleStyle
+                              ? theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                )
+                              : theme.textTheme.titleSmallEmphasizedOrSemiBold)
+                          ?.copyWith(
+                            color: context.isAppleStyle
+                                ? theme.colorScheme.onSurfaceVariant
+                                : theme.colorScheme.primary,
+                          ),
                 ),
               ),
               TextButton(

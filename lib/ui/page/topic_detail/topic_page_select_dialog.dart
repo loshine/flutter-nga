@@ -6,6 +6,7 @@ import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/liquid_glass_surface.dart';
 import 'package:flutter_nga/ui/widget/m3_dialog.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 
 typedef PageSelectedCallback = Function(bool, int);
 
@@ -114,9 +115,13 @@ class _TopicPageSelectState extends State<TopicPageSelectDialog> {
           children: [
             Text(
               "跳转",
-              style: textTheme.headlineSmall?.copyWith(
-                color: colorScheme.onSurface,
-              ),
+              style:
+                  (isApple
+                          ? textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            )
+                          : textTheme.headlineSmallEmphasizedOrDefault)
+                      ?.copyWith(color: colorScheme.onSurface),
             ),
             const SizedBox(height: 16),
             // 精确步进与数字直输，高楼帖无需反复微调滑块

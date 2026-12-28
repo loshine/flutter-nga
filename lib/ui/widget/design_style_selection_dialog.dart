@@ -46,7 +46,9 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
                 '界面风格',
                 style:
                     (isApple
-                            ? textTheme.headlineSmall
+                            ? textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              )
                             : textTheme.headlineSmallEmphasizedOrDefault)
                         ?.copyWith(color: colorScheme.onSurface),
               ),

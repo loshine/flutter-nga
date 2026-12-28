@@ -41,7 +41,10 @@ class MessageItemWidget extends StatelessWidget {
                     children: [
                       Text(
                         name_utils.getShowName(message.user.username ?? ''),
-                        style: TextStyle(color: colorScheme.onSurface),
+                        style: textTheme.titleSmall?.copyWith(
+                          color: colorScheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       if (message.isHidden || message.ip != null)
                         Text(

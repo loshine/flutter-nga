@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:flutter_nga/data/entity/topic_detail.dart';
 import 'package:flutter_nga/data/entity/user.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/avatar_widget.dart';
 import 'package:flutter_nga/ui/widget/nga_html_comment_widget.dart';
 import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/time_display.dart';
 
 /// 贴条评论项：紧凑 M3 风格，由外层容器提供背景与分割线
@@ -30,6 +33,7 @@ class TopicReplyCommentItemWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isApple = context.isAppleStyle;
     final postDateText = formatReplyPostDate(
       timestampSeconds: reply.postDateTimestamp,
       fallbackText: reply.postDate,
@@ -54,11 +58,16 @@ class TopicReplyCommentItemWidget extends StatelessWidget {
                 child: UsernameText(
                   username: user?.username ?? '',
                   uid: user?.uid ?? reply.authorId,
-                  style: textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                    decoration: textDecoration,
-                  ),
+                  style:
+                      (isApple
+                              ? textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                )
+                              : textTheme.titleSmallEmphasizedOrSemiBold)
+                          ?.copyWith(
+                            color: colorScheme.onSurface,
+                            decoration: textDecoration,
+                          ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

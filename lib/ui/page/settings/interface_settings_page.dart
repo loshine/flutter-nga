@@ -81,6 +81,22 @@ class InterfaceSettingsPage extends HookConsumerWidget {
               notifier.setTitleSizeMultiple(value);
             },
           ),
+          _SegmentedSettingTile<TopicTitleFontWeight>(
+            key: const ValueKey('setting_title_font_weight'),
+            title: "帖子列表标题粗细",
+            subtitle: state.titleFontWeight == TopicTitleFontWeight.normal
+                ? "常规字重，与服务端加粗标题区分更明显"
+                : "Medium 字重，标题层次更突出",
+            segments: [
+              for (final weight in TopicTitleFontWeight.values)
+                AppSegment(value: weight, label: weight.label),
+            ],
+            selected: state.titleFontWeight,
+            onChanged: (weight) {
+              focusListPreview();
+              notifier.setTitleFontWeight(weight);
+            },
+          ),
           _SliderSettingItem(
             title: "帖子正文字体缩放",
             subtitle: "控制帖子正文内容字体大小",
@@ -521,7 +537,7 @@ class _TypographyPreviewCard extends StatelessWidget {
             fontSize: Dimen.titleMedium * state.titleSizeMultiple,
             height: state.lineHeight.size,
             color: colorScheme.onSurface,
-            fontWeight: FontWeight.w600,
+            fontWeight: state.titleFontWeight.fontWeight,
           ),
         ),
         const SizedBox(height: Dimen.spacingS),
@@ -587,10 +603,14 @@ class _TypographyPreviewCard extends StatelessWidget {
                           child: UsernameText(
                             username: '艾泽拉斯旅人',
                             uid: 1,
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.onSurface,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style:
+                                (isApple
+                                        ? textTheme.titleSmall?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          )
+                                        : textTheme
+                                              .titleSmallEmphasizedOrSemiBold)
+                                    ?.copyWith(color: colorScheme.onSurface),
                           ),
                         ),
                         const SizedBox(width: 6),

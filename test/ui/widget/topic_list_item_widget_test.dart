@@ -15,6 +15,7 @@ import 'package:flutter_nga/ui/widget/topic_title_text.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/constant.dart';
 import 'package:flutter_nga/utils/name_utils.dart' as name_utils;
+import 'package:flutter_nga/utils/theme_builder.dart';
 import 'package:flutter_nga/utils/topic_misc.dart';
 
 import '../../test_utils/preferences.dart';
@@ -558,7 +559,7 @@ void main() {
     await tester.pump();
     final style = findRichTitleStyle(tester, '金色历史标题');
     expect(style?.color, TopicSubjectColor.orange.resolve(Brightness.dark));
-    expect(style?.fontWeight, FontWeight.w600);
+    expect(style?.fontWeight, FontWeight.bold);
   });
 
   test('InterfaceSettingsNotifier persists custom card meta layout', () async {
@@ -755,4 +756,103 @@ void main() {
     final divider = tester.widget<Divider>(find.byType(Divider));
     expect(divider.color, isNull);
   });
+
+  testWidgets(
+    'TopicTitleText uses normal weight for regular titles and w700 for bold titles in Material and Apple styles',
+    (tester) async {
+      final materialTheme = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: false,
+      );
+      final appleTheme = ThemeBuilder.applyDesignStyle(
+        ThemeBuilder.buildLightTheme(Colors.brown),
+        isAppleStyle: true,
+      );
+
+      for (final (style, theme) in [
+        (AppDesignStyle.material, materialTheme),
+        (AppDesignStyle.apple, appleTheme),
+      ]) {
+        await tester.pumpWidget(
+          AppDesignStyleScope(
+            style: style,
+            nativeLiquidGlassSupported: false,
+            macTitlebarInset: 0,
+            child: MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) {
+                    final resolved = Theme.of(context);
+                    return Column(
+                      children: [
+                        TopicTitleText(
+                          subject: '普通标题',
+                          miscStyle: TopicMiscStyle.empty,
+                          titleSizeMultiple: 1.0,
+                          lineHeight: CustomLineHeight.NORMAL,
+                          textTheme: resolved.textTheme,
+                          colorScheme: resolved.colorScheme,
+                        ),
+                        TopicTitleText(
+                          subject: '已读普通标题',
+                          miscStyle: TopicMiscStyle.empty,
+                          titleSizeMultiple: 1.0,
+                          lineHeight: CustomLineHeight.NORMAL,
+                          textTheme: resolved.textTheme,
+                          colorScheme: resolved.colorScheme,
+                          isRead: true,
+                        ),
+                        TopicTitleText(
+                          subject: 'Medium 标题',
+                          miscStyle: TopicMiscStyle.empty,
+                          titleSizeMultiple: 1.0,
+                          titleFontWeight: TopicTitleFontWeight.medium,
+                          lineHeight: CustomLineHeight.NORMAL,
+                          textTheme: resolved.textTheme,
+                          colorScheme: resolved.colorScheme,
+                        ),
+                        TopicTitleText(
+                          subject: '加粗标题',
+                          miscStyle: const TopicMiscStyle(
+                            bits: TopicMiscStyle.boldMask,
+                          ),
+                          titleSizeMultiple: 1.0,
+                          lineHeight: CustomLineHeight.NORMAL,
+                          textTheme: resolved.textTheme,
+                          colorScheme: resolved.colorScheme,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          findRichTitleStyle(tester, '普通标题')?.fontWeight,
+          FontWeight.normal,
+          reason: '$style normal title',
+        );
+        expect(
+          findRichTitleStyle(tester, '已读普通标题')?.fontWeight,
+          FontWeight.normal,
+          reason: '$style read title keeps normal weight',
+        );
+        expect(
+          findRichTitleStyle(tester, 'Medium 标题')?.fontWeight,
+          FontWeight.w500,
+          reason: '$style medium title',
+        );
+        expect(
+          findRichTitleStyle(tester, '加粗标题')?.fontWeight,
+          FontWeight.w700,
+          reason: '$style bold title',
+        );
+      }
+    },
+  );
 }

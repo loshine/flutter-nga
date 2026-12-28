@@ -75,7 +75,12 @@ class NotificationItemWidget extends StatelessWidget {
                       TextSpan(
                         text: '${description.actor} ',
                         style: TextStyle(
-                          fontWeight: FontWeight.w600,
+                          fontWeight: isApple
+                              ? FontWeight.w600
+                              : (textTheme
+                                        .titleSmallEmphasizedOrSemiBold
+                                        ?.fontWeight ??
+                                    FontWeight.w600),
                           color: useSelectedContainer
                               ? colorScheme.onSecondaryContainer
                               : colorScheme.primary,

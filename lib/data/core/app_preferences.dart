@@ -21,6 +21,7 @@ abstract final class PrefsKeys {
   // InterfaceSettingsNotifier
   static const uiContentSizeMultiple = 'ui_contentSizeMultiple';
   static const uiTitleSizeMultiple = 'ui_titleSizeMultiple';
+  static const uiTitleFontWeight = 'ui_titleFontWeight';
   static const uiLineHeight = 'ui_lineHeight';
   static const uiTopicCardMetaLayout = 'ui_topicCardMetaLayout';
   static const uiSwipePageTurnEnabled = 'ui_swipePageTurnEnabled';
@@ -69,6 +70,7 @@ abstract final class PrefsKeys {
     designStyle,
     uiContentSizeMultiple,
     uiTitleSizeMultiple,
+    uiTitleFontWeight,
     uiLineHeight,
     uiTopicCardMetaLayout,
     uiSwipePageTurnEnabled,

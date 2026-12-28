@@ -334,12 +334,16 @@ class ThemeBuilder {
           ? expressiveTypography.white
           : expressiveTypography.black;
       // expressiveTextTheme 仅提供字体族与颜色，不含 locale 几何属性；
-      // ThemeData.localize 只合并 textTheme/primaryTextTheme，不会合并导航主题的 TextStyle，
-      // 因此此处先合并 material2025 几何字阶（labelMedium / labelMediumEmphasized
-      // 均为 12sp、w500/w700），并显式保持 inherit: true 以便与 Apple 主题平滑 lerp。
+      // ThemeData.localize 只合并 textTheme/primaryTextTheme，不会合并导航与顶栏主题的 TextStyle，
+      // 因此此处先合并 material2025 几何字阶（AppBar 用 titleLargeEmphasized 22sp/w500，
+      // 导航标签用 labelMedium/labelMediumEmphasized 12sp w500/w700），
+      // 并显式保持 inherit: true 以便与 Apple 主题平滑 lerp。
       final navTextTheme = expressiveTypography.englishLike.merge(
         expressiveTextTheme,
       );
+      final appBarTitleStyle =
+          (navTextTheme.titleLargeEmphasized ?? navTextTheme.titleLarge)
+              ?.copyWith(inherit: true, color: colorScheme.onSurface);
       final navSelectedLabelStyle =
           (navTextTheme.labelMediumEmphasized ?? navTextTheme.labelMedium)
               ?.copyWith(inherit: true, color: colorScheme.secondary);
@@ -373,6 +377,7 @@ class ThemeBuilder {
             return colorScheme.surface;
           }),
           foregroundColor: colorScheme.onSurface,
+          titleTextStyle: appBarTitleStyle,
         ),
         // 收敛为标准 M3 Outlined TextField（4dp 圆角 + outline 描边 + 聚焦 2dp primary 描边）
         inputDecorationTheme: InputDecorationTheme(

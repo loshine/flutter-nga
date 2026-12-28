@@ -55,10 +55,17 @@ class TopicListItemWidget extends ConsumerWidget {
       return _buildCollapsedCard(context, colorScheme);
     }
 
-    final (titleSizeMultiple, lineHeight, metaLayout, timeConfig) = ref.watch(
+    final (
+      titleSizeMultiple,
+      titleFontWeight,
+      lineHeight,
+      metaLayout,
+      timeConfig,
+    ) = ref.watch(
       interfaceSettingsProvider.select(
         (s) => (
           s.titleSizeMultiple,
+          s.titleFontWeight,
           s.lineHeight,
           s.topicCardMetaLayout,
           s.timeDisplayConfig,
@@ -81,6 +88,7 @@ class TopicListItemWidget extends ConsumerWidget {
         ref,
         topicSubject: topicSubject,
         titleSizeMultiple: titleSizeMultiple,
+        titleFontWeight: titleFontWeight,
         lineHeight: lineHeight,
         metaLayout: metaLayout,
         timeConfig: timeConfig,
@@ -105,6 +113,7 @@ class TopicListItemWidget extends ConsumerWidget {
             subject: topicSubject,
             miscStyle: topic.miscStyle,
             titleSizeMultiple: titleSizeMultiple,
+            titleFontWeight: titleFontWeight,
             lineHeight: lineHeight,
             textTheme: effectiveTextTheme,
             colorScheme: effectiveColorScheme,
@@ -166,6 +175,7 @@ class TopicListItemWidget extends ConsumerWidget {
     WidgetRef ref, {
     required String topicSubject,
     required double titleSizeMultiple,
+    required TopicTitleFontWeight titleFontWeight,
     required CustomLineHeight lineHeight,
     required TopicCardMetaLayout metaLayout,
     required TimeDisplayConfig timeConfig,
@@ -225,6 +235,7 @@ class TopicListItemWidget extends ConsumerWidget {
               subject: topicSubject,
               miscStyle: topic.miscStyle,
               titleSizeMultiple: titleSizeMultiple,
+              titleFontWeight: titleFontWeight,
               lineHeight: lineHeight,
               textTheme: textTheme,
               colorScheme: colorScheme,

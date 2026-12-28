@@ -164,6 +164,9 @@ extension NgaEmphasizedTextTheme on TextTheme {
   TextStyle? get headlineSmallEmphasizedOrDefault =>
       headlineSmallEmphasized ?? headlineSmall;
 
+  TextStyle? get titleLargeEmphasizedOrMedium =>
+      titleLargeEmphasized ?? titleLarge?.copyWith(fontWeight: FontWeight.w500);
+
   TextStyle? get titleMediumEmphasizedOrBold =>
       titleMediumEmphasized ??
       titleMedium?.copyWith(fontWeight: FontWeight.bold);
@@ -173,6 +176,9 @@ extension NgaEmphasizedTextTheme on TextTheme {
 
   TextStyle? get bodyLargeEmphasizedOrSemiBold =>
       bodyLargeEmphasized ?? bodyLarge?.copyWith(fontWeight: FontWeight.w600);
+
+  TextStyle? get bodySmallEmphasizedOrMedium =>
+      bodySmallEmphasized ?? bodySmall?.copyWith(fontWeight: FontWeight.w500);
 
   TextStyle? get labelLargeEmphasizedOrDefault =>
       labelLargeEmphasized ?? labelLarge;

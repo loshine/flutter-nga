@@ -47,7 +47,9 @@ class ThemeSelectionDialog extends ConsumerWidget {
                 "主题与配色",
                 style:
                     (isApple
-                            ? textTheme.headlineSmall
+                            ? textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              )
                             : textTheme.headlineSmallEmphasizedOrDefault)
                         ?.copyWith(color: colorScheme.onSurface),
               ),

@@ -23,6 +23,7 @@ class TopicTitleText extends StatelessWidget {
     required this.lineHeight,
     required this.textTheme,
     required this.colorScheme,
+    this.titleFontWeight = TopicTitleFontWeight.normal,
     this.parentName,
     this.locked = false,
     this.isAssemble = false,
@@ -34,6 +35,7 @@ class TopicTitleText extends StatelessWidget {
   final String subject;
   final TopicMiscStyle miscStyle;
   final double titleSizeMultiple;
+  final TopicTitleFontWeight titleFontWeight;
   final CustomLineHeight lineHeight;
   final TextTheme textTheme;
   final ColorScheme colorScheme;
@@ -55,15 +57,21 @@ class TopicTitleText extends StatelessWidget {
     final isDeleteBlockMode = blockMode == BlockMode.DELETE_LINE;
     final baseFontSize = appleCompact ? 13.5 : Dimen.titleMedium;
 
+    final isApple = context.isAppleStyle;
+    final baseStyle = miscStyle.isBold
+        ? (isApple
+              ? textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)
+              : textTheme.titleMediumEmphasizedOrBold)
+        : textTheme.titleMedium?.copyWith(
+            fontWeight: titleFontWeight.fontWeight,
+          );
+
     final titleText = Text.rich(
       TextSpan(
         text: subject,
-        style: textTheme.titleMedium?.copyWith(
+        style: baseStyle?.copyWith(
           fontSize: baseFontSize * titleSizeMultiple,
           color: isPaintBlockMode ? Colors.transparent : titleColor,
-          fontWeight: miscStyle.isBold
-              ? FontWeight.w600
-              : (appleCompact ? FontWeight.w500 : FontWeight.normal),
           fontStyle: miscStyle.isItalic ? FontStyle.italic : FontStyle.normal,
           decoration: isDeleteBlockMode || miscStyle.isStrikethrough
               ? TextDecoration.lineThrough

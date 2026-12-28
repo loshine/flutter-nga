@@ -1814,10 +1814,13 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
               child: SelectionArea(
                 child: Text(
                   displaySubject,
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
+                  style:
+                      (context.isAppleStyle
+                              ? textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                )
+                              : textTheme.titleMediumEmphasizedOrBold)
+                          ?.copyWith(color: colorScheme.onSurface),
                 ),
               ),
             ),

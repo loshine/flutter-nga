@@ -8,6 +8,7 @@ import 'package:flutter_nga/ui/widget/inline_audio_dock.dart';
 import 'package:flutter_nga/ui/widget/nga_html_content_widget.dart';
 import 'package:flutter_nga/ui/widget/post_items_bar.dart';
 import 'package:flutter_nga/ui/widget/username_text.dart';
+import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/motion.dart';
 import 'package:flutter_nga/utils/page_storage_slot.dart';
 import 'package:flutter_nga/utils/post_effect.dart';
@@ -51,10 +52,13 @@ class HotRepliesSection extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 '热点回复',
-                style: textTheme.titleSmall?.copyWith(
-                  color: colorScheme.primary,
-                  fontWeight: FontWeight.w600,
-                ),
+                style:
+                    (context.isAppleStyle
+                            ? textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              )
+                            : textTheme.titleSmallEmphasizedOrSemiBold)
+                        ?.copyWith(color: colorScheme.primary),
               ),
             ],
           ),
@@ -203,10 +207,13 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
                   child: UsernameText(
                     username: widget.user?.username ?? '',
                     uid: widget.user?.uid ?? reply.authorId,
-                    style: textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
+                    style:
+                        (context.isAppleStyle
+                                ? textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  )
+                                : textTheme.titleSmallEmphasizedOrSemiBold)
+                            ?.copyWith(color: colorScheme.onSurface),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

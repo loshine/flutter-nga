@@ -51,6 +51,7 @@ void main() {
       expect(appleTheme.iconButtonTheme.variant, isNull);
       expect(appleTheme.floatingActionButtonTheme.variant, isNull);
       expect(appleTheme.textTheme.titleMediumEmphasized, isNull);
+      expect(appleTheme.appBarTheme.titleTextStyle, isNull);
       expect(appleTheme.navigationBarTheme.height, 80);
       expect(appleTheme.bottomAppBarTheme.height, kToolbarHeight);
     }

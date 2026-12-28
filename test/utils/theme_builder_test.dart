@@ -269,9 +269,16 @@ void main() {
       expect(material.loadingIndicatorTheme.color, isNull);
       expect(material.loadingIndicatorTheme.containerColor, isNull);
 
-      // AppBar 采用纯 tonal surface 滚动切换，无 surfaceTint 叠色
+      // AppBar 采用纯 tonal surface 滚动切换，无 surfaceTint 叠色，标题用 M3E titleLargeEmphasized (w500)
       expect(material.appBarTheme.scrolledUnderElevation, 0);
       expect(material.appBarTheme.surfaceTintColor, Colors.transparent);
+      expect(material.appBarTheme.titleTextStyle?.fontSize, 22.0);
+      expect(material.appBarTheme.titleTextStyle?.fontWeight, FontWeight.w500);
+      expect(
+        material.appBarTheme.titleTextStyle?.color,
+        material.colorScheme.onSurface,
+      );
+      expect(material.appBarTheme.titleTextStyle?.inherit, isTrue);
       final appBarBg = material.appBarTheme.backgroundColor;
       expect(appBarBg, isA<WidgetStateColor>());
       final resolvedBg = appBarBg! as WidgetStateColor;
@@ -323,6 +330,7 @@ void main() {
         MaterialApp(
           theme: material,
           home: Scaffold(
+            appBar: AppBar(title: const Text('版块列表')),
             body: NavigationRail(
               selectedIndex: 0,
               labelType: NavigationRailLabelType.all,
@@ -354,6 +362,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+
+      final appBarTitle = findParagraphIn(find.byType(AppBar), '版块列表');
+      expect(appBarTitle.text.style?.fontSize, 22.0);
+      expect(appBarTitle.text.style?.fontWeight, FontWeight.w500);
+      expect(appBarTitle.text.style?.color, material.colorScheme.onSurface);
 
       final barSelected = findParagraphIn(find.byType(NavigationBar), '版块');
       final barUnselected = findParagraphIn(find.byType(NavigationBar), '收藏');
