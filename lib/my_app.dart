@@ -46,8 +46,11 @@ const _workspaceMenuPaths = {
   Routes.SETTINGS,
 };
 
-/// 跟踪当前顶层路由，用于识别是否有模态弹窗 / Sheet 正在展示。
+/// 跟踪当前顶层路由，用于识别是否有模态弹窗 / Sheet 正在展示，并在路由栈变动时通知外部同步菜单态。
 class TopRouteObserver extends NavigatorObserver {
+  TopRouteObserver({this.onTopRouteChanged});
+
+  final VoidCallback? onTopRouteChanged;
   Route<dynamic>? _topRoute;
 
   bool get hasPopupOnTop => _topRoute is PopupRoute<dynamic>;
@@ -55,17 +58,20 @@ class TopRouteObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _topRoute = route;
+    onTopRouteChanged?.call();
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _topRoute = previousRoute;
+    onTopRouteChanged?.call();
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     if (identical(_topRoute, oldRoute) || _topRoute == null) {
       _topRoute = newRoute;
+      onTopRouteChanged?.call();
     }
   }
 
@@ -73,6 +79,7 @@ class TopRouteObserver extends NavigatorObserver {
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (identical(_topRoute, route)) {
       _topRoute = previousRoute;
+      onTopRouteChanged?.call();
     }
   }
 }
@@ -195,7 +202,8 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final GoRouter _router;
   late final DeepLinkController _deepLinkController;
-  final TopRouteObserver _topRouteObserver = TopRouteObserver();
+  late final TopRouteObserver _topRouteObserver;
+  bool _menuRouteSyncScheduled = false;
   bool? _lastRefreshIsApple;
 
   @override
@@ -216,6 +224,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _deepLinkController = DeepLinkController(onDispatch: _handleDeepLink);
+    _topRouteObserver = TopRouteObserver(
+      onTopRouteChanged: _scheduleMacMenuRouteSync,
+    );
     _router = GoRouter(
       navigatorKey: _navigatorKey,
       routes: buildRoutes(),
@@ -254,21 +265,35 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  void _scheduleMacMenuRouteSync() {
+    if (!AppleNativeService.isRealMacOS || _menuRouteSyncScheduled) return;
+    _menuRouteSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _menuRouteSyncScheduled = false;
+      if (!mounted) return;
+      _syncMacMenuRouteState();
+    });
+  }
+
+  void _syncMacMenuRouteState() {
+    if (!AppleNativeService.isRealMacOS) return;
+    final config = _router.routerDelegate.currentConfiguration;
+    final topPath = config.isEmpty ? null : _router.state.uri.path;
+    final canCloseRoute =
+        !_topRouteObserver.hasPopupOnTop &&
+        _router.canPop() &&
+        topPath != Routes.SPLASH &&
+        topPath != Routes.HOME;
+    ref
+        .read(macMenuCommandControllerProvider)
+        .setRouteCloseFallback(
+          canPop: canCloseRoute,
+          onClose: canCloseRoute ? () => _router.pop() : null,
+        );
+  }
+
   void _onRouterChanged() {
-    if (AppleNativeService.isRealMacOS) {
-      final config = _router.routerDelegate.currentConfiguration;
-      final topPath = config.isEmpty ? null : _router.state.uri.path;
-      final canCloseRoute =
-          _router.canPop() &&
-          topPath != Routes.SPLASH &&
-          topPath != Routes.HOME;
-      ref
-          .read(macMenuCommandControllerProvider)
-          .setRouteCloseFallback(
-            canPop: canCloseRoute,
-            onClose: canCloseRoute ? () => _router.pop() : null,
-          );
-    }
+    _syncMacMenuRouteState();
     if (_deepLinkController.isReady) return;
     final config = _router.routerDelegate.currentConfiguration;
     if (config.isEmpty) return;

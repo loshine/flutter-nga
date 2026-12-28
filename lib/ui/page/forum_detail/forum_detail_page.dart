@@ -232,6 +232,7 @@ class ForumDetailPage extends HookConsumerWidget {
     }
 
     final isMacDesktop = context.isMacDesktopAppleStyle;
+    final currentRoute = ModalRoute.of(context);
     final menuToken = useMemoized(Object.new);
     final refreshRef = useRef<VoidCallback?>(null);
     final publishRef = useRef<VoidCallback?>(null);
@@ -249,10 +250,11 @@ class ForumDetailPage extends HookConsumerWidget {
           onRefresh: () => refreshRef.value?.call(),
           onNewPost: hasLoadedData ? () => publishRef.value?.call() : null,
           newPostLabel: '新建主题',
+          isActive: () => currentRoute?.isCurrent ?? true,
         ),
       );
       return null;
-    }, [isMacDesktop, hasLoadedData]);
+    }, [isMacDesktop, hasLoadedData, currentRoute]);
     useEffect(() {
       final menuCommands = ref.read(macMenuCommandControllerProvider);
       return () => menuCommands.clearListPane(menuToken);

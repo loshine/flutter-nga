@@ -243,6 +243,7 @@ class AppleWorkspaceShell extends HookConsumerWidget {
     }, const []);
 
     // 同步侧边栏折叠状态与切换命令到 macOS 原生「显示」菜单。
+    final currentRoute = ModalRoute.of(context);
     final toggleSidebarRef = useRef<VoidCallback?>(null);
     toggleSidebarRef.value = () =>
         setSidebarCollapsed(!sidebarCollapsed.value, manual: true);
@@ -252,10 +253,11 @@ class AppleWorkspaceShell extends HookConsumerWidget {
         MacSidebarMenuSlot(
           collapsed: sidebarCollapsed.value,
           onToggle: () => toggleSidebarRef.value?.call(),
+          isActive: () => currentRoute?.isCurrent ?? true,
         ),
       );
       return null;
-    }, [sidebarCollapsed.value]);
+    }, [sidebarCollapsed.value, currentRoute]);
     useEffect(() {
       final menuCommands = ref.read(macMenuCommandControllerProvider);
       return () => menuCommands.setSidebar(null);

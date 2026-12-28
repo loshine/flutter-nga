@@ -998,6 +998,7 @@ class _TopicDetailBody extends HookConsumerWidget {
         : null;
     menuJumpRef.value = onOpenPageSelector;
 
+    final currentRoute = ModalRoute.of(context);
     useEffect(
       () {
         final menuCommands = ref.read(macMenuCommandControllerProvider);
@@ -1014,11 +1015,20 @@ class _TopicDetailBody extends HookConsumerWidget {
             onPrevPage: hasPrevious ? () => menuPrevRef.value?.call() : null,
             onNextPage: hasNext ? () => menuNextRef.value?.call() : null,
             onJumpPage: canJump ? () => menuJumpRef.value?.call() : null,
+            isActive: () => currentRoute?.isCurrent ?? true,
           ),
         );
         return null;
       },
-      [isMacDesktop, canReply, canCloseEmbedded, hasPrevious, hasNext, canJump],
+      [
+        isMacDesktop,
+        canReply,
+        canCloseEmbedded,
+        hasPrevious,
+        hasNext,
+        canJump,
+        currentRoute,
+      ],
     );
     useEffect(() {
       final menuCommands = ref.read(macMenuCommandControllerProvider);
@@ -1805,6 +1815,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
             displaySubject: displaySubject,
           );
 
+    final currentRoute = ModalRoute.of(context);
     final menuToken = useMemoized(Object.new);
     final canCloseEmbedded = embedded && onClose != null;
     final menuCloseRef = useRef<VoidCallback?>(null);
@@ -1822,10 +1833,11 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
         MacTopicDetailMenuSlot(
           onClose: canCloseEmbedded ? () => menuCloseRef.value?.call() : null,
           onRefresh: () => menuRefreshRef.value?.call(),
+          isActive: () => currentRoute?.isCurrent ?? true,
         ),
       );
       return null;
-    }, [isMacDesktop, canCloseEmbedded]);
+    }, [isMacDesktop, canCloseEmbedded, currentRoute]);
     useEffect(() {
       final menuCommands = ref.read(macMenuCommandControllerProvider);
       return () => menuCommands.clearTopicDetail(menuToken);

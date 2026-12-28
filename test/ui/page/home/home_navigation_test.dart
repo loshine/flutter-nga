@@ -1335,4 +1335,81 @@ void main() {
       }
     },
   );
+
+  test('MacMenuCommandController ignores slots from inactive background routes so Cmd+W pops top secondary route first', () {
+    var homeRouteActive = true;
+    var secondaryRouteActive = false;
+    final events = <String>[];
+    final menuCommands = MacMenuCommandController(onStateChanged: (_) {});
+
+    final homeListToken = Object();
+    final homeTopicToken = Object();
+    final secondaryTopicToken = Object();
+
+    menuCommands.setSidebar(
+      MacSidebarMenuSlot(
+        collapsed: false,
+        onToggle: () => events.add('home_sidebar'),
+        isActive: () => homeRouteActive,
+      ),
+    );
+    menuCommands.setListPane(
+      homeListToken,
+      MacListPaneMenuSlot(
+        onNewPost: () => events.add('home_new_post'),
+        onRefresh: () => events.add('home_list_refresh'),
+        isActive: () => homeRouteActive,
+      ),
+    );
+    menuCommands.setTopicDetail(
+      homeTopicToken,
+      MacTopicDetailMenuSlot(
+        onReply: () => events.add('home_topic_reply'),
+        onClose: () => events.add('home_topic_close'),
+        onRefresh: () => events.add('home_topic_refresh'),
+        onPrevPage: () => events.add('home_topic_prev'),
+        isActive: () => homeRouteActive,
+      ),
+    );
+
+    expect(menuCommands.currentState.newPostLabel, '回复主题');
+    expect(menuCommands.currentState.canToggleSidebar, isTrue);
+
+    // 压入二级路由（如搜索结果页）：底层主页槽位失活，⌘W 优先 pop 当前二级页
+    homeRouteActive = false;
+    secondaryRouteActive = true;
+    menuCommands.setRouteCloseFallback(
+      canPop: true,
+      onClose: () => events.add('pop_secondary_route'),
+    );
+    expect(menuCommands.currentState.canNewPost, isFalse);
+    expect(menuCommands.currentState.canToggleSidebar, isFalse);
+    expect(menuCommands.currentState.canPrevPage, isFalse);
+    expect(menuCommands.currentState.canCloseDetail, isTrue);
+    expect(menuCommands.dispatch(AppleMenuCommand.closeDetail), isTrue);
+    expect(events, ['pop_secondary_route']);
+
+    // 二级路由自身打开了右侧详情栏时，先关闭二级页详情栏，再 pop 二级页
+    menuCommands.setTopicDetail(
+      secondaryTopicToken,
+      MacTopicDetailMenuSlot(
+        onReply: () => events.add('secondary_topic_reply'),
+        onClose: () => events.add('secondary_topic_close'),
+        isActive: () => secondaryRouteActive,
+      ),
+    );
+    expect(menuCommands.currentState.newPostLabel, '回复主题');
+    expect(menuCommands.dispatch(AppleMenuCommand.closeDetail), isTrue);
+    expect(events.last, 'secondary_topic_close');
+
+    // 回到主页后底层槽位恢复活跃
+    menuCommands.clearTopicDetail(secondaryTopicToken);
+    secondaryRouteActive = false;
+    homeRouteActive = true;
+    menuCommands.setRouteCloseFallback(canPop: false);
+    expect(menuCommands.currentState.newPostLabel, '回复主题');
+    expect(menuCommands.currentState.canToggleSidebar, isTrue);
+    expect(menuCommands.dispatch(AppleMenuCommand.closeDetail), isTrue);
+    expect(events.last, 'home_topic_close');
+  });
 }

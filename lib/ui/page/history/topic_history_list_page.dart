@@ -88,6 +88,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
     useInitialRefresh(refreshController);
 
     final isMacDesktop = context.isMacDesktopAppleStyle && showAppBar;
+    final currentRoute = ModalRoute.of(context);
     final menuToken = useMemoized(Object.new);
     useEffect(() {
       final menuCommands = ref.read(macMenuCommandControllerProvider);
@@ -99,10 +100,11 @@ class TopicHistoryListPage extends HookConsumerWidget {
         menuToken,
         MacListPaneMenuSlot(
           onRefresh: () => refreshController.callRefreshImmediately(),
+          isActive: () => currentRoute?.isCurrent ?? true,
         ),
       );
       return null;
-    }, [isMacDesktop, refreshController]);
+    }, [isMacDesktop, refreshController, currentRoute]);
     useEffect(() {
       final menuCommands = ref.read(macMenuCommandControllerProvider);
       return () => menuCommands.clearListPane(menuToken);

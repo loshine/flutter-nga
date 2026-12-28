@@ -83,10 +83,17 @@ final workspaceMenuControllerProvider = Provider<WorkspaceMenuController>(
 
 /// 侧边栏菜单命令槽位（由 [AppleWorkspaceShell] 注册）。
 class MacSidebarMenuSlot {
-  const MacSidebarMenuSlot({required this.collapsed, required this.onToggle});
+  const MacSidebarMenuSlot({
+    required this.collapsed,
+    required this.onToggle,
+    this.isActive,
+  });
 
   final bool collapsed;
   final VoidCallback onToggle;
+
+  /// 槽位所属路由当前是否处于栈顶活跃态；缺省视为始终活跃。
+  final bool Function()? isActive;
 }
 
 /// 列表栏菜单命令槽位（由当前活跃版块/列表页注册）。
@@ -95,11 +102,15 @@ class MacListPaneMenuSlot {
     this.onRefresh,
     this.onNewPost,
     this.newPostLabel = '新建主题',
+    this.isActive,
   });
 
   final VoidCallback? onRefresh;
   final VoidCallback? onNewPost;
   final String newPostLabel;
+
+  /// 槽位所属路由当前是否处于栈顶活跃态；缺省视为始终活跃。
+  final bool Function()? isActive;
 }
 
 /// 帖子详情阅读栏菜单命令槽位（由当前活跃 [TopicDetailPage] 注册，优先级高于列表栏）。
@@ -111,6 +122,7 @@ class MacTopicDetailMenuSlot {
     this.onPrevPage,
     this.onNextPage,
     this.onJumpPage,
+    this.isActive,
   });
 
   final VoidCallback? onReply;
@@ -119,6 +131,9 @@ class MacTopicDetailMenuSlot {
   final VoidCallback? onPrevPage;
   final VoidCallback? onNextPage;
   final VoidCallback? onJumpPage;
+
+  /// 槽位所属路由当前是否处于栈顶活跃态；缺省视为始终活跃。
+  final bool Function()? isActive;
 }
 
 /// 协调 macOS 原生菜单栏上下文命令（⌘N / ⌘W / ⌃⌘S / ⌘R / ⌘[ / ⌘] / ⇧⌘G）
@@ -181,15 +196,35 @@ class MacMenuCommandController {
     _sync();
   }
 
-  MacListPaneMenuSlot? get _activeListPane =>
-      _listPanes.isEmpty ? null : _listPanes.last.$2;
+  /// 路由栈或弹窗状态变化时重新计算活跃槽位并同步原生菜单可用态。
+  void sync() => _sync();
 
-  MacTopicDetailMenuSlot? get _activeTopicDetail =>
-      _topicDetails.isEmpty ? null : _topicDetails.last.$2;
+  bool _isSlotActive(bool Function()? isActive) =>
+      isActive == null || isActive();
+
+  MacSidebarMenuSlot? get _activeSidebar =>
+      _sidebar != null && _isSlotActive(_sidebar!.isActive) ? _sidebar : null;
+
+  MacListPaneMenuSlot? get _activeListPane {
+    for (var i = _listPanes.length - 1; i >= 0; i--) {
+      final slot = _listPanes[i].$2;
+      if (_isSlotActive(slot.isActive)) return slot;
+    }
+    return null;
+  }
+
+  MacTopicDetailMenuSlot? get _activeTopicDetail {
+    for (var i = _topicDetails.length - 1; i >= 0; i--) {
+      final slot = _topicDetails[i].$2;
+      if (_isSlotActive(slot.isActive)) return slot;
+    }
+    return null;
+  }
 
   AppleMenuState _computeState() {
     final topic = _activeTopicDetail;
     final list = _activeListPane;
+    final sidebar = _activeSidebar;
     final canReply = topic?.onReply != null;
     final canListNewPost = list?.onNewPost != null;
     return AppleMenuState(
@@ -199,8 +234,8 @@ class MacMenuCommandController {
           : (canListNewPost ? list!.newPostLabel : '新建主题/回复'),
       canCloseDetail:
           topic?.onClose != null || (_routeCanPop && _fallbackClose != null),
-      canToggleSidebar: _sidebar != null,
-      sidebarCollapsed: _sidebar?.collapsed ?? false,
+      canToggleSidebar: sidebar != null,
+      sidebarCollapsed: sidebar?.collapsed ?? false,
       canRefresh: topic?.onRefresh != null || list?.onRefresh != null,
       canPrevPage: topic?.onPrevPage != null,
       canNextPage: topic?.onNextPage != null,
@@ -245,8 +280,9 @@ class MacMenuCommandController {
         }
         return false;
       case AppleMenuCommand.toggleSidebar:
-        if (_sidebar != null) {
-          _sidebar!.onToggle();
+        final sidebar = _activeSidebar;
+        if (sidebar != null) {
+          sidebar.onToggle();
           return true;
         }
         return false;
