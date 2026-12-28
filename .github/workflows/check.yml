@@ -22,7 +22,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # test/ 不依赖 macOS 宿主环境，Apple 平台测试通过 TargetPlatform 模拟覆盖；
+        # 发版 tag 在 build.yml 中仍会在 macOS 上运行全量测试。
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
