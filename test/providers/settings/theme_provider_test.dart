@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/core/app_preferences.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
-import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/utils/dynamic_color_service.dart';
 import 'package:flutter_nga/utils/native_theme_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -132,6 +131,14 @@ void main() {
     addTearDown(container.dispose);
 
     await container.read(themeProvider.notifier).setDarkMediaDimEnabled(true);
+    // 拖动中 persist: false 仅更新内存状态，不落盘。
+    await container
+        .read(themeProvider.notifier)
+        .setDarkMediaDimOpacity(0.35, persist: false);
+    expect(container.read(themeProvider).darkMediaDimOpacity, 0.35);
+    expect((await ThemeNotifier.loadSaved()).darkMediaDimOpacity, 0.45);
+
+    // 松手 persist: true 即使值与当前内存相同仍落盘。
     await container.read(themeProvider.notifier).setDarkMediaDimOpacity(0.35);
     expect(container.read(themeProvider).darkMediaDimEnabled, isTrue);
     expect(container.read(themeProvider).darkMediaDimOpacity, 0.35);

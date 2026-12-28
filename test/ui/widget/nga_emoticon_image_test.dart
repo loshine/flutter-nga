@@ -21,15 +21,6 @@ void main() {
       "<nga_emoticon src='https://img4.nga.cn/ngabbs/post/smile/ng_1.png'"
       " height='60' descent='12'></nga_emoticon>";
 
-  AssetImage? assetImageOf(Image image) {
-    final provider = image.image;
-    if (provider is AssetImage) return provider;
-    if (provider is ResizeImage && provider.imageProvider is AssetImage) {
-      return provider.imageProvider as AssetImage;
-    }
-    return null;
-  }
-
   testWidgets('dark mode renders local sticker assets only for ac/a2/dt', (
     tester,
   ) async {
@@ -40,10 +31,11 @@ void main() {
       ),
     );
 
-    // 3 组纯黑透明线稿表情走本地深色贴纸资源，NG 娘继续走网络原图。
+    // 3 组纯黑透明线稿表情直接走原生 AssetImage（不包 ResizeImage，正文与选择器共享缓存），
+    // NG 娘继续走网络原图。
     final assetImages = tester
         .widgetList<Image>(find.byType(Image))
-        .map(assetImageOf)
+        .map((image) => image.image)
         .whereType<AssetImage>()
         .map((a) => a.assetName)
         .toList();
@@ -74,8 +66,8 @@ void main() {
         home: const Scaffold(
           body: NgaEmoticonImage(
             url: '${emoticonImageBase}ac0.png',
-            darkAsset: '${emoticonDarkAssetBase}ac0.png',
             height: 60,
+            memCacheHeight: 180,
             disableFade: true,
             placeholder: SizedBox.square(dimension: 60),
             errorWidget: Text('[表情]'),
@@ -95,7 +87,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(CachedNetworkImage), findsNothing);
       final image = tester.widget<Image>(find.byType(Image));
-      expect(assetImageOf(image)?.assetName, '${emoticonDarkAssetBase}ac0.png');
+      expect(image.image, isA<AssetImage>());
+      expect(
+        (image.image as AssetImage).assetName,
+        '${emoticonDarkAssetBase}ac0.png',
+      );
 
       await tester.pumpWidget(
         buildApp(ThemeBuilder.buildLightTheme(Colors.brown)),

@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/data/core/app_preferences.dart';
-import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/utils/dynamic_color_service.dart';
 import 'package:flutter_nga/utils/native_theme_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
@@ -14,6 +13,22 @@ const String _keySeedColorValue = PrefsKeys.seedColorValue;
 const String _keyUseDynamicColor = PrefsKeys.useDynamicColor;
 const String _keyDarkModeMediaDimEnabled = PrefsKeys.darkModeMediaDimEnabled;
 const String _keyDarkModeMediaDimOpacity = PrefsKeys.darkModeMediaDimOpacity;
+
+/// 深色模式媒体遮罩默认不透明度（20%），可将纯白截图压暗至柔和灰白。
+const double kDefaultDarkMediaDimOpacity = 0.20;
+
+/// 深色模式媒体遮罩最小 / 最大不透明度及滑块分段数（5% ~ 60%，步进 5%）。
+const double kMinDarkMediaDimOpacity = 0.05;
+const double kMaxDarkMediaDimOpacity = 0.60;
+const int kDarkMediaDimDivisions = 11;
+
+/// 将存储或输入的遮罩系数钳位到合法范围；非法或为空时回退默认值。
+double clampDarkMediaDimOpacity(double? value) {
+  if (value == null || !value.isFinite) {
+    return kDefaultDarkMediaDimOpacity;
+  }
+  return value.clamp(kMinDarkMediaDimOpacity, kMaxDarkMediaDimOpacity);
+}
 
 /// 预设主题色列表（10 个色相均匀分布、在 M3E 莫兰迪与 Apple HIG 系统色下均高辨识度）
 class ThemeColors {
@@ -64,7 +79,7 @@ class ThemeState {
     this.useDynamicColor = false,
     this.dynamicSeedColor,
     this.darkMediaDimEnabled = true,
-    double darkMediaDimOpacity = kDefaultDarkMediaDimOpacity,
+    double? darkMediaDimOpacity,
   }) : seedColor = seedColor ?? ThemeColors.defaultColor,
        darkMediaDimOpacity = clampDarkMediaDimOpacity(darkMediaDimOpacity);
 
@@ -158,9 +173,7 @@ class ThemeNotifier extends Notifier<ThemeState> {
     final useDynamicColor = prefs.getBool(_keyUseDynamicColor) ?? false;
     final darkMediaDimEnabled =
         prefs.getBool(_keyDarkModeMediaDimEnabled) ?? true;
-    final darkMediaDimOpacity = clampDarkMediaDimOpacity(
-      prefs.getDouble(_keyDarkModeMediaDimOpacity),
-    );
+    final darkMediaDimOpacity = prefs.getDouble(_keyDarkModeMediaDimOpacity);
     final dynamicSeedColor = await DynamicColorService.getSystemAccentColor();
     return ThemeState(
       mode: mode,
@@ -212,10 +225,15 @@ class ThemeNotifier extends Notifier<ThemeState> {
     await prefs.setBool(_keyDarkModeMediaDimEnabled, enabled);
   }
 
-  Future<void> setDarkMediaDimOpacity(double opacity) async {
+  Future<void> setDarkMediaDimOpacity(
+    double opacity, {
+    bool persist = true,
+  }) async {
     final normalized = clampDarkMediaDimOpacity((opacity * 100).round() / 100);
-    if (normalized == state.darkMediaDimOpacity) return;
-    state = state.copyWith(darkMediaDimOpacity: normalized);
+    if (normalized != state.darkMediaDimOpacity) {
+      state = state.copyWith(darkMediaDimOpacity: normalized);
+    }
+    if (!persist) return;
     final prefs = await AppPreferences.instance();
     await prefs.setDouble(_keyDarkModeMediaDimOpacity, normalized);
   }

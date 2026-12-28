@@ -1,20 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// 深色模式媒体遮罩默认不透明度（20%），可将纯白截图压暗至柔和灰白。
-const double kDefaultDarkMediaDimOpacity = 0.20;
-
-/// 深色模式媒体遮罩最小 / 最大不透明度及滑块分段数（5% ~ 60%，步进 5%）。
-const double kMinDarkMediaDimOpacity = 0.05;
-const double kMaxDarkMediaDimOpacity = 0.60;
-const int kDarkMediaDimDivisions = 11;
-
-/// 将存储或输入的遮罩系数钳位到合法范围；非法或为空时回退默认值。
-double clampDarkMediaDimOpacity(double? value) {
-  if (value == null || !value.isFinite) {
-    return kDefaultDarkMediaDimOpacity;
-  }
-  return value.clamp(kMinDarkMediaDimOpacity, kMaxDarkMediaDimOpacity);
-}
+import 'package:flutter_nga/providers/settings/theme_provider.dart';
 
 /// 根据不透明度构造黑色半透明遮罩颜色。
 Color resolveDarkMediaDimColor(double opacity) =>
@@ -35,25 +21,11 @@ class DarkMediaDimScope extends InheritedWidget {
   final bool enabled;
   final double opacity;
 
-  static DarkMediaDimScope? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<DarkMediaDimScope>();
-
-  static bool isEnabledOf(BuildContext context) =>
-      maybeOf(context)?.enabled ?? true;
-
-  static double opacityOf(BuildContext context) =>
-      clampDarkMediaDimOpacity(maybeOf(context)?.opacity);
-
-  /// 当前上下文是否处于深色模式且已开启媒体暗化。
-  static bool shouldDim(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark &&
-        isEnabledOf(context);
-  }
-
   /// 返回当前上下文应叠加的暗化遮罩色；浅色模式或已关闭时返回 `null`。
   static Color? overlayColorOf(BuildContext context) {
-    if (Theme.of(context).brightness != Brightness.dark) return null;
-    final scope = maybeOf(context);
+    if (Theme.maybeBrightnessOf(context) != Brightness.dark) return null;
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<DarkMediaDimScope>();
     if (scope != null && !scope.enabled) return null;
     return resolveDarkMediaDimColor(
       scope?.opacity ?? kDefaultDarkMediaDimOpacity,

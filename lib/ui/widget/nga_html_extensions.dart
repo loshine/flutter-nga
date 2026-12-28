@@ -8,7 +8,6 @@ import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/hs_deck.dart';
 import 'package:flutter_nga/data/entity/lor_deck.dart';
-import 'package:flutter_nga/data/repository/expression_repository.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
@@ -410,7 +409,6 @@ Widget? _buildEmoticonWidget(dom.Element element, {double? devicePixelRatio}) {
         padding: const EdgeInsets.symmetric(horizontal: 2),
         child: NgaEmoticonImage(
           url: src,
-          darkAsset: EmoticonDataRepository.darkAssetForUrl(src),
           height: height,
           memCacheHeight: memCacheHeight,
           disableFade: true,

@@ -14,6 +14,7 @@ const _fillB = 0xBC;
 const _alphaThreshold = 30;
 const _pad = 2;
 const _closeRadius = 1;
+const _maxConcurrency = 8;
 
 /// 为深色模式下的透明底纯黑线稿表情（AC 娘、新 AC 娘、外域三人组）离线生成
 /// 带贴纸轮廓浅底的 PNG 资源到 `images/emoticons_dark/`。
@@ -40,11 +41,16 @@ Future<void> main(List<String> args) async {
 
   final httpClient = HttpClient()
     ..userAgent = 'Mozilla/5.0'
+    ..maxConnectionsPerHost = _maxConcurrency
     ..connectionTimeout = const Duration(seconds: 15);
   var totalBytes = 0;
+  var nextIndex = 0;
 
-  try {
-    for (final emoticon in targets) {
+  Future<void> worker() async {
+    while (true) {
+      final index = nextIndex++;
+      if (index >= targets.length) return;
+      final emoticon = targets[index];
       final outPath = emoticon.darkAsset!;
       final fileName = outPath.split('/').last;
       final sourceBytes = await _loadSourceBytes(
@@ -65,9 +71,14 @@ Future<void> main(List<String> args) async {
         filter: img.PngFilter.paeth,
         level: 9,
       );
-      File(outPath).writeAsBytesSync(encoded, flush: true);
+      await File(outPath).writeAsBytes(encoded);
       totalBytes += encoded.length;
     }
+  }
+
+  try {
+    final workerCount = math.min(_maxConcurrency, targets.length);
+    await Future.wait([for (var i = 0; i < workerCount; i++) worker()]);
   } finally {
     httpClient.close(force: true);
   }
@@ -87,7 +98,7 @@ Future<Uint8List> _loadSourceBytes(
   if (inputDir != null) {
     final cached = File('$inputDir/$fileName');
     if (cached.existsSync()) {
-      return cached.readAsBytesSync();
+      return cached.readAsBytes();
     }
   }
 
@@ -119,14 +130,15 @@ img.Image _buildDarkSticker(img.Image source) {
   final total = outW * outH;
 
   final srcRgba = source.convert(format: img.Format.uint8, numChannels: 4);
+  final srcBytes = srcRgba.toUint8List();
 
   // 标记膨胀后的轮廓屏障。
   final blocked = Uint8List(total);
   for (var sy = 0; sy < height; sy++) {
+    final srcRow = sy * width;
     final py = sy + _pad;
     for (var sx = 0; sx < width; sx++) {
-      final a = srcRgba.getPixel(sx, sy).a.toInt();
-      if (a <= _alphaThreshold) continue;
+      if (srcBytes[(srcRow + sx) * 4 + 3] <= _alphaThreshold) continue;
       final px = sx + _pad;
       for (var dy = -_closeRadius; dy <= _closeRadius; dy++) {
         final row = (py + dy) * outW;
@@ -170,19 +182,16 @@ img.Image _buildDarkSticker(img.Image source) {
   }
 
   // 轮廓掩码 + 可分离 [1, 2, 1] / 4 柔化。
-  final silhouette = Uint8List(total);
-  for (var i = 0; i < total; i++) {
-    if (outside[i] == 0) silhouette[i] = 255;
-  }
+  int maskAt(int i) => outside[i] == 0 ? 255 : 0;
 
   final tmp = Uint8List(total);
   for (var y = 0; y < outH; y++) {
     final row = y * outW;
     for (var x = 0; x < outW; x++) {
       final i = row + x;
-      final left = x > 0 ? silhouette[i - 1] : 0;
-      final right = x + 1 < outW ? silhouette[i + 1] : 0;
-      tmp[i] = (left + (silhouette[i] << 1) + right + 2) >> 2;
+      final left = x > 0 ? maskAt(i - 1) : 0;
+      final right = x + 1 < outW ? maskAt(i + 1) : 0;
+      tmp[i] = (left + (maskAt(i) << 1) + right + 2) >> 2;
     }
   }
 
@@ -202,6 +211,7 @@ img.Image _buildDarkSticker(img.Image source) {
   for (var y = 0; y < outH; y++) {
     final sy = y - _pad;
     final inSrcY = sy >= 0 && sy < height;
+    final srcRow = sy * width;
     final outRow = y * outW;
 
     for (var x = 0; x < outW; x++) {
@@ -213,46 +223,39 @@ img.Image _buildDarkSticker(img.Image source) {
       var fgB = 0;
       var fgA = 0;
       if (inSrcY && sx >= 0 && sx < width) {
-        final pixel = srcRgba.getPixel(sx, sy);
-        fgR = pixel.r.toInt();
-        fgG = pixel.g.toInt();
-        fgB = pixel.b.toInt();
-        fgA = pixel.a.toInt();
+        final offset = (srcRow + sx) * 4;
+        fgR = srcBytes[offset];
+        fgG = srcBytes[offset + 1];
+        fgB = srcBytes[offset + 2];
+        fgA = srcBytes[offset + 3];
       }
 
-      if (fgA == 0 && bgA == 0) {
-        out.setPixelRgba(x, y, 0, 0, 0, 0);
-        continue;
-      }
+      if (fgA == 0 && bgA == 0) continue;
 
       if (fgA == 255) {
         out.setPixelRgba(x, y, fgR, fgG, fgB, 255);
         continue;
       }
 
-      final fgRp = (fgR * fgA + 127) ~/ 255;
-      final fgGp = (fgG * fgA + 127) ~/ 255;
-      final fgBp = (fgB * fgA + 127) ~/ 255;
-      final bgRp = (_fillR * bgA + 127) ~/ 255;
-      final bgGp = (_fillG * bgA + 127) ~/ 255;
-      final bgBp = (_fillB * bgA + 127) ~/ 255;
-
       final invFgA = 255 - fgA;
       final outA = math.min(255, fgA + ((bgA * invFgA + 127) ~/ 255));
-      if (outA == 0) {
-        out.setPixelRgba(x, y, 0, 0, 0, 0);
-        continue;
+      final halfA = outA ~/ 2;
+
+      int blendChannel(int fg, int bg) {
+        final fgP = (fg * fgA + 127) ~/ 255;
+        final bgP = (bg * bgA + 127) ~/ 255;
+        final outP = math.min(outA, fgP + ((bgP * invFgA + 127) ~/ 255));
+        return math.min(255, (outP * 255 + halfA) ~/ outA);
       }
 
-      final outRp = math.min(outA, fgRp + ((bgRp * invFgA + 127) ~/ 255));
-      final outGp = math.min(outA, fgGp + ((bgGp * invFgA + 127) ~/ 255));
-      final outBp = math.min(outA, fgBp + ((bgBp * invFgA + 127) ~/ 255));
-
-      final halfA = outA ~/ 2;
-      final outR = math.min(255, (outRp * 255 + halfA) ~/ outA);
-      final outG = math.min(255, (outGp * 255 + halfA) ~/ outA);
-      final outB = math.min(255, (outBp * 255 + halfA) ~/ outA);
-      out.setPixelRgba(x, y, outR, outG, outB, outA);
+      out.setPixelRgba(
+        x,
+        y,
+        blendChannel(fgR, _fillR),
+        blendChannel(fgG, _fillG),
+        blendChannel(fgB, _fillB),
+        outA,
+      );
     }
   }
 

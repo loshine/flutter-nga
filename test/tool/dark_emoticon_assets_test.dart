@@ -26,11 +26,13 @@ void main() {
       final diskPaths = Directory(emoticonDarkAssetBase)
           .listSync()
           .whereType<File>()
-          .where((f) => f.path.endsWith('.png'))
-          .map((f) => f.path.replaceAll('\\', '/'))
+          .map((f) => f.uri.pathSegments.last)
+          .where((name) => name.endsWith('.png'))
+          .map((name) => '$emoticonDarkAssetBase$name')
           .toSet();
       expect(diskPaths, equals(expectedPaths));
 
+      var dt28HasRedBlush = false;
       for (final path in expectedPaths) {
         final decoded = img.decodePng(File(path).readAsBytesSync());
         expect(decoded, isNotNull, reason: '$path 应为合法 PNG');
@@ -50,19 +52,20 @@ void main() {
         );
 
         // 轮廓外保持透明背景、轮廓内有足够比例的低眩光浅底（确保深色底上清晰可见）。
+        final checkBlush = path == '${emoticonDarkAssetBase}dt28.png';
         var transparentCount = 0;
         var lightOpaqueCount = 0;
         var opaqueCount = 0;
-        for (var y = 0; y < decoded.height; y++) {
-          for (var x = 0; x < decoded.width; x++) {
-            final p = decoded.getPixel(x, y);
-            if (p.a == 0) {
-              transparentCount++;
-            } else if (p.a > 200) {
-              opaqueCount++;
-              if (p.r >= 170 && p.g >= 170 && p.b >= 170) {
-                lightOpaqueCount++;
-              }
+        for (final p in decoded) {
+          if (p.a == 0) {
+            transparentCount++;
+          } else if (p.a > 200) {
+            opaqueCount++;
+            if (p.r >= 170 && p.g >= 170 && p.b >= 170) {
+              lightOpaqueCount++;
+            }
+            if (checkBlush && p.r > p.g + 25 && p.r > p.b + 25) {
+              dt28HasRedBlush = true;
             }
           }
         }
@@ -79,20 +82,7 @@ void main() {
       }
 
       // 抽检 dt28.png（脸红）保留红色红晕像素。
-      final dt28 = img.decodePng(
-        File('${emoticonDarkAssetBase}dt28.png').readAsBytesSync(),
-      )!;
-      var hasRedBlush = false;
-      for (var y = 0; y < dt28.height && !hasRedBlush; y++) {
-        for (var x = 0; x < dt28.width; x++) {
-          final p = dt28.getPixel(x, y);
-          if (p.a > 200 && p.r > p.g + 25 && p.r > p.b + 25) {
-            hasRedBlush = true;
-            break;
-          }
-        }
-      }
-      expect(hasRedBlush, isTrue, reason: 'dt28.png 应保留红色红晕细节');
+      expect(dt28HasRedBlush, isTrue, reason: 'dt28.png 应保留红色红晕细节');
     },
   );
 }

@@ -120,6 +120,10 @@ class _EmoticonGroupTabsState extends State<EmoticonGroupTabsWidget> {
 class _EmoticonGroupWidget extends StatelessWidget {
   const _EmoticonGroupWidget({super.key, this.group, this.callback});
 
+  static const _fallbackIcon = Image(
+    image: AssetImage('images/default_forum_icon.png'),
+  );
+
   final EmoticonGroup? group;
   final InputCallback? callback;
 
@@ -155,8 +159,8 @@ class _EmoticonGroupWidget extends StatelessWidget {
                   dpr,
                   url: expression.url,
                 ),
-                placeholder: Image.asset('images/default_forum_icon.png'),
-                errorWidget: Image.asset('images/default_forum_icon.png'),
+                placeholder: _fallbackIcon,
+                errorWidget: _fallbackIcon,
               ),
             ),
           ),

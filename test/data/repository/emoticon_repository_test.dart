@@ -67,7 +67,7 @@ void main() {
             : null;
         expect(emoticon.darkAsset, expectedAsset, reason: emoticon.content);
         expect(
-          EmoticonDataRepository.darkAssetForUrl(emoticon.url),
+          darkEmoticonAssetForUrl(emoticon.url),
           expectedAsset,
           reason: emoticon.url,
         );
@@ -75,26 +75,19 @@ void main() {
     }
 
     expect(
-      EmoticonDataRepository.darkAssetForUrl(
+      darkEmoticonAssetForUrl(
         'https://img4.nga.cn/ngabbs/post/smile/ac0.png?v=1#top',
       ),
       '${emoticonDarkAssetBase}ac0.png',
     );
     expect(
-      EmoticonDataRepository.darkAssetForUrl(
-        'https://img4.nga.cn/ngabbs/post/smile/dt28.png',
-      ),
+      darkEmoticonAssetForUrl('https://img4.nga.cn/ngabbs/post/smile/dt28.png'),
       '${emoticonDarkAssetBase}dt28.png',
     );
     expect(
-      EmoticonDataRepository.darkAssetForUrl(
-        'https://img4.nga.cn/ngabbs/post/smile/ng_1.png',
-      ),
+      darkEmoticonAssetForUrl('https://img4.nga.cn/ngabbs/post/smile/ng_1.png'),
       isNull,
     );
-    expect(
-      EmoticonDataRepository.darkAssetForUrl('https://example.com/ac0.png'),
-      isNull,
-    );
+    expect(darkEmoticonAssetForUrl('https://example.com/ac0.png'), isNull);
   });
 }

@@ -47,6 +47,7 @@ class AppSlider extends StatelessWidget {
     this.divisions,
     this.label,
     required this.onChanged,
+    this.onChangeEnd,
   });
 
   final double value;
@@ -55,6 +56,7 @@ class AppSlider extends StatelessWidget {
   final int? divisions;
   final String? label;
   final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +70,7 @@ class AppSlider extends StatelessWidget {
           divisions: divisions,
           activeColor: Theme.of(context).colorScheme.primary,
           onChanged: onChanged,
+          onChangeEnd: onChangeEnd,
         ),
       );
     }
@@ -78,6 +81,7 @@ class AppSlider extends StatelessWidget {
       divisions: divisions,
       label: label,
       onChanged: onChanged,
+      onChangeEnd: onChangeEnd,
     );
   }
 }
