@@ -103,6 +103,82 @@ void main() {
     },
   );
 
+  testWidgets(
+    'AppScaffold extendBodyBehindAppBar injects top inset and transitions Scroll Edge divider on Apple only',
+    (tester) async {
+      late double observedTopPadding;
+
+      Widget buildApp(AppDesignStyle style, {bool highContrast = false}) {
+        return AppDesignStyleScope(
+          style: style,
+          nativeLiquidGlassSupported: false,
+          macTitlebarInset: 0,
+          child: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(390, 844),
+              highContrast: highContrast,
+            ),
+            child: MaterialApp(
+              theme: ThemeData(platform: TargetPlatform.iOS),
+              home: AppScaffold(
+                title: const Text('滚动页'),
+                extendBodyBehindAppBar: true,
+                body: Builder(
+                  builder: (context) {
+                    observedTopPadding = MediaQuery.paddingOf(context).top;
+                    return ListView.builder(
+                      padding: EdgeInsets.only(top: observedTopPadding),
+                      itemCount: 30,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 56, child: Text('条目 $i')),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      // Material 分支不受 extendBodyBehindAppBar 影响，保持零侵入
+      await tester.pumpWidget(buildApp(AppDesignStyle.material));
+      final materialScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(materialScaffold.extendBodyBehindAppBar, isFalse);
+
+      // Apple 分支启用穿透并注入 AppTopBar 高度，静止态隐藏 0.5pt 底边线
+      await tester.pumpWidget(buildApp(AppDesignStyle.apple));
+      final appleScaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(appleScaffold.extendBodyBehindAppBar, isTrue);
+      expect(observedTopPadding, greaterThanOrEqualTo(48));
+
+      double topBarDividerOpacity() {
+        final animated = tester.widget<AnimatedOpacity>(
+          find.byKey(const ValueKey('app_top_bar_scroll_edge_divider')),
+        );
+        return animated.opacity;
+      }
+
+      expect(topBarDividerOpacity(), 0.0);
+
+      // 列表向下滚入顶栏下方后，底边线淡入
+      await tester.drag(find.byType(ListView), const Offset(0, -160));
+      await tester.pumpAndSettle();
+      expect(topBarDividerOpacity(), 1.0);
+
+      // 滚回顶部后再次隐藏底边线
+      await tester.drag(find.byType(ListView), const Offset(0, 260));
+      await tester.pumpAndSettle();
+      expect(topBarDividerOpacity(), 0.0);
+
+      // 高对比度无障碍模式下静止态仍保持边框可见
+      await tester.pumpWidget(
+        buildApp(AppDesignStyle.apple, highContrast: true),
+      );
+      await tester.pumpAndSettle();
+      expect(topBarDividerOpacity(), 1.0);
+    },
+  );
+
   for (final initiallyVisible in [true, false]) {
     testWidgets(
       'Material FAB ${initiallyVisible ? '切换为隐藏后' : '初始隐藏时'}，撤销提示仍在屏幕内且可点击',

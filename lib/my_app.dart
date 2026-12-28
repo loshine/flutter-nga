@@ -21,6 +21,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/interface_settings_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/ui/page/topic_detail/reply_detail_dialog.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
 import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
@@ -376,7 +377,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
               if (_lastRefreshIsApple != isAppleStyle) {
                 _lastRefreshIsApple = isAppleStyle;
                 EasyRefresh.defaultHeaderBuilder = isAppleStyle
-                    ? () => const CupertinoHeader()
+                    ? () => const AppCupertinoRefreshHeader()
                     : () => const M3ExpressiveRefreshHeader();
                 EasyRefresh.defaultFooterBuilder = isAppleStyle
                     ? () => const CupertinoFooter()

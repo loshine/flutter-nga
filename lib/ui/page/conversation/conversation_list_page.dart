@@ -3,7 +3,9 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/providers/message/conversation_list_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -73,6 +75,7 @@ class ConversationListPage extends HookConsumerWidget {
         embedded: embedded,
         showAppBar: showAppBar,
         leading: leading,
+        extendBodyBehindAppBar: true,
         title: const Text('短消息'),
         actions: [
           IconButton(
@@ -84,6 +87,9 @@ class ConversationListPage extends HookConsumerWidget {
         ],
         body: EasyRefresh(
           controller: refreshController,
+          header: context.isAppleStyle
+              ? const AppCupertinoRefreshHeader()
+              : null,
           onRefresh: onRefresh,
           onLoad: state.enablePullUp ? onLoading : null,
           child: ListStatusSwitcher(

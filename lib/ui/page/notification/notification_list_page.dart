@@ -7,6 +7,7 @@ import 'package:flutter_nga/providers/notification/notification_list_provider.da
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/conversation/conversation_detail_page.dart';
 import 'package:flutter_nga/ui/page/topic_detail/topic_detail_page.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -97,6 +98,7 @@ class NotificationListPage extends HookConsumerWidget {
         embedded: embedded,
         showAppBar: showAppBar,
         leading: leading,
+        extendBodyBehindAppBar: true,
         title: const Text('提醒信息'),
         actions: [
           IconButton(
@@ -113,6 +115,9 @@ class NotificationListPage extends HookConsumerWidget {
         ],
         body: EasyRefresh(
           controller: refreshController,
+          header: context.isAppleStyle
+              ? const AppCupertinoRefreshHeader()
+              : null,
           onRefresh: onRefresh,
           child: ListStatusSwitcher(
             status: loadStatus,

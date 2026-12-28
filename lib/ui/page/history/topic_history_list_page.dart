@@ -6,6 +6,7 @@ import 'package:flutter_nga/data/entity/topic_history.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/topic_history_list_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -123,6 +124,7 @@ class TopicHistoryListPage extends HookConsumerWidget {
         embedded: embedded,
         showAppBar: showAppBar,
         leading: leading,
+        extendBodyBehindAppBar: true,
         title: const Text('浏览历史'),
         actions: [
           IconButton(
@@ -139,6 +141,9 @@ class TopicHistoryListPage extends HookConsumerWidget {
         ],
         body: EasyRefresh(
           controller: refreshController,
+          header: paneContext.isAppleStyle
+              ? const AppCupertinoRefreshHeader()
+              : null,
           onRefresh: onRefresh,
           onLoad: historyState.enablePullUp ? onLoading : null,
           child: _buildChild(

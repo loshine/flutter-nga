@@ -32,7 +32,7 @@ class ChildForumListPage extends StatelessWidget {
     final subForums = forumInfo?.subForums;
     return MediaQuery.removePadding(
       context: context,
-      removeTop: true,
+      removeTop: !context.isAppleStyle,
       child: subForums == null || subForums.isEmpty
           ? const ListStatusView(
               icon: Icons.forum_outlined,
@@ -48,7 +48,7 @@ class ChildForumListPage extends StatelessWidget {
                     controller: scrollController,
                     padding: EdgeInsets.fromLTRB(
                       math.max(16.0, mediaPadding.left),
-                      12,
+                      12 + mediaPadding.top,
                       math.max(16.0, mediaPadding.right),
                       16 + mediaPadding.bottom,
                     ),

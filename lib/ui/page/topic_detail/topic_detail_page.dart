@@ -998,6 +998,9 @@ class _TopicDetailBody extends HookConsumerWidget {
           autofocus: true,
           child: AppScaffold(
             embedded: embedded,
+            extendBodyBehindAppBar: true,
+            notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
+            scrollEdgeKey: tabController.index,
             title: Text(resolvedTitle),
             actions: [
               Container(
@@ -1185,8 +1188,10 @@ class _TopicDetailBody extends HookConsumerWidget {
     return AppScaffold(
       embedded: embedded,
       extendBody: !isApple,
+      extendBodyBehindAppBar: true,
       // 多楼列表嵌套在 TabBarView 内部（depth == 1），放行垂直滚动通知让 AppBar 正常触发 scrolledUnder 变色。
       notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
+      scrollEdgeKey: tabController.index,
       title: isApple
           ? Text(resolvedTitle)
           : _buildMaterialTopicTitle(resolvedTitle),
@@ -1738,6 +1743,7 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     final scaffold = AppScaffold(
       embedded: embedded,
       extendBody: !isApple && bottomBar != null,
+      extendBodyBehindAppBar: true,
       title: isApple
           ? Text(appBarTitle)
           : _buildMaterialTopicTitle(appBarTitle),
@@ -1857,9 +1863,11 @@ class _TopicOnlyPostBody extends HookConsumerWidget {
     required VoidCallback onRetry,
   }) {
     if (replyContent != null) {
+      final mediaPadding = MediaQuery.paddingOf(context);
       return SingleChildScrollView(
         padding: EdgeInsets.only(
-          bottom: MediaQuery.paddingOf(context).bottom + Dimen.spacingM,
+          top: mediaPadding.top,
+          bottom: mediaPadding.bottom + Dimen.spacingM,
         ),
         child: replyContent,
       );

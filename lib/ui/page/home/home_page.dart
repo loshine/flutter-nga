@@ -110,11 +110,14 @@ class _HomePageContent extends HookConsumerWidget {
     ];
   }
 
-  List<Widget> _buildPageList(ScrollToTopSignal communityScrollToTop) {
+  List<Widget> _buildPageList(
+    ScrollToTopSignal communityScrollToTop, {
+    required bool embedHubSegmentInTopBar,
+  }) {
     return [
       ForumGroupTabsPage(scrollToTop: communityScrollToTop),
-      const LibraryHubPage(),
-      const InboxHubPage(),
+      LibraryHubPage(showSegmentedBar: !embedHubSegmentInTopBar),
+      InboxHubPage(showSegmentedBar: !embedHubSegmentInTopBar),
       const MinePage(),
     ];
   }
@@ -286,29 +289,33 @@ class _HomePageContent extends HookConsumerWidget {
 
     final scrollToTop = useMemoized(ScrollToTopSignal.new);
     useEffect(() => scrollToTop.dispose, [scrollToTop]);
-    final pageList = _buildPageList(scrollToTop);
-    final safeIndex = index.clamp(0, pageList.length - 1);
-    final activeIndexRef = useRef(safeIndex);
-    activeIndexRef.value = safeIndex;
-    final visitedAppleTabs = useRef<Set<int>>({safeIndex});
     final size = MediaQuery.sizeOf(context);
     final sizeClass = WindowSizeClass.fromWidth(size.width);
     final isLargeScreen = sizeClass.isMediumOrLarger;
     final isExpanded = sizeClass.isExpandedOrLarger;
     final isApple = context.isAppleStyle;
-    if (isApple) {
-      visitedAppleTabs.value.add(safeIndex);
-    }
     final isDesktopPlatform =
         defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.linux;
     final isTabletOrDesktop =
         isDesktopPlatform || size.shortestSide >= kCompactBreakpoint;
+    final isAppleWorkspace = isApple && isLargeScreen && isTabletOrDesktop;
+    final pageList = _buildPageList(
+      scrollToTop,
+      embedHubSegmentInTopBar: isApple && !isAppleWorkspace,
+    );
+    final safeIndex = index.clamp(0, pageList.length - 1);
+    final activeIndexRef = useRef(safeIndex);
+    activeIndexRef.value = safeIndex;
+    final visitedAppleTabs = useRef<Set<int>>({safeIndex});
+    if (isApple) {
+      visitedAppleTabs.value.add(safeIndex);
+    }
 
     // Apple 风格大屏（macOS / 桌面端或 iPad 等平板设备）采用完整的三栏 Source List 工作区；
     // iPhone 横屏虽然宽度 >= 600，但 shortestSide < 600，继续保持 Apple 4-Tab 移动端布局。
-    if (isApple && isLargeScreen && isTabletOrDesktop) {
+    if (isAppleWorkspace) {
       return const AppleWorkspaceShell();
     }
 
@@ -470,11 +477,23 @@ class _HomePageContent extends HookConsumerWidget {
     ValueChanged<int> onDestinationSelected,
     VoidCallback? onTitleTap,
   ) {
+    final topBarBottom = switch (index) {
+      1 => LibraryHubPage.buildAppleBottomBar(context, ref),
+      2 => InboxHubPage.buildAppleBottomBar(context, ref),
+      _ => null,
+    };
+
     return AppScaffold(
       title: _buildAnimatedTitle(context, index, onTitleTap),
       actions: _getActionsByPage(context, ref, index),
+      bottom: topBarBottom,
       automaticallyImplyLeading: false,
       extendBody: true,
+      // 「版块」内含 PinnedHeaderSliver 分组吸顶，保持从顶栏下方起始；
+      // 「收藏 / 消息 / 我的」列表直接从统一液态玻璃顶栏后滚过。
+      extendBodyBehindAppBar: index != 0,
+      notificationPredicate: AppScaffold.nestedVerticalScrollPredicate,
+      scrollEdgeKey: index,
       primaryAction: _buildPrimaryAction(context, ref, index),
       // extendBody: true 会由 Scaffold 按底栏实测高度自动向 body 注入 padding.bottom，
       // 既能让滚动列表穿过液态玻璃底栏产生透出效果，又自动适配动态大字体与键盘弹出。

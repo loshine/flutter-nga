@@ -1,5 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoButton, CupertinoIcons;
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
@@ -61,6 +62,8 @@ class AppScaffold extends StatelessWidget {
     this.primaryAction,
     this.backgroundColor,
     this.extendBody = false,
+    this.extendBodyBehindAppBar = false,
+    this.scrollEdgeKey,
     this.resizeToAvoidBottomInset,
     this.showAppBar = true,
     this.embedded = false,
@@ -82,6 +85,13 @@ class AppScaffold extends StatelessWidget {
   final AppPrimaryAction? primaryAction;
   final Color? backgroundColor;
   final bool extendBody;
+
+  /// Apple 风格下允许滚动内容从 [AppTopBar] 液态玻璃下方滚过，并通过
+  /// `MediaQuery.padding.top` 向 [body] 安全注入顶栏高度；Material 分支不受影响。
+  final bool extendBodyBehindAppBar;
+
+  /// Apple 风格下用于重置 [AppTopBar] 滚动态边界（如切换 Tab 或页码时归零）。
+  final Object? scrollEdgeKey;
   final bool? resizeToAvoidBottomInset;
   final bool showAppBar;
   final bool embedded;
@@ -153,10 +163,14 @@ class AppScaffold extends StatelessWidget {
         : 0.0;
     final resolvedHeight = toolbarHeight ?? (isMacDesktop ? 52.0 : 48.0);
 
-    return _StableBackdropGroup(
-      child: Scaffold(
+    return _AppleScrollEdgeScaffold(
+      notificationPredicate:
+          notificationPredicate ?? defaultScrollNotificationPredicate,
+      scrollEdgeKey: scrollEdgeKey,
+      builder: (context, scrolledUnder) => Scaffold(
         backgroundColor: backgroundColor,
         extendBody: extendBody,
+        extendBodyBehindAppBar: extendBodyBehindAppBar && showAppBar,
         resizeToAvoidBottomInset: resizeToAvoidBottomInset,
         appBar: showAppBar
             ? AppTopBar(
@@ -169,6 +183,7 @@ class AppScaffold extends StatelessWidget {
                 bottom: bottom,
                 toolbarHeight: resolvedHeight,
                 trafficLightInset: trafficLightInset,
+                scrolledUnder: scrolledUnder,
               )
             : null,
         body: body,
@@ -259,22 +274,95 @@ class AppScaffold extends StatelessWidget {
   }
 }
 
-/// 跨重建保持稳定的 [BackdropKey]，避免 `AppScaffold` 重建时每次生成新 key 触发分组模糊重绘。
-class _StableBackdropGroup extends StatefulWidget {
-  const _StableBackdropGroup({required this.child});
+/// 跨重建保持稳定的 [BackdropKey]，并监听页面滚动通知以驱动 Apple [AppTopBar]
+/// 的 Scroll Edge 顶栏边界柔和显现/隐藏。
+class _AppleScrollEdgeScaffold extends StatefulWidget {
+  const _AppleScrollEdgeScaffold({
+    required this.notificationPredicate,
+    required this.scrollEdgeKey,
+    required this.builder,
+  });
 
-  final Widget child;
+  final ScrollNotificationPredicate notificationPredicate;
+  final Object? scrollEdgeKey;
+  final Widget Function(BuildContext context, bool scrolledUnder) builder;
 
   @override
-  State<_StableBackdropGroup> createState() => _StableBackdropGroupState();
+  State<_AppleScrollEdgeScaffold> createState() =>
+      _AppleScrollEdgeScaffoldState();
 }
 
-class _StableBackdropGroupState extends State<_StableBackdropGroup> {
+class _AppleScrollEdgeScaffoldState extends State<_AppleScrollEdgeScaffold> {
   final BackdropKey _backdropKey = BackdropKey();
+  bool _scrolledUnder = false;
+  bool? _pendingScrolledUnder;
+  bool _postFrameScheduled = false;
+
+  @override
+  void didUpdateWidget(covariant _AppleScrollEdgeScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.notificationPredicate != oldWidget.notificationPredicate ||
+        widget.scrollEdgeKey != oldWidget.scrollEdgeKey) {
+      _scrolledUnder = false;
+      _pendingScrolledUnder = null;
+    }
+  }
+
+  void _updateScrolledUnder(bool next) {
+    if (_scrolledUnder == next) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      _pendingScrolledUnder = next;
+      if (!_postFrameScheduled) {
+        _postFrameScheduled = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _postFrameScheduled = false;
+          final pending = _pendingScrolledUnder;
+          _pendingScrolledUnder = null;
+          if (mounted && pending != null && pending != _scrolledUnder) {
+            setState(() => _scrolledUnder = pending);
+          }
+        });
+      }
+      return;
+    }
+    _pendingScrolledUnder = null;
+    setState(() => _scrolledUnder = next);
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (widget.notificationPredicate(notification)) {
+      _updateScrolledUnder(notification.metrics.extentBefore > 0.5);
+    }
+    return false;
+  }
+
+  bool _handleScrollMetricsNotification(
+    ScrollMetricsNotification notification,
+  ) {
+    final synthetic = ScrollUpdateNotification(
+      metrics: notification.metrics,
+      context: notification.context,
+      depth: notification.depth,
+    );
+    if (widget.notificationPredicate(synthetic)) {
+      _updateScrolledUnder(notification.metrics.extentBefore > 0.5);
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return BackdropGroup(backdropKey: _backdropKey, child: widget.child);
+    return BackdropGroup(
+      backdropKey: _backdropKey,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _handleScrollMetricsNotification,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _handleScrollNotification,
+          child: widget.builder(context, _scrolledUnder),
+        ),
+      ),
+    );
   }
 }
 
@@ -315,6 +403,7 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.bottom,
     this.toolbarHeight,
     this.trafficLightInset = 0.0,
+    this.scrolledUnder = false,
   });
 
   final Widget? title;
@@ -328,6 +417,9 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   /// 非零时在左侧预留 macOS 窗口红绿灯（关闭/最小化/缩放）水平安全区宽度；
   /// 全屏模式下自动为 0。
   final double trafficLightInset;
+
+  /// 内容是否已滚动至顶栏下方；为 false 时隐藏底部 0.5pt 硬边框（高对比度模式除外）。
+  final bool scrolledUnder;
 
   double get _baseHeight => toolbarHeight ?? 48.0;
 
@@ -439,38 +531,56 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
 
     final mediaPadding = MediaQuery.paddingOf(context);
     final baseHorizontal = isMacDesktop ? 10.0 : 8.0;
+    final showDivider = scrolledUnder || MediaQuery.highContrastOf(context);
 
     return LiquidGlassSurface(
       variant: LiquidGlassVariant.bar,
       borderRadius: BorderRadius.zero,
       showShadow: false,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: colorScheme.outlineVariant, width: 0.5),
-          ),
-        ),
-        child: Padding(
-          padding: EdgeInsets.only(top: topPadding),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                height: _baseHeight,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    baseHorizontal + mediaPadding.left,
-                    0,
-                    baseHorizontal + mediaPadding.right,
-                    0,
+      child: Stack(
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: topPadding),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  height: _baseHeight,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      baseHorizontal + mediaPadding.left,
+                      0,
+                      baseHorizontal + mediaPadding.right,
+                      0,
+                    ),
+                    child: toolbarContent,
                   ),
-                  child: toolbarContent,
+                ),
+                ?bottom,
+              ],
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                key: const ValueKey('app_top_bar_scroll_edge_divider'),
+                opacity: showDivider ? 1.0 : 0.0,
+                duration: Motion.resolveDuration(
+                  context,
+                  Motion.durationShort3,
+                ),
+                curve: Curves.easeOut,
+                child: ColoredBox(
+                  color: colorScheme.outlineVariant,
+                  child: const SizedBox(height: 0.5),
                 ),
               ),
-              ?bottom,
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

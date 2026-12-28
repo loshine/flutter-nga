@@ -35,7 +35,7 @@
   - Apple 移动端改为**单击已选中 Tab 立即回顶**（与 iOS 原生习惯一致），并使用懒加载保活 `IndexedStack` 保留各 Tab 滚动位置与状态，移除 Apple 分支切 Tab 时的 Material 垂直滑入（`SlideTransition`）动画。
   - Apple 端首页第 0 个 Tab 标题由应用名 `FNGA` 改为「版块」；经评估，前 3 个一级页（版块 / 收藏 / 消息）顶部紧接二级标签/分段栏并嵌套 `EasyRefresh`，保留统一的内联居中标题避免三层堆叠与下拉刷新冲突。
 
-- [ ] **P1-2 `AppTopBar` 滚动内容穿透（`extendBodyBehindAppBar`）与 Scroll Edge 过渡**
+- [x] **P1-2 `AppTopBar` 滚动内容穿透（`extendBodyBehindAppBar`）与 Scroll Edge 过渡**
   - *依据*：`layout.md › Visual hierarchy`、`liquid-glass.md › Where the material belongs`、`toolbars.md › Best practices`。
   - 为 `AppScaffold` Apple 分支补齐渐进式 `extendBodyBehindAppBar` 支持（通过 `MediaQuery.padding.top` 向滚动列表安全注入顶栏高度，避免遮挡首行），让核心列表页（首页、版块帖子流、帖子详情、收藏/历史/消息/设置）的内容真正从液态玻璃顶栏下方滚过。
   - 列表位于顶部静止态时隐藏 `AppTopBar` 底部 0.5pt 硬边框，内容滚动经过顶栏下方时柔和淡入顶栏边界（Scroll Edge 效果），消除「有模糊开销却无透出效果」的问题。

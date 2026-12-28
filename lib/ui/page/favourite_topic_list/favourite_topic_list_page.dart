@@ -8,10 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/favourite_folder.dart';
 import 'package:flutter_nga/data/entity/topic.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
+import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_folder_list_provider.dart';
 import 'package:flutter_nga/providers/topic/favourite_topic_list_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_action_menu.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_cupertino_refresh.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
@@ -106,7 +108,13 @@ class FavouriteTopicListPage extends HookConsumerWidget {
       if (id != folderId) selectedTopic.value = null;
     }
 
-    Widget buildBody(bool isTwoPane) {
+    final folderBarInTopBar =
+        context.isAppleStyle &&
+        showAppBar &&
+        folders != null &&
+        folderId != null;
+
+    Widget buildBody(BuildContext bodyContext, bool isTwoPane) {
       if (folders == null) {
         final error = folderState.error;
         if (error == null) return const Center(child: AppActivityIndicator());
@@ -124,24 +132,40 @@ class FavouriteTopicListPage extends HookConsumerWidget {
           scrollable: true,
         );
       }
+      final topicList = _FavouriteFolderTopicList(
+        key: listKey,
+        folderId: folderId,
+        selectedTid: isTwoPane ? activeSelected?.tid : null,
+        onTopicTap: isTwoPane ? selectTopic : openFavouritedTopic,
+        onTopicRemoved: (tid) {
+          if (selectedTopic.value?.tid == tid) selectedTopic.value = null;
+        },
+        onReload: loadFolders,
+      );
+      if (folderBarInTopBar) {
+        return topicList;
+      }
+      final topInset = !showAppBar && bodyContext.isAppleStyle
+          ? MediaQuery.paddingOf(bodyContext).top
+          : 0.0;
       return Column(
         children: [
-          _FavouriteFolderBar(
-            folders: folders,
-            selectedId: folderId,
-            onSelected: pickFolder,
+          Padding(
+            padding: EdgeInsets.only(top: topInset),
+            child: _FavouriteFolderBar(
+              folders: folders,
+              selectedId: folderId,
+              onSelected: pickFolder,
+            ),
           ),
           Expanded(
-            child: _FavouriteFolderTopicList(
-              key: listKey,
-              folderId: folderId,
-              selectedTid: isTwoPane ? activeSelected?.tid : null,
-              onTopicTap: isTwoPane ? selectTopic : openFavouritedTopic,
-              onTopicRemoved: (tid) {
-                if (selectedTopic.value?.tid == tid) selectedTopic.value = null;
-              },
-              onReload: loadFolders,
-            ),
+            child: topInset > 0
+                ? MediaQuery.removePadding(
+                    context: bodyContext,
+                    removeTop: true,
+                    child: topicList,
+                  )
+                : topicList,
           ),
         ],
       );
@@ -152,8 +176,27 @@ class FavouriteTopicListPage extends HookConsumerWidget {
         embedded: embedded,
         showAppBar: showAppBar,
         leading: leading,
+        extendBodyBehindAppBar: true,
         title: const Text('帖子收藏'),
-        body: buildBody(isTwoPane),
+        bottom: folderBarInTopBar
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(52),
+                child: SizedBox(
+                  height: 52,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _FavouriteFolderBar(
+                      folders: folders,
+                      selectedId: folderId,
+                      onSelected: pickFolder,
+                    ),
+                  ),
+                ),
+              )
+            : null,
+        body: Builder(
+          builder: (bodyContext) => buildBody(bodyContext, isTwoPane),
+        ),
       ),
       detailBuilder: (context) => TopicDetailPane(
         selected: activeSelected,
@@ -478,6 +521,7 @@ class _FavouriteFolderTopicList extends HookConsumerWidget {
 
     return EasyRefresh(
       controller: refreshController,
+      header: context.isAppleStyle ? const AppCupertinoRefreshHeader() : null,
       onRefresh: onRefresh,
       onLoad: state.enablePullUp ? onLoading : null,
       child: ListStatusSwitcher(

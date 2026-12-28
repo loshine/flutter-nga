@@ -72,7 +72,6 @@ class SettingsPage extends HookConsumerWidget {
     final userAgentState = ref.watch(userAgentSettingsProvider);
     final backgroundNotification = ref.watch(backgroundNotificationProvider);
     final colorScheme = Theme.of(context).colorScheme;
-    final mediaPadding = MediaQuery.paddingOf(context);
 
     Future<void> toggleBackgroundNotification(bool enabled) async {
       final notifier = ref.read(backgroundNotificationProvider.notifier);
@@ -96,6 +95,7 @@ class SettingsPage extends HookConsumerWidget {
     return MasterDetailLayout(
       masterBuilder: (context, isTwoPane) => AppScaffold(
         embedded: embedded,
+        extendBodyBehindAppBar: true,
         leading: onClose != null
             ? IconButton(
                 tooltip: '关闭',
@@ -104,195 +104,211 @@ class SettingsPage extends HookConsumerWidget {
               )
             : null,
         title: const Text("设置"),
-        body: ReadableListPadding(
-          padding: EdgeInsets.fromLTRB(
-            mediaPadding.left,
-            8,
-            isTwoPane ? 0 : mediaPadding.right,
-            16 + mediaPadding.bottom,
-          ),
-          builder: (context, padding) => ListView(
-            padding: padding,
-            children: [
-              M3SettingsGroup(
-                title: "账户",
-                children: [
-                  M3SettingsTile(
-                    icon: AppIcons.person(context),
-                    title: "账号管理",
-                    subtitle: "管理您的账号",
-                    selected:
-                        isTwoPane &&
-                        selectedPane.value == _SettingsDetailPane.account,
-                    showChevron: !isTwoPane,
-                    onTap: () {
-                      if (isTwoPane) {
-                        selectedPane.value = _SettingsDetailPane.account;
-                      } else {
-                        Routes.navigateTo(context, Routes.ACCOUNT_MANAGEMENT);
-                      }
-                    },
-                  ),
-                  M3SettingsSwitchTile(
-                    icon: AppIcons.checkIn(context),
-                    title: "自动签到",
-                    subtitle: "打开 App、回到前台或切换账号时，为当前账号签到",
-                    value: ref.watch(autoCheckInProvider),
-                    onChanged: (enabled) {
-                      ref
-                          .read(autoCheckInProvider.notifier)
-                          .setEnabled(enabled);
-                      if (enabled) runAutoCheckIn(ref);
-                    },
-                  ),
-                ],
+        body: Builder(
+          builder: (bodyContext) {
+            final bodyPadding = MediaQuery.paddingOf(bodyContext);
+            return ReadableListPadding(
+              padding: EdgeInsets.fromLTRB(
+                bodyPadding.left,
+                8 + bodyPadding.top,
+                isTwoPane ? 0 : bodyPadding.right,
+                16 + bodyPadding.bottom,
               ),
-              if (isAndroid)
-                M3SettingsGroup(
-                  title: "通知",
-                  children: [
-                    M3SettingsSwitchTile(
-                      icon: AppIcons.notifications(context),
-                      title: "后台消息通知",
-                      subtitle: "App 在后台时定时检查，有新的提醒或短消息时通知",
-                      value: backgroundNotification.enabled,
-                      onChanged: toggleBackgroundNotification,
-                    ),
-                    if (backgroundNotification.enabled)
-                      M3SettingsTile(
-                        icon: AppIcons.history(context),
-                        title: "检查间隔",
-                        subtitle:
-                            "${backgroundNotification.intervalMinutes} 分钟 · "
-                            "系统可能推迟，收不到时请允许自启动和后台运行",
-                        onTap: () =>
-                            NotificationIntervalSelectionDialog.show(context),
-                      ),
-                  ],
-                ),
-              M3SettingsGroup(
-                title: "网络",
+              builder: (context, padding) => ListView(
+                padding: padding,
                 children: [
-                  M3SettingsTile(
-                    icon: AppIcons.server(context),
-                    title: "服务器设置",
-                    subtitle: "当前: ${baseUrlState.currentConfig.name}",
-                    onTap: () => BaseUrlSelectionDialog.show(context),
-                  ),
-                  M3SettingsTile(
-                    icon: AppIcons.devices(context),
-                    title: "User-Agent 设置",
-                    subtitle: "当前: ${userAgentState.currentConfig.name}",
-                    onTap: () => UserAgentSelectionDialog.show(context),
+                  M3SettingsGroup(
+                    title: "账户",
+                    children: [
+                      M3SettingsTile(
+                        icon: AppIcons.person(context),
+                        title: "账号管理",
+                        subtitle: "管理您的账号",
+                        selected:
+                            isTwoPane &&
+                            selectedPane.value == _SettingsDetailPane.account,
+                        showChevron: !isTwoPane,
+                        onTap: () {
+                          if (isTwoPane) {
+                            selectedPane.value = _SettingsDetailPane.account;
+                          } else {
+                            Routes.navigateTo(
+                              context,
+                              Routes.ACCOUNT_MANAGEMENT,
+                            );
+                          }
+                        },
+                      ),
+                      M3SettingsSwitchTile(
+                        icon: AppIcons.checkIn(context),
+                        title: "自动签到",
+                        subtitle: "打开 App、回到前台或切换账号时，为当前账号签到",
+                        value: ref.watch(autoCheckInProvider),
+                        onChanged: (enabled) {
+                          ref
+                              .read(autoCheckInProvider.notifier)
+                              .setEnabled(enabled);
+                          if (enabled) runAutoCheckIn(ref);
+                        },
+                      ),
+                    ],
                   ),
                   if (isAndroid)
-                    M3SettingsTile(
-                      icon: AppIcons.link(context),
-                      title: "默认打开链接",
-                      subtitle: appLinksStatus.value.subtitle,
-                      trailingIcon: AppIcons.openInNew(context),
-                      onTap: () async {
-                        final opened =
-                            await DeepLinkService.openAppLinksSettings();
-                        if (!opened) {
-                          AppToast.error('无法打开系统设置');
-                        }
-                      },
-                    ),
-                ],
-              ),
-              M3SettingsGroup(
-                title: "外观",
-                children: [
-                  M3SettingsTile(
-                    icon: AppIcons.palette(context),
-                    title: "主题与配色",
-                    subtitle:
-                        "${themeState.modeName} · ${themeState.colorDisplayName}",
-                    trailing: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: BoxDecoration(
-                        color: themeState.effectiveSeedColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: colorScheme.outlineVariant,
-                          width: 1.5,
+                    M3SettingsGroup(
+                      title: "通知",
+                      children: [
+                        M3SettingsSwitchTile(
+                          icon: AppIcons.notifications(context),
+                          title: "后台消息通知",
+                          subtitle: "App 在后台时定时检查，有新的提醒或短消息时通知",
+                          value: backgroundNotification.enabled,
+                          onChanged: toggleBackgroundNotification,
                         ),
+                        if (backgroundNotification.enabled)
+                          M3SettingsTile(
+                            icon: AppIcons.history(context),
+                            title: "检查间隔",
+                            subtitle:
+                                "${backgroundNotification.intervalMinutes} 分钟 · "
+                                "系统可能推迟，收不到时请允许自启动和后台运行",
+                            onTap: () =>
+                                NotificationIntervalSelectionDialog.show(
+                                  context,
+                                ),
+                          ),
+                      ],
+                    ),
+                  M3SettingsGroup(
+                    title: "网络",
+                    children: [
+                      M3SettingsTile(
+                        icon: AppIcons.server(context),
+                        title: "服务器设置",
+                        subtitle: "当前: ${baseUrlState.currentConfig.name}",
+                        onTap: () => BaseUrlSelectionDialog.show(context),
                       ),
-                    ),
-                    onTap: () => ThemeSelectionDialog.show(context),
+                      M3SettingsTile(
+                        icon: AppIcons.devices(context),
+                        title: "User-Agent 设置",
+                        subtitle: "当前: ${userAgentState.currentConfig.name}",
+                        onTap: () => UserAgentSelectionDialog.show(context),
+                      ),
+                      if (isAndroid)
+                        M3SettingsTile(
+                          icon: AppIcons.link(context),
+                          title: "默认打开链接",
+                          subtitle: appLinksStatus.value.subtitle,
+                          trailingIcon: AppIcons.openInNew(context),
+                          onTap: () async {
+                            final opened =
+                                await DeepLinkService.openAppLinksSettings();
+                            if (!opened) {
+                              AppToast.error('无法打开系统设置');
+                            }
+                          },
+                        ),
+                    ],
                   ),
-                  M3SettingsTile(
-                    icon: AppIcons.style(context),
-                    title: "界面风格",
-                    subtitle: designStyleState.displaySummary(
-                      Theme.of(context).platform,
-                    ),
-                    onTap: () => DesignStyleSelectionDialog.show(context),
+                  M3SettingsGroup(
+                    title: "外观",
+                    children: [
+                      M3SettingsTile(
+                        icon: AppIcons.palette(context),
+                        title: "主题与配色",
+                        subtitle:
+                            "${themeState.modeName} · ${themeState.colorDisplayName}",
+                        trailing: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: themeState.effectiveSeedColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: colorScheme.outlineVariant,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                        onTap: () => ThemeSelectionDialog.show(context),
+                      ),
+                      M3SettingsTile(
+                        icon: AppIcons.style(context),
+                        title: "界面风格",
+                        subtitle: designStyleState.displaySummary(
+                          Theme.of(context).platform,
+                        ),
+                        onTap: () => DesignStyleSelectionDialog.show(context),
+                      ),
+                      M3SettingsTile(
+                        icon: AppIcons.textFields(context),
+                        title: "界面设置",
+                        subtitle: "文字大小、行间距等阅读排版",
+                        selected:
+                            isTwoPane &&
+                            selectedPane.value == _SettingsDetailPane.interface,
+                        showChevron: !isTwoPane,
+                        onTap: () {
+                          if (isTwoPane) {
+                            selectedPane.value = _SettingsDetailPane.interface;
+                          } else {
+                            Routes.navigateTo(
+                              context,
+                              Routes.INTERFACE_SETTINGS,
+                            );
+                          }
+                        },
+                      ),
+                    ],
                   ),
-                  M3SettingsTile(
-                    icon: AppIcons.textFields(context),
-                    title: "界面设置",
-                    subtitle: "文字大小、行间距等阅读排版",
-                    selected:
-                        isTwoPane &&
-                        selectedPane.value == _SettingsDetailPane.interface,
-                    showChevron: !isTwoPane,
-                    onTap: () {
-                      if (isTwoPane) {
-                        selectedPane.value = _SettingsDetailPane.interface;
-                      } else {
-                        Routes.navigateTo(context, Routes.INTERFACE_SETTINGS);
-                      }
-                    },
+                  M3SettingsGroup(
+                    title: "内容",
+                    children: [
+                      M3SettingsTile(
+                        icon: AppIcons.block(context),
+                        title: "屏蔽设置",
+                        subtitle: "屏蔽用户、关键词",
+                        selected:
+                            isTwoPane &&
+                            selectedPane.value == _SettingsDetailPane.blocklist,
+                        showChevron: !isTwoPane,
+                        onTap: () {
+                          if (isTwoPane) {
+                            selectedPane.value = _SettingsDetailPane.blocklist;
+                          } else {
+                            Routes.navigateTo(
+                              context,
+                              Routes.BLOCKLIST_SETTINGS,
+                            );
+                          }
+                        },
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              M3SettingsGroup(
-                title: "内容",
-                children: [
-                  M3SettingsTile(
-                    icon: AppIcons.block(context),
-                    title: "屏蔽设置",
-                    subtitle: "屏蔽用户、关键词",
-                    selected:
-                        isTwoPane &&
-                        selectedPane.value == _SettingsDetailPane.blocklist,
-                    showChevron: !isTwoPane,
-                    onTap: () {
-                      if (isTwoPane) {
-                        selectedPane.value = _SettingsDetailPane.blocklist;
-                      } else {
-                        Routes.navigateTo(context, Routes.BLOCKLIST_SETTINGS);
-                      }
-                    },
-                  ),
-                ],
-              ),
-              M3SettingsGroup(
-                title: "关于",
-                children: [
-                  M3SettingsTile(
-                    icon: AppIcons.info(context),
+                  M3SettingsGroup(
                     title: "关于",
-                    subtitle: "版本信息、相关链接与开源许可",
-                    selected:
-                        isTwoPane &&
-                        selectedPane.value == _SettingsDetailPane.about,
-                    showChevron: !isTwoPane,
-                    onTap: () {
-                      if (isTwoPane) {
-                        selectedPane.value = _SettingsDetailPane.about;
-                      } else {
-                        Routes.navigateTo(context, Routes.ABOUT);
-                      }
-                    },
+                    children: [
+                      M3SettingsTile(
+                        icon: AppIcons.info(context),
+                        title: "关于",
+                        subtitle: "版本信息、相关链接与开源许可",
+                        selected:
+                            isTwoPane &&
+                            selectedPane.value == _SettingsDetailPane.about,
+                        showChevron: !isTwoPane,
+                        onTap: () {
+                          if (isTwoPane) {
+                            selectedPane.value = _SettingsDetailPane.about;
+                          } else {
+                            Routes.navigateTo(context, Routes.ABOUT);
+                          }
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
       detailBuilder: (context) => switch (selectedPane.value) {
