@@ -1932,20 +1932,29 @@ class _ReadingResumeBanner extends StatelessWidget {
           const SizedBox(width: 8),
           TextButton(
             key: const ValueKey('reading_resume_action'),
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              minimumSize: const Size(0, 32),
-            ),
+            style: isApple
+                ? TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    minimumSize: const Size(0, 32),
+                  )
+                : TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
             onPressed: onResume,
             child: const Text('继续阅读'),
           ),
           IconButton(
             key: const ValueKey('reading_resume_dismiss'),
             tooltip: '关闭提示',
-            visualDensity: VisualDensity.compact,
-            iconSize: 16,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            visualDensity: isApple ? VisualDensity.compact : null,
+            iconSize: isApple ? 16 : 20,
+            constraints: isApple
+                ? const BoxConstraints(minWidth: 32, minHeight: 32)
+                : null,
             icon: Icon(
               AppIcons.close(context),
               color: colorScheme.onSurfaceVariant,

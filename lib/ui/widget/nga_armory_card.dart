@@ -9,6 +9,7 @@ import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/topic/armory_provider.dart';
+import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_frame.dart';
 import 'package:flutter_nga/ui/widget/nga_d3_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_jn_armory_card.dart';
@@ -160,20 +161,37 @@ class NgaArmoryCard extends ConsumerWidget {
               ],
             ),
           if (loading != null && data == null)
-            Text(switch (loading) {
-              AsyncError() => '读取失败',
-              AsyncData() => '没有这个角色的数据',
-              _ => '正在读取角色信息…',
-            }, style: secondary),
+            if (loading is AsyncLoading)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const AppActivityIndicator(radius: 8, strokeWidth: 2),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text('正在读取角色信息…', style: secondary)),
+                ],
+              )
+            else
+              Text(switch (loading) {
+                AsyncError() => '读取失败',
+                AsyncData() => '没有这个角色的数据',
+                _ => '正在读取角色信息…',
+              }, style: secondary),
           if (updatedAt != null)
             Text(NgaArmoryFrame.dateLabel(updatedAt), style: secondary),
         ],
       ),
     );
     if (profileUrl == null) return card;
-    return GestureDetector(
-      onTap: () => Routes.onLinkTap(context, profileUrl),
-      child: card,
+    return Semantics(
+      button: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Dimen.radiusM),
+          onTap: () => Routes.onLinkTap(context, profileUrl),
+          child: card,
+        ),
+      ),
     );
   }
 }

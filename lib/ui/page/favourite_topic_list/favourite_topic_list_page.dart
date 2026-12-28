@@ -225,7 +225,7 @@ class _FavouriteFolderBar extends ConsumerWidget {
                 key: ValueKey(folder.id),
                 onShowMenu: (position) =>
                     _manageFolder(context, ref, folder, position),
-                child: ChoiceChip(
+                child: FilterChip(
                   avatar: folder.isDefault
                       ? Icon(
                           AppIcons.star(context, filled: true),

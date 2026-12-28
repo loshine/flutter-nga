@@ -667,7 +667,8 @@ void main() {
     addTearDown(tester.view.reset);
     await _openPublishPage(tester);
 
-    final bar = find.byType(BottomAppBar);
+    final bar = find.byKey(const ValueKey('publish_material_toolbar'));
+    expect(find.byType(BottomAppBar), findsNothing);
     expect(tester.getSize(bar).height, kToolbarHeight + 24);
 
     await tester.tap(find.byTooltip('格式'));
@@ -1623,7 +1624,8 @@ void main() {
     _setPhoneViewport(tester, viewPadding: viewPadding, padding: viewPadding);
 
     await _openPublishPage(tester);
-    final bar = find.byType(BottomAppBar);
+    final bar = find.byKey(const ValueKey('publish_material_toolbar'));
+    expect(find.byType(BottomAppBar), findsNothing);
 
     for (final inset in const <double>[0, 12, 24, 150, 300, 150, 24, 12, 0]) {
       tester.view.viewInsets = FakeViewPadding(bottom: inset);
@@ -1653,7 +1655,8 @@ void main() {
     await _openPublishPage(tester);
     await tester.tap(_contentField);
     await tester.pump();
-    final bar = find.byType(BottomAppBar);
+    final bar = find.byKey(const ValueKey('publish_material_toolbar'));
+    expect(find.byType(BottomAppBar), findsNothing);
     expect(tester.getBottomLeft(bar).dy, 844 - 300);
 
     // 键盘打开状态点击格式按钮：不叠加键盘与面板高度（仍保持 300）

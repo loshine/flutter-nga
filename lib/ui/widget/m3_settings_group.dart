@@ -1,8 +1,8 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 
 /// M3E 2025.12 Segmented Expressive List 片段卡片之间的标准间隙。
@@ -279,10 +279,7 @@ class M3SettingsTile extends StatelessWidget {
               if (onTap != null && showChevron) ...[
                 const SizedBox(width: Dimen.spacingXS),
                 Icon(
-                  trailingIcon ??
-                      (isApple
-                          ? CupertinoIcons.chevron_forward
-                          : Icons.chevron_right),
+                  trailingIcon ?? AppIcons.chevronRight(context),
                   color: selected
                       ? (isApple
                             ? colorScheme.primary
@@ -325,6 +322,9 @@ class M3SettingsSwitchTile extends StatelessWidget {
     final enabled = onChanged != null;
     final isApple = context.isAppleStyle;
 
+    final disabledForeground = colorScheme.onSurface.withValues(alpha: 0.38);
+    final disabledContainer = colorScheme.onSurface.withValues(alpha: 0.12);
+
     return InkWell(
       onTap: enabled ? () => onChanged!(!value) : null,
       child: Padding(
@@ -335,57 +335,62 @@ class M3SettingsSwitchTile extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Opacity(
-                opacity: enabled ? 1.0 : 0.45,
-                child: Row(
-                  children: [
-                    if (icon != null) ...[
-                      Container(
-                        width: isApple ? 30 : 40,
-                        height: isApple ? 30 : 40,
-                        decoration: BoxDecoration(
-                          color: isApple
-                              ? colorScheme.primary.withValues(alpha: 0.14)
-                              : colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(
-                            isApple ? 7 : Dimen.radiusFull,
-                          ),
-                        ),
-                        child: Icon(
-                          icon,
-                          color: isApple
-                              ? colorScheme.primary
-                              : colorScheme.onPrimaryContainer,
-                          size: isApple ? 17 : Dimen.iconSmall,
+              child: Row(
+                children: [
+                  if (icon != null) ...[
+                    Container(
+                      width: isApple ? 30 : 40,
+                      height: isApple ? 30 : 40,
+                      decoration: BoxDecoration(
+                        color: !enabled
+                            ? disabledContainer
+                            : (isApple
+                                  ? colorScheme.primary.withValues(alpha: 0.14)
+                                  : colorScheme.primaryContainer),
+                        borderRadius: BorderRadius.circular(
+                          isApple ? 7 : Dimen.radiusFull,
                         ),
                       ),
-                      SizedBox(width: isApple ? 12 : Dimen.spacingL),
-                    ],
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: textTheme.bodyLarge?.copyWith(
-                              fontSize: isApple ? 15 : null,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          if (subtitle != null) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitle!,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ],
+                      child: Icon(
+                        icon,
+                        color: !enabled
+                            ? disabledForeground
+                            : (isApple
+                                  ? colorScheme.primary
+                                  : colorScheme.onPrimaryContainer),
+                        size: isApple ? 17 : Dimen.iconSmall,
                       ),
                     ),
+                    SizedBox(width: isApple ? 12 : Dimen.spacingL),
                   ],
-                ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: textTheme.bodyLarge?.copyWith(
+                            fontSize: isApple ? 15 : null,
+                            color: enabled
+                                ? colorScheme.onSurface
+                                : disabledForeground,
+                          ),
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle!,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: enabled
+                                  ? colorScheme.onSurfaceVariant
+                                  : disabledForeground,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(width: Dimen.spacingS),
