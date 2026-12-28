@@ -276,13 +276,10 @@ class _ReplyWidgetState extends ConsumerState<_ReplyWidget> {
             Expanded(
               child: Text(
                 name_utils.getShowName(widget.user.username ?? ''),
-                style:
-                    (isApple
-                            ? textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              )
-                            : textTheme.titleSmallEmphasizedOrSemiBold)
-                        ?.copyWith(color: colorScheme.onSurface),
+                style: textTheme.adaptiveTitleSmallEmphasized(
+                  isApple: isApple,
+                  color: colorScheme.onSurface,
+                ),
               ),
             ),
             if (PostItemsBar.hasVisible(widget.reply.items))

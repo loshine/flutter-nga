@@ -427,15 +427,10 @@ class _MaterialExpressiveVideoControlsState
     required double playButtonSize,
   }) {
     final isPlaying = latestValue.isPlaying;
-    final isDark = colorScheme.brightness == Brightness.dark;
-    // 视频遮罩恒为深色背景：亮色主题 primaryContainer（tone 90）与暗色主题 primary（tone 80）
-    // 均保持高亮底色 + 深色图标，避免暗色下 primaryContainer（tone 30）沉入黑底。
-    final centerBackground =
-        (isDark ? colorScheme.primary : colorScheme.primaryContainer)
-            .withValues(alpha: 0.96);
-    final centerForeground = isDark
-        ? colorScheme.onPrimary
-        : colorScheme.onPrimaryContainer;
+    final colors = resolveMaterialVideoButtonColors(
+      colorScheme,
+      backgroundAlpha: 0.96,
+    );
     final playIcon = isPlaying
         ? Icons.pause_rounded
         : (isCompleted ? Icons.replay_rounded : Icons.play_arrow_rounded);
@@ -451,8 +446,8 @@ class _MaterialExpressiveVideoControlsState
       borderRadius: isPlaying
           ? (playButtonSize >= 44 ? 16 : 12)
           : playButtonSize / 2,
-      backgroundColor: centerBackground,
-      foregroundColor: centerForeground,
+      backgroundColor: colors.background,
+      foregroundColor: colors.foreground,
       boxShadow: [
         BoxShadow(
           color: Colors.black.withValues(alpha: 0.28),
@@ -463,13 +458,13 @@ class _MaterialExpressiveVideoControlsState
       onTap: () => unawaited(togglePlayPause()),
       child: isBuffering
           ? LoadingIndicator(
-              color: centerForeground,
+              color: colors.foreground,
               constraints: BoxConstraints.tightFor(
                 width: playButtonSize >= 44 ? 28 : 22,
                 height: playButtonSize >= 44 ? 28 : 22,
               ),
             )
-          : Icon(playIcon, color: centerForeground, size: playIconSize),
+          : Icon(playIcon, color: colors.foreground, size: playIconSize),
     );
   }
 

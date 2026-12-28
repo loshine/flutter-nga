@@ -58,7 +58,7 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _StyleOptionTile(
+                  M3SelectionOptionTile(
                     title: DesignStylePreference.auto.label,
                     subtitle: '当前平台默认使用 $defaultStyleName',
                     icon: AppIcons.devices(context),
@@ -66,7 +66,7 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
                     onTap: () =>
                         notifier.setPreference(DesignStylePreference.auto),
                   ),
-                  _StyleOptionTile(
+                  M3SelectionOptionTile(
                     title: DesignStylePreference.material.label,
                     subtitle: DesignStylePreference.material.subtitle,
                     icon: Icons.android_outlined,
@@ -75,7 +75,7 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
                     onTap: () =>
                         notifier.setPreference(DesignStylePreference.material),
                   ),
-                  _StyleOptionTile(
+                  M3SelectionOptionTile(
                     title: DesignStylePreference.apple.label,
                     subtitle: state.nativeLiquidGlassSupported
                         ? 'Apple HIG 规范 · 已启用原生 Liquid Glass'
@@ -107,153 +107,5 @@ class DesignStyleSelectionDialog extends ConsumerWidget {
     );
 
     return M3SelectionDialogFrame(embedded: embedded, child: body);
-  }
-}
-
-class _StyleOptionTile extends StatefulWidget {
-  const _StyleOptionTile({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  State<_StyleOptionTile> createState() => _StyleOptionTileState();
-}
-
-class _StyleOptionTileState extends State<_StyleOptionTile>
-    with M3RadioOptionClient<_StyleOptionTile> {
-  late final FocusNode _focusNode = FocusNode(debugLabel: '_StyleOptionTile');
-
-  @override
-  FocusNode get radioFocusNode => _focusNode;
-
-  @override
-  bool get radioSelected => widget.selected;
-
-  @override
-  bool get radioEnabled => true;
-
-  @override
-  VoidCallback get onRadioSelect => widget.onTap;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    attachToSelectionRadioGroup(enabled: true);
-  }
-
-  @override
-  void dispose() {
-    detachFromSelectionRadioGroup();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
-
-    return MergeSemantics(
-      child: Semantics(
-        container: true,
-        inMutuallyExclusiveGroup: true,
-        checked: widget.selected,
-        selected: widget.selected,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Material(
-            color: widget.selected
-                ? (isApple
-                      ? colorScheme.primary.withValues(alpha: 0.12)
-                      : colorScheme.secondaryContainer)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(Dimen.radiusM),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              focusNode: _focusNode,
-              onTap: widget.onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      widget.icon,
-                      color: widget.selected
-                          ? (isApple
-                                ? colorScheme.primary
-                                : colorScheme.onSecondaryContainer)
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.title,
-                            style: isApple
-                                ? textTheme.bodyLarge?.copyWith(
-                                    color: widget.selected
-                                        ? colorScheme.primary
-                                        : colorScheme.onSurface,
-                                    fontWeight: widget.selected
-                                        ? FontWeight.w600
-                                        : null,
-                                  )
-                                : (widget.selected
-                                          ? textTheme
-                                                .bodyLargeEmphasizedOrSemiBold
-                                          : textTheme.bodyLarge)
-                                      ?.copyWith(
-                                        color: widget.selected
-                                            ? colorScheme.onSecondaryContainer
-                                            : colorScheme.onSurface,
-                                      ),
-                          ),
-                          Text(
-                            widget.subtitle,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: widget.selected
-                                  ? (isApple
-                                        ? colorScheme.primary.withValues(
-                                            alpha: 0.8,
-                                          )
-                                        : colorScheme.onSecondaryContainer
-                                              .withValues(alpha: 0.8))
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (widget.selected)
-                      Icon(
-                        AppIcons.check(context),
-                        color: isApple
-                            ? colorScheme.primary
-                            : colorScheme.onSecondaryContainer,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

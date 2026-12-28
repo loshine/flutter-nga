@@ -78,21 +78,22 @@ void main() {
     expect(imagePreviewTargets, findsNothing);
   });
 
-  testWidgets('Material 正文多图同时加载时使用无底色 M3E LoadingIndicator 且起始形状错开', (
-    tester,
-  ) async {
-    final html = [
-      for (var i = 0; i < 7; i++)
-        "<img src='https://img.nga.178.com/attachments/pic_$i.jpg' />",
-    ].join();
-
+  Future<void> pumpPendingHtml(
+    WidgetTester tester,
+    String html, {
+    AppDesignStyle style = AppDesignStyle.material,
+  }) async {
+    final baseTheme = ThemeBuilder.buildLightTheme(Colors.brown);
+    final theme = style == AppDesignStyle.apple
+        ? ThemeBuilder.applyDesignStyle(baseTheme, isAppleStyle: true)
+        : baseTheme;
     await tester.pumpWidget(
       AppDesignStyleScope(
-        style: AppDesignStyle.material,
+        style: style,
         nativeLiquidGlassSupported: false,
         macTitlebarInset: 0,
         child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
+          theme: theme,
           home: Scaffold(
             body: SingleChildScrollView(
               child: HtmlWidget(
@@ -106,6 +107,17 @@ void main() {
       ),
     );
     await tester.pump();
+  }
+
+  testWidgets('Material 正文多图同时加载时使用无底色 M3E LoadingIndicator 且起始形状错开', (
+    tester,
+  ) async {
+    final html = [
+      for (var i = 0; i < 7; i++)
+        "<img src='https://img.nga.178.com/attachments/pic_$i.jpg' />",
+    ].join();
+
+    await pumpPendingHtml(tester, html);
 
     final indicators = tester
         .widgetList<LoadingIndicator>(find.byType(LoadingIndicator))
@@ -114,14 +126,20 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.byType(CupertinoActivityIndicator), findsNothing);
 
-    for (final indicator in indicators) {
+    // 首图与默认起始形状一致，polygons 传 null 以复用 material_ui 静态 Morph 缓存。
+    expect(indicators.first.polygons, isNull);
+    for (var i = 0; i < indicators.length; i++) {
+      final indicator = indicators[i];
       expect(indicator.value, isNull);
       expect(indicator.containerColor, isNull);
-      expect(indicator.polygons, hasLength(7));
+      if (i > 0) {
+        expect(indicator.polygons, hasLength(7));
+      }
     }
 
     final firstShapes = [
-      for (final indicator in indicators) indicator.polygons!.first,
+      for (final indicator in indicators)
+        indicator.polygons?.first ?? MaterialShapes.softBurst,
     ];
     expect(firstShapes.toSet(), hasLength(7));
     expect(firstShapes, [
@@ -141,26 +159,7 @@ void main() {
         "<td><img src='https://img.nga.178.com/attachments/t2.jpg' /></td></tr></table>"
         "<nga_img_button src='https://img.nga.178.com/attachments/m1.jpg'></nga_img_button>";
 
-    await tester.pumpWidget(
-      AppDesignStyleScope(
-        style: AppDesignStyle.material,
-        nativeLiquidGlassSupported: false,
-        macTitlebarInset: 0,
-        child: MaterialApp(
-          theme: ThemeBuilder.buildLightTheme(Colors.brown),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: HtmlWidget(
-                html,
-                buildAsync: false,
-                factoryBuilder: _PendingImageHtmlFactory.new,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
+    await pumpPendingHtml(tester, html);
 
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('显示图片'));
@@ -171,7 +170,8 @@ void main() {
         .toList();
     expect(indicators, hasLength(3));
     final firstShapes = {
-      for (final indicator in indicators) indicator.polygons!.first,
+      for (final indicator in indicators)
+        indicator.polygons?.first ?? MaterialShapes.softBurst,
     };
     expect(firstShapes, hasLength(3));
   });
@@ -183,29 +183,7 @@ void main() {
         "<img src='https://img.nga.178.com/attachments/a1.jpg' />"
         "<nga_img_button src='https://img.nga.178.com/attachments/a2.jpg'></nga_img_button>";
 
-    await tester.pumpWidget(
-      AppDesignStyleScope(
-        style: AppDesignStyle.apple,
-        nativeLiquidGlassSupported: false,
-        macTitlebarInset: 0,
-        child: MaterialApp(
-          theme: ThemeBuilder.applyDesignStyle(
-            ThemeBuilder.buildLightTheme(Colors.brown),
-            isAppleStyle: true,
-          ),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: HtmlWidget(
-                html,
-                buildAsync: false,
-                factoryBuilder: _PendingImageHtmlFactory.new,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
+    await pumpPendingHtml(tester, html, style: AppDesignStyle.apple);
 
     await tester.tap(find.text('显示图片'));
     await tester.pump();

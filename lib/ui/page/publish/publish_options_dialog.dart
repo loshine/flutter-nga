@@ -91,51 +91,20 @@ class PublishOptionsDialog extends HookWidget {
 
     final isApple = context.isAppleStyle;
     final switchItems = <Widget>[
-      if (isApple)
-        _OptionSwitch(title: '隐藏内容', subtitle: '仅版主可见', value: hidden)
-      else
-        M3SettingsSwitchTile(
-          title: '隐藏内容',
-          subtitle: '仅版主可见',
-          value: hidden.value,
-          onChanged: (v) => hidden.value = v,
-        ),
+      _OptionSwitch(title: '隐藏内容', subtitle: '仅版主可见', value: hidden),
       if (isNewTopic) ...[
-        if (isApple)
-          _OptionSwitch(title: '只有作者和版主可回复', value: selfReply)
-        else
-          M3SettingsSwitchTile(
-            title: '只有作者和版主可回复',
-            value: selfReply.value,
-            onChanged: (v) => selfReply.value = v,
-          ),
-        if (isApple)
-          _OptionSwitch(
-            title: '每个用户只能回复一次',
-            subtitle: '2000 个回复之内有效，发帖人不受限制',
-            value: replyOnce,
-          )
-        else
-          M3SettingsSwitchTile(
-            title: '每个用户只能回复一次',
-            subtitle: '2000 个回复之内有效，发帖人不受限制',
-            value: replyOnce.value,
-            onChanged: (v) => replyOnce.value = v,
-          ),
+        _OptionSwitch(title: '只有作者和版主可回复', value: selfReply),
+        _OptionSwitch(
+          title: '每个用户只能回复一次',
+          subtitle: '2000 个回复之内有效，发帖人不受限制',
+          value: replyOnce,
+        ),
         if (data?.isModerator ?? false)
-          if (isApple)
-            _OptionSwitch(
-              title: '回复自动匿名',
-              subtitle: '此主题的所有回复自动匿名',
-              value: replyAnonymous,
-            )
-          else
-            M3SettingsSwitchTile(
-              title: '回复自动匿名',
-              subtitle: '此主题的所有回复自动匿名',
-              value: replyAnonymous.value,
-              onChanged: (v) => replyAnonymous.value = v,
-            ),
+          _OptionSwitch(
+            title: '回复自动匿名',
+            subtitle: '此主题的所有回复自动匿名',
+            value: replyAnonymous,
+          ),
       ],
     ];
 
@@ -146,26 +115,15 @@ class PublishOptionsDialog extends HookWidget {
         if (isApple)
           ...switchItems
         else
-          for (var i = 0; i < switchItems.length; i++) ...[
-            if (i > 0) const SizedBox(height: kM3SegmentedCardGap),
-            M3SegmentedCardItem(
-              index: i,
-              count: switchItems.length,
-              child: switchItems[i],
-            ),
-          ],
+          M3SegmentedCardColumn(children: switchItems),
         if (questions.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
             '回答主题中指定的问题',
-            style: isApple
-                ? theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.primary,
-                  )
-                : theme.textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
-                    color: theme.colorScheme.primary,
-                  ),
+            style: theme.textTheme.adaptiveTitleSmallEmphasized(
+              isApple: isApple,
+              color: theme.colorScheme.primary,
+            ),
           ),
           for (final (i, question) in questions.indexed)
             Padding(
@@ -211,54 +169,18 @@ class PublishOptionsDialog extends HookWidget {
       ],
     );
 
-    final actions = [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      FilledButton(onPressed: submit, child: const Text('确定')),
-    ];
-
-    if (!embedded) {
-      return M3Dialog(
-        title: '发帖选项',
-        scrollable: true,
-        content: bodyContent,
-        actions: actions,
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              '发帖选项',
-              textAlign: isApple ? TextAlign.center : TextAlign.start,
-              style:
-                  (isApple
-                          ? theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            )
-                          : theme.textTheme.headlineSmallEmphasizedOrDefault)
-                      ?.copyWith(color: theme.colorScheme.onSurface),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Flexible(child: SingleChildScrollView(child: bodyContent)),
-          const SizedBox(height: 16),
-          OverflowBar(
-            alignment: MainAxisAlignment.end,
-            spacing: 8,
-            overflowSpacing: 8,
-            children: actions,
-          ),
-        ],
-      ),
+    return M3Dialog(
+      title: '发帖选项',
+      embedded: embedded,
+      scrollable: true,
+      content: bodyContent,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: submit, child: const Text('确定')),
+      ],
     );
   }
 }
@@ -276,6 +198,14 @@ class _OptionSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.isAppleStyle) {
+      return M3SettingsSwitchTile(
+        title: title,
+        subtitle: subtitle,
+        value: value.value,
+        onChanged: (v) => value.value = v,
+      );
+    }
     final theme = Theme.of(context);
     return MergeSemantics(
       child: InkWell(

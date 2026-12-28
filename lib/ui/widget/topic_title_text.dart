@@ -57,19 +57,24 @@ class TopicTitleText extends StatelessWidget {
     final isDeleteBlockMode = blockMode == BlockMode.DELETE_LINE;
     final baseFontSize = appleCompact ? 13.5 : Dimen.titleMedium;
 
-    final isApple = context.isAppleStyle;
-    final baseStyle = miscStyle.isBold
-        ? (isApple
-              ? textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)
-              : textTheme.titleMediumEmphasizedOrBold)
-        : textTheme.titleMedium?.copyWith(
-            fontWeight: titleFontWeight.fontWeight,
-          );
+    final TextStyle? baseStyle;
+    final FontWeight? fontWeight;
+    if (miscStyle.isBold) {
+      final emphasized = context.isAppleStyle
+          ? null
+          : textTheme.titleMediumEmphasized;
+      baseStyle = emphasized ?? textTheme.titleMedium;
+      fontWeight = emphasized == null ? FontWeight.bold : null;
+    } else {
+      baseStyle = textTheme.titleMedium;
+      fontWeight = titleFontWeight.fontWeight;
+    }
 
     final titleText = Text.rich(
       TextSpan(
         text: subject,
         style: baseStyle?.copyWith(
+          fontWeight: fontWeight,
           fontSize: baseFontSize * titleSizeMultiple,
           color: isPaintBlockMode ? Colors.transparent : titleColor,
           fontStyle: miscStyle.isItalic ? FontStyle.italic : FontStyle.normal,

@@ -54,6 +54,13 @@ class NotificationItemWidget extends StatelessWidget {
     final handleLongPress = menuActions.isEmpty
         ? null
         : () => _showMenu(context, menuActions);
+    final handleSecondaryTapDown = menuActions.isEmpty
+        ? null
+        : (TapDownDetails details) => _showMenu(
+            context,
+            menuActions,
+            globalPosition: details.globalPosition,
+          );
 
     final useSelectedContainer = !isApple && selected;
     final materialPrimaryColor = useSelectedContainer
@@ -84,9 +91,7 @@ class NotificationItemWidget extends StatelessWidget {
                         style: TextStyle(
                           fontWeight: isApple
                               ? FontWeight.w600
-                              : (textTheme
-                                        .titleSmallEmphasizedOrSemiBold
-                                        ?.fontWeight ??
+                              : (textTheme.titleSmallEmphasized?.fontWeight ??
                                     FontWeight.w600),
                           color: useSelectedContainer
                               ? colorScheme.onSecondaryContainer
@@ -162,13 +167,7 @@ class NotificationItemWidget extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               child: GestureDetector(
-                onSecondaryTapDown: menuActions.isEmpty
-                    ? null
-                    : (details) => _showMenu(
-                        context,
-                        menuActions,
-                        globalPosition: details.globalPosition,
-                      ),
+                onSecondaryTapDown: handleSecondaryTapDown,
                 child: Material(
                   color: selected ? selectedBg : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
@@ -197,13 +196,7 @@ class NotificationItemWidget extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           GestureDetector(
-            onSecondaryTapDown: menuActions.isEmpty
-                ? null
-                : (details) => _showMenu(
-                    context,
-                    menuActions,
-                    globalPosition: details.globalPosition,
-                  ),
+            onSecondaryTapDown: handleSecondaryTapDown,
             child: Material(
               color: selected ? selectedBg : Colors.transparent,
               child: InkWell(
@@ -233,13 +226,7 @@ class NotificationItemWidget extends StatelessWidget {
           0,
         ),
         child: GestureDetector(
-          onSecondaryTapDown: menuActions.isEmpty
-              ? null
-              : (details) => _showMenu(
-                  context,
-                  menuActions,
-                  globalPosition: details.globalPosition,
-                ),
+          onSecondaryTapDown: handleSecondaryTapDown,
           child: M3SegmentedCardItem(
             index: segmentIndex!,
             count: segmentCount!,
@@ -268,13 +255,7 @@ class NotificationItemWidget extends StatelessWidget {
               ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
               : EdgeInsets.zero,
           child: GestureDetector(
-            onSecondaryTapDown: menuActions.isEmpty
-                ? null
-                : (details) => _showMenu(
-                    context,
-                    menuActions,
-                    globalPosition: details.globalPosition,
-                  ),
+            onSecondaryTapDown: handleSecondaryTapDown,
             child: Material(
               color: selected
                   ? colorScheme.secondaryContainer

@@ -302,6 +302,8 @@ void main() {
             isChecked: true,
             hasSelectedState: true,
             isSelected: true,
+            hasEnabledState: true,
+            isEnabled: true,
             hasTapAction: true,
             hasFocusAction: true,
             isFocusable: true,

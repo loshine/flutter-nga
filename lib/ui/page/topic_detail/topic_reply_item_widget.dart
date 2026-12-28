@@ -304,17 +304,11 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                                 child: UsernameText(
                                   username: widget.user!.username ?? '',
                                   uid: widget.user!.uid,
-                                  style:
-                                      (isApple
-                                              ? textTheme.titleSmall?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                )
-                                              : textTheme
-                                                    .titleSmallEmphasizedOrSemiBold)
-                                          ?.copyWith(
-                                            color: colorScheme.onSurface,
-                                            decoration: blockDecoration,
-                                          ),
+                                  style: textTheme.adaptiveTitleSmallEmphasized(
+                                    isApple: isApple,
+                                    color: colorScheme.onSurface,
+                                    decoration: blockDecoration,
+                                  ),
                                 ),
                               ),
                               if (widget.isTopicAuthor) ...[
@@ -541,10 +535,8 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
           SizedBox(
             width: double.infinity,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Column(
-                children: _getCommentListWidgets(visibleComments, timeConfig),
-              ),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: _buildCommentList(visibleComments, timeConfig),
             ),
           ),
         if (widget.reply.attachmentList.isNotEmpty)
@@ -897,7 +889,7 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     }
   }
 
-  List<Widget> _getCommentListWidgets(
+  Widget _buildCommentList(
     List<(Reply, BlockMode?)> comments,
     TimeDisplayConfig timeConfig,
   ) {
@@ -927,59 +919,13 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
     }
 
     if (!isApple) {
-      return [
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-                child: Row(
-                  children: [
-                    Icon(
-                      AppIcons.reply(context),
-                      size: 16,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      "评论 ${comments.length}",
-                      style: textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              for (final (index, (comment, mode)) in comments.indexed) ...[
-                if (index > 0) const SizedBox(height: kM3SegmentedCardGap),
-                M3SegmentedCardItem(
-                  index: index,
-                  count: comments.length,
-                  child: buildCommentTile(index, comment, mode),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ];
-    }
-
-    return [
-      Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(top: 8),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        clipBehavior: Clip.antiAlias,
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
               child: Row(
                 children: [
                   Icon(
@@ -990,30 +936,70 @@ class _TopicReplyItemState extends ConsumerState<TopicReplyItemWidget> {
                   const SizedBox(width: 4),
                   Text(
                     "评论 ${comments.length}",
-                    style: textTheme.titleSmall?.copyWith(
+                    style: textTheme.titleSmallEmphasizedOrSemiBold?.copyWith(
                       color: colorScheme.primary,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
             ),
-            for (final (index, (comment, mode)) in comments.indexed) ...[
-              if (index > 0)
-                Divider(
-                  height: 0.5,
-                  thickness: 0.5,
-                  indent: 12,
-                  endIndent: 12,
-                  color: colorScheme.outlineVariant,
-                ),
-              buildCommentTile(index, comment, mode),
-            ],
-            const SizedBox(height: 4),
+            M3SegmentedCardColumn(
+              children: [
+                for (final (index, (comment, mode)) in comments.indexed)
+                  buildCommentTile(index, comment, mode),
+              ],
+            ),
           ],
         ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
       ),
-    ];
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: Row(
+              children: [
+                Icon(
+                  AppIcons.reply(context),
+                  size: 16,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  "评论 ${comments.length}",
+                  style: textTheme.titleSmall?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final (index, (comment, mode)) in comments.indexed) ...[
+            if (index > 0)
+              Divider(
+                height: 0.5,
+                thickness: 0.5,
+                indent: 12,
+                endIndent: 12,
+                color: colorScheme.outlineVariant,
+              ),
+            buildCommentTile(index, comment, mode),
+          ],
+          const SizedBox(height: 4),
+        ],
+      ),
+    );
   }
 }
 

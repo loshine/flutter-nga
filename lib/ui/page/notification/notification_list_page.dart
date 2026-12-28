@@ -68,17 +68,20 @@ class NotificationListPage extends HookConsumerWidget {
 
     useInitialRefresh(refreshController);
 
-    final entries = <Object>[
-      for (final section in state.sections) ...[
-        section.key,
-        for (var i = 0; i < section.value.length; i++)
-          (
-            notification: section.value[i],
-            index: i,
-            count: section.value.length,
-          ),
+    final entries = useMemoized(
+      () => <Object>[
+        for (final section in state.sections) ...[
+          section.key,
+          for (var i = 0; i < section.value.length; i++)
+            (
+              notification: section.value[i],
+              index: i,
+              count: section.value.length,
+            ),
+        ],
       ],
-    ];
+      [state.notifications],
+    );
 
     void onNotificationTap(NgaNotification notification) {
       switch (notification.target) {

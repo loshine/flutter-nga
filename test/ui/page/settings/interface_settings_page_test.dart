@@ -29,6 +29,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> selectSheetOption(
+    WidgetTester tester,
+    Finder tile,
+    String optionLabel, {
+    String? expectedSheetTitle,
+  }) async {
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.byType(M3SelectionSheet), findsOneWidget);
+    if (expectedSheetTitle != null) {
+      expect(find.text(expectedSheetTitle), findsOneWidget);
+    }
+    await tester.tap(
+      find.descendant(
+        of: find.byType(M3SelectionSheet),
+        matching: find.text(optionLabel),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('界面设置页提供实时排版预览并随滑块变化', (tester) async {
     setUpTestPreferences();
 
@@ -150,15 +171,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(replyModeTile);
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(M3SelectionSheet),
-        matching: find.text('单条回复'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await selectSheetOption(tester, replyModeTile, '单条回复');
 
     expect(find.byType(M3SelectionSheet), findsNothing);
     expect(
@@ -202,15 +215,7 @@ void main() {
     await tester.scrollUntilVisible(bookmarkModeTile, 200);
     await tester.pumpAndSettle();
 
-    await tester.tap(bookmarkModeTile);
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(M3SelectionSheet),
-        matching: find.text('定位原帖'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await selectSheetOption(tester, bookmarkModeTile, '定位原帖');
 
     final resumeModeTile = find.byKey(
       const ValueKey('setting_reading_resume_mode'),
@@ -218,15 +223,7 @@ void main() {
     await tester.scrollUntilVisible(resumeModeTile, 200);
     await tester.pumpAndSettle();
 
-    await tester.tap(resumeModeTile);
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(M3SelectionSheet),
-        matching: find.text('自动跳转'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await selectSheetOption(tester, resumeModeTile, '自动跳转');
 
     expect(
       container.read(interfaceSettingsProvider).bookmarkOpenMode,
@@ -283,16 +280,12 @@ void main() {
     );
     await tester.ensureVisible(timeModeTile);
     await tester.pumpAndSettle();
-    await tester.tap(timeModeTile);
-    await tester.pumpAndSettle();
-    expect(find.text('时间显示方式'), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(M3SelectionSheet),
-        matching: find.text('全部显示'),
-      ),
+    await selectSheetOption(
+      tester,
+      timeModeTile,
+      '全部显示',
+      expectedSheetTitle: '时间显示方式',
     );
-    await tester.pumpAndSettle();
     // 开启「当年显示年份」
     await tester.tap(find.text('当年显示年份'));
     await tester.pumpAndSettle();
@@ -393,16 +386,7 @@ void main() {
     expect(valueRect.left, greaterThan(titleRect.right));
 
     // 点击卡片显示行数弹出 BottomSheet，可切换选项并自动关闭
-    await tester.tap(rowCountTile);
-    await tester.pumpAndSettle();
-    expect(find.byType(M3SelectionSheet), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(M3SelectionSheet),
-        matching: find.text('三行'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await selectSheetOption(tester, rowCountTile, '三行');
     expect(find.byType(M3SelectionSheet), findsNothing);
     expect(
       find.descendant(of: rowCountTile, matching: find.text('三行')),
@@ -410,15 +394,7 @@ void main() {
     );
 
     // 切回两行以验证「元信息左侧」槽位编辑按钮 48dp 最小触控热区
-    await tester.tap(rowCountTile);
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(M3SelectionSheet),
-        matching: find.text('两行'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await selectSheetOption(tester, rowCountTile, '两行');
 
     // 打开槽位编辑表验证上移/下移/移除按钮维持 48dp 最小触控热区
     await tester.scrollUntilVisible(find.text('元信息左侧'), 200);
@@ -469,16 +445,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(weightSettingFinder);
-    await tester.pumpAndSettle();
-    expect(find.byType(M3SelectionSheet), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(M3SelectionSheet),
-        matching: find.text('Medium'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await selectSheetOption(tester, weightSettingFinder, 'Medium');
 
     expect(find.byType(M3SelectionSheet), findsNothing);
     expect(

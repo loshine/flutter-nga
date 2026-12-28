@@ -23,6 +23,8 @@ class UserInfoState {
   final Map<String?, String>? reputationMap;
   final Map<int?, String>? personalForum;
   final bool isLoading;
+  final bool hasLoaded;
+  final Object? error;
 
   const UserInfoState({
     this.uid,
@@ -39,6 +41,8 @@ class UserInfoState {
     this.reputationMap,
     this.personalForum,
     this.isLoading = false,
+    this.hasLoaded = false,
+    this.error,
   });
 
   String get realAvatarUrl {
@@ -96,7 +100,7 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
       return next;
     } catch (err) {
       if (ref.mounted && generation == _loadGeneration) {
-        state = state.copyWith(isLoading: false);
+        state = state.copyWith(isLoading: false, hasLoaded: true, error: err);
       }
       rethrow;
     }
@@ -168,12 +172,18 @@ class UserInfoNotifier extends Notifier<UserInfoState> {
       reputationMap: reputationMap,
       personalForum: personalForumMap,
       isLoading: false,
+      hasLoaded: true,
     );
   }
 }
 
 extension UserInfoStateCopyWith on UserInfoState {
-  UserInfoState copyWith({bool? isLoading}) {
+  UserInfoState copyWith({
+    bool? isLoading,
+    bool? hasLoaded,
+    Object? error,
+    bool clearError = false,
+  }) {
     return UserInfoState(
       uid: uid,
       username: username,
@@ -189,6 +199,8 @@ extension UserInfoStateCopyWith on UserInfoState {
       reputationMap: reputationMap,
       personalForum: personalForum,
       isLoading: isLoading ?? this.isLoading,
+      hasLoaded: hasLoaded ?? this.hasLoaded,
+      error: clearError ? null : (error ?? this.error),
     );
   }
 }

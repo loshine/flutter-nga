@@ -751,17 +751,12 @@ class _SearchHistorySection extends ConsumerWidget {
               Expanded(
                 child: Text(
                   '搜索记录',
-                  style:
-                      (context.isAppleStyle
-                              ? theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                )
-                              : theme.textTheme.titleSmallEmphasizedOrSemiBold)
-                          ?.copyWith(
-                            color: context.isAppleStyle
-                                ? theme.colorScheme.onSurfaceVariant
-                                : theme.colorScheme.primary,
-                          ),
+                  style: theme.textTheme.adaptiveTitleSmallEmphasized(
+                    isApple: context.isAppleStyle,
+                    color: context.isAppleStyle
+                        ? theme.colorScheme.onSurfaceVariant
+                        : theme.colorScheme.primary,
+                  ),
                 ),
               ),
               TextButton(

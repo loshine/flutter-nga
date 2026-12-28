@@ -90,21 +90,29 @@ class _AccountManagementState extends ConsumerState<AccountManagementPage>
                             vertical: 8,
                           ),
               );
-              return ListView.separated(
+              final colorScheme = Theme.of(context).colorScheme;
+              return ListView.builder(
                 padding: listPadding,
                 itemCount: state.list.length,
-                separatorBuilder: (_, _) => isApple
-                    ? const SizedBox.shrink()
-                    : const SizedBox(height: kM3SegmentedCardGap),
                 itemBuilder: (context, position) {
                   final user = state.list[position];
-                  return _AccountItem(
+                  final item = _AccountItem(
                     key: ValueKey(user.uid),
                     user: user,
-                    index: position,
-                    count: state.list.length,
                     onSetDefault: () => _setDefault(notifier, user),
                     onDelete: () => _confirmDelete(notifier, state.list, user),
+                  );
+                  if (isApple) return item;
+                  final card = M3SegmentedCardItem(
+                    index: position,
+                    count: state.list.length,
+                    color: user.enabled ? colorScheme.secondaryContainer : null,
+                    child: item,
+                  );
+                  if (position == 0) return card;
+                  return Padding(
+                    padding: const EdgeInsets.only(top: kM3SegmentedCardGap),
+                    child: card,
                   );
                 },
               );
@@ -193,15 +201,11 @@ class _AccountItem extends StatefulWidget {
   const _AccountItem({
     super.key,
     required this.user,
-    required this.index,
-    required this.count,
     required this.onSetDefault,
     required this.onDelete,
   });
 
   final CacheUser user;
-  final int index;
-  final int count;
   final VoidCallback onSetDefault;
   final VoidCallback onDelete;
 
@@ -282,11 +286,6 @@ class _AccountItemState extends State<_AccountItem> {
       return Column(children: [tile, const Divider(height: 1)]);
     }
 
-    return M3SegmentedCardItem(
-      index: widget.index,
-      count: widget.count,
-      color: user.enabled ? colorScheme.secondaryContainer : null,
-      child: tile,
-    );
+    return tile;
   }
 }

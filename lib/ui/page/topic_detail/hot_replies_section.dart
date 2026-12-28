@@ -42,6 +42,21 @@ class HotRepliesSection extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
+    final isApple = context.isAppleStyle;
+
+    Widget buildReplyCard(Reply reply) {
+      return InlineAudioFloorScope(
+        // 热评的原楼层可能在其他页，跳转时再按楼层号推算页码。
+        floor: (page: null, pid: reply.pid, lou: reply.lou),
+        child: _HotReplyItemCard(
+          reply: reply,
+          user: usersByUid[reply.authorId],
+          onJumpToFloor: onJumpToFloor,
+          quoteBodyByPid: quoteBodyByPid,
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Column(
@@ -53,18 +68,15 @@ class HotRepliesSection extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 '热点回复',
-                style:
-                    (context.isAppleStyle
-                            ? textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              )
-                            : textTheme.titleSmallEmphasizedOrSemiBold)
-                        ?.copyWith(color: colorScheme.primary),
+                style: textTheme.adaptiveTitleSmallEmphasized(
+                  isApple: isApple,
+                  color: colorScheme.primary,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          if (context.isAppleStyle)
+          if (isApple)
             Container(
               width: double.infinity,
               decoration: BoxDecoration(
@@ -77,41 +89,14 @@ class HotRepliesSection extends StatelessWidget {
                   for (final (index, reply) in replies.indexed) ...[
                     if (index > 0)
                       const Divider(height: 1, indent: 12, endIndent: 12),
-                    InlineAudioFloorScope(
-                      // 热评的原楼层可能在其他页，跳转时再按楼层号推算页码。
-                      floor: (page: null, pid: reply.pid, lou: reply.lou),
-                      child: _HotReplyItemCard(
-                        reply: reply,
-                        user: usersByUid[reply.authorId],
-                        onJumpToFloor: onJumpToFloor,
-                        quoteBodyByPid: quoteBodyByPid,
-                      ),
-                    ),
+                    buildReplyCard(reply),
                   ],
                 ],
               ),
             )
           else
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (index, reply) in replies.indexed) ...[
-                  if (index > 0) const SizedBox(height: kM3SegmentedCardGap),
-                  M3SegmentedCardItem(
-                    index: index,
-                    count: replies.length,
-                    child: InlineAudioFloorScope(
-                      floor: (page: null, pid: reply.pid, lou: reply.lou),
-                      child: _HotReplyItemCard(
-                        reply: reply,
-                        user: usersByUid[reply.authorId],
-                        onJumpToFloor: onJumpToFloor,
-                        quoteBodyByPid: quoteBodyByPid,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+            M3SegmentedCardColumn(
+              children: [for (final reply in replies) buildReplyCard(reply)],
             ),
         ],
       ),
@@ -231,13 +216,10 @@ class _HotReplyItemCardState extends State<_HotReplyItemCard> {
                   child: UsernameText(
                     username: widget.user?.username ?? '',
                     uid: widget.user?.uid ?? reply.authorId,
-                    style:
-                        (context.isAppleStyle
-                                ? textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  )
-                                : textTheme.titleSmallEmphasizedOrSemiBold)
-                            ?.copyWith(color: colorScheme.onSurface),
+                    style: textTheme.adaptiveTitleSmallEmphasized(
+                      isApple: context.isAppleStyle,
+                      color: colorScheme.onSurface,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

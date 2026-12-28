@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:easy_refresh/easy_refresh.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +9,7 @@ import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_scaffold.dart';
 import 'package:flutter_nga/ui/widget/adaptive_layout.dart';
+import 'package:flutter_nga/ui/widget/forum_icon_widget.dart';
 import 'package:flutter_nga/ui/widget/list_status_view.dart';
 import 'package:flutter_nga/ui/widget/m3_settings_group.dart';
 import 'package:flutter_nga/ui/widget/readable_width.dart';
@@ -17,7 +17,6 @@ import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/dimen.dart';
 import 'package:flutter_nga/utils/hooks/easy_refresh_hooks.dart';
 import 'package:flutter_nga/utils/hooks/list_load_status.dart';
-import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 class SearchForumPage extends StatelessWidget {
@@ -103,7 +102,7 @@ class _SearchForumBody extends HookConsumerWidget {
               }
               final isApple = context.isAppleStyle;
               return ReadableListPadding(
-                builder: (context, padding) => ListView.separated(
+                builder: (context, padding) => ListView.builder(
                   padding: isApple
                       ? padding
                       : padding.add(
@@ -112,16 +111,20 @@ class _SearchForumBody extends HookConsumerWidget {
                             vertical: 8,
                           ),
                         ),
-                  separatorBuilder: (_, _) => isApple
-                      ? const SizedBox.shrink()
-                      : const SizedBox(height: kM3SegmentedCardGap),
-                  itemBuilder: (_, index) => _buildForumWidget(
-                    context,
-                    forums[index],
-                    index: index,
-                    count: forums.length,
-                  ),
                   itemCount: forums.length,
+                  itemBuilder: (_, index) {
+                    final item = _buildForumWidget(
+                      context,
+                      forums[index],
+                      index: index,
+                      count: forums.length,
+                    );
+                    if (isApple || index == 0) return item;
+                    return Padding(
+                      padding: const EdgeInsets.only(top: kM3SegmentedCardGap),
+                      child: item,
+                    );
+                  },
                 ),
               );
             },
@@ -148,7 +151,7 @@ class _SearchForumBody extends HookConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              _ForumIcon(forum, size: 40),
+              ForumIconWidget(forum, size: 40),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
@@ -190,7 +193,7 @@ class _SearchForumBody extends HookConsumerWidget {
         index: index,
         count: count,
         child: ListTile(
-          leading: _ForumIcon(forum, size: 40),
+          leading: ForumIconWidget(forum, size: 40),
           title: Text(forum.name, style: nameStyle),
           trailing: Icon(
             AppIcons.chevronRight(context),
@@ -208,7 +211,7 @@ class _SearchForumBody extends HookConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
               children: [
-                _ForumIcon(forum, size: 36, radius: 8),
+                ForumIconWidget(forum, size: 36, radius: 8),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -245,40 +248,5 @@ class _SearchForumBody extends HookConsumerWidget {
       'name': forum.name,
       'type': '${forum.type}',
     });
-  }
-}
-
-class _ForumIcon extends StatelessWidget {
-  const _ForumIcon(this.forum, {required this.size, this.radius = 10});
-
-  final Forum forum;
-  final double size;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final iconUrl = forum.getIconUrl();
-    final fallback = Image.asset(
-      'images/default_forum_icon.png',
-      width: size,
-      height: size,
-    );
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: CachedNetworkImage(
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        imageUrl: iconUrl,
-        memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-          size,
-          dpr,
-          url: iconUrl,
-        ),
-        placeholder: (_, _) => fallback,
-        errorWidget: (_, _, _) => fallback,
-      ),
-    );
   }
 }

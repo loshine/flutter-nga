@@ -158,21 +158,18 @@ class NgaArmoryCard extends ConsumerWidget {
                 ],
               ),
             if (loading != null && data == null)
-              if (loading is AsyncLoading)
-                Row(
+              switch (loading) {
+                AsyncLoading() => Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const AppActivityIndicator(radius: 8, strokeWidth: 2),
                     const SizedBox(width: 8),
                     Flexible(child: Text('正在读取角色信息…', style: secondary)),
                   ],
-                )
-              else
-                Text(switch (loading) {
-                  AsyncError() => '读取失败',
-                  AsyncData() => '没有这个角色的数据',
-                  _ => '正在读取角色信息…',
-                }, style: secondary),
+                ),
+                AsyncError() => Text('读取失败', style: secondary),
+                AsyncData() => Text('没有这个角色的数据', style: secondary),
+              },
             if (updatedAt != null)
               Text(NgaArmoryFrame.dateLabel(updatedAt), style: secondary),
           ],

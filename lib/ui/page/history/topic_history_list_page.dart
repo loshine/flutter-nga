@@ -184,13 +184,10 @@ class TopicHistoryListPage extends HookConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         child: Text(
           itemData ?? "",
-          style:
-              (context.isAppleStyle
-                      ? theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        )
-                      : theme.textTheme.titleSmallEmphasizedOrSemiBold)
-                  ?.copyWith(color: theme.colorScheme.primary),
+          style: theme.textTheme.adaptiveTitleSmallEmphasized(
+            isApple: context.isAppleStyle,
+            color: theme.colorScheme.primary,
+          ),
         ),
       );
     }

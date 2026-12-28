@@ -26,14 +26,43 @@ class M3SegmentedCardItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: M3SettingsGroup.segmentedItemBorderRadius(index, count),
-    );
+    final shape = M3SettingsGroup.segmentedItemShape(index, count);
     return Material(
       color: color ?? Theme.of(context).colorScheme.surfaceContainer,
       shape: shape,
       clipBehavior: Clip.antiAlias,
       child: ListTileTheme.merge(shape: shape, child: child),
+    );
+  }
+}
+
+/// M3E Segmented Expressive List 静态分组列容器：
+/// 将子项依次包裹在 [M3SegmentedCardItem] 中并以 [kM3SegmentedCardGap] 分隔。
+class M3SegmentedCardColumn extends StatelessWidget {
+  const M3SegmentedCardColumn({
+    super.key,
+    required this.children,
+    this.crossAxisAlignment = CrossAxisAlignment.stretch,
+  });
+
+  final List<Widget> children;
+  final CrossAxisAlignment crossAxisAlignment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: crossAxisAlignment,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(height: kM3SegmentedCardGap),
+          M3SegmentedCardItem(
+            index: i,
+            count: children.length,
+            child: children[i],
+          ),
+        ],
+      ],
     );
   }
 }
@@ -53,15 +82,50 @@ class M3SettingsGroup extends StatelessWidget {
   final List<Widget> children;
   final double dividerIndent;
 
+  static const Radius _outerRadius = Radius.circular(Dimen.radiusL);
+  static const Radius _innerRadius = Radius.circular(Dimen.radiusXS);
+  static const BorderRadius _singleRadius = BorderRadius.all(_outerRadius);
+  static const BorderRadius _firstRadius = BorderRadius.vertical(
+    top: _outerRadius,
+    bottom: _innerRadius,
+  );
+  static const BorderRadius _lastRadius = BorderRadius.vertical(
+    top: _innerRadius,
+    bottom: _outerRadius,
+  );
+  static const BorderRadius _middleRadius = BorderRadius.all(_innerRadius);
+  static const RoundedRectangleBorder _singleShape = RoundedRectangleBorder(
+    borderRadius: _singleRadius,
+  );
+  static const RoundedRectangleBorder _firstShape = RoundedRectangleBorder(
+    borderRadius: _firstRadius,
+  );
+  static const RoundedRectangleBorder _lastShape = RoundedRectangleBorder(
+    borderRadius: _lastRadius,
+  );
+  static const RoundedRectangleBorder _middleShape = RoundedRectangleBorder(
+    borderRadius: _middleRadius,
+  );
+
   /// M3E 2025.12 Segmented Expressive List 圆角计算：
   /// 组外角 16dp（`Dimen.radiusL`），组内相邻角 4dp（`Dimen.radiusXS`）。
   static BorderRadius segmentedItemBorderRadius(int index, int count) {
-    const outerRadius = Radius.circular(Dimen.radiusL);
-    const innerRadius = Radius.circular(Dimen.radiusXS);
-    return BorderRadius.vertical(
-      top: index == 0 ? outerRadius : innerRadius,
-      bottom: index == count - 1 ? outerRadius : innerRadius,
-    );
+    final isFirst = index == 0;
+    final isLast = index == count - 1;
+    if (isFirst && isLast) return _singleRadius;
+    if (isFirst) return _firstRadius;
+    if (isLast) return _lastRadius;
+    return _middleRadius;
+  }
+
+  /// 返回缓存的 const [RoundedRectangleBorder]，避免滚动列表每项构建重复分配。
+  static RoundedRectangleBorder segmentedItemShape(int index, int count) {
+    final isFirst = index == 0;
+    final isLast = index == count - 1;
+    if (isFirst && isLast) return _singleShape;
+    if (isFirst) return _firstShape;
+    if (isLast) return _lastShape;
+    return _middleShape;
   }
 
   @override
@@ -104,18 +168,9 @@ class M3SettingsGroup extends StatelessWidget {
         ),
       );
     } else {
-      content = Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) const SizedBox(height: kM3SegmentedCardGap),
-            M3SegmentedCardItem(
-              index: i,
-              count: children.length,
-              child: children[i],
-            ),
-          ],
-        ],
+      content = M3SegmentedCardColumn(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: children,
       );
     }
 
@@ -336,64 +391,56 @@ class M3SettingsSwitchTile extends StatelessWidget {
           ),
           child: Row(
             children: [
+              if (icon != null) ...[
+                Container(
+                  width: isApple ? 30 : 40,
+                  height: isApple ? 30 : 40,
+                  decoration: BoxDecoration(
+                    color: !enabled
+                        ? disabledContainer
+                        : (isApple
+                              ? colorScheme.primary.withValues(alpha: 0.14)
+                              : colorScheme.primaryContainer),
+                    borderRadius: BorderRadius.circular(
+                      isApple ? 7 : Dimen.radiusFull,
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    color: !enabled
+                        ? disabledForeground
+                        : (isApple
+                              ? colorScheme.primary
+                              : colorScheme.onPrimaryContainer),
+                    size: isApple ? 17 : Dimen.iconSmall,
+                  ),
+                ),
+                SizedBox(width: isApple ? 12 : Dimen.spacingL),
+              ],
               Expanded(
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (icon != null) ...[
-                      Container(
-                        width: isApple ? 30 : 40,
-                        height: isApple ? 30 : 40,
-                        decoration: BoxDecoration(
-                          color: !enabled
-                              ? disabledContainer
-                              : (isApple
-                                    ? colorScheme.primary.withValues(
-                                        alpha: 0.14,
-                                      )
-                                    : colorScheme.primaryContainer),
-                          borderRadius: BorderRadius.circular(
-                            isApple ? 7 : Dimen.radiusFull,
-                          ),
-                        ),
-                        child: Icon(
-                          icon,
-                          color: !enabled
-                              ? disabledForeground
-                              : (isApple
-                                    ? colorScheme.primary
-                                    : colorScheme.onPrimaryContainer),
-                          size: isApple ? 17 : Dimen.iconSmall,
-                        ),
-                      ),
-                      SizedBox(width: isApple ? 12 : Dimen.spacingL),
-                    ],
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: textTheme.bodyLarge?.copyWith(
-                              fontSize: isApple ? 15 : null,
-                              color: enabled
-                                  ? colorScheme.onSurface
-                                  : disabledForeground,
-                            ),
-                          ),
-                          if (subtitle != null) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitle!,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: enabled
-                                    ? colorScheme.onSurfaceVariant
-                                    : disabledForeground,
-                              ),
-                            ),
-                          ],
-                        ],
+                    Text(
+                      title,
+                      style: textTheme.bodyLarge?.copyWith(
+                        fontSize: isApple ? 15 : null,
+                        color: enabled
+                            ? colorScheme.onSurface
+                            : disabledForeground,
                       ),
                     ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: enabled
+                              ? colorScheme.onSurfaceVariant
+                              : disabledForeground,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

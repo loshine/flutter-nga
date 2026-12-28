@@ -284,7 +284,7 @@ class OpenSourceLicensePage extends HookWidget {
                             }
                           : null,
                     )
-                  : ListView.separated(
+                  : ListView.builder(
                       padding: EdgeInsets.fromLTRB(
                         isApple ? 0 : 12,
                         isMac ? 4 : (isApple ? 0 : 4),
@@ -292,18 +292,13 @@ class OpenSourceLicensePage extends HookWidget {
                         16 + MediaQuery.paddingOf(context).bottom,
                       ),
                       itemCount: filtered.length,
-                      separatorBuilder: (_, _) => isApple
-                          ? const SizedBox.shrink()
-                          : const SizedBox(height: kM3SegmentedCardGap),
                       itemBuilder: (context, index) {
                         final group = filtered[index];
                         final selected =
                             isTwoPane &&
                             selectedGroup?.package == group.package;
-                        return _LicensePackageTile(
+                        final tile = _LicensePackageTile(
                           group: group,
-                          index: index,
-                          count: filtered.length,
                           selected: selected,
                           onTap: () {
                             if (isTwoPane) {
@@ -319,6 +314,22 @@ class OpenSourceLicensePage extends HookWidget {
                               );
                             }
                           },
+                        );
+                        if (isApple) return tile;
+                        final card = M3SegmentedCardItem(
+                          index: index,
+                          count: filtered.length,
+                          color: selected
+                              ? colorScheme.secondaryContainer
+                              : null,
+                          child: tile,
+                        );
+                        if (index == 0) return card;
+                        return Padding(
+                          padding: const EdgeInsets.only(
+                            top: kM3SegmentedCardGap,
+                          ),
+                          child: card,
                         );
                       },
                     ),
@@ -379,15 +390,11 @@ class OpenSourceLicensePage extends HookWidget {
 class _LicensePackageTile extends StatelessWidget {
   const _LicensePackageTile({
     required this.group,
-    required this.index,
-    required this.count,
     required this.selected,
     required this.onTap,
   });
 
   final _PackageLicenseGroup group;
-  final int index;
-  final int count;
   final bool selected;
   final VoidCallback onTap;
 
@@ -478,30 +485,25 @@ class _LicensePackageTile extends StatelessWidget {
     }
 
     final textTheme = Theme.of(context).textTheme;
-    return M3SegmentedCardItem(
-      index: index,
-      count: count,
-      color: selected ? colorScheme.secondaryContainer : null,
-      child: ListTile(
-        onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-        title: Text(
-          group.package,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: selected
-              ? textTheme.bodyLargeEmphasizedOrSemiBold?.copyWith(
-                  color: colorScheme.onSecondaryContainer,
-                )
-              : textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: textTheme.bodySmall?.copyWith(
-            color: selected
-                ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
-                : colorScheme.onSurfaceVariant,
-          ),
+    return ListTile(
+      onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      title: Text(
+        group.package,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: selected
+            ? textTheme.bodyLargeEmphasizedOrSemiBold?.copyWith(
+                color: colorScheme.onSecondaryContainer,
+              )
+            : textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: textTheme.bodySmall?.copyWith(
+          color: selected
+              ? colorScheme.onSecondaryContainer.withValues(alpha: 0.8)
+              : colorScheme.onSurfaceVariant,
         ),
       ),
     );

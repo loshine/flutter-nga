@@ -77,7 +77,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _ThemeOption(
+                  M3SelectionOptionTile(
                     title: "跟随系统",
                     subtitle: "根据系统设置自动切换",
                     icon: AppIcons.autoBrightness(context),
@@ -87,7 +87,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
                     onTap: () =>
                         notifier.update(context, AdaptiveThemeMode.system),
                   ),
-                  _ThemeOption(
+                  M3SelectionOptionTile(
                     title: "亮色主题",
                     subtitle: "始终使用亮色主题",
                     icon: AppIcons.lightMode(context),
@@ -95,7 +95,7 @@ class ThemeSelectionDialog extends ConsumerWidget {
                     onTap: () =>
                         notifier.update(context, AdaptiveThemeMode.light),
                   ),
-                  _ThemeOption(
+                  M3SelectionOptionTile(
                     title: "暗色主题",
                     subtitle: "始终使用暗色主题",
                     icon: AppIcons.darkMode(context),
@@ -361,144 +361,6 @@ class _PaletteSwatch extends StatelessWidget {
                       ],
                     ),
                   ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemeOption extends StatefulWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ThemeOption({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  State<_ThemeOption> createState() => _ThemeOptionState();
-}
-
-class _ThemeOptionState extends State<_ThemeOption>
-    with M3RadioOptionClient<_ThemeOption> {
-  late final FocusNode _focusNode = FocusNode(debugLabel: '_ThemeOption');
-
-  @override
-  FocusNode get radioFocusNode => _focusNode;
-
-  @override
-  bool get radioSelected => widget.selected;
-
-  @override
-  bool get radioEnabled => true;
-
-  @override
-  VoidCallback get onRadioSelect => widget.onTap;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    attachToSelectionRadioGroup(enabled: true);
-  }
-
-  @override
-  void dispose() {
-    detachFromSelectionRadioGroup();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isApple = context.isAppleStyle;
-    final selectedBg = isApple
-        ? colorScheme.primary.withValues(alpha: 0.12)
-        : colorScheme.secondaryContainer;
-    final selectedFg = isApple
-        ? colorScheme.primary
-        : colorScheme.onSecondaryContainer;
-
-    return MergeSemantics(
-      child: Semantics(
-        container: true,
-        inMutuallyExclusiveGroup: true,
-        checked: widget.selected,
-        selected: widget.selected,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Material(
-            color: widget.selected ? selectedBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(Dimen.radiusM),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              focusNode: _focusNode,
-              onTap: widget.onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      widget.icon,
-                      color: widget.selected
-                          ? selectedFg
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.title,
-                            style: isApple
-                                ? textTheme.bodyLarge?.copyWith(
-                                    color: widget.selected
-                                        ? selectedFg
-                                        : colorScheme.onSurface,
-                                    fontWeight: widget.selected
-                                        ? FontWeight.w600
-                                        : null,
-                                  )
-                                : (widget.selected
-                                          ? textTheme
-                                                .bodyLargeEmphasizedOrSemiBold
-                                          : textTheme.bodyLarge)
-                                      ?.copyWith(
-                                        color: widget.selected
-                                            ? selectedFg
-                                            : colorScheme.onSurface,
-                                      ),
-                          ),
-                          Text(
-                            widget.subtitle,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: widget.selected
-                                  ? selectedFg.withValues(alpha: 0.8)
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (widget.selected)
-                      Icon(AppIcons.check(context), color: selectedFg),
-                  ],
                 ),
               ),
             ),

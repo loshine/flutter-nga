@@ -1,10 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/child_forum.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
+import 'package:flutter_nga/ui/widget/forum_icon_widget.dart';
 import 'package:flutter_nga/utils/dimen.dart';
-import 'package:flutter_nga/utils/picture_utils.dart' as picture_utils;
 import 'package:flutter_nga/utils/route.dart';
 
 class ChildForumItemWidget extends StatelessWidget {
@@ -34,33 +33,8 @@ class ChildForumItemWidget extends StatelessWidget {
       });
     }
 
-    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final iconUrl = childForum.getIconUrl();
     final tile = ListTile(
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: CachedNetworkImage(
-          width: 48,
-          height: 48,
-          fit: BoxFit.cover,
-          imageUrl: iconUrl,
-          memCacheWidth: picture_utils.resolveImageMemCacheExtent(
-            48,
-            dpr,
-            url: iconUrl,
-          ),
-          placeholder: (context, url) => Image.asset(
-            'images/default_forum_icon.png',
-            width: 48,
-            height: 48,
-          ),
-          errorWidget: (context, url, err) => Image.asset(
-            'images/default_forum_icon.png',
-            width: 48,
-            height: 48,
-          ),
-        ),
-      ),
+      leading: ForumIconWidget(childForum, size: 48),
       title: Text(
         childForum.name,
         style: Theme.of(context).textTheme.titleMedium?.copyWith(

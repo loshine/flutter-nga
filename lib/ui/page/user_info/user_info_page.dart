@@ -1,5 +1,4 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,29 +42,14 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
   @override
   Widget build(BuildContext context) {
     final query = _query;
-    final loadGeneration = useRef(0);
-    final loadFinished = useState(false);
-    final loadError = useState<Object?>(null);
-    final retryAttempt = useState(0);
-    usePostFrameEffect(() {
-      final requestId = ++loadGeneration.value;
-      loadFinished.value = false;
-      loadError.value = null;
+    void loadUserInfo() {
       ref
           .read(userInfoProvider(query).notifier)
           .load()
-          .catchError((err) {
-            if (mounted && loadGeneration.value == requestId) {
-              loadError.value = err;
-            }
-            return UserInfoState.initial();
-          })
-          .whenComplete(() {
-            if (mounted && loadGeneration.value == requestId) {
-              loadFinished.value = true;
-            }
-          });
-    }, [widget.uid, widget.username, retryAttempt.value]);
+          .catchError((_) => UserInfoState.initial());
+    }
+
+    usePostFrameEffect(loadUserInfo, [widget.uid, widget.username]);
 
     final userInfo = ref.watch(userInfoProvider(query));
     final currentUid = ref.watch(currentLoginUidProvider).asData?.value;
@@ -77,7 +61,7 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
         targetUid > 0 &&
         currentUid != targetUid;
     final showLoading =
-        userInfo.isLoading || (!loadFinished.value && (targetUid ?? 0) <= 0);
+        userInfo.isLoading || (!userInfo.hasLoaded && (targetUid ?? 0) <= 0);
     final entryGroup = isApple
         ? _EntryGroup(
             title: '发布',
@@ -131,14 +115,10 @@ class _UserInfoPageState extends ConsumerState<UserInfoPage> {
       // 应用栏保持全宽，其余内容在大屏下分左右两栏，中小屏居中收窄。
       body: showLoading
           ? const Center(child: AppActivityIndicator())
-          : (loadError.value != null && (targetUid ?? 0) <= 0)
+          : (userInfo.error != null && (targetUid ?? 0) <= 0)
           ? ListStatusView.error(
-              loadError.value!,
-              onRetry: () {
-                loadError.value = null;
-                loadFinished.value = false;
-                retryAttempt.value++;
-              },
+              userInfo.error!,
+              onRetry: loadUserInfo,
               scrollable: true,
             )
           : LayoutBuilder(

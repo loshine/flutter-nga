@@ -58,16 +58,11 @@ class TopicReplyCommentItemWidget extends StatelessWidget {
                 child: UsernameText(
                   username: user?.username ?? '',
                   uid: user?.uid ?? reply.authorId,
-                  style:
-                      (isApple
-                              ? textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                )
-                              : textTheme.titleSmallEmphasizedOrSemiBold)
-                          ?.copyWith(
-                            color: colorScheme.onSurface,
-                            decoration: textDecoration,
-                          ),
+                  style: textTheme.adaptiveTitleSmallEmphasized(
+                    isApple: isApple,
+                    color: colorScheme.onSurface,
+                    decoration: textDecoration,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

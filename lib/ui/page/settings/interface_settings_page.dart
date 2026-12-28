@@ -40,6 +40,95 @@ class InterfaceSettingsPage extends HookConsumerWidget {
   /// 视口高度达到此阈值时将实时预览固定在顶部；横屏/矮屏退化为随列表滚动。
   static const double _pinnedPreviewMinHeight = 560;
 
+  static final List<_SelectionOption<TopicTitleFontWeight>>
+  _titleFontWeightOptions = List.unmodifiable([
+    _SelectionOption(
+      value: TopicTitleFontWeight.normal,
+      label: TopicTitleFontWeight.normal.label,
+      description: "常规字重，与服务端加粗标题区分更明显",
+    ),
+    _SelectionOption(
+      value: TopicTitleFontWeight.medium,
+      label: TopicTitleFontWeight.medium.label,
+      description: "Medium 字重，标题层次更突出",
+    ),
+  ]);
+
+  static final List<_SelectionOption<TopicMetaRowCount>>
+  _topicMetaRowCountOptions = List.unmodifiable([
+    _SelectionOption(
+      value: TopicMetaRowCount.twoLines,
+      label: TopicMetaRowCount.twoLines.label,
+      description: '标题 + 1 行元信息（默认）',
+    ),
+    _SelectionOption(
+      value: TopicMetaRowCount.threeLines,
+      label: TopicMetaRowCount.threeLines.label,
+      description: '标题 + 2 行元信息（可自由组合）',
+    ),
+  ]);
+
+  static final List<_SelectionOption<ReplyOpenMode>> _replyOpenModeOptions =
+      List.unmodifiable([
+        _SelectionOption(
+          value: ReplyOpenMode.locateInTopic,
+          label: ReplyOpenMode.locateInTopic.label,
+          description: "点击发布的回复或回复链接时，直接进入原帖并定位楼层",
+        ),
+        _SelectionOption(
+          value: ReplyOpenMode.singleReply,
+          label: ReplyOpenMode.singleReply.label,
+          description: "对齐网页端与 MNGA：先以单条回复页展示，再按需进入主题",
+        ),
+      ]);
+
+  static final List<_SelectionOption<ReplyOpenMode>> _bookmarkOpenModeOptions =
+      List.unmodifiable([
+        _SelectionOption(
+          value: ReplyOpenMode.singleReply,
+          label: ReplyOpenMode.singleReply.label,
+          description: "点击书签时先以单条回复页展示，可随时点击「进入主题」定位原楼",
+        ),
+        _SelectionOption(
+          value: ReplyOpenMode.locateInTopic,
+          label: ReplyOpenMode.locateInTopic.label,
+          description: "点击书签时直接打开原帖并滚动定位至该楼层",
+        ),
+      ]);
+
+  static final List<_SelectionOption<ReadingResumeMode>>
+  _readingResumeModeOptions = List.unmodifiable([
+    _SelectionOption(
+      value: ReadingResumeMode.prompt,
+      label: ReadingResumeMode.prompt.label,
+      description: "重新进入已读帖子时，在底部展示轻提示条一键继续阅读",
+    ),
+    _SelectionOption(
+      value: ReadingResumeMode.auto,
+      label: ReadingResumeMode.auto.label,
+      description: "重新进入已读帖子时，直接跳转到上次阅读页码与楼层",
+    ),
+    _SelectionOption(
+      value: ReadingResumeMode.off,
+      label: ReadingResumeMode.off.label,
+      description: "不自动跳转也不弹提示，仅在浏览历史中展示阅读进度",
+    ),
+  ]);
+
+  static final List<_SelectionOption<TimeDisplayMode>> _timeDisplayModeOptions =
+      List.unmodifiable([
+        _SelectionOption(
+          value: TimeDisplayMode.social,
+          label: TimeDisplayMode.social.label,
+          description: "2 天内显示相对时间（如 5 分钟前），超过后按格式显示",
+        ),
+        _SelectionOption(
+          value: TimeDisplayMode.absolute,
+          label: TimeDisplayMode.absolute.label,
+          description: "始终按下方格式完整显示具体时间",
+        ),
+      ]);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final previewTab = useState(_PreviewTab.list);
@@ -83,18 +172,7 @@ class InterfaceSettingsPage extends HookConsumerWidget {
           _SelectionSettingTile<TopicTitleFontWeight>(
             key: const ValueKey('setting_title_font_weight'),
             title: "帖子列表标题粗细",
-            options: [
-              _SelectionOption(
-                value: TopicTitleFontWeight.normal,
-                label: TopicTitleFontWeight.normal.label,
-                description: "常规字重，与服务端加粗标题区分更明显",
-              ),
-              _SelectionOption(
-                value: TopicTitleFontWeight.medium,
-                label: TopicTitleFontWeight.medium.label,
-                description: "Medium 字重，标题层次更突出",
-              ),
-            ],
+            options: _titleFontWeightOptions,
             selected: state.titleFontWeight,
             onChanged: (weight) {
               focusListPreview();
@@ -149,18 +227,7 @@ class InterfaceSettingsPage extends HookConsumerWidget {
           _SelectionSettingTile<TopicMetaRowCount>(
             key: const ValueKey('setting_topic_meta_row_count'),
             title: '卡片显示行数',
-            options: [
-              _SelectionOption(
-                value: TopicMetaRowCount.twoLines,
-                label: TopicMetaRowCount.twoLines.label,
-                description: '标题 + 1 行元信息（默认）',
-              ),
-              _SelectionOption(
-                value: TopicMetaRowCount.threeLines,
-                label: TopicMetaRowCount.threeLines.label,
-                description: '标题 + 2 行元信息（可自由组合）',
-              ),
-            ],
+            options: _topicMetaRowCountOptions,
             selected: metaLayout.rowCount,
             onChanged: (count) {
               focusListPreview();
@@ -207,59 +274,21 @@ class InterfaceSettingsPage extends HookConsumerWidget {
           _SelectionSettingTile<ReplyOpenMode>(
             key: const ValueKey('setting_reply_open_mode'),
             title: "回复打开方式",
-            options: [
-              _SelectionOption(
-                value: ReplyOpenMode.locateInTopic,
-                label: ReplyOpenMode.locateInTopic.label,
-                description: "点击发布的回复或回复链接时，直接进入原帖并定位楼层",
-              ),
-              _SelectionOption(
-                value: ReplyOpenMode.singleReply,
-                label: ReplyOpenMode.singleReply.label,
-                description: "对齐网页端与 MNGA：先以单条回复页展示，再按需进入主题",
-              ),
-            ],
+            options: _replyOpenModeOptions,
             selected: state.replyOpenMode,
             onChanged: notifier.setReplyOpenMode,
           ),
           _SelectionSettingTile<ReplyOpenMode>(
             key: const ValueKey('setting_bookmark_open_mode'),
             title: "书签打开方式",
-            options: [
-              _SelectionOption(
-                value: ReplyOpenMode.singleReply,
-                label: ReplyOpenMode.singleReply.label,
-                description: "点击书签时先以单条回复页展示，可随时点击「进入主题」定位原楼",
-              ),
-              _SelectionOption(
-                value: ReplyOpenMode.locateInTopic,
-                label: ReplyOpenMode.locateInTopic.label,
-                description: "点击书签时直接打开原帖并滚动定位至该楼层",
-              ),
-            ],
+            options: _bookmarkOpenModeOptions,
             selected: state.bookmarkOpenMode,
             onChanged: notifier.setBookmarkOpenMode,
           ),
           _SelectionSettingTile<ReadingResumeMode>(
             key: const ValueKey('setting_reading_resume_mode'),
             title: "断点续读",
-            options: [
-              _SelectionOption(
-                value: ReadingResumeMode.prompt,
-                label: ReadingResumeMode.prompt.label,
-                description: "重新进入已读帖子时，在底部展示轻提示条一键继续阅读",
-              ),
-              _SelectionOption(
-                value: ReadingResumeMode.auto,
-                label: ReadingResumeMode.auto.label,
-                description: "重新进入已读帖子时，直接跳转到上次阅读页码与楼层",
-              ),
-              _SelectionOption(
-                value: ReadingResumeMode.off,
-                label: ReadingResumeMode.off.label,
-                description: "不自动跳转也不弹提示，仅在浏览历史中展示阅读进度",
-              ),
-            ],
+            options: _readingResumeModeOptions,
             selected: state.readingResumeMode,
             onChanged: notifier.setReadingResumeMode,
           ),
@@ -315,18 +344,7 @@ class InterfaceSettingsPage extends HookConsumerWidget {
             key: const ValueKey('setting_time_display_mode'),
             title: "显示方式",
             sheetTitle: "时间显示方式",
-            options: [
-              _SelectionOption(
-                value: TimeDisplayMode.social,
-                label: TimeDisplayMode.social.label,
-                description: "2 天内显示相对时间（如 5 分钟前），超过后按格式显示",
-              ),
-              _SelectionOption(
-                value: TimeDisplayMode.absolute,
-                label: TimeDisplayMode.absolute.label,
-                description: "始终按下方格式完整显示具体时间",
-              ),
-            ],
+            options: _timeDisplayModeOptions,
             selected: timeConfig.mode,
             onChanged: notifier.setTimeDisplayMode,
           ),
@@ -637,14 +655,10 @@ class _TypographyPreviewCard extends StatelessWidget {
                           child: UsernameText(
                             username: '艾泽拉斯旅人',
                             uid: 1,
-                            style:
-                                (isApple
-                                        ? textTheme.titleSmall?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          )
-                                        : textTheme
-                                              .titleSmallEmphasizedOrSemiBold)
-                                    ?.copyWith(color: colorScheme.onSurface),
+                            style: textTheme.adaptiveTitleSmallEmphasized(
+                              isApple: isApple,
+                              color: colorScheme.onSurface,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),

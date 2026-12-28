@@ -1050,15 +1050,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               ];
 
               if (!isApple) {
-                final isDark = colorScheme.brightness == Brightness.dark;
-                final buttonBg =
-                    (isDark
-                            ? colorScheme.primary
-                            : colorScheme.primaryContainer)
-                        .withValues(alpha: 0.92);
-                final buttonFg = isDark
-                    ? colorScheme.onPrimary
-                    : colorScheme.onPrimaryContainer;
+                final colors = resolveMaterialVideoButtonColors(colorScheme);
                 return Center(
                   child: MaterialExpressiveMorphButton(
                     key: buttonKey,
@@ -1068,11 +1060,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
                     tooltip: tooltip,
                     size: 48,
                     borderRadius: isPauseAction ? 14 : 24,
-                    backgroundColor: buttonBg,
-                    foregroundColor: buttonFg,
+                    backgroundColor: colors.background,
+                    foregroundColor: colors.foreground,
                     boxShadow: shadows,
                     onTap: onButtonTap,
-                    child: Icon(icon, color: buttonFg, size: 24),
+                    child: Icon(icon, color: colors.foreground, size: 24),
                   ),
                 );
               }
@@ -1149,39 +1141,48 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               const ColoredBox(color: Color(0x38000000)),
               if (showPlayButton)
                 Center(
-                  child: Builder(
-                    builder: (context) {
-                      final scheme = Theme.of(context).colorScheme;
-                      final isDark = scheme.brightness == Brightness.dark;
-                      final materialBg =
-                          (isDark ? scheme.primary : scheme.primaryContainer)
-                              .withValues(alpha: 0.92);
-                      final materialFg = isDark
-                          ? scheme.onPrimary
-                          : scheme.onPrimaryContainer;
-                      return Container(
-                        width: isApple ? 54 : 56,
-                        height: isApple ? 54 : 56,
-                        decoration: BoxDecoration(
-                          color: isApple ? const Color(0x88242428) : materialBg,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: isApple
-                                ? Colors.white.withValues(alpha: 0.72)
-                                : materialFg.withValues(alpha: 0.18),
-                            width: isApple ? 1.2 : 1.5,
+                  child: isApple
+                      ? Container(
+                          width: 54,
+                          height: 54,
+                          decoration: BoxDecoration(
+                            color: const Color(0x88242428),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              width: 1.2,
+                            ),
                           ),
-                        ),
-                        child: Icon(
-                          isApple
-                              ? CupertinoIcons.play_fill
-                              : Icons.play_arrow_rounded,
-                          color: isApple ? Colors.white : materialFg,
-                          size: isApple ? 26 : 32,
-                        ),
-                      );
-                    },
-                  ),
+                          child: const Icon(
+                            CupertinoIcons.play_fill,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        )
+                      : () {
+                          final colors = resolveMaterialVideoButtonColors(
+                            Theme.of(context).colorScheme,
+                          );
+                          return Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: colors.background,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: colors.foreground.withValues(
+                                  alpha: 0.18,
+                                ),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.play_arrow_rounded,
+                              color: colors.foreground,
+                              size: 32,
+                            ),
+                          );
+                        }(),
                 ),
               Positioned(
                 left: 8,

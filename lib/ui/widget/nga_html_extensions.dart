@@ -1393,15 +1393,19 @@ class _NgaImageLoadingIndicator extends StatelessWidget {
     MaterialShapes.oval,
   ]);
 
-  static final List<List<RoundedPolygon>> _rotatedPolygons = List.unmodifiable([
-    for (var offset = 0; offset < _basePolygons.length; offset++)
-      List<RoundedPolygon>.unmodifiable([
-        for (var i = 0; i < _basePolygons.length; i++)
-          _basePolygons[(offset + i) % _basePolygons.length],
-      ]),
-  ]);
+  static final List<List<RoundedPolygon>?> _rotatedPolygons = List.unmodifiable(
+    [
+      // 偏移 0 与 LoadingIndicator 默认序列一致，传 null 可复用 material_ui 静态 Morph 缓存。
+      null,
+      for (var offset = 1; offset < _basePolygons.length; offset++)
+        List<RoundedPolygon>.unmodifiable([
+          for (var i = 0; i < _basePolygons.length; i++)
+            _basePolygons[(offset + i) % _basePolygons.length],
+        ]),
+    ],
+  );
 
-  static List<RoundedPolygon> _polygonsForSeed(int seed) {
+  static List<RoundedPolygon>? _polygonsForSeed(int seed) {
     final index = (seed * 3) % _basePolygons.length;
     return _rotatedPolygons[index];
   }
@@ -1831,11 +1835,10 @@ class _NgaQuoteBar extends StatelessWidget {
     final baseStyle = textTheme.bodySmall?.copyWith(
       color: colorScheme.onSurfaceVariant,
     );
-    final authorStyle =
-        (isApple
-                ? textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500)
-                : textTheme.bodySmallEmphasizedOrMedium)
-            ?.copyWith(color: colorScheme.primary);
+    final authorStyle = textTheme.adaptiveBodySmallEmphasized(
+      isApple: isApple,
+      color: colorScheme.primary,
+    );
 
     final header = Row(
       children: [
