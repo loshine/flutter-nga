@@ -21,6 +21,7 @@
 
 ## 音频控制条
 
+- 音频播放由自建原生播放器通道（`io.github.loshine.flutternga/player`，预留视频扩展）驱动：Android 使用 `Player.kt`（Media3 `ExoPlayer` + 16 MiB 内存 LRU 前置数据源 + 200 MiB `SimpleCache` 磁盘分片缓存 + `PlayerPlaybackService` 系统播控通知），iOS / macOS 共享 `darwin/PlayerCache.swift` + `darwin/Player.swift`（`AVPlayer` + `AVAssetResourceLoaderDelegate` + 内存/磁盘两级缓存 + `MPNowPlayingInfoCenter`/`MPRemoteCommandCenter` 系统播控），均支持边下边播、任意 Seek、实时缓冲轨显示与附件下载缓存复用，并由设置页提供播放缓存占用统计与一键清理。
 - 音频播放状态是全局的，卡片被列表回收或翻页后继续播放。帖子页用 `inline_audio_dock.dart` 判断播放中的卡片是否在屏幕内：移出后底部操作栏换成 `NgaAudioDockBar`，移回或播放结束后恢复；暂停状态下移出不切换，只在操作栏显示音频按钮；手动切回操作栏后，本次播放不再自动切换。macOS 没有底部操作栏，控制条只在需要时从底部展开，关闭即停止播放。
 - 可见性按卡片在 `InlineAudioDockScope` 内的实际位置计算，不能用卡片是否挂载代替：列表会预先构建屏幕外的楼层。同一音频出现在多个楼层时，任意一处可见就不切换。
 - 点控制条标题时，卡片还在列表中就直接滚动过去，否则按 `InlineAudioFloorScope` 标注的页码和楼层跳转。新增展示楼层正文的入口时要套上这两个 Scope，否则控制条不会自动出现，也无法跳回。

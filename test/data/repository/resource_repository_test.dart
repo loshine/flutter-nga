@@ -615,5 +615,79 @@ void main() {
         );
       },
     );
+
+    test(
+      'reuses cached audio file without network download when cache hits',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'fnga_audio_export_test_',
+        );
+        addTearDown(() => tempDir.delete(recursive: true));
+        final destPath = '${tempDir.path}/cached_bgm.mp3';
+
+        final originalSelector = FileSelectorPlatform.instance;
+        FileSelectorPlatform.instance = _FakeFileSelector(destPath);
+        addTearDown(() => FileSelectorPlatform.instance = originalSelector);
+
+        var networkRequests = 0;
+        final dio = Dio()
+          ..httpClientAdapter = _BytesAdapter(Uint8List.fromList([1, 2, 3]));
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              networkRequests++;
+              handler.next(options);
+            },
+          ),
+        );
+
+        final cachedBytes = Uint8List.fromList([0x49, 0x44, 0x33, 0x03, 0x00]);
+        final repository = ResourceDataRepository(
+          dio,
+          exportCachedMediaFile: (url, targetPath) async {
+            await File(targetPath).writeAsBytes(cachedBytes, flush: true);
+            return true;
+          },
+        );
+
+        final result = await repository.downloadAttachment(
+          'https://img.nga.cn/attachments/mon_202612/18/cached_bgm.mp3',
+        );
+        expect(result, '已保存：cached_bgm.mp3');
+        expect(networkRequests, 0);
+        expect(await File(destPath).readAsBytes(), cachedBytes);
+      },
+      skip: !(Platform.isMacOS || Platform.isWindows || Platform.isLinux),
+    );
+
+    test('falls back to Dio download when audio cache export misses', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'fnga_audio_miss_test_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final destPath = '${tempDir.path}/miss_bgm.mp3';
+
+      final originalSelector = FileSelectorPlatform.instance;
+      FileSelectorPlatform.instance = _FakeFileSelector(destPath);
+      addTearDown(() => FileSelectorPlatform.instance = originalSelector);
+
+      final networkBytes = Uint8List.fromList([0xFF, 0xFB, 0x90, 0x64]);
+      final dio = Dio()..httpClientAdapter = _BytesAdapter(networkBytes);
+      var exportAttempted = false;
+      final repository = ResourceDataRepository(
+        dio,
+        exportCachedMediaFile: (url, targetPath) async {
+          exportAttempted = true;
+          return false;
+        },
+      );
+
+      final result = await repository.downloadAttachment(
+        'https://img.nga.cn/attachments/mon_202612/18/miss_bgm.mp3',
+      );
+      expect(exportAttempted, isTrue);
+      expect(result, '已保存：miss_bgm.mp3');
+      expect(await File(destPath).readAsBytes(), networkBytes);
+    }, skip: !(Platform.isMacOS || Platform.isWindows || Platform.isLinux));
   });
 }

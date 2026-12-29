@@ -10,6 +10,7 @@ import 'package:flutter_nga/data/repository/resource_repository.dart';
 import 'package:flutter_nga/data/repository/topic_detail_fetcher.dart';
 import 'package:flutter_nga/data/repository/topic_repository.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
+import 'package:flutter_nga/utils/native_player_service.dart';
 
 class DataRepositories {
   DataRepositories({
@@ -27,7 +28,12 @@ class DataRepositories {
     );
     messageRepository = MessageDataRepository(dio);
     readingProgressRepository = ReadingProgressDataRepository(database);
-    resourceRepository = ResourceDataRepository(dio);
+    resourceRepository = ResourceDataRepository(
+      dio,
+      exportCachedMediaFile: (url, destPath) => NativePlayerCacheManager
+          .instance
+          .exportCachedFile(url: url, destPath: destPath),
+    );
     topicRepository = TopicDataRepository(
       database,
       dio,

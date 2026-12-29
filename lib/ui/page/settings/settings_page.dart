@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoColors, CupertinoDynamicColor;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_nga/providers/media/player_cache_provider.dart';
 import 'package:flutter_nga/providers/notification/background_notification_provider.dart';
 import 'package:flutter_nga/providers/settings/auto_check_in_provider.dart';
 import 'package:flutter_nga/providers/settings/base_url_settings_provider.dart';
@@ -81,6 +85,7 @@ class SettingsPage extends HookConsumerWidget {
       ref.read(themeProvider.notifier).refresh();
       ref.read(baseUrlSettingsProvider.notifier).init();
       ref.read(userAgentSettingsProvider.notifier).init();
+      unawaited(ref.read(playerCacheStatsProvider.notifier).refresh());
       refreshAppLinksStatus();
     });
 
@@ -148,6 +153,36 @@ class SettingsPage extends HookConsumerWidget {
             if (!await UnreadNotificationService.openSettings()) {
               AppToast.error('无法打开系统设置');
             }
+          },
+        ),
+      );
+    }
+
+    Future<void> handleClearPlayerCache() async {
+      final playerCacheStats = ref.read(playerCacheStatsProvider);
+      if (playerCacheStats.isClearing) return;
+      if (playerCacheStats.sizeBytes <= 0) {
+        AppToast.info('暂无可清理的播放缓存');
+        return;
+      }
+      final formattedSize = formatPlayerCacheBytes(playerCacheStats.sizeBytes);
+      await showDialog<void>(
+        context: context,
+        builder: (_) => M3ConfirmDialog(
+          title: '清理播放缓存',
+          content: '将清理已缓存的媒体文件（$formattedSize），正在播放的内容不会受影响，下次播放时将重新加载。',
+          confirmText: '清理',
+          destructive: true,
+          onConfirm: () {
+            unawaited(
+              ref.read(playerCacheStatsProvider.notifier).clear().then((ok) {
+                if (ok) {
+                  AppToast.success('已清理播放缓存');
+                } else {
+                  AppToast.error('清理播放缓存失败');
+                }
+              }),
+            );
           },
         ),
       );
@@ -410,6 +445,26 @@ class SettingsPage extends HookConsumerWidget {
                               Routes.BLOCKLIST_SETTINGS,
                             );
                           }
+                        },
+                      ),
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final playerCacheStats = ref.watch(
+                            playerCacheStatsProvider,
+                          );
+                          return M3SettingsTile(
+                            icon: AppIcons.storage(context),
+                            appleIconColor: contentTint,
+                            title: "播放缓存",
+                            subtitle: playerCacheStats.isClearing
+                                ? "正在清理…"
+                                : playerCacheStats.isLoading
+                                ? "正在统计…"
+                                : playerCacheStats.sizeBytes > 0
+                                ? "已占用 ${formatPlayerCacheBytes(playerCacheStats.sizeBytes)} · 点按清理"
+                                : "暂无缓存",
+                            onTap: handleClearPlayerCache,
+                          );
                         },
                       ),
                     ],
