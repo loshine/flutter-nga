@@ -843,7 +843,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       return
     }
 
-    stopInternal(emitStopped: false)
+    stopInternal(emitStopped: false, clearSystemControls: false)
 
     #if os(iOS)
       configureIOSAudioSession()
@@ -1066,7 +1066,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     }
   }
 
-  private func stopInternal(emitStopped: Bool) {
+  private func stopInternal(emitStopped: Bool, clearSystemControls: Bool = true) {
     let previousSessionId = activeSessionId
     let previousKey = activeCacheKey
     activeSessionId = 0
@@ -1112,8 +1112,10 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     if let previousKey {
       cache.unpin(key: previousKey)
     }
-    teardownRemoteCommands()
-    clearNowPlayingInfo()
+    if clearSystemControls {
+      teardownRemoteCommands()
+      clearNowPlayingInfo()
+    }
 
     if emitStopped && previousSessionId > 0 {
       fngaPlayerLog("stop session=\(previousSessionId)")
@@ -1174,7 +1176,9 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
   }
 
   private func setupRemoteCommands() {
-    teardownRemoteCommands()
+    if !remoteCommandTargets.isEmpty {
+      return
+    }
     let center = MPRemoteCommandCenter.shared()
     center.nextTrackCommand.isEnabled = false
     center.previousTrackCommand.isEnabled = false

@@ -1,10 +1,20 @@
 import Foundation
 import UniformTypeIdentifiers
+import os
+
+#if DEBUG
+  private let fngaPlayerOSLogger = Logger(
+    subsystem: Bundle.main.bundleIdentifier ?? "io.github.loshine.flutterNga",
+    category: "FngaPlayer"
+  )
+#endif
 
 @inline(__always)
 func fngaPlayerLog(_ message: @autoclosure () -> String) {
   #if DEBUG
-    print("[FngaPlayer] \(message())")
+    let text = message()
+    print("[FngaPlayer] \(text)")
+    fngaPlayerOSLogger.notice("\(text, privacy: .public)")
   #endif
 }
 
