@@ -96,18 +96,61 @@ class RunnerTests: XCTestCase {
 
   func testHeaderRedirectPolicyAndContentRangeParser() {
     let domains = ["nga.cn", "ngabbs.com"]
+    let exactHosts = ["forum.example.com"]
     XCTAssertTrue(
       StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
         initialHost: "img.nga.cn",
         targetHost: "bbs.nga.cn",
-        allowedCredentialDomains: domains
+        allowedCredentialDomains: domains,
+        allowedCredentialExactHosts: exactHosts
+      )
+    )
+    XCTAssertTrue(
+      StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
+        initialHost: "img.nga.cn",
+        targetHost: "forum.example.com",
+        allowedCredentialDomains: domains,
+        allowedCredentialExactHosts: exactHosts
+      )
+    )
+    XCTAssertFalse(
+      StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
+        initialHost: "img.nga.cn",
+        targetHost: "evil.forum.example.com",
+        allowedCredentialDomains: domains,
+        allowedCredentialExactHosts: exactHosts
       )
     )
     XCTAssertFalse(
       StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
         initialHost: "img.nga.cn",
         targetHost: "cdn.thirdparty.com",
-        allowedCredentialDomains: domains
+        allowedCredentialDomains: domains,
+        allowedCredentialExactHosts: exactHosts
+      )
+    )
+    XCTAssertFalse(
+      StreamingPlayerResourceLoader.isFullStreamEOF(
+        statusCode: 206,
+        requestedStart: 0,
+        writeOffset: 1024,
+        knownContentLength: 4096
+      )
+    )
+    XCTAssertFalse(
+      StreamingPlayerResourceLoader.isFullStreamEOF(
+        statusCode: 206,
+        requestedStart: 0,
+        writeOffset: 1024,
+        knownContentLength: -1
+      )
+    )
+    XCTAssertTrue(
+      StreamingPlayerResourceLoader.isFullStreamEOF(
+        statusCode: 200,
+        requestedStart: 0,
+        writeOffset: 1024,
+        knownContentLength: -1
       )
     )
 
@@ -119,5 +162,71 @@ class RunnerTests: XCTestCase {
       PlayerCacheStore.resolveUTI(mimeType: "audio/mpeg", fileExtension: "mp3"),
       UTType.mp3.identifier
     )
+  }
+
+  func testPostPromoteReadLargeFileMemoryChunkTruncationAndUncompletedEviction() throws {
+    let dir = try makeTempDir()
+    let store = PlayerCacheStore(
+      directory: dir,
+      maxDiskBytes: 2048,
+      maxSingleFileBytes: 1024,
+      maxMemoryBytes: 256,
+      maxMemoryEntryBytes: 256,
+      maxActiveChunkBytes: 2048
+    )
+
+    // 1. 超过 L1 单条阈值转正后，trimMemory() 后仍可从完整文件读取当前会话数据
+    let largePlayable = Data((0..<400).map { UInt8($0 & 0xFF) })
+    let k1 = "post_promote_read"
+    store.pin(key: k1)
+    _ = store.preparePartialSession(for: k1, preferredExtension: "mp3", preferredMimeType: "audio/mpeg")
+    store.updateSessionMetadata(
+      for: k1,
+      contentLength: Int64(largePlayable.count),
+      mimeType: "audio/mpeg",
+      fileExtension: "mp3",
+      acceptRanges: true,
+      etag: "\"e1\""
+    )
+    _ = store.writePartialData(largePlayable, at: 0, for: k1)
+    XCTAssertNotNil(store.promoteToCompleteIfReady(for: k1, eofReached: false))
+    store.trimMemory()
+    XCTAssertEqual(
+      store.readAvailableData(for: k1, from: 100, maxLength: 50),
+      largePlayable.subdata(in: 100..<150)
+    )
+    store.unpin(key: k1)
+
+    // 2. 未知长度流超限后不误转正截断前缀，且非对齐内存分片仍可回喂
+    let k2 = "truncated_unknown_len"
+    store.pin(key: k2)
+    _ = store.preparePartialSession(for: k2, preferredExtension: "mp3", preferredMimeType: "audio/mpeg")
+    _ = store.writePartialData(Data(repeating: 0xAA, count: 768), at: 0, for: k2)
+    _ = store.writePartialData(Data(repeating: 0xBB, count: 768), at: 768, for: k2)
+    XCTAssertEqual(
+      store.readAvailableData(for: k2, from: 800, maxLength: 100),
+      Data(repeating: 0xBB, count: 100)
+    )
+    XCTAssertNil(store.promoteToCompleteIfReady(for: k2, eofReached: true))
+    store.unpin(key: k2)
+    XCTAssertNil(store.lookupComplete(for: k2))
+
+    // 3. 多个未完成强 ETag 会话 unpin 后自动淘汰，不超过 maxDiskBytes
+    for idx in 0..<5 {
+      let key = "partial_\(idx)"
+      store.pin(key: key)
+      _ = store.preparePartialSession(for: key, preferredExtension: "mp3", preferredMimeType: "audio/mpeg")
+      store.updateSessionMetadata(
+        for: key,
+        contentLength: 900,
+        mimeType: "audio/mpeg",
+        fileExtension: "mp3",
+        acceptRanges: true,
+        etag: "\"p\(idx)\""
+      )
+      _ = store.writePartialData(Data(repeating: UInt8(idx), count: 700), at: 0, for: key)
+      store.unpin(key: key)
+    }
+    XCTAssertLessThanOrEqual(store.cacheSizeBytes(), 2048)
   }
 }

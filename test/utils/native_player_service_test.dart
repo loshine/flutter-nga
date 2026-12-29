@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -194,6 +196,47 @@ void main() {
         backend.playUrl('https://img.nga.cn/attachments/mon_202612/a.mp3'),
         throwsA(same(PlayerException.unsupportedPlatform)),
       );
+    });
+
+    test('stop during pending track-switch resolver stops currently dispatched native session', () async {
+      final resolveB = Completer<PlayerRequest>();
+      final backend = NativePlayerBackend(
+        methodChannel: methodChannel,
+        eventChannel: eventChannel,
+        requestResolver: (url) {
+          if (url.endsWith('b.mp3')) {
+            return resolveB.future;
+          }
+          return Future<PlayerRequest>.value(
+            buildPlayerRequest(rawUrl: url, userUid: '7', loginCookie: 'uid=7'),
+          );
+        },
+        isPlatformSupported: () => true,
+      );
+      addTearDown(backend.dispose);
+
+      await backend.playUrl('https://img.nga.cn/attachments/mon_202612/a.mp3');
+      final sessionA =
+          (recordedCalls.single.arguments as Map)['sessionId'] as int;
+
+      // 发起切歌 B，但 B 仍在异步解析账号上下文，尚未下发到原生
+      final playBFuture = backend.playUrl(
+        'https://img.nga.cn/attachments/mon_202612/b.mp3',
+      );
+      await backend.stop();
+
+      // stop 必须携带原生正在播的 sessionA，而非尚未下发的 B
+      expect(recordedCalls.last.method, 'stop');
+      expect((recordedCalls.last.arguments as Map)['sessionId'], sessionA);
+
+      // 随后 B 解析完成，也不得再向原生下发 play
+      resolveB.complete(
+        buildPlayerRequest(
+          rawUrl: 'https://img.nga.cn/attachments/mon_202612/b.mp3',
+        ),
+      );
+      await playBFuture;
+      expect(recordedCalls.where((c) => c.method == 'play'), hasLength(1));
     });
   });
 }

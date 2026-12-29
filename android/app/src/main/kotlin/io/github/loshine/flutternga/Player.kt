@@ -549,6 +549,7 @@ internal class MemoryFirstPlayerDataSource(
 internal class RedirectSafePlayerHttpDataSource(
     private val initialHeaders: Map<String, String>,
     private val allowedCredentialDomains: List<String> = emptyList(),
+    private val allowedCredentialExactHosts: List<String> = emptyList(),
     private val connectTimeoutMs: Int = 12_000,
     private val readTimeoutMs: Int = 20_000,
 ) : BaseDataSource(/* isNetwork = */ true) {
@@ -678,12 +679,8 @@ internal class RedirectSafePlayerHttpDataSource(
         }
         bytesRead = 0L
 
-        try {
-            val stream = conn.inputStream
-            if (bytesToSkip > 0L) {
-                skipFully(stream, bytesToSkip)
-            }
-            inputStream = stream
+        inputStream = try {
+            conn.inputStream
         } catch (e: IOException) {
             closeConnectionQuietly()
             throw HttpDataSource.HttpDataSourceException.createForIOException(
@@ -695,6 +692,20 @@ internal class RedirectSafePlayerHttpDataSource(
 
         opened = true
         transferStarted(dataSpec)
+
+        if (bytesToSkip > 0L) {
+            try {
+                skipFully(inputStream!!, bytesToSkip)
+            } catch (e: IOException) {
+                close()
+                if (e is DataSourceException) throw e
+                throw HttpDataSource.HttpDataSourceException.createForIOException(
+                    e,
+                    dataSpec,
+                    HttpDataSource.HttpDataSourceException.TYPE_OPEN,
+                )
+            }
+        }
         return bytesToRead
     }
 
@@ -757,6 +768,7 @@ internal class RedirectSafePlayerHttpDataSource(
             initialHost,
             currentHost,
             allowedCredentialDomains,
+            allowedCredentialExactHosts,
         )
 
         for ((key, value) in initialHeaders) {
@@ -834,16 +846,24 @@ internal class RedirectSafePlayerHttpDataSource(
             initialHost: String,
             targetHost: String,
             allowedCredentialDomains: List<String>,
+            allowedCredentialExactHosts: List<String> = emptyList(),
         ): Boolean {
             if (initialHost.isEmpty() || targetHost.isEmpty()) return false
             if (initialHost == targetHost) return true
-            if (allowedCredentialDomains.isEmpty()) return false
-            return matchesAllowedDomain(initialHost, allowedCredentialDomains) &&
-                matchesAllowedDomain(targetHost, allowedCredentialDomains)
+            if (allowedCredentialDomains.isEmpty() && allowedCredentialExactHosts.isEmpty()) {
+                return false
+            }
+            return matchesAllowedHost(initialHost, allowedCredentialDomains, allowedCredentialExactHosts) &&
+                matchesAllowedHost(targetHost, allowedCredentialDomains, allowedCredentialExactHosts)
         }
 
-        private fun matchesAllowedDomain(host: String, domains: List<String>): Boolean =
-            domains.any { domain -> host == domain || host.endsWith(".$domain") }
+        private fun matchesAllowedHost(
+            host: String,
+            domainSuffixes: List<String>,
+            exactHosts: List<String>,
+        ): Boolean =
+            exactHosts.any { exact -> host == exact } ||
+                domainSuffixes.any { suffix -> host == suffix || host.endsWith(".$suffix") }
     }
 }
 
@@ -1021,6 +1041,8 @@ internal class PlayerPlugin(
     private var isCompleted = false
     private var wantPlaying = false
     private var isFullyCachedSession = false
+    private var isInternalStateTransition = false
+    private var hasErrorInSession = false
     private var progressTickScheduled = false
     private var lastEmittedProgress: ProgressSnapshot? = null
     private var lastEmittedState: Pair<Int, String>? = null
@@ -1086,6 +1108,14 @@ internal class PlayerPlugin(
                 }
                 Player.STATE_IDLE -> {
                     cancelProgressTicker()
+                    if (!isInternalStateTransition &&
+                        !hasErrorInSession &&
+                        player.playerError == null &&
+                        activeSessionId > 0
+                    ) {
+                        PlayerLogger.d { "externalStop detected session=$activeSessionId" }
+                        stopInternal()
+                    }
                 }
             }
         }
@@ -1128,6 +1158,7 @@ internal class PlayerPlugin(
             if (activeSessionId == 0) return
             cancelProgressTicker()
             wantPlaying = false
+            hasErrorInSession = true
             val mapped = mapPlaybackException(error)
             PlayerLogger.d {
                 "playerError session=$activeSessionId code=${mapped.code} " +
@@ -1269,6 +1300,9 @@ internal class PlayerPlugin(
         val allowedCredentialDomains = call.argument<List<*>>("allowedCredentialDomains")
             ?.mapNotNull { (it as? String)?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }
             .orEmpty()
+        val allowedCredentialExactHosts = call.argument<List<*>>("allowedCredentialExactHosts")
+            ?.mapNotNull { (it as? String)?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }
+            .orEmpty()
 
         if (sessionId <= 0 || url.isEmpty() || cacheKey.isEmpty()) {
             result.error("INVALID_ARGS", "缺少播放会话、链接或缓存键", null)
@@ -1282,12 +1316,15 @@ internal class PlayerPlugin(
         isCompleted = false
         wantPlaying = true
         isFullyCachedSession = false
+        hasErrorInSession = false
         lastEmittedProgress = null
         lastEmittedState = null
 
         val player = ensurePlayerAttached()
-        player.stop()
-        player.clearMediaItems()
+        runInternalTransition {
+            player.stop()
+            player.clearMediaItems()
+        }
         emitState("loading")
         result.success(null)
 
@@ -1303,7 +1340,11 @@ internal class PlayerPlugin(
                 isFullyCachedSession = alreadyFullyCached
 
                 val upstreamFactory = DataSource.Factory {
-                    RedirectSafePlayerHttpDataSource(headers, allowedCredentialDomains)
+                    RedirectSafePlayerHttpDataSource(
+                        headers,
+                        allowedCredentialDomains,
+                        allowedCredentialExactHosts,
+                    )
                 }
                 val cacheDataSourceFactory = CacheDataSource.Factory()
                     .setCache(cache)
@@ -1370,6 +1411,16 @@ internal class PlayerPlugin(
         return player
     }
 
+    private inline fun runInternalTransition(block: () -> Unit) {
+        val previous = isInternalStateTransition
+        isInternalStateTransition = true
+        try {
+            block()
+        } finally {
+            isInternalStateTransition = previous
+        }
+    }
+
     private fun stopInternal() {
         cancelProgressTicker()
         val stoppedSession = activeSessionId
@@ -1380,9 +1431,12 @@ internal class PlayerPlugin(
         isCompleted = false
         wantPlaying = false
         isFullyCachedSession = false
+        hasErrorInSession = false
         lastEmittedProgress = null
         lastEmittedState = null
-        PlayerEngine.stopPlayback()
+        runInternalTransition {
+            PlayerEngine.stopPlayback()
+        }
         PlayerPlaybackService.stopIfRunning(appContext)
         if (stoppedSession > 0) {
             emitEvent(

@@ -161,19 +161,40 @@ private struct ByteBoundedLRU<Key: Hashable, Value> {
   }
 }
 
-private extension ByteBoundedLRU where Value == Data {
-  /// 就地向已存在分片追加数据，避免字典值引用计数 > 1 触发 Copy-on-Write 整块拷贝。
-  mutating func appendSequentially(
+private struct ActiveChunk {
+  var startOffsetInBlock: Int
+  var data: Data
+
+  var endOffsetInBlock: Int { startOffsetInBlock + data.count }
+}
+
+private extension ByteBoundedLRU where Value == ActiveChunk {
+  /// 写入块内任意偏移的分片：顺序追加时就地 append（零 CoW 整块拷贝），非对齐偏移也可直接驻留内存。
+  mutating func writeSlice(
     _ slice: Data.SubSequence,
-    at expectedOffset: Int,
+    at inBlockOffset: Int,
     forKey key: Key
-  ) -> Bool {
-    guard entries[key]?.count == expectedOffset else { return false }
-    entries[key]?.append(slice)
-    totalBytes += slice.count
-    touch(key)
-    evictIfNeeded(keepKey: nil)
-    return true
+  ) {
+    if let existing = entries[key] {
+      if existing.endOffsetInBlock == inBlockOffset {
+        entries[key]?.data.append(slice)
+        totalBytes += slice.count
+        touch(key)
+        evictIfNeeded(keepKey: nil)
+        return
+      }
+      if inBlockOffset >= existing.startOffsetInBlock,
+        inBlockOffset + slice.count <= existing.endOffsetInBlock
+      {
+        touch(key)
+        return
+      }
+    }
+    set(
+      ActiveChunk(startOffsetInBlock: inBlockOffset, data: Data(slice)),
+      forKey: key,
+      keepInserted: false
+    )
   }
 }
 
@@ -220,11 +241,14 @@ final class PlayerCacheStore: @unchecked Sendable {
   private let jsonDecoder = JSONDecoder()
 
   private var memoryCache: ByteBoundedLRU<String, MemoryEntry>
-  private var activeChunkCache: ByteBoundedLRU<ChunkKey, Data>
+  private var activeChunkCache: ByteBoundedLRU<ChunkKey, ActiveChunk>
 
   private var activeMetaByKey: [String: PlayerCacheMeta] = [:]
   private var writeHandles: [String: FileHandle] = [:]
   private var lastMetaFlushMs: [String: Int64] = [:]
+  private var diskWriteIncompleteKeys: Set<String> = []
+  private var maxReceivedEndByKey: [String: Int64] = [:]
+  private var uncompactedDiskWriteBytes: Int64 = 0
   private var pinnedKeys: Set<String> = []
 
   init(
@@ -251,7 +275,7 @@ final class PlayerCacheStore: @unchecked Sendable {
     self.maxMemoryEntryBytes = maxMemoryEntryBytes
     self.maxActiveChunkBytes = maxActiveChunkBytes
     self.memoryCache = ByteBoundedLRU(maxBytes: maxMemoryBytes) { $0.data.count }
-    self.activeChunkCache = ByteBoundedLRU(maxBytes: maxActiveChunkBytes) { $0.count }
+    self.activeChunkCache = ByteBoundedLRU(maxBytes: maxActiveChunkBytes) { $0.data.count }
   }
 
   // MARK: - UTI 与安全扩展名推导
@@ -314,10 +338,21 @@ final class PlayerCacheStore: @unchecked Sendable {
   func unpin(key: String) {
     queue.sync {
       pinnedKeys.remove(key)
+      let activeMeta = activeMetaByKey.removeValue(forKey: key)
+      let hadIncompleteWrite = diskWriteIncompleteKeys.remove(key) != nil
+      maxReceivedEndByKey.removeValue(forKey: key)
+      lastMetaFlushMs.removeValue(forKey: key)
       closeWriteHandleLocked(for: key)
       activeChunkCache.removeAll { $0.cacheKey == key }
-      activeMetaByKey.removeValue(forKey: key)
-      lastMetaFlushMs.removeValue(forKey: key)
+
+      if let activeMeta, !activeMeta.complete {
+        if hadIncompleteWrite || !activeMeta.hasStrongETag || activeMeta.ranges.isEmpty {
+          removeKeyFilesLocked(key: key)
+        } else {
+          writeMetaAtomicallyLocked(activeMeta, for: key)
+        }
+        evictDiskIfNeededLocked()
+      }
     }
   }
 
@@ -385,6 +420,8 @@ final class PlayerCacheStore: @unchecked Sendable {
   ) -> PlayerCacheMeta {
     queue.sync {
       ensureDirectoryLocked()
+      diskWriteIncompleteKeys.remove(key)
+      maxReceivedEndByKey.removeValue(forKey: key)
       let safeExt = Self.sanitizeExtension(preferredExtension)
       let defaultUTI = Self.resolveUTI(mimeType: preferredMimeType, fileExtension: safeExt)
 
@@ -396,6 +433,7 @@ final class PlayerCacheStore: @unchecked Sendable {
         existing.ranges = PlayerByteRange.merge(existing.ranges)
         existing.lastAccessMs = Self.nowMs()
         activeMetaByKey[key] = existing
+        maxReceivedEndByKey[key] = existing.ranges.map(\.end).max() ?? 0
         return existing
       }
 
@@ -424,7 +462,8 @@ final class PlayerCacheStore: @unchecked Sendable {
     mimeType: String?,
     fileExtension: String?,
     acceptRanges: Bool?,
-    etag: String?
+    etag: String?,
+    forceReset: Bool = false
   ) -> PlayerCacheMeta {
     queue.sync {
       ensureDirectoryLocked()
@@ -434,7 +473,7 @@ final class PlayerCacheStore: @unchecked Sendable {
         lastAccessMs: Self.nowMs()
       )
 
-      var reset = false
+      var reset = forceReset
       if let incomingETag = etag?.trimmingCharacters(in: .whitespacesAndNewlines),
         !incomingETag.isEmpty,
         let existingETag = meta.etag,
@@ -453,6 +492,8 @@ final class PlayerCacheStore: @unchecked Sendable {
       if reset {
         closeWriteHandleLocked(for: key)
         activeChunkCache.removeAll { $0.cacheKey == key }
+        diskWriteIncompleteKeys.remove(key)
+        maxReceivedEndByKey.removeValue(forKey: key)
         try? fileManager.removeItem(at: partFileURL(for: key))
         meta.ranges = []
         meta.complete = false
@@ -476,6 +517,8 @@ final class PlayerCacheStore: @unchecked Sendable {
       }
       if let etag, !etag.isEmpty {
         meta.etag = etag
+      } else if reset {
+        meta.etag = nil
       }
       meta.lastAccessMs = Self.nowMs()
       activeMetaByKey[key] = meta
@@ -490,7 +533,9 @@ final class PlayerCacheStore: @unchecked Sendable {
     return queue.sync {
       guard var meta = activeMetaByKey[key] else { return nil }
       let endOffset = offset + Int64(data.count)
-      let allowDisk = (meta.contentLength <= 0 || meta.contentLength <= maxSingleFileBytes)
+      maxReceivedEndByKey[key] = max(maxReceivedEndByKey[key] ?? 0, endOffset)
+      let allowDisk = !diskWriteIncompleteKeys.contains(key)
+        && (meta.contentLength <= 0 || meta.contentLength <= maxSingleFileBytes)
         && endOffset <= maxSingleFileBytes
 
       storeActiveChunksLocked(data: data, at: offset, for: key)
@@ -517,17 +562,27 @@ final class PlayerCacheStore: @unchecked Sendable {
                 lastMetaFlushMs[key] = now
               }
             }
+            uncompactedDiskWriteBytes += Int64(data.count)
+            let evictionStep = min(Int64(1024 * 1024), max(Int64(1), maxDiskBytes / 4))
+            if uncompactedDiskWriteBytes >= evictionStep {
+              evictDiskIfNeededLocked()
+            }
           } catch {
-            // 磁盘写失败降级为仅活跃内存播放，不阻断播放
+            // 磁盘写失败时标记不完整并清理截断 .part，继续仅凭活跃内存播放
+            markDiskWriteIncompleteLocked(for: key, meta: &meta)
           }
+        } else {
+          markDiskWriteIncompleteLocked(for: key, meta: &meta)
         }
+      } else {
+        markDiskWriteIncompleteLocked(for: key, meta: &meta)
       }
       activeMetaByKey[key] = meta
       return meta
     }
   }
 
-  /// 从 L1 内存或 L2 `.part` 已落盘覆盖区间中读取自 [offset] 起的连续可用字节。
+  /// 从 L1 内存或 L2（未转正读 `.part`，转正后读完整文件）已落盘覆盖区间中读取自 [offset] 起的连续可用字节。
   func readAvailableData(for key: String, from offset: Int64, maxLength: Int) -> Data? {
     guard offset >= 0, maxLength > 0 else { return nil }
     return queue.sync {
@@ -547,7 +602,7 @@ final class PlayerCacheStore: @unchecked Sendable {
       guard covered > 0 else { return nil }
 
       let toRead = Int(min(covered, Int64(maxLength)))
-      if let writeHandle = writeHandles[key] {
+      if !meta.complete, let writeHandle = writeHandles[key] {
         var buffer = Data(count: toRead)
         let bytesRead = buffer.withUnsafeMutableBytes { rawBuffer -> Int in
           guard let baseAddress = rawBuffer.baseAddress else { return -1 }
@@ -560,7 +615,9 @@ final class PlayerCacheStore: @unchecked Sendable {
         return buffer
       }
 
-      let path = partFileURL(for: key)
+      let path = meta.complete
+        ? completeFileURL(for: key, ext: meta.fileExtension)
+        : partFileURL(for: key)
       guard let readHandle = try? FileHandle(forReadingFrom: path) else { return nil }
       defer { try? readHandle.close() }
       do {
@@ -602,9 +659,16 @@ final class PlayerCacheStore: @unchecked Sendable {
       if meta.complete {
         return completeFileURL(for: key, ext: meta.fileExtension)
       }
+      if diskWriteIncompleteKeys.contains(key) {
+        removeKeyFilesLocked(key: key)
+        meta.ranges = []
+        activeMetaByKey[key] = meta
+        return nil
+      }
 
       let merged = PlayerByteRange.merge(meta.ranges)
       meta.ranges = merged
+      let maxReceived = maxReceivedEndByKey[key] ?? 0
       let isCompleteByLength =
         meta.contentLength > 0
         && merged.count == 1
@@ -616,6 +680,7 @@ final class PlayerCacheStore: @unchecked Sendable {
         && merged.count == 1
         && merged[0].start == 0
         && merged[0].end > 0
+        && merged[0].end >= maxReceived
         && merged[0].end <= maxSingleFileBytes
 
       guard isCompleteByLength || isCompleteByEOF else {
@@ -840,6 +905,15 @@ final class PlayerCacheStore: @unchecked Sendable {
     memoryCache.set(MemoryEntry(data: data, meta: meta), forKey: key, keepInserted: true)
   }
 
+  private func markDiskWriteIncompleteLocked(for key: String, meta: inout PlayerCacheMeta) {
+    diskWriteIncompleteKeys.insert(key)
+    closeWriteHandleLocked(for: key)
+    if !meta.ranges.isEmpty || fileManager.fileExists(atPath: partFileURL(for: key).path) {
+      try? fileManager.removeItem(at: partFileURL(for: key))
+      meta.ranges = []
+    }
+  }
+
   private func storeActiveChunksLocked(data: Data, at offset: Int64, for key: String) {
     var cursor = 0
     while cursor < data.count {
@@ -849,15 +923,7 @@ final class PlayerCacheStore: @unchecked Sendable {
       let copyLen = min(data.count - cursor, Int(chunkBlockSize) - inBlockOffset)
       let slice = data[cursor..<(cursor + copyLen)]
       let chunkKey = ChunkKey(cacheKey: key, blockIndex: blockIndex)
-
-      if inBlockOffset == 0 {
-        let existing = activeChunkCache[chunkKey]
-        if existing == nil || slice.count >= existing!.count {
-          activeChunkCache.set(Data(slice), forKey: chunkKey, keepInserted: false)
-        }
-      } else {
-        _ = activeChunkCache.appendSequentially(slice, at: inBlockOffset, forKey: chunkKey)
-      }
+      activeChunkCache.writeSlice(slice, at: inBlockOffset, forKey: chunkKey)
       cursor += copyLen
     }
   }
@@ -869,15 +935,16 @@ final class PlayerCacheStore: @unchecked Sendable {
     var result = Data(capacity: totalLength)
     for idx in 0..<blockCount {
       let expectedSize = min(blockSize, totalLength - idx * blockSize)
-      guard let block = activeChunkCache[ChunkKey(cacheKey: key, blockIndex: Int64(idx))],
-        block.count >= expectedSize
+      guard let chunk = activeChunkCache[ChunkKey(cacheKey: key, blockIndex: Int64(idx))],
+        chunk.startOffsetInBlock == 0,
+        chunk.data.count >= expectedSize
       else {
         return nil
       }
-      if block.count == expectedSize {
-        result.append(block)
+      if chunk.data.count == expectedSize {
+        result.append(chunk.data)
       } else {
-        result.append(block[0..<expectedSize])
+        result.append(chunk.data[0..<expectedSize])
       }
     }
     return result.count == totalLength ? result : nil
@@ -887,12 +954,16 @@ final class PlayerCacheStore: @unchecked Sendable {
     let blockIndex = offset / chunkBlockSize
     let inBlockOffset = Int(offset % chunkBlockSize)
     let chunkKey = ChunkKey(cacheKey: key, blockIndex: blockIndex)
-    guard let block = activeChunkCache[chunkKey], inBlockOffset < block.count else {
+    guard let chunk = activeChunkCache[chunkKey],
+      inBlockOffset >= chunk.startOffsetInBlock,
+      inBlockOffset < chunk.endOffsetInBlock
+    else {
       return nil
     }
-    let available = block.count - inBlockOffset
+    let localStart = inBlockOffset - chunk.startOffsetInBlock
+    let available = chunk.data.count - localStart
     let toRead = min(available, maxLength)
-    return block.subdata(in: inBlockOffset..<(inBlockOffset + toRead))
+    return chunk.data.subdata(in: localStart..<(localStart + toRead))
   }
 
   private func removeKeyFilesLocked(key: String) {
@@ -909,6 +980,7 @@ final class PlayerCacheStore: @unchecked Sendable {
   }
 
   private func evictDiskIfNeededLocked() {
+    uncompactedDiskWriteBytes = 0
     guard let urls = try? fileManager.contentsOfDirectory(
       at: rootDirectory,
       includingPropertiesForKeys: [.fileSizeKey]

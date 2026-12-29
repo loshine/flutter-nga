@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoActivityIndicator, CupertinoIcons;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -331,5 +333,50 @@ void main() {
       await tester.pump();
       expect(find.byIcon(CupertinoIcons.pause_fill), findsOneWidget);
     });
+
+    testWidgets(
+      'offers direct external-open action on unsupported desktop platforms',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        const url = 'https://img.nga.cn/attachments/mon_202612/18/desktop.mp3';
+        final openedUris = <Uri>[];
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              inlineAudioBackendFactoryProvider.overrideWithValue(
+                () => backend,
+              ),
+            ],
+            child: MaterialApp(
+              theme: _theme,
+              home: Scaffold(
+                body: NgaAudioCard(
+                  url: url,
+                  onOpenExternal: (uri) async {
+                    openedUris.add(uri);
+                    return true;
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.byTooltip('外部打开音频'), findsOneWidget);
+        expect(find.byIcon(Icons.open_in_new_rounded), findsOneWidget);
+        expect(
+          find.byKey(const Key('nga_audio_material_progress_slider')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byTooltip('外部打开音频'));
+        await tester.pump();
+        expect(openedUris, [Uri.parse(url)]);
+        expect(backend.playedUrls, isEmpty);
+      },
+    );
   });
 }

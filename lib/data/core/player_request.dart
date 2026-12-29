@@ -14,6 +14,7 @@ class PlayerRequest {
     required this.cacheKey,
     required this.headers,
     this.allowedCredentialDomains = const [],
+    this.allowedCredentialExactHosts = const [],
     this.title,
     this.subtitle,
     this.mimeType,
@@ -29,8 +30,11 @@ class PlayerRequest {
   /// 仅允许在初始同源或 NGA 允许域发送的请求头；跨域重定向时由原生层剥离敏感头。
   final Map<String, String> headers;
 
-  /// 允许在重定向后保留敏感请求头的域名后缀/主机白名单（由 Dart 统一作为唯一真相源下发）。
+  /// 允许在重定向后保留敏感请求头的 NGA 域名后缀白名单（允许子域匹配）。
   final List<String> allowedCredentialDomains;
+
+  /// 允许在重定向后保留敏感请求头的精确主机白名单（如自定义 `baseUrl`，不允许子域匹配）。
+  final List<String> allowedCredentialExactHosts;
 
   /// 展示在系统播控中心与媒体通知上的标题（优先提取文件名）。
   final String? title;
@@ -47,6 +51,7 @@ class PlayerRequest {
     'cacheKey': cacheKey,
     'headers': headers,
     'allowedCredentialDomains': allowedCredentialDomains,
+    'allowedCredentialExactHosts': allowedCredentialExactHosts,
     if (title != null) 'title': title,
     if (subtitle != null) 'subtitle': subtitle,
     if (mimeType != null) 'mimeType': mimeType,
@@ -106,10 +111,14 @@ PlayerRequest buildPlayerRequest({
   }
 
   final allowedCredentialDomains = allowNgaCredentials
-      ? List<String>.unmodifiable(<String>{
-          ...ngaDomainSuffixes,
-          if (baseHost != null && baseHost.isNotEmpty) baseHost,
-        })
+      ? List<String>.unmodifiable(ngaDomainSuffixes)
+      : const <String>[];
+  final allowedCredentialExactHosts =
+      (allowNgaCredentials &&
+          baseHost != null &&
+          baseHost.isNotEmpty &&
+          !isNgaHost(baseHost))
+      ? List<String>.unmodifiable([baseHost])
       : const <String>[];
 
   final fileName = extractAttachmentFileNameFromUrl(normalizedUrl);
@@ -137,6 +146,7 @@ PlayerRequest buildPlayerRequest({
     cacheKey: digest,
     headers: Map.unmodifiable(headers),
     allowedCredentialDomains: allowedCredentialDomains,
+    allowedCredentialExactHosts: allowedCredentialExactHosts,
     title: resolvedTitle,
     subtitle: resolvedSubtitle,
     mimeType: resolvedMime,

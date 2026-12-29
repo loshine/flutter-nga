@@ -155,6 +155,10 @@ class NativePlayerBackend implements InlineAudioBackend {
 
   StreamSubscription<dynamic>? _eventSubscription;
   int _activeSessionId = 0;
+
+  /// 已实际下发给原生的最新会话 ID；在切歌异步解析请求期间仍指向原生正在播的旧会话，
+  /// 保证取消加载、离页或切账号时的 `stop()` 能精准停掉旧会话。
+  int _dispatchedSessionId = 0;
   bool _disposed = false;
 
   @override
@@ -197,6 +201,9 @@ class NativePlayerBackend implements InlineAudioBackend {
           case 'completed':
             _stateController.add(InlineAudioBackendState.completed);
           case 'stopped':
+            if (_dispatchedSessionId == sessionId) {
+              _dispatchedSessionId = 0;
+            }
             _stateController.add(InlineAudioBackendState.stopped);
         }
       case 'progress':
@@ -259,33 +266,50 @@ class NativePlayerBackend implements InlineAudioBackend {
     final request = await _requestResolver(url);
     if (_disposed || sessionId != _activeSessionId) return;
 
+    final previousDispatched = _dispatchedSessionId;
+    _dispatchedSessionId = sessionId;
     try {
       await _methodChannel.invokeMethod<void>(
         'play',
         request.toChannelMap(sessionId: sessionId),
       );
     } on MissingPluginException {
+      if (_dispatchedSessionId == sessionId) {
+        _dispatchedSessionId = previousDispatched;
+      }
       throw PlayerException.unsupportedPlatform;
+    } catch (_) {
+      if (_dispatchedSessionId == sessionId) {
+        _dispatchedSessionId = previousDispatched;
+      }
+      rethrow;
     }
   }
 
   @override
   Future<void> pause() {
-    if (_disposed) return Future<void>.value();
-    return _invokeSessionCommand('pause');
+    if (_disposed || _dispatchedSessionId != _activeSessionId) {
+      return Future<void>.value();
+    }
+    return _invokeSessionCommand('pause', sessionId: _dispatchedSessionId);
   }
 
   @override
   Future<void> resume() {
-    if (_disposed) return Future<void>.value();
-    return _invokeSessionCommand('resume');
+    if (_disposed || _dispatchedSessionId != _activeSessionId) {
+      return Future<void>.value();
+    }
+    return _invokeSessionCommand('resume', sessionId: _dispatchedSessionId);
   }
 
   @override
   Future<void> seek(Duration position) {
-    if (_disposed) return Future<void>.value();
+    if (_disposed || _dispatchedSessionId != _activeSessionId) {
+      return Future<void>.value();
+    }
     return _invokeSessionCommand(
       'seek',
+      sessionId: _dispatchedSessionId,
       extra: {
         'positionMs': position.inMilliseconds < 0 ? 0 : position.inMilliseconds,
       },
@@ -295,23 +319,25 @@ class NativePlayerBackend implements InlineAudioBackend {
   @override
   Future<void> stop() async {
     if (_disposed) return;
-    final previousSession = _activeSessionId;
     _activeSessionId++;
-    await _invokeSessionCommand('stop', sessionId: previousSession);
+    final nativeSession = _dispatchedSessionId;
+    _dispatchedSessionId = 0;
+    await _invokeSessionCommand('stop', sessionId: nativeSession);
   }
 
   @override
   Future<void> dispose() async {
     if (_disposed) return;
-    final previousSession = _activeSessionId;
+    final nativeSession = _dispatchedSessionId;
     _disposed = true;
     _activeSessionId++;
+    _dispatchedSessionId = 0;
     await _eventSubscription?.cancel();
     _eventSubscription = null;
-    if (previousSession > 0 && _isPlatformSupported()) {
+    if (nativeSession > 0 && _isPlatformSupported()) {
       try {
         await _methodChannel.invokeMethod<void>('stop', <String, dynamic>{
-          'sessionId': previousSession,
+          'sessionId': nativeSession,
         });
       } catch (_) {
         // 忽略销毁阶段通道异常

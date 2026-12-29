@@ -88,13 +88,16 @@ final class StreamingPlayerResourceLoader: NSObject,
   private final class UpstreamTask {
     let task: URLSessionDataTask
     let requestedStart: Int64
+    let sentIfRange: Bool
     var writeOffset: Int64
+    var statusCode: Int = 0
     var headerParsed: Bool = false
     var redirectCount: Int = 0
 
-    init(task: URLSessionDataTask, requestedStart: Int64) {
+    init(task: URLSessionDataTask, requestedStart: Int64, sentIfRange: Bool) {
       self.task = task
       self.requestedStart = requestedStart
+      self.sentIfRange = sentIfRange
       self.writeOffset = requestedStart
     }
   }
@@ -107,6 +110,7 @@ final class StreamingPlayerResourceLoader: NSObject,
   private let cacheKey: String
   private let headers: [String: String]
   private let allowedCredentialDomains: [String]
+  private let allowedCredentialExactHosts: [String]
   private let preferredExtension: String?
   private let preferredMimeType: String?
   private let cache: PlayerCacheStore
@@ -115,6 +119,8 @@ final class StreamingPlayerResourceLoader: NSObject,
   private let onFatalError: (PlayerStructuredError) -> Void
 
   private var meta: PlayerCacheMeta
+  /// 跨会话复用历史 `.part` 分片时，须等首个带 `If-Range` 的响应确认资源版本一致后才回喂旧字节。
+  private var needsCrossSessionValidation = false
   private var pendingRequests: [AVAssetResourceLoadingRequest] = []
   private var activeTasks: [Int: UpstreamTask] = [:]
   private var isCancelled = false
@@ -126,6 +132,7 @@ final class StreamingPlayerResourceLoader: NSObject,
     cacheKey: String,
     headers: [String: String],
     allowedCredentialDomains: [String] = [],
+    allowedCredentialExactHosts: [String] = [],
     preferredExtension: String?,
     preferredMimeType: String?,
     cache: PlayerCacheStore,
@@ -137,6 +144,7 @@ final class StreamingPlayerResourceLoader: NSObject,
     self.cacheKey = cacheKey
     self.headers = headers
     self.allowedCredentialDomains = allowedCredentialDomains
+    self.allowedCredentialExactHosts = allowedCredentialExactHosts
     self.preferredExtension = preferredExtension
     self.preferredMimeType = preferredMimeType
     self.cache = cache
@@ -148,6 +156,8 @@ final class StreamingPlayerResourceLoader: NSObject,
       preferredExtension: preferredExtension,
       preferredMimeType: preferredMimeType
     )
+    self.needsCrossSessionValidation =
+      !self.meta.complete && !self.meta.ranges.isEmpty && self.meta.hasStrongETag
 
     let opQueue = OperationQueue()
     opQueue.underlyingQueue = loaderQueue
@@ -221,6 +231,23 @@ final class StreamingPlayerResourceLoader: NSObject,
   private func processPendingRequests() {
     guard !isCancelled else { return }
 
+    if needsCrossSessionValidation {
+      if activeTasks.isEmpty && !pendingRequests.isEmpty {
+        let validationOffset: Int64
+        if meta.contentLength > 0,
+          let first = meta.ranges.first,
+          first.start == 0,
+          first.end < meta.contentLength
+        {
+          validationOffset = first.end
+        } else {
+          validationOffset = 0
+        }
+        ensureUpstreamTask(covering: validationOffset, forValidation: true)
+      }
+      return
+    }
+
     var remaining: [AVAssetResourceLoadingRequest] = []
     var neededOffsets: [Int64] = []
 
@@ -261,7 +288,8 @@ final class StreamingPlayerResourceLoader: NSObject,
   }
 
   private var hasKnownHeaderMetadata: Bool {
-    meta.contentLength > 0 || meta.acceptRanges || meta.complete || streamEOF || !meta.ranges.isEmpty
+    !needsCrossSessionValidation
+      && (meta.contentLength > 0 || meta.acceptRanges || meta.complete || streamEOF || !meta.ranges.isEmpty)
   }
 
   private func fulfillDataRequest(dataRequest: AVAssetResourceLoadingDataRequest) -> Bool {
@@ -289,9 +317,7 @@ final class StreamingPlayerResourceLoader: NSObject,
       let maxRead = Int(min(Int64(Self.responseChunkBytes), max(0, bytesLeft)))
       guard maxRead > 0 else { return true }
 
-      let hasLocalBytes =
-        meta.complete || PlayerByteRange.firstCoveredLength(in: meta.ranges, from: currentOffset) > 0
-      guard hasLocalBytes,
+      guard
         let chunk = cache.readAvailableData(for: cacheKey, from: currentOffset, maxLength: maxRead),
         !chunk.isEmpty
       else {
@@ -304,9 +330,9 @@ final class StreamingPlayerResourceLoader: NSObject,
     }
   }
 
-  private func ensureUpstreamTask(covering offset: Int64) {
+  private func ensureUpstreamTask(covering offset: Int64, forValidation: Bool = false) {
     guard !isCancelled else { return }
-    if meta.contentLength > 0 && offset >= meta.contentLength { return }
+    if !forValidation && meta.contentLength > 0 && offset >= meta.contentLength { return }
 
     for upstream in activeTasks.values {
       if upstream.writeOffset <= offset
@@ -339,13 +365,23 @@ final class StreamingPlayerResourceLoader: NSObject,
       request.setValue(value, forHTTPHeaderField: key)
     }
     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-    if offset > 0 || meta.acceptRanges || !meta.hasStrongETag {
+    let shouldSendRange = forValidation || offset > 0 || meta.acceptRanges || !meta.hasStrongETag
+    if shouldSendRange {
       request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+    }
+    var sentIfRange = false
+    if shouldSendRange, let etag = meta.etag, meta.hasStrongETag {
+      request.setValue(etag, forHTTPHeaderField: "If-Range")
+      sentIfRange = true
     }
 
     let task = urlSession.dataTask(with: request)
-    activeTasks[task.taskIdentifier] = UpstreamTask(task: task, requestedStart: offset)
-    fngaPlayerLog("HTTP upstream request key=\(fngaPlayerShortKey(cacheKey)) offset=\(offset) url=\(fngaPlayerSanitizeURL(originalURL))")
+    activeTasks[task.taskIdentifier] = UpstreamTask(
+      task: task,
+      requestedStart: offset,
+      sentIfRange: sentIfRange
+    )
+    fngaPlayerLog("HTTP upstream request key=\(fngaPlayerShortKey(cacheKey)) offset=\(offset) validate=\(forValidation) url=\(fngaPlayerSanitizeURL(originalURL))")
     task.resume()
   }
 
@@ -393,7 +429,8 @@ final class StreamingPlayerResourceLoader: NSObject,
     if !Self.shouldKeepSensitiveHeaders(
       initialHost: initialHost,
       targetHost: targetHost,
-      allowedCredentialDomains: allowedCredentialDomains
+      allowedCredentialDomains: allowedCredentialDomains,
+      allowedCredentialExactHosts: allowedCredentialExactHosts
     ) {
       for (key, _) in sanitized.allHTTPHeaderFields ?? [:] {
         if Self.sensitiveHeaders.contains(key.lowercased()) {
@@ -420,11 +457,33 @@ final class StreamingPlayerResourceLoader: NSObject,
     }
 
     let status = httpResponse.statusCode
+    upstream.statusCode = status
     fngaPlayerLog("HTTP upstream response key=\(fngaPlayerShortKey(cacheKey)) status=\(status) expectedLen=\(httpResponse.expectedContentLength)")
     if status == 416 {
       completionHandler(.cancel)
       activeTasks.removeValue(forKey: dataTask.taskIdentifier)
-      streamEOF = true
+      if needsCrossSessionValidation {
+        needsCrossSessionValidation = false
+        meta = cache.updateSessionMetadata(
+          for: cacheKey,
+          contentLength: nil,
+          mimeType: nil,
+          fileExtension: nil,
+          acceptRanges: nil,
+          etag: nil,
+          forceReset: true
+        )
+        processPendingRequests()
+        return
+      }
+      if meta.contentLength <= 0 {
+        streamEOF = true
+        if cache.promoteToCompleteIfReady(for: cacheKey, eofReached: true) != nil,
+          let latest = cache.currentMeta(for: cacheKey)
+        {
+          meta = latest
+        }
+      }
       processPendingRequests()
       return
     }
@@ -473,14 +532,17 @@ final class StreamingPlayerResourceLoader: NSObject,
       return ext.isEmpty ? nil : ext
     }
 
+    let forceReset = upstream.sentIfRange && status == 200
     meta = cache.updateSessionMetadata(
       for: cacheKey,
       contentLength: totalLength,
       mimeType: contentType.isEmpty ? preferredMimeType : contentType,
       fileExtension: effectiveExt,
       acceptRanges: acceptRanges,
-      etag: etag
+      etag: etag,
+      forceReset: forceReset
     )
+    needsCrossSessionValidation = false
     upstream.headerParsed = true
 
     completionHandler(.allow)
@@ -516,12 +578,18 @@ final class StreamingPlayerResourceLoader: NSObject,
       return
     }
 
-    let eof = (removed?.requestedStart == 0)
-      || (meta.contentLength > 0 && (removed?.writeOffset ?? 0) >= meta.contentLength)
-    if eof {
+    let fullEOF = removed.map {
+      Self.isFullStreamEOF(
+        statusCode: $0.statusCode,
+        requestedStart: $0.requestedStart,
+        writeOffset: $0.writeOffset,
+        knownContentLength: meta.contentLength
+      )
+    } ?? false
+    if fullEOF {
       streamEOF = true
     }
-    if cache.promoteToCompleteIfReady(for: cacheKey, eofReached: eof) != nil {
+    if cache.promoteToCompleteIfReady(for: cacheKey, eofReached: fullEOF) != nil {
       if let latest = cache.currentMeta(for: cacheKey) {
         meta = latest
       }
@@ -558,22 +626,50 @@ final class StreamingPlayerResourceLoader: NSObject,
 
   // MARK: - 静态解析与安全工具
 
+  /// 仅当未知总长流收到 200 全量响应从 0 自然结束时才置全局 `streamEOF`；
+  /// 已知总长时由 `meta.contentLength` 精确控制区间结束，绝不因局部 206 或尾探针结束误判全局 EOF。
+  static func isFullStreamEOF(
+    statusCode: Int,
+    requestedStart: Int64,
+    writeOffset: Int64,
+    knownContentLength: Int64
+  ) -> Bool {
+    guard knownContentLength <= 0 else { return false }
+    return statusCode == 200 && requestedStart == 0 && writeOffset > 0
+  }
+
   static func shouldKeepSensitiveHeaders(
     initialHost: String,
     targetHost: String,
-    allowedCredentialDomains: [String]
+    allowedCredentialDomains: [String],
+    allowedCredentialExactHosts: [String] = []
   ) -> Bool {
     guard !initialHost.isEmpty, !targetHost.isEmpty else { return false }
     if initialHost == targetHost { return true }
-    guard !allowedCredentialDomains.isEmpty else { return false }
-    return matchesAllowedDomain(initialHost, domains: allowedCredentialDomains)
-      && matchesAllowedDomain(targetHost, domains: allowedCredentialDomains)
+    guard !allowedCredentialDomains.isEmpty || !allowedCredentialExactHosts.isEmpty else {
+      return false
+    }
+    return matchesAllowedHost(
+      initialHost,
+      domainSuffixes: allowedCredentialDomains,
+      exactHosts: allowedCredentialExactHosts
+    )
+      && matchesAllowedHost(
+        targetHost,
+        domainSuffixes: allowedCredentialDomains,
+        exactHosts: allowedCredentialExactHosts
+      )
   }
 
-  private static func matchesAllowedDomain(_ host: String, domains: [String]) -> Bool {
-    domains.contains { domain in
-      host == domain || host.hasSuffix(".\(domain)")
-    }
+  private static func matchesAllowedHost(
+    _ host: String,
+    domainSuffixes: [String],
+    exactHosts: [String]
+  ) -> Bool {
+    exactHosts.contains(host)
+      || domainSuffixes.contains { domain in
+        host == domain || host.hasSuffix(".\(domain)")
+      }
   }
 
   static func parseContentRange(_ header: String?) -> (start: Int64, end: Int64, total: Int64?)? {
@@ -638,6 +734,8 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
   private var itemNotificationObservers: [NSObjectProtocol] = []
   #if os(iOS)
     private var systemObservers: [NSObjectProtocol] = []
+    private var interruptedSessionId: Int?
+    private var shouldResumeAfterInterruption = false
   #elseif os(macOS)
     private var memoryPressureSource: DispatchSourceMemoryPressure?
   #endif
@@ -831,6 +929,9 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     let allowedCredentialDomains = (args?["allowedCredentialDomains"] as? [String])?
       .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
       .filter { !$0.isEmpty } ?? []
+    let allowedCredentialExactHosts = (args?["allowedCredentialExactHosts"] as? [String])?
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+      .filter { !$0.isEmpty } ?? []
 
     guard sessionId > 0, let remoteURL = URL(string: rawUrl), !cacheKey.isEmpty else {
       result(
@@ -880,6 +981,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
           cacheKey: cacheKey,
           headers: headers,
           allowedCredentialDomains: allowedCredentialDomains,
+          allowedCredentialExactHosts: allowedCredentialExactHosts,
           fileExtension: fileExtension,
           mimeType: mimeType
         )
@@ -956,6 +1058,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     cacheKey: String,
     headers: [String: String],
     allowedCredentialDomains: [String],
+    allowedCredentialExactHosts: [String],
     fileExtension: String?,
     mimeType: String?
   ) -> (asset: AVURLAsset, loader: StreamingPlayerResourceLoader?) {
@@ -967,6 +1070,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       cacheKey: cacheKey,
       headers: headers,
       allowedCredentialDomains: allowedCredentialDomains,
+      allowedCredentialExactHosts: allowedCredentialExactHosts,
       preferredExtension: fileExtension,
       preferredMimeType: mimeType,
       cache: cache,
@@ -1094,6 +1198,10 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     loaderSupportsRange = false
     lastEmittedProgress = nil
     lastEmittedState = nil
+    #if os(iOS)
+      interruptedSessionId = nil
+      shouldResumeAfterInterruption = false
+    #endif
 
     for observation in itemObservations {
       observation.invalidate()
@@ -1140,8 +1248,14 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
 
   // MARK: - 统一播放控制与系统播控中心（NowPlaying / RemoteCommand）
 
-  private func pauseActivePlayback() {
+  private func pauseActivePlayback(clearInterruptionState: Bool = true) {
     guard activeSessionId > 0 else { return }
+    #if os(iOS)
+      if clearInterruptionState {
+        interruptedSessionId = nil
+        shouldResumeAfterInterruption = false
+      }
+    #endif
     fngaPlayerLog("pause session=\(activeSessionId)")
     wantPlaying = false
     player?.pause()
@@ -1153,6 +1267,10 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
 
   private func resumeActivePlayback() {
     guard activeSessionId > 0, let player else { return }
+    #if os(iOS)
+      interruptedSessionId = nil
+      shouldResumeAfterInterruption = false
+    #endif
     fngaPlayerLog("resume session=\(activeSessionId) fromCompleted=\(isCompleted)")
     wantPlaying = true
     if isCompleted {
@@ -1441,13 +1559,26 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       }
       switch type {
       case .began:
-        fngaPlayerLog("iOS audio interruption began")
-        pauseActivePlayback()
+        let wasPlaying = wantPlaying && !isCompleted
+        interruptedSessionId = activeSessionId
+        shouldResumeAfterInterruption = wasPlaying
+        fngaPlayerLog("iOS audio interruption began session=\(activeSessionId) wasPlaying=\(wasPlaying)")
+        if wasPlaying {
+          pauseActivePlayback(clearInterruptionState: false)
+        }
       case .ended:
         let optionsRaw = (info[AVAudioSessionInterruptionOptionKey] as? UInt) ?? 0
         let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
-        fngaPlayerLog("iOS audio interruption ended shouldResume=\(options.contains(.shouldResume))")
-        if options.contains(.shouldResume) {
+        let shouldResume =
+          options.contains(.shouldResume)
+          && shouldResumeAfterInterruption
+          && interruptedSessionId == activeSessionId
+          && !wantPlaying
+          && !isCompleted
+        interruptedSessionId = nil
+        shouldResumeAfterInterruption = false
+        fngaPlayerLog("iOS audio interruption ended shouldResume=\(shouldResume)")
+        if shouldResume {
           resumeActivePlayback()
         }
       @unknown default:

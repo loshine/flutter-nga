@@ -67,7 +67,8 @@ class NgaAudioCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final trimmedUrl = url.trim();
-    if (maybeProviderContainerOf(context) == null) {
+    final inlineSupported = NativePlayerCacheManager.isSupportedPlatform;
+    if (!inlineSupported || maybeProviderContainerOf(context) == null) {
       return _AudioCardView(
         url: trimmedUrl,
         title: extractAudioDisplayTitle(trimmedUrl, isExternal: isExternal),
@@ -75,7 +76,15 @@ class NgaAudioCard extends StatelessWidget {
         status: InlineAudioPlaybackStatus.idle,
         errorMessage: null,
         interactiveTimeline: false,
-        onTogglePlayPause: null,
+        openExternalOnly: !inlineSupported,
+        onTogglePlayPause: !inlineSupported
+            ? () => unawaited(
+                openExternalAttachmentUrl(
+                  url: trimmedUrl,
+                  onOpenExternal: onOpenExternal,
+                ),
+              )
+            : null,
         onDownload: onDownload,
         onOpenExternal: onOpenExternal,
       );
@@ -172,6 +181,7 @@ class _InteractiveNgaAudioCardState
       status: status,
       errorMessage: errorMessage,
       interactiveTimeline: true,
+      openExternalOnly: false,
       onTogglePlayPause: () {
         _dock?.markOrigin(this);
         unawaited(notifier.togglePlayPause(widget.url));
@@ -190,6 +200,7 @@ class _AudioCardView extends StatelessWidget {
     required this.status,
     required this.errorMessage,
     required this.interactiveTimeline,
+    required this.openExternalOnly,
     required this.onTogglePlayPause,
     required this.onDownload,
     required this.onOpenExternal,
@@ -201,13 +212,16 @@ class _AudioCardView extends StatelessWidget {
   final InlineAudioPlaybackStatus status;
   final String? errorMessage;
   final bool interactiveTimeline;
+  final bool openExternalOnly;
   final VoidCallback? onTogglePlayPause;
   final AttachmentDownloadHandler? onDownload;
   final Future<bool> Function(Uri uri)? onOpenExternal;
 
   @override
   Widget build(BuildContext context) {
-    final buttonTooltip = _playButtonTooltip(status);
+    final buttonTooltip = openExternalOnly
+        ? '外部打开音频'
+        : _playButtonTooltip(status);
 
     if (context.isAppleStyle) {
       return _AppleAudioCardView(
@@ -218,6 +232,7 @@ class _AudioCardView extends StatelessWidget {
         errorMessage: errorMessage,
         buttonTooltip: buttonTooltip,
         interactiveTimeline: interactiveTimeline,
+        openExternalOnly: openExternalOnly,
         onTogglePlayPause: onTogglePlayPause,
         onDownload: onDownload,
         onOpenExternal: onOpenExternal,
@@ -259,6 +274,7 @@ class _AudioCardView extends StatelessWidget {
           _MaterialPlayPauseButton(
             status: status,
             tooltip: buttonTooltip,
+            openExternalOnly: openExternalOnly,
             onPressed: onTogglePlayPause,
           ),
           const SizedBox(width: 10),
@@ -272,6 +288,7 @@ class _AudioCardView extends StatelessWidget {
                 isExternal: isExternal,
                 status: status,
                 errorMessage: errorMessage,
+                openExternalOnly: openExternalOnly,
                 timeline: timeline,
                 titleColor: titleColor,
                 secondaryTextColor: secondaryTextColor,
@@ -468,6 +485,7 @@ class _MaterialAudioTimelineView extends StatelessWidget {
     required this.isExternal,
     required this.status,
     required this.errorMessage,
+    required this.openExternalOnly,
     required this.timeline,
     required this.titleColor,
     required this.secondaryTextColor,
@@ -477,6 +495,7 @@ class _MaterialAudioTimelineView extends StatelessWidget {
   final bool isExternal;
   final InlineAudioPlaybackStatus status;
   final String? errorMessage;
+  final bool openExternalOnly;
   final _AudioTimelineSnapshot timeline;
   final Color titleColor;
   final Color secondaryTextColor;
@@ -524,7 +543,16 @@ class _MaterialAudioTimelineView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 2),
-        if (isError)
+        if (openExternalOnly)
+          Text(
+            '当前平台请使用外部浏览器播放',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: secondaryTextColor,
+            ),
+          )
+        else if (isError)
           Text(
             errorMessage ?? _playbackErrorFallback,
             maxLines: 1,
@@ -572,6 +600,7 @@ class _AppleAudioCardView extends StatelessWidget {
     required this.errorMessage,
     required this.buttonTooltip,
     required this.interactiveTimeline,
+    required this.openExternalOnly,
     required this.onTogglePlayPause,
     required this.onDownload,
     required this.onOpenExternal,
@@ -584,6 +613,7 @@ class _AppleAudioCardView extends StatelessWidget {
   final String? errorMessage;
   final String buttonTooltip;
   final bool interactiveTimeline;
+  final bool openExternalOnly;
   final VoidCallback? onTogglePlayPause;
   final AttachmentDownloadHandler? onDownload;
   final Future<bool> Function(Uri uri)? onOpenExternal;
@@ -616,7 +646,13 @@ class _AppleAudioCardView extends StatelessWidget {
               : Colors.black.withValues(alpha: 0.06));
 
     final Widget primaryIcon;
-    if (isLoading) {
+    if (openExternalOnly) {
+      primaryIcon = Icon(
+        CupertinoIcons.arrow_up_right_square,
+        size: 17,
+        color: primaryLabel,
+      );
+    } else if (isLoading) {
       primaryIcon = AppActivityIndicator(radius: 8.5, color: primaryLabel);
     } else if (isPlaying) {
       primaryIcon = Icon(
@@ -721,7 +757,20 @@ class _AppleAudioCardView extends StatelessWidget {
                           child: primaryIcon,
                         ),
                         const SizedBox(width: 6),
-                        if (isError)
+                        if (openExternalOnly)
+                          Expanded(
+                            child: Text(
+                              '当前平台请使用外部浏览器播放',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                letterSpacing: -0.1,
+                                color: secondaryLabel,
+                              ),
+                            ),
+                          )
+                        else if (isError)
                           Expanded(
                             child: Text(
                               errorMessage ?? _playbackErrorFallback,
@@ -888,11 +937,13 @@ class _MaterialPlayPauseButton extends StatelessWidget {
   const _MaterialPlayPauseButton({
     required this.status,
     required this.tooltip,
+    this.openExternalOnly = false,
     required this.onPressed,
   });
 
   final InlineAudioPlaybackStatus status;
   final String tooltip;
+  final bool openExternalOnly;
   final VoidCallback? onPressed;
 
   @override
@@ -905,7 +956,9 @@ class _MaterialPlayPauseButton extends StatelessWidget {
     final foreground = isError ? colorScheme.onError : colorScheme.onPrimary;
 
     final Widget icon;
-    if (isLoading) {
+    if (openExternalOnly) {
+      icon = Icon(Icons.open_in_new_rounded, size: 20, color: foreground);
+    } else if (isLoading) {
       icon = AppActivityIndicator(radius: 9, strokeWidth: 2, color: foreground);
     } else if (isPlaying) {
       icon = Icon(Icons.pause_rounded, size: 22, color: foreground);
