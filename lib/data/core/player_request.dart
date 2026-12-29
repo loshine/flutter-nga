@@ -14,6 +14,8 @@ class PlayerRequest {
     required this.url,
     required this.cacheKey,
     required this.headers,
+    this.title,
+    this.subtitle,
     this.mimeType,
     this.extension,
   });
@@ -27,6 +29,12 @@ class PlayerRequest {
   /// 仅允许在初始同源或 NGA 允许域发送的请求头；跨域重定向时由原生层剥离敏感头。
   final Map<String, String> headers;
 
+  /// 展示在系统播控中心与媒体通知上的标题（优先提取文件名）。
+  final String? title;
+
+  /// 展示在系统播控中心与媒体通知上的副标题（默认 FNGA）。
+  final String? subtitle;
+
   final String? mimeType;
   final String? extension;
 
@@ -35,6 +43,8 @@ class PlayerRequest {
     'url': url,
     'cacheKey': cacheKey,
     'headers': headers,
+    if (title != null) 'title': title,
+    if (subtitle != null) 'subtitle': subtitle,
     if (mimeType != null) 'mimeType': mimeType,
     if (extension != null) 'extension': extension,
   };
@@ -55,6 +65,8 @@ PlayerRequest buildPlayerRequest({
   String? userAgent,
   String? userUid,
   String? loginCookie,
+  String? title,
+  String? subtitle,
 }) {
   final normalizedUrl = normalizePlayerUrl(rawUrl);
   final uri = Uri.tryParse(normalizedUrl);
@@ -104,11 +116,19 @@ PlayerRequest buildPlayerRequest({
   final digest = sha256
       .convert(utf8.encode('v1|$accountScope|$normalizedUrl'))
       .toString();
+  final resolvedTitle = (title?.trim().isNotEmpty == true)
+      ? title!.trim()
+      : (fileName.isNotEmpty ? fileName : '音频');
+  final resolvedSubtitle = (subtitle?.trim().isNotEmpty == true)
+      ? subtitle!.trim()
+      : 'FNGA';
 
   return PlayerRequest(
     url: normalizedUrl,
     cacheKey: digest,
     headers: Map.unmodifiable(headers),
+    title: resolvedTitle,
+    subtitle: resolvedSubtitle,
     mimeType: resolvedMime,
     extension: resolvedExt,
   );

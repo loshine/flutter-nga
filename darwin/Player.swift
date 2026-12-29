@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MediaPlayer
 import UniformTypeIdentifiers
 
 #if os(iOS)
@@ -351,6 +352,7 @@ final class StreamingPlayerResourceLoader: NSObject,
 
     let task = urlSession.dataTask(with: request)
     activeTasks[task.taskIdentifier] = UpstreamTask(task: task, requestedStart: offset)
+    fngaPlayerLog("HTTP upstream request key=\(fngaPlayerShortKey(cacheKey)) offset=\(offset) url=\(fngaPlayerSanitizeURL(originalURL))")
     task.resume()
   }
 
@@ -421,6 +423,7 @@ final class StreamingPlayerResourceLoader: NSObject,
     }
 
     let status = httpResponse.statusCode
+    fngaPlayerLog("HTTP upstream response key=\(fngaPlayerShortKey(cacheKey)) status=\(status) expectedLen=\(httpResponse.expectedContentLength)")
     if status == 416 {
       completionHandler(.cancel)
       activeTasks.removeValue(forKey: dataTask.taskIdentifier)
@@ -647,13 +650,18 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
   private var failedEndObserver: NSObjectProtocol?
   #if os(iOS)
     private var memoryWarningObserver: NSObjectProtocol?
+    private var interruptionObserver: NSObjectProtocol?
+    private var routeChangeObserver: NSObjectProtocol?
   #endif
 
   private var inMemoryLoader: InMemoryPlayerResourceLoader?
   private var streamingLoader: StreamingPlayerResourceLoader?
+  private var remoteCommandTargets: [(MPRemoteCommand, Any)] = []
 
   private var activeSessionId: Int = 0
   private var activeCacheKey: String?
+  private var activeTitle: String = "音频"
+  private var activeSubtitle: String = "FNGA"
   private var isFullyCachedSession: Bool = false
   private var loaderBufferedRatio: Double?
   private var loaderSupportsRange: Bool = false
@@ -672,6 +680,20 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
         queue: .main
       ) { [weak self] _ in
         self?.cache.trimMemory()
+      }
+      interruptionObserver = NotificationCenter.default.addObserver(
+        forName: AVAudioSession.interruptionNotification,
+        object: nil,
+        queue: .main
+      ) { [weak self] notification in
+        self?.handleAudioSessionInterruption(notification)
+      }
+      routeChangeObserver = NotificationCenter.default.addObserver(
+        forName: AVAudioSession.routeChangeNotification,
+        object: nil,
+        queue: .main
+      ) { [weak self] notification in
+        self?.handleAudioRouteChange(notification)
       }
     #endif
   }
@@ -704,6 +726,14 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
         NotificationCenter.default.removeObserver(observer)
         memoryWarningObserver = nil
       }
+      if let observer = interruptionObserver {
+        NotificationCenter.default.removeObserver(observer)
+        interruptionObserver = nil
+      }
+      if let observer = routeChangeObserver {
+        NotificationCenter.default.removeObserver(observer)
+        routeChangeObserver = nil
+      }
     #endif
     stopInternal(emitStopped: false)
     methodChannel?.setMethodCallHandler(nil)
@@ -735,42 +765,20 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     case "pause":
       let sessionId = (args?["sessionId"] as? NSNumber)?.intValue
       if sessionId == nil || sessionId == activeSessionId {
-        wantPlaying = false
-        player?.pause()
-        if hasReportedReady && !isCompleted {
-          emitState("paused")
-        }
+        pauseActivePlayback()
       }
       result(nil)
     case "resume":
       let sessionId = (args?["sessionId"] as? NSNumber)?.intValue
-      if sessionId == nil || sessionId == activeSessionId, let player {
-        wantPlaying = true
-        if isCompleted {
-          isCompleted = false
-          player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            guard let self, self.wantPlaying else { return }
-            self.player?.play()
-          }
-        } else {
-          player.play()
-        }
-        emitState("playing")
+      if sessionId == nil || sessionId == activeSessionId {
+        resumeActivePlayback()
       }
       result(nil)
     case "seek":
       let sessionId = (args?["sessionId"] as? NSNumber)?.intValue
       let positionMs = (args?["positionMs"] as? NSNumber)?.int64Value ?? 0
-      if sessionId == nil || sessionId == activeSessionId, let player {
-        let target = CMTime(value: max(0, positionMs), timescale: 1000)
-        if isCompleted {
-          isCompleted = false
-          wantPlaying = false
-          player.pause()
-        }
-        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-          self?.emitProgress()
-        }
+      if sessionId == nil || sessionId == activeSessionId {
+        seekActivePlayback(toMs: positionMs, keepPausedIfCompleted: true)
       }
       result(nil)
     case "stop":
@@ -820,6 +828,8 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     let cacheKey = (args?["cacheKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let mimeType = (args?["mimeType"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     let fileExtension = (args?["extension"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let title = (args?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let subtitle = (args?["subtitle"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     let headers = (args?["headers"] as? [String: String]) ?? [:]
 
     guard sessionId > 0, let remoteURL = URL(string: rawUrl), !cacheKey.isEmpty else {
@@ -841,6 +851,8 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
 
     activeSessionId = sessionId
     activeCacheKey = cacheKey
+    activeTitle = (title?.isEmpty == false) ? title! : "音频"
+    activeSubtitle = (subtitle?.isEmpty == false) ? subtitle! : "FNGA"
     hasReportedReady = false
     isCompleted = false
     wantPlaying = true
@@ -849,8 +861,11 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     loaderSupportsRange = false
     isFullyCachedSession = false
     cache.pin(key: cacheKey)
+    fngaPlayerLog("play session=\(sessionId) key=\(fngaPlayerShortKey(cacheKey)) title=\(activeTitle) url=\(fngaPlayerSanitizeURL(remoteURL))")
 
     emitState("loading")
+    setupRemoteCommands()
+    updateNowPlayingInfo(isPlaying: false)
 
     let asset: AVURLAsset
     if let hit = cache.lookupComplete(for: cacheKey) {
@@ -964,6 +979,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
           self.isCompleted = false
           self.emitProgress()
           self.emitState(self.wantPlaying ? "playing" : "paused")
+          self.updateNowPlayingInfo(isPlaying: self.wantPlaying)
         case .failed:
           if self.structuredError == nil {
             let err = self.mapAVError(observedItem.error)
@@ -986,8 +1002,10 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
         switch observedPlayer.timeControlStatus {
         case .playing:
           self.emitState("playing")
+          self.updateNowPlayingInfo(isPlaying: true)
         case .paused:
           self.emitState("paused")
+          self.updateNowPlayingInfo(isPlaying: false)
         case .waitingToPlayAtSpecifiedRate:
           self.emitProgress()
         @unknown default:
@@ -1008,6 +1026,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       DispatchQueue.main.async {
         guard let self, self.activeSessionId == sessionId else { return }
         self.emitProgress()
+        self.updateNowPlayingInfo(isPlaying: self.wantPlaying && !self.isCompleted)
       }
     }
 
@@ -1021,6 +1040,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       self.wantPlaying = false
       self.emitCompletedProgress(sessionId: sessionId)
       self.emitState("completed")
+      self.updateNowPlayingInfo(isPlaying: false)
     }
 
     failedEndObserver = NotificationCenter.default.addObserver(
@@ -1092,14 +1112,159 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     if let previousKey {
       cache.unpin(key: previousKey)
     }
+    teardownRemoteCommands()
+    clearNowPlayingInfo()
 
     if emitStopped && previousSessionId > 0 {
+      fngaPlayerLog("stop session=\(previousSessionId)")
       emitEvent([
         "type": "state",
         "sessionId": previousSessionId,
         "state": "stopped",
       ])
     }
+  }
+
+  // MARK: - 统一播放控制与系统播控中心（NowPlaying / RemoteCommand）
+
+  private func pauseActivePlayback() {
+    guard activeSessionId > 0 else { return }
+    fngaPlayerLog("pause session=\(activeSessionId)")
+    wantPlaying = false
+    player?.pause()
+    if hasReportedReady && !isCompleted {
+      emitState("paused")
+    }
+    updateNowPlayingInfo(isPlaying: false)
+  }
+
+  private func resumeActivePlayback() {
+    guard activeSessionId > 0, let player else { return }
+    fngaPlayerLog("resume session=\(activeSessionId) fromCompleted=\(isCompleted)")
+    wantPlaying = true
+    if isCompleted {
+      isCompleted = false
+      player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        guard let self, self.wantPlaying else { return }
+        self.player?.play()
+        self.updateNowPlayingInfo(isPlaying: true)
+      }
+    } else {
+      player.play()
+    }
+    emitState("playing")
+    updateNowPlayingInfo(isPlaying: true)
+  }
+
+  private func seekActivePlayback(toMs positionMs: Int64, keepPausedIfCompleted: Bool) {
+    guard activeSessionId > 0, let player else { return }
+    let clampedMs = max(0, positionMs)
+    fngaPlayerLog("seek session=\(activeSessionId) to=\(clampedMs)ms")
+    let target = CMTime(value: clampedMs, timescale: 1000)
+    if isCompleted && keepPausedIfCompleted {
+      isCompleted = false
+      wantPlaying = false
+      player.pause()
+    }
+    player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+      guard let self else { return }
+      self.emitProgress()
+      self.updateNowPlayingInfo(isPlaying: self.wantPlaying && !self.isCompleted)
+    }
+  }
+
+  private func setupRemoteCommands() {
+    teardownRemoteCommands()
+    let center = MPRemoteCommandCenter.shared()
+    center.nextTrackCommand.isEnabled = false
+    center.previousTrackCommand.isEnabled = false
+    center.playCommand.isEnabled = true
+    center.pauseCommand.isEnabled = true
+    center.togglePlayPauseCommand.isEnabled = true
+    center.stopCommand.isEnabled = true
+    center.changePlaybackPositionCommand.isEnabled = true
+
+    let playTarget = center.playCommand.addTarget { [weak self] _ in
+      guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
+      self.resumeActivePlayback()
+      return .success
+    }
+    let pauseTarget = center.pauseCommand.addTarget { [weak self] _ in
+      guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
+      self.pauseActivePlayback()
+      return .success
+    }
+    let toggleTarget = center.togglePlayPauseCommand.addTarget { [weak self] _ in
+      guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
+      if self.wantPlaying && !self.isCompleted {
+        self.pauseActivePlayback()
+      } else {
+        self.resumeActivePlayback()
+      }
+      return .success
+    }
+    let stopTarget = center.stopCommand.addTarget { [weak self] _ in
+      guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
+      self.stopInternal(emitStopped: true)
+      return .success
+    }
+    let seekTarget = center.changePlaybackPositionCommand.addTarget { [weak self] event in
+      guard let self,
+        self.activeSessionId > 0,
+        let positionEvent = event as? MPChangePlaybackPositionCommandEvent
+      else {
+        return .noActionableNowPlayingItem
+      }
+      self.seekActivePlayback(
+        toMs: Int64(max(0, positionEvent.positionTime) * 1000.0),
+        keepPausedIfCompleted: false
+      )
+      return .success
+    }
+
+    remoteCommandTargets = [
+      (center.playCommand, playTarget),
+      (center.pauseCommand, pauseTarget),
+      (center.togglePlayPauseCommand, toggleTarget),
+      (center.stopCommand, stopTarget),
+      (center.changePlaybackPositionCommand, seekTarget),
+    ]
+  }
+
+  private func teardownRemoteCommands() {
+    for (command, target) in remoteCommandTargets {
+      command.removeTarget(target)
+      command.isEnabled = false
+    }
+    remoteCommandTargets.removeAll()
+  }
+
+  private func updateNowPlayingInfo(isPlaying: Bool) {
+    guard activeSessionId > 0 else { return }
+    let durationSec = player?.currentItem.map { cmTimeSeconds($0.duration) } ?? 0
+    let positionSec = player.map { cmTimeSeconds($0.currentTime()) } ?? 0
+    var info: [String: Any] = [
+      MPMediaItemPropertyTitle: activeTitle,
+      MPMediaItemPropertyArtist: activeSubtitle,
+      MPNowPlayingInfoPropertyElapsedPlaybackTime: positionSec,
+      MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+    ]
+    if durationSec > 0 {
+      info[MPMediaItemPropertyPlaybackDuration] = durationSec
+    }
+    let center = MPNowPlayingInfoCenter.default()
+    center.nowPlayingInfo = info
+    #if os(macOS)
+      center.playbackState = isPlaying ? .playing : .paused
+    #endif
+  }
+
+  private func clearNowPlayingInfo() {
+    let center = MPNowPlayingInfoCenter.default()
+    center.nowPlayingInfo = nil
+    #if os(macOS)
+      center.playbackState = .stopped
+    #endif
   }
 
   private func emitProgress() {
@@ -1252,6 +1417,44 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       let session = AVAudioSession.sharedInstance()
       try? session.setCategory(.playback, mode: .default)
       try? session.setActive(true)
+    }
+
+    private func handleAudioSessionInterruption(_ notification: Notification) {
+      guard activeSessionId > 0,
+        let info = notification.userInfo,
+        let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+        let type = AVAudioSession.InterruptionType(rawValue: typeRaw)
+      else {
+        return
+      }
+      switch type {
+      case .began:
+        fngaPlayerLog("iOS audio interruption began")
+        pauseActivePlayback()
+      case .ended:
+        let optionsRaw = (info[AVAudioSessionInterruptionOptionKey] as? UInt) ?? 0
+        let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+        fngaPlayerLog("iOS audio interruption ended shouldResume=\(options.contains(.shouldResume))")
+        if options.contains(.shouldResume) {
+          resumeActivePlayback()
+        }
+      @unknown default:
+        break
+      }
+    }
+
+    private func handleAudioRouteChange(_ notification: Notification) {
+      guard activeSessionId > 0,
+        let info = notification.userInfo,
+        let reasonRaw = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+        let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw)
+      else {
+        return
+      }
+      if reason == .oldDeviceUnavailable && wantPlaying {
+        fngaPlayerLog("iOS audio output disconnected, auto pausing")
+        pauseActivePlayback()
+      }
     }
   #endif
 }

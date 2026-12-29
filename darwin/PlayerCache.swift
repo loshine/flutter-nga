@@ -1,6 +1,24 @@
 import Foundation
 import UniformTypeIdentifiers
 
+@inline(__always)
+func fngaPlayerLog(_ message: @autoclosure () -> String) {
+  #if DEBUG
+    print("[FngaPlayer] \(message())")
+  #endif
+}
+
+func fngaPlayerShortKey(_ key: String?) -> String {
+  guard let key, !key.isEmpty else { return "-" }
+  return String(key.prefix(8))
+}
+
+func fngaPlayerSanitizeURL(_ url: URL) -> String {
+  let scheme = url.scheme ?? "unknown"
+  let host = url.host ?? "unknown"
+  return "\(scheme)://\(host)\(url.path)"
+}
+
 /// 半开字节区间 `[start, end)`，用于追踪磁盘 `.part` 的已落盘有效范围。
 struct PlayerByteRange: Codable, Equatable {
   var start: Int64
@@ -228,6 +246,7 @@ final class PlayerCacheStore: @unchecked Sendable {
         updatedMeta.lastAccessMs = now
         let completeURL = completeFileURL(for: key, ext: updatedMeta.fileExtension)
         let existingURL = fileManager.fileExists(atPath: completeURL.path) ? completeURL : nil
+        fngaPlayerLog("lookupComplete HIT L1_MEMORY key=\(fngaPlayerShortKey(key)) bytes=\(mem.data.count)")
         return PlayerCompleteCacheHit(memoryData: mem.data, fileURL: existingURL, meta: updatedMeta)
       }
 
@@ -262,6 +281,7 @@ final class PlayerCacheStore: @unchecked Sendable {
         }
       }
 
+      fngaPlayerLog("lookupComplete HIT L2_DISK_FULL key=\(fngaPlayerShortKey(key)) bytes=\(fileSize)")
       return PlayerCompleteCacheHit(memoryData: nil, fileURL: fileURL, meta: meta)
     }
   }
@@ -542,6 +562,7 @@ final class PlayerCacheStore: @unchecked Sendable {
       }
 
       evictDiskIfNeededLocked()
+      fngaPlayerLog("promoteToComplete key=\(fngaPlayerShortKey(key)) bytes=\(finalLength)")
       return finalURL
     }
   }
@@ -550,12 +571,14 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   func trimMemory() {
     queue.sync {
+      let before = currentMemoryBytes + currentActiveChunkBytes
       memoryEntries.removeAll()
       memoryOrder.removeAll()
       currentMemoryBytes = 0
       activeChunks.removeAll()
       activeChunkOrder.removeAll()
       currentActiveChunkBytes = 0
+      fngaPlayerLog("trimMemory evicted=\(before)B")
     }
   }
 
@@ -630,6 +653,7 @@ final class PlayerCacheStore: @unchecked Sendable {
             try fileManager.removeItem(at: destURL)
           }
           try fileManager.moveItem(at: tmpURL, to: destURL)
+          fngaPlayerLog("exportCachedFile HIT L1_MEMORY key=\(fngaPlayerShortKey(key)) bytes=\(mem.data.count)")
           return true
         } catch {
           try? fileManager.removeItem(at: tmpURL)
@@ -638,10 +662,12 @@ final class PlayerCacheStore: @unchecked Sendable {
       }
 
       guard let meta = readMetaLocked(for: key), meta.complete else {
+        fngaPlayerLog("exportCachedFile MISS key=\(fngaPlayerShortKey(key))")
         return false
       }
       let sourceURL = completeFileURL(for: key, ext: meta.fileExtension)
       guard fileManager.fileExists(atPath: sourceURL.path) else {
+        fngaPlayerLog("exportCachedFile MISS (missing file) key=\(fngaPlayerShortKey(key))")
         return false
       }
       do {
@@ -653,6 +679,7 @@ final class PlayerCacheStore: @unchecked Sendable {
           try fileManager.removeItem(at: destURL)
         }
         try fileManager.moveItem(at: tmpURL, to: destURL)
+        fngaPlayerLog("exportCachedFile HIT L2_DISK key=\(fngaPlayerShortKey(key))")
         return true
       } catch {
         try? fileManager.removeItem(at: tmpURL)

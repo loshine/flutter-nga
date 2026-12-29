@@ -278,7 +278,8 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
         switch (backendState) {
           case InlineAudioBackendState.playing:
             if (state.status == InlineAudioPlaybackStatus.loading ||
-                state.status == InlineAudioPlaybackStatus.paused) {
+                state.status == InlineAudioPlaybackStatus.paused ||
+                state.status == InlineAudioPlaybackStatus.completed) {
               state = state.copyWith(
                 status: InlineAudioPlaybackStatus.playing,
                 clearErrorMessage: true,
@@ -292,6 +293,10 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
           case InlineAudioBackendState.completed:
             _markCompleted();
           case InlineAudioBackendState.stopped:
+            // 原生后端带 sessionId 隔离，系统播控（锁屏/通知栏/键盘）主动停止时同步复位 UI。
+            if (backend.emitsPreparedState && state.hasActivePlayback) {
+              state = const InlineAudioPlayerState.idle();
+            }
           case InlineAudioBackendState.disposed:
             break;
         }

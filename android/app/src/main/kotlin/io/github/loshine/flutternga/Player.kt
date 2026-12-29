@@ -1,14 +1,19 @@
 package io.github.loshine.flutternga
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -24,6 +29,9 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -39,6 +47,43 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
+
+/**
+ * 仅在 Debug 构建生效的播放器调试日志，避免 Release 产生额外字符串拼接与日志泄露。
+ * 严禁打印 Cookie / Authorization / 完整 query 签名参数。
+ */
+internal object PlayerLogger {
+    private const val TAG = "FngaPlayer"
+
+    @Volatile
+    private var initialized = false
+
+    @Volatile
+    private var debugEnabled = false
+
+    fun init(context: Context) {
+        if (initialized) return
+        debugEnabled = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        initialized = true
+    }
+
+    inline fun d(message: () -> String) {
+        if (debugEnabled) {
+            Log.d(TAG, message())
+        }
+    }
+
+    fun shortKey(cacheKey: String?): String =
+        if (cacheKey.isNullOrBlank()) "-" else cacheKey.take(8)
+
+    fun sanitizeUrl(raw: String): String {
+        val uri = Uri.parse(raw)
+        val scheme = uri.scheme ?: return "<invalid>"
+        val host = uri.host ?: return "<invalid>"
+        val path = uri.encodedPath.orEmpty()
+        return "$scheme://$host$path"
+    }
+}
 
 /**
  * 上游返回非媒体页面（如 NGA 登录/风控 HTML 页）时抛出的明确异常，防止投毒磁盘与内存缓存。
@@ -84,6 +129,7 @@ internal object PlayerCacheStore {
         File(context.applicationContext.cacheDir, CACHE_DIR_RELATIVE)
 
     fun getOrCreateCache(context: Context): SimpleCache {
+        PlayerLogger.init(context)
         simpleCache?.let { return it }
         synchronized(lock) {
             simpleCache?.let { return it }
@@ -96,6 +142,7 @@ internal object PlayerCacheStore {
             val databaseProvider = StandaloneDatabaseProvider(appContext)
             return SimpleCache(dir, evictor, databaseProvider).also {
                 simpleCache = it
+                PlayerLogger.d { "SimpleCache ready dir=${dir.absolutePath} used=${it.cacheSpace}B" }
             }
         }
     }
@@ -105,10 +152,31 @@ internal object PlayerCacheStore {
     fun putMemoryBytes(cacheKey: String, bytes: ByteArray) {
         if (bytes.isEmpty() || bytes.size > MAX_MEMORY_ENTRY_BYTES) return
         memoryCache.put(cacheKey, bytes)
+        PlayerLogger.d {
+            "L1_MEMORY store key=${PlayerLogger.shortKey(cacheKey)} bytes=${bytes.size} " +
+                "total=${memoryCache.size()}B"
+        }
     }
 
     fun trimMemory() {
+        val before = memoryCache.size()
         memoryCache.evictAll()
+        PlayerLogger.d { "L1_MEMORY trim evicted=${before}B" }
+    }
+
+    fun describeCacheTier(context: Context, cacheKey: String): String {
+        if (memoryCache.get(cacheKey) != null) return "L1_MEMORY"
+        val cache = simpleCache ?: return "NETWORK"
+        val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
+        if (contentLength > 0L && cache.isCached(cacheKey, 0L, contentLength)) {
+            return "L2_DISK_FULL"
+        }
+        val cachedBytes = if (contentLength > 0L) {
+            cache.getCachedBytes(cacheKey, 0L, contentLength)
+        } else {
+            0L
+        }
+        return if (cachedBytes > 0L) "L2_DISK_PARTIAL(${cachedBytes}B/$contentLength)" else "NETWORK"
     }
 
     /**
@@ -162,27 +230,37 @@ internal object PlayerCacheStore {
     }
 
     fun getCacheSizeBytes(context: Context): Long {
+        PlayerLogger.init(context)
         val activeCache = simpleCache
-        if (activeCache != null) {
-            return activeCache.cacheSpace
+        val size = if (activeCache != null) {
+            activeCache.cacheSpace
+        } else {
+            val dir = cacheDir(context)
+            if (!dir.exists()) 0L else computeDirectoryBytes(dir)
         }
-        val dir = cacheDir(context)
-        if (!dir.exists()) return 0L
-        return computeDirectoryBytes(dir)
+        PlayerLogger.d { "getCacheSize bytes=$size" }
+        return size
     }
 
     fun clearCache(context: Context, excludeCacheKey: String?) {
+        PlayerLogger.init(context)
         memoryCache.evictAll()
         val activeCache = simpleCache
         if (activeCache != null) {
             val keys = activeCache.keys.toList()
+            var removed = 0
             for (key in keys) {
                 if (excludeCacheKey != null && key == excludeCacheKey) continue
                 try {
                     activeCache.removeResource(key)
+                    removed++
                 } catch (_: Exception) {
                     // 忽略并发释放时的单条删除失败
                 }
+            }
+            PlayerLogger.d {
+                "clearCache removed=$removed excluded=${PlayerLogger.shortKey(excludeCacheKey)} " +
+                    "remaining=${activeCache.cacheSpace}B"
             }
             return
         }
@@ -190,26 +268,36 @@ internal object PlayerCacheStore {
         if (dir.exists()) {
             deleteChildren(dir)
         }
+        PlayerLogger.d { "clearCache deleted dir contents" }
     }
 
     /**
      * 若 [cacheKey] 已有完整缓存（优先 L1 内存，其次 L2 磁盘），直接导出到 [destPath] 返回 true。
      */
     fun exportCachedFile(context: Context, cacheKey: String, destPath: String): Boolean {
+        PlayerLogger.init(context)
         if (cacheKey.isBlank() || destPath.isBlank()) return false
         val destFile = File(destPath)
         destFile.parentFile?.mkdirs()
 
         val memBytes = memoryCache.get(cacheKey)
         if (memBytes != null && memBytes.isNotEmpty()) {
-            return writeBytesAtomically(memBytes, destFile)
+            val ok = writeBytesAtomically(memBytes, destFile)
+            PlayerLogger.d {
+                "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} tier=L1_MEMORY ok=$ok bytes=${memBytes.size}"
+            }
+            return ok
         }
 
         val dir = cacheDir(context)
-        if (simpleCache == null && !dir.exists()) return false
+        if (simpleCache == null && !dir.exists()) {
+            PlayerLogger.d { "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} tier=MISS (no dir)" }
+            return false
+        }
         val cache = getOrCreateCache(context)
         val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
         if (contentLength <= 0L || !cache.isCached(cacheKey, 0L, contentLength)) {
+            PlayerLogger.d { "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} tier=MISS" }
             return false
         }
 
@@ -250,9 +338,15 @@ internal object PlayerCacheStore {
                 tmpFile.copyTo(destFile, overwrite = true)
                 tmpFile.delete()
             }
+            PlayerLogger.d {
+                "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} tier=L2_DISK ok=true bytes=$written"
+            }
             return true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             tmpFile.delete()
+            PlayerLogger.d {
+                "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} error=${e.javaClass.simpleName}"
+            }
             return false
         } finally {
             try {
@@ -382,12 +476,20 @@ internal class MemoryFirstPlayerDataSource(
                 memoryPosition = start
                 memoryBytesRemaining = toRead
                 usingCacheDelegate = false
+                PlayerLogger.d {
+                    "DataSource.open HIT L1_MEMORY key=${PlayerLogger.shortKey(key)} " +
+                        "pos=${dataSpec.position} len=$toRead"
+                }
                 return toRead.toLong()
             }
         }
 
         activeMemoryBytes = null
         usingCacheDelegate = true
+        PlayerLogger.d {
+            "DataSource.open -> L2_CACHE/UPSTREAM key=${PlayerLogger.shortKey(key)} " +
+                "pos=${dataSpec.position} len=${dataSpec.length}"
+        }
         return cacheDataSource.open(dataSpec)
     }
 
@@ -511,6 +613,9 @@ internal class RedirectSafePlayerHttpDataSource(
                     )
                 }
                 val resolved = resolveRedirectUrl(currentUrl, location, dataSpec)
+                PlayerLogger.d {
+                    "HTTP redirect #$redirectCount $responseCode -> ${PlayerLogger.sanitizeUrl(resolved.toString())}"
+                }
                 currentUrl = resolved
                 redirectCount++
                 continue
@@ -520,6 +625,11 @@ internal class RedirectSafePlayerHttpDataSource(
 
         connection = conn
         finalUri = Uri.parse(conn.url.toString())
+        val contentLength = resolveContentLength(conn)
+        PlayerLogger.d {
+            "HTTP upstream status=$responseCode pos=${dataSpec.position} len=$contentLength " +
+                "type=${conn.contentType} url=${PlayerLogger.sanitizeUrl(conn.url.toString())}"
+        }
 
         if (responseCode == 416 && dataSpec.position > 0L) {
             closeConnectionQuietly()
@@ -552,7 +662,6 @@ internal class RedirectSafePlayerHttpDataSource(
             0L
         }
 
-        val contentLength = resolveContentLength(conn)
         bytesToRead = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
             dataSpec.length
         } else if (contentLength != C.LENGTH_UNSET.toLong()) {
@@ -754,7 +863,168 @@ internal class RedirectSafePlayerHttpDataSource(
 }
 
 /**
- * Android 原生媒体播放器控制器（基于 Media3 [ExoPlayer] + 三级缓存，当前驱动音频并预留视频扩展能力）。
+ * 进程级共享的 [ExoPlayer] 持有者，使 [PlayerPlugin]（Flutter 侧）与
+ * [PlayerPlaybackService]（Android 系统通知栏/锁屏/蓝牙线控）操作同一个播放器实例。
+ */
+@OptIn(UnstableApi::class)
+internal object PlayerEngine {
+    private var player: ExoPlayer? = null
+
+    fun getOrCreatePlayer(context: Context): ExoPlayer {
+        player?.let { return it }
+        val appContext = context.applicationContext
+        PlayerLogger.init(appContext)
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        return ExoPlayer.Builder(appContext)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .also {
+                player = it
+                PlayerLogger.d { "PlayerEngine created ExoPlayer" }
+            }
+    }
+
+    fun existingPlayer(): ExoPlayer? = player
+
+    fun stopPlayback() {
+        player?.apply {
+            playWhenReady = false
+            stop()
+            clearMediaItems()
+        }
+    }
+
+    fun releaseIfUnused() {
+        if (PlayerPlaybackService.isRunning) return
+        player?.release()
+        player = null
+        PlayerLogger.d { "PlayerEngine released ExoPlayer" }
+    }
+}
+
+/**
+ * Android 系统媒体播控与播放通知服务（Media3 [MediaSessionService]）：
+ * - 自动托管 Android 13+ 系统媒体控制卡片、锁屏播控、拖动进度条与蓝牙耳机按键；
+ * - 点击通知拉回 [MainActivity]；
+ * - 停止播放或划掉任务时及时收起通知并释放会话。
+ */
+@OptIn(UnstableApi::class)
+class PlayerPlaybackService : MediaSessionService() {
+    private var mediaSession: MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        PlayerLogger.init(applicationContext)
+        instance = this
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId(NOTIFICATION_CHANNEL_ID)
+                .setChannelName(R.string.player_notification_channel_name)
+                .build(),
+        )
+
+        val player = PlayerEngine.getOrCreatePlayer(applicationContext)
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val session = MediaSession.Builder(this, player)
+            .setId(SESSION_ID)
+            .setSessionActivity(contentIntent)
+            .build()
+        mediaSession = session
+        addSession(session)
+        PlayerLogger.d { "PlayerPlaybackService created & MediaSession attached" }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        mediaSession
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            PlayerLogger.d { "PlayerPlaybackService ACTION_STOP received" }
+            PlayerEngine.stopPlayback()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = mediaSession?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            stopSelf()
+        } else {
+            PlayerLogger.d { "PlayerPlaybackService onTaskRemoved stopping active playback" }
+            PlayerEngine.stopPlayback()
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        PlayerLogger.d { "PlayerPlaybackService destroying" }
+        instance = null
+        mediaSession?.let { session ->
+            removeSession(session)
+            session.release()
+        }
+        mediaSession = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val NOTIFICATION_CHANNEL_ID = "fnga_player_playback"
+        private const val SESSION_ID = "fnga_player_session"
+        private const val ACTION_STOP = "io.github.loshine.flutternga.player.ACTION_STOP"
+
+        @Volatile
+        private var instance: PlayerPlaybackService? = null
+
+        val isRunning: Boolean
+            get() = instance != null
+
+        fun ensureStarted(context: Context) {
+            if (instance != null) return
+            try {
+                context.applicationContext.startService(
+                    Intent(context.applicationContext, PlayerPlaybackService::class.java),
+                )
+            } catch (e: Exception) {
+                PlayerLogger.d { "PlayerPlaybackService start skipped: ${e.message}" }
+            }
+        }
+
+        fun stopIfRunning(context: Context) {
+            val active = instance ?: return
+            try {
+                active.stopSelf()
+            } catch (_: Exception) {
+                try {
+                    context.applicationContext.stopService(
+                        Intent(context.applicationContext, PlayerPlaybackService::class.java),
+                    )
+                } catch (_: Exception) {
+                    // ignore
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Android 原生媒体播放器控制器（基于 Media3 [ExoPlayer] + 三级缓存 + [PlayerPlaybackService] 系统播控）。
  */
 @OptIn(UnstableApi::class)
 internal class PlayerPlugin(
@@ -772,7 +1042,7 @@ internal class PlayerPlugin(
     private val eventChannel = EventChannel(messenger, EVENT_CHANNEL)
 
     private var eventSink: EventChannel.EventSink? = null
-    private var exoPlayer: ExoPlayer? = null
+    private var listenerAttachedPlayer: ExoPlayer? = null
     private var activeSessionId = 0
     private var activeCacheKey: String? = null
     private var hasReportedReady = false
@@ -782,7 +1052,7 @@ internal class PlayerPlugin(
     private val progressTicker = object : Runnable {
         override fun run() {
             progressTickScheduled = false
-            val player = exoPlayer ?: return
+            val player = PlayerEngine.existingPlayer() ?: return
             if (activeSessionId == 0) return
             emitProgress(player)
             val state = player.playbackState
@@ -794,8 +1064,12 @@ internal class PlayerPlugin(
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            val player = exoPlayer ?: return
+            val player = PlayerEngine.existingPlayer() ?: return
             if (activeSessionId == 0) return
+            PlayerLogger.d {
+                "stateChanged session=$activeSessionId state=$playbackState " +
+                    "playWhenReady=${player.playWhenReady} dur=${player.duration}ms"
+            }
             when (playbackState) {
                 Player.STATE_BUFFERING -> {
                     emitProgress(player)
@@ -830,10 +1104,34 @@ internal class PlayerPlugin(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            val player = exoPlayer ?: return
-            if (activeSessionId == 0 || !hasReportedReady || isCompleted) return
-            if (player.playbackState == Player.STATE_READY) {
+            val player = PlayerEngine.existingPlayer() ?: return
+            if (activeSessionId == 0 || !hasReportedReady) return
+            if (isPlaying && isCompleted) {
+                isCompleted = false
+            }
+            if (!isCompleted && player.playbackState == Player.STATE_READY) {
+                PlayerLogger.d { "isPlayingChanged session=$activeSessionId isPlaying=$isPlaying" }
                 emitState(if (isPlaying) "playing" else "paused")
+                emitProgress(player)
+                if (isPlaying) {
+                    scheduleProgressTicker()
+                }
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            val player = PlayerEngine.existingPlayer() ?: return
+            if (activeSessionId == 0) return
+            if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+            ) {
+                PlayerLogger.d {
+                    "seekDiscontinuity session=$activeSessionId pos=${newPosition.positionMs}ms"
+                }
                 emitProgress(player)
             }
         }
@@ -842,6 +1140,11 @@ internal class PlayerPlugin(
             if (activeSessionId == 0) return
             cancelProgressTicker()
             val mapped = mapPlaybackException(error)
+            PlayerLogger.d {
+                "playerError session=$activeSessionId code=${mapped.code} " +
+                    "http=${mapped.httpStatus} exoCode=${error.errorCode}"
+            }
+            PlayerPlaybackService.stopIfRunning(appContext)
             emitEvent(
                 mapOf(
                     "type" to "error",
@@ -855,6 +1158,7 @@ internal class PlayerPlugin(
     }
 
     init {
+        PlayerLogger.init(appContext)
         methodChannel.setMethodCallHandler(this)
         eventChannel.setStreamHandler(this)
     }
@@ -873,8 +1177,11 @@ internal class PlayerPlugin(
             "pause" -> {
                 val sessionId = call.argument<Int>("sessionId")
                 if (sessionId == null || sessionId == activeSessionId) {
-                    exoPlayer?.playWhenReady = false
-                    exoPlayer?.pause()
+                    PlayerLogger.d { "pause session=$activeSessionId" }
+                    PlayerEngine.existingPlayer()?.apply {
+                        playWhenReady = false
+                        pause()
+                    }
                     if (hasReportedReady && !isCompleted) {
                         emitState("paused")
                     }
@@ -884,12 +1191,14 @@ internal class PlayerPlugin(
             "resume" -> {
                 val sessionId = call.argument<Int>("sessionId")
                 if (sessionId == null || sessionId == activeSessionId) {
-                    val player = exoPlayer
+                    val player = PlayerEngine.existingPlayer()
                     if (player != null) {
+                        PlayerLogger.d { "resume session=$activeSessionId" }
                         if (isCompleted) {
                             isCompleted = false
                             player.seekTo(0L)
                         }
+                        PlayerPlaybackService.ensureStarted(appContext)
                         player.playWhenReady = true
                         player.play()
                         emitState("playing")
@@ -902,9 +1211,10 @@ internal class PlayerPlugin(
                 val sessionId = call.argument<Int>("sessionId")
                 val positionMs = call.argument<Number>("positionMs")?.toLong() ?: 0L
                 if (sessionId == null || sessionId == activeSessionId) {
-                    val player = exoPlayer
+                    val player = PlayerEngine.existingPlayer()
                     if (player != null) {
                         val clamped = max(0L, positionMs)
+                        PlayerLogger.d { "seek session=$activeSessionId to=${clamped}ms" }
                         if (isCompleted) {
                             isCompleted = false
                             player.playWhenReady = false
@@ -960,6 +1270,8 @@ internal class PlayerPlugin(
         val url = call.argument<String>("url")?.trim().orEmpty()
         val cacheKey = call.argument<String>("cacheKey")?.trim().orEmpty()
         val mimeType = call.argument<String>("mimeType")?.trim()?.takeIf { it.isNotEmpty() }
+        val title = call.argument<String>("title")?.trim()?.takeIf { it.isNotEmpty() } ?: "音频"
+        val subtitle = call.argument<String>("subtitle")?.trim()?.takeIf { it.isNotEmpty() } ?: "FNGA"
         val rawHeaders = call.argument<Map<*, *>>("headers")
         val headers = LinkedHashMap<String, String>()
         if (rawHeaders != null) {
@@ -981,11 +1293,17 @@ internal class PlayerPlugin(
         hasReportedReady = false
         isCompleted = false
 
-        val player = ensurePlayer()
+        val player = ensurePlayerAttached()
         player.stop()
         player.clearMediaItems()
 
         val cache = PlayerCacheStore.getOrCreateCache(appContext)
+        val tier = PlayerCacheStore.describeCacheTier(appContext, cacheKey)
+        PlayerLogger.d {
+            "play session=$sessionId tier=$tier key=${PlayerLogger.shortKey(cacheKey)} " +
+                "title=$title url=${PlayerLogger.sanitizeUrl(url)}"
+        }
+
         val upstreamFactory = DataSource.Factory {
             RedirectSafePlayerHttpDataSource(headers)
         }
@@ -1000,16 +1318,22 @@ internal class PlayerPlugin(
                 onSourceClosed = { key ->
                     mainHandler.post {
                         if (activeCacheKey == key && activeSessionId == sessionId) {
-                            exoPlayer?.let(::emitProgress)
+                            PlayerEngine.existingPlayer()?.let(::emitProgress)
                         }
                     }
                 },
             )
         }
 
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(subtitle)
+            .setDisplayTitle(title)
+            .build()
         val mediaItemBuilder = MediaItem.Builder()
             .setUri(Uri.parse(url))
             .setCustomCacheKey(cacheKey)
+            .setMediaMetadata(metadata)
         if (mimeType != null) {
             mediaItemBuilder.setMimeType(mimeType)
         }
@@ -1031,6 +1355,7 @@ internal class PlayerPlugin(
             )
         }
 
+        PlayerPlaybackService.ensureStarted(appContext)
         player.setMediaSource(mediaSource)
         player.playWhenReady = true
         player.prepare()
@@ -1038,34 +1363,26 @@ internal class PlayerPlugin(
         result.success(null)
     }
 
-    private fun ensurePlayer(): ExoPlayer {
-        exoPlayer?.let { return it }
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
-        return ExoPlayer.Builder(appContext)
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
-            .also {
-                it.addListener(playerListener)
-                exoPlayer = it
-            }
+    private fun ensurePlayerAttached(): ExoPlayer {
+        val player = PlayerEngine.getOrCreatePlayer(appContext)
+        if (listenerAttachedPlayer !== player) {
+            listenerAttachedPlayer?.removeListener(playerListener)
+            player.addListener(playerListener)
+            listenerAttachedPlayer = player
+        }
+        return player
     }
 
     private fun stopInternal() {
         cancelProgressTicker()
         val stoppedSession = activeSessionId
+        PlayerLogger.d { "stop session=$stoppedSession" }
         activeSessionId = 0
         activeCacheKey = null
         hasReportedReady = false
         isCompleted = false
-        exoPlayer?.apply {
-            playWhenReady = false
-            stop()
-            clearMediaItems()
-        }
+        PlayerEngine.stopPlayback()
+        PlayerPlaybackService.stopIfRunning(appContext)
         if (stoppedSession > 0) {
             emitEvent(
                 mapOf(
@@ -1171,11 +1488,11 @@ internal class PlayerPlugin(
         eventSink = null
         activeSessionId = 0
         activeCacheKey = null
-        exoPlayer?.apply {
-            removeListener(playerListener)
-            release()
-        }
-        exoPlayer = null
+        listenerAttachedPlayer?.removeListener(playerListener)
+        listenerAttachedPlayer = null
+        PlayerEngine.stopPlayback()
+        PlayerPlaybackService.stopIfRunning(appContext)
+        PlayerEngine.releaseIfUnused()
         cacheExecutor.shutdown()
     }
 

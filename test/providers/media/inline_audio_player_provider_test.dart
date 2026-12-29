@@ -247,7 +247,30 @@ void main() {
     expect(playingState.effectiveBufferedProgress, closeTo(0.60, 0.001));
     expect(playingState.effectiveCanSeek, isFalse);
 
-    // 切换账号时自动停止当前音频会话
+    // 播完后在系统播控中心点重播，收到原生 playing 事件应切回 playing；点停止应复位为 idle
+    preparedBackend.completeController.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      preparedContainer.read(inlineAudioPlayerProvider).status,
+      InlineAudioPlaybackStatus.completed,
+    );
+    preparedBackend.stateController.add(InlineAudioBackendState.playing);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      preparedContainer.read(inlineAudioPlayerProvider).status,
+      InlineAudioPlaybackStatus.playing,
+    );
+    preparedBackend.stateController.add(InlineAudioBackendState.stopped);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      preparedContainer.read(inlineAudioPlayerProvider),
+      const InlineAudioPlayerState.idle(),
+    );
+
+    // 重新起播后，切换账号自动停止当前音频会话
+    await notifier.play(url);
+    preparedBackend.stateController.add(InlineAudioBackendState.playing);
+    await Future<void>.delayed(Duration.zero);
     preparedContainer.read(accountSessionVersionProvider.notifier).bump();
     await Future<void>.delayed(Duration.zero);
     expect(

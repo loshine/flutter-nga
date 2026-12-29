@@ -69,11 +69,12 @@ dependencies {
     // 后台检查未读消息，不依赖 Flutter 插件，也不需要 core library desugaring。
     implementation("androidx.work:work-runtime:2.12.0")
 
-    // 原生内联音频播放器与边下边播缓存（与 video_player_android 锁定同版 Media3，几乎无额外包体增量）。
+    // 原生播放器、边下边播缓存与系统播控通知（与 video_player_android 锁定同版 Media3）。
     val media3Version = "1.9.2"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-datasource:$media3Version")
     implementation("androidx.media3:media3-database:$media3Version")
+    implementation("androidx.media3:media3-session:$media3Version")
 }
 
 flutter {

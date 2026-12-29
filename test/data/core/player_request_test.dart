@@ -46,6 +46,10 @@ void main() {
       expect(userA.headers['Accept-Encoding'], 'identity');
       expect(userA.extension, 'mp3');
       expect(userA.mimeType, 'audio/mpeg');
+      expect(userA.title, 'voice.mp3');
+      expect(userA.subtitle, 'FNGA');
+      expect(userA.toChannelMap(sessionId: 1)['title'], 'voice.mp3');
+      expect(userA.toChannelMap(sessionId: 1)['subtitle'], 'FNGA');
 
       expect(userA.cacheKey, isNot(userB.cacheKey));
       expect(userA.cacheKey, isNot(anonymous.cacheKey));
