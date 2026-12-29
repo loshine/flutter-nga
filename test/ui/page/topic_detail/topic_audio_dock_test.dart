@@ -122,7 +122,7 @@ void main() {
       find.descendant(of: card, matching: find.byTooltip('播放音频')),
     );
     await tester.pump();
-    backend.durationController.add(const Duration(minutes: 2));
+    backend.emitProgress(duration: const Duration(minutes: 2));
     await tester.pumpAndSettle();
   }
 
@@ -355,7 +355,7 @@ void main() {
 
     await tester.tap(find.byTooltip('继续播放'));
     await tester.pumpAndSettle();
-    backend.completeController.add(null);
+    backend.emitCompleted();
     await tester.pumpAndSettle();
     expect(dock, findsNothing);
     expect(toggle, findsNothing);

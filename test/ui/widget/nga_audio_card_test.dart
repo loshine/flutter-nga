@@ -16,89 +16,8 @@ import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+import '../../test_utils/fake_inline_audio_backend.dart';
 import '../../test_utils/widget_test_helpers.dart';
-
-class _FakeBackend extends InlineAudioBackend {
-  final positionController = StreamController<Duration>.broadcast();
-  final bufferedPositionController = StreamController<Duration>.broadcast();
-  final bufferedRatioController = StreamController<double?>.broadcast();
-  final durationController = StreamController<Duration>.broadcast();
-  final completeController = StreamController<void>.broadcast();
-  final stateController = StreamController<InlineAudioBackendState>.broadcast();
-
-  final List<String> playedUrls = [];
-  final List<Duration> seekedPositions = [];
-  int pauseCount = 0;
-  int stopCount = 0;
-  Object? nextError;
-  Completer<void>? playCompleter;
-
-  @override
-  Stream<Duration> get onPositionChanged => positionController.stream;
-
-  @override
-  Stream<Duration> get onBufferedPositionChanged =>
-      bufferedPositionController.stream;
-
-  @override
-  Stream<double?> get onBufferedRatioChanged => bufferedRatioController.stream;
-
-  @override
-  Stream<Duration> get onDurationChanged => durationController.stream;
-
-  @override
-  Stream<void> get onPlayerComplete => completeController.stream;
-
-  @override
-  Stream<InlineAudioBackendState> get onStateChanged => stateController.stream;
-
-  @override
-  Future<void> playUrl(String url) async {
-    playedUrls.add(url);
-    final pending = playCompleter;
-    if (pending != null) {
-      await pending.future;
-    }
-    if (nextError != null) {
-      final err = nextError!;
-      nextError = null;
-      throw err;
-    }
-    stateController.add(InlineAudioBackendState.playing);
-  }
-
-  @override
-  Future<void> pause() async {
-    pauseCount++;
-    stateController.add(InlineAudioBackendState.paused);
-  }
-
-  @override
-  Future<void> resume() async {
-    stateController.add(InlineAudioBackendState.playing);
-  }
-
-  @override
-  Future<void> seek(Duration position) async {
-    seekedPositions.add(position);
-  }
-
-  @override
-  Future<void> stop() async {
-    stopCount++;
-    stateController.add(InlineAudioBackendState.stopped);
-  }
-
-  @override
-  Future<void> dispose() async {
-    await positionController.close();
-    await bufferedPositionController.close();
-    await bufferedRatioController.close();
-    await durationController.close();
-    await completeController.close();
-    await stateController.close();
-  }
-}
 
 final _theme = ThemeBuilder.buildLightTheme(Colors.brown);
 
@@ -137,10 +56,10 @@ void main() {
   });
 
   group('NgaAudioCard & NgaHtml integration', () {
-    late _FakeBackend backend;
+    late FakeInlineAudioBackend backend;
 
     setUp(() {
-      backend = _FakeBackend();
+      backend = FakeInlineAudioBackend();
     });
 
     testWidgets('renders nga_audio from parser even without ProviderScope', (
@@ -224,9 +143,11 @@ void main() {
         expect(readSurfaceRadius(), BorderRadius.circular(12));
 
         // 推送时长、缓冲和进度，并验证 Material 3 Expressive 竖胶囊进度条显示缓冲轨且可点击跳转
-        backend.durationController.add(const Duration(seconds: 120));
-        backend.bufferedPositionController.add(const Duration(seconds: 90));
-        backend.positionController.add(const Duration(seconds: 30));
+        backend.emitProgress(
+          duration: const Duration(seconds: 120),
+          bufferedPosition: const Duration(seconds: 90),
+          position: const Duration(seconds: 30),
+        );
         await tester.pump();
         expect(find.text('00:30 / 02:00'), findsOneWidget);
 
@@ -251,16 +172,16 @@ void main() {
         expect(backend.stopCount, 0);
 
         // 切回页面后仍保持播放状态和最新进度
-        backend.positionController.add(const Duration(seconds: 45));
+        backend.emitProgress(position: const Duration(seconds: 45));
         showList.value = true;
         await tester.pump();
         expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
         expect(find.text('00:45 / 02:00'), findsOneWidget);
 
-        // 点击第二张卡片：互斥切换，先停第一首再播第二首
+        // 点击第二张卡片：互斥原子切换，原地切到第二首且不再先发冗余 stop
         await tester.tap(find.byTooltip('播放音频'));
         await tester.pump();
-        expect(backend.stopCount, 1);
+        expect(backend.stopCount, 0);
         expect(backend.playedUrls, [urlA, urlB]);
         expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
       },
@@ -270,7 +191,7 @@ void main() {
       'shows error state and triggers download & external open from more menu',
       (tester) async {
         const url = 'https://cdn.example.com/protected.mp3';
-        backend.nextError = Exception('HTTP 403 Forbidden');
+        backend.playError = Exception('HTTP 403 Forbidden');
         final openedUris = <Uri>[];
         final downloaded = <({String url, String? fileName})>[];
 
@@ -360,9 +281,11 @@ void main() {
       await tester.pump();
       expect(find.byIcon(CupertinoIcons.pause_fill), findsOneWidget);
 
-      backend.durationController.add(const Duration(seconds: 100));
-      backend.bufferedPositionController.add(const Duration(seconds: 60));
-      backend.positionController.add(const Duration(seconds: 25));
+      backend.emitProgress(
+        duration: const Duration(seconds: 100),
+        bufferedPosition: const Duration(seconds: 60),
+        position: const Duration(seconds: 25),
+      );
       await tester.pump();
       await tester.pump();
       expect(find.text('00:25'), findsOneWidget);
@@ -379,7 +302,7 @@ void main() {
     ) async {
       const url = 'https://img.nga.cn/attachments/mon_202612/18/loading.mp3';
       final completer = Completer<void>();
-      backend.playCompleter = completer;
+      backend.onPlayUrl = (_) => completer.future;
 
       await tester.pumpWidget(
         ProviderScope(

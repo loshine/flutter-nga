@@ -6,6 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_nga/data/core/player_request.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 
+const _playerMethodChannel = MethodChannel(
+  'io.github.loshine.flutternga/player',
+);
+const _playerEventChannel = EventChannel(
+  'io.github.loshine.flutternga/player/events',
+);
+
 /// 播放器结构化错误，优先于底层通用异常文案展示给用户。
 class PlayerException implements Exception {
   const PlayerException({
@@ -14,24 +21,52 @@ class PlayerException implements Exception {
     this.httpStatus,
   });
 
+  factory PlayerException.fromCode(
+    String code, {
+    int? httpStatus,
+    String? message,
+  }) {
+    final trimmed = message?.trim();
+    return PlayerException(
+      code: code,
+      httpStatus: httpStatus,
+      message: (trimmed != null && trimmed.isNotEmpty)
+          ? trimmed
+          : defaultMessageForCode(code, httpStatus: httpStatus),
+    );
+  }
+
   final String code;
   final String message;
   final int? httpStatus;
+
+  static const defaultPlaybackErrorMessage = '无法播放，可尝试外部打开';
 
   static const unsupportedPlatform = PlayerException(
     code: 'unsupported_platform',
     message: '当前平台暂不支持应用内播放，可尝试外部打开',
   );
 
+  static String defaultMessageForCode(String code, {int? httpStatus}) =>
+      switch (code) {
+        'forbidden' => '播放被拦截，可尝试外部打开',
+        'not_found' => '媒体文件不存在',
+        'network' =>
+          httpStatus != null ? '网络异常（HTTP $httpStatus），加载失败' : '网络异常，加载失败',
+        'invalid_content' => '媒体内容无效，可尝试外部打开',
+        'unsupported_format' => '不支持此媒体格式，可尝试外部打开',
+        'unsupported_platform' => unsupportedPlatform.message,
+        _ => defaultPlaybackErrorMessage,
+      };
+
   @override
   String toString() => message;
 }
 
-/// 播放器缓存治理接口，供设置页清理、内存压力回收与附件下载复用（音视频共用）。
+/// 播放器缓存治理接口，供设置页清理与附件下载复用（音视频共用）。
 abstract class PlayerCacheManager {
   Future<int> getCacheSizeBytes();
   Future<void> clearCache();
-  Future<void> trimMemory();
   Future<bool> exportCachedFile({
     required String url,
     required String destPath,
@@ -44,10 +79,6 @@ class NativePlayerCacheManager implements PlayerCacheManager {
 
   static final NativePlayerCacheManager instance = NativePlayerCacheManager._();
 
-  static const MethodChannel _channel = MethodChannel(
-    'io.github.loshine.flutternga/player',
-  );
-
   static bool get isSupportedPlatform {
     if (kIsWeb) return false;
     return defaultTargetPlatform == TargetPlatform.android ||
@@ -55,64 +86,46 @@ class NativePlayerCacheManager implements PlayerCacheManager {
         defaultTargetPlatform == TargetPlatform.macOS;
   }
 
-  @override
-  Future<int> getCacheSizeBytes() async {
-    if (!isSupportedPlatform) return 0;
+  Future<T> _invokeSafely<T>(Future<T> Function() action, T fallback) async {
+    if (!isSupportedPlatform) return fallback;
     try {
-      final result = await _channel.invokeMethod<num>('getCacheSize');
-      return result?.toInt() ?? 0;
+      return await action();
     } on MissingPluginException {
-      return 0;
+      return fallback;
     } on PlatformException {
-      return 0;
+      return fallback;
     }
   }
 
   @override
-  Future<void> clearCache() async {
-    if (!isSupportedPlatform) return;
-    try {
-      await _channel.invokeMethod<void>('clearCache');
-    } on MissingPluginException {
-      // 未实现原生缓存的平台忽略
-    } on PlatformException {
-      // 忽略清理异常
-    }
-  }
+  Future<int> getCacheSizeBytes() => _invokeSafely(() async {
+    final result = await _playerMethodChannel.invokeMethod<num>('getCacheSize');
+    return result?.toInt() ?? 0;
+  }, 0);
 
   @override
-  Future<void> trimMemory() async {
-    if (!isSupportedPlatform) return;
-    try {
-      await _channel.invokeMethod<void>('trimMemory');
-    } on MissingPluginException {
-      // ignore
-    } on PlatformException {
-      // ignore
-    }
-  }
+  Future<void> clearCache() => _invokeSafely(
+    () => _playerMethodChannel.invokeMethod<void>('clearCache'),
+    null,
+  );
 
   @override
   Future<bool> exportCachedFile({
     required String url,
     required String destPath,
-  }) async {
-    if (!isSupportedPlatform || url.trim().isEmpty || destPath.trim().isEmpty) {
-      return false;
+  }) {
+    if (url.trim().isEmpty || destPath.trim().isEmpty) {
+      return Future<bool>.value(false);
     }
-    try {
+    return _invokeSafely(() async {
       final request = await resolvePlayerRequestFromData(url);
       if (request.cacheKey.isEmpty) return false;
-      final exported = await _channel.invokeMethod<bool>(
+      final exported = await _playerMethodChannel.invokeMethod<bool>(
         'exportCachedFile',
         <String, dynamic>{'cacheKey': request.cacheKey, 'destPath': destPath},
       );
       return exported == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
+    }, false);
   }
 }
 
@@ -123,12 +136,8 @@ class NativePlayerBackend implements InlineAudioBackend {
     EventChannel? eventChannel,
     Future<PlayerRequest> Function(String url)? requestResolver,
     bool Function()? isPlatformSupported,
-  }) : _methodChannel =
-           methodChannel ??
-           const MethodChannel('io.github.loshine.flutternga/player'),
-       _eventChannel =
-           eventChannel ??
-           const EventChannel('io.github.loshine.flutternga/player/events'),
+  }) : _methodChannel = methodChannel ?? _playerMethodChannel,
+       _eventChannel = eventChannel ?? _playerEventChannel,
        _requestResolver = requestResolver ?? resolvePlayerRequestFromData,
        _isPlatformSupported =
            isPlatformSupported ??
@@ -139,12 +148,7 @@ class NativePlayerBackend implements InlineAudioBackend {
   final Future<PlayerRequest> Function(String url) _requestResolver;
   final bool Function() _isPlatformSupported;
 
-  final _positionController = StreamController<Duration>.broadcast();
-  final _bufferedPositionController = StreamController<Duration>.broadcast();
-  final _bufferedRatioController = StreamController<double?>.broadcast();
-  final _durationController = StreamController<Duration>.broadcast();
-  final _seekCapabilityController = StreamController<bool>.broadcast();
-  final _completeController = StreamController<void>.broadcast();
+  final _progressController = StreamController<InlineAudioProgress>.broadcast();
   final _stateController =
       StreamController<InlineAudioBackendState>.broadcast();
   final _errorController = StreamController<Object>.broadcast();
@@ -154,26 +158,8 @@ class NativePlayerBackend implements InlineAudioBackend {
   bool _disposed = false;
 
   @override
-  bool get emitsPreparedState => true;
-
-  @override
-  Stream<Duration> get onPositionChanged => _positionController.stream;
-
-  @override
-  Stream<Duration> get onBufferedPositionChanged =>
-      _bufferedPositionController.stream;
-
-  @override
-  Stream<double?> get onBufferedRatioChanged => _bufferedRatioController.stream;
-
-  @override
-  Stream<Duration> get onDurationChanged => _durationController.stream;
-
-  @override
-  Stream<bool> get onSeekCapabilityChanged => _seekCapabilityController.stream;
-
-  @override
-  Stream<void> get onPlayerComplete => _completeController.stream;
+  Stream<InlineAudioProgress> get onProgressChanged =>
+      _progressController.stream;
 
   @override
   Stream<InlineAudioBackendState> get onStateChanged => _stateController.stream;
@@ -209,7 +195,7 @@ class NativePlayerBackend implements InlineAudioBackend {
           case 'paused':
             _stateController.add(InlineAudioBackendState.paused);
           case 'completed':
-            _completeController.add(null);
+            _stateController.add(InlineAudioBackendState.completed);
           case 'stopped':
             _stateController.add(InlineAudioBackendState.stopped);
         }
@@ -220,41 +206,48 @@ class NativePlayerBackend implements InlineAudioBackend {
         final bufferedRatio = (raw['bufferedRatio'] as num?)?.toDouble();
         final canSeek = raw['canSeek'] as bool?;
 
-        if (durationMs > 0) {
-          _durationController.add(Duration(milliseconds: durationMs));
-        }
-        if (canSeek != null) {
-          _seekCapabilityController.add(canSeek);
-        }
-        _bufferedPositionController.add(
-          Duration(milliseconds: bufferedMs < 0 ? 0 : bufferedMs),
-        );
-        if (bufferedRatio != null) {
-          _bufferedRatioController.add(bufferedRatio.clamp(0.0, 1.0));
-        }
-        _positionController.add(
-          Duration(milliseconds: positionMs < 0 ? 0 : positionMs),
+        _progressController.add(
+          InlineAudioProgress(
+            position: Duration(milliseconds: positionMs < 0 ? 0 : positionMs),
+            bufferedPosition: Duration(
+              milliseconds: bufferedMs < 0 ? 0 : bufferedMs,
+            ),
+            bufferedRatio: bufferedRatio?.clamp(0.0, 1.0),
+            duration: durationMs > 0
+                ? Duration(milliseconds: durationMs)
+                : null,
+            canSeek: canSeek,
+          ),
         );
       case 'error':
         final code = (raw['code'] as String?) ?? 'playback_failed';
         final httpStatus = (raw['httpStatus'] as num?)?.toInt();
-        final message =
-            (raw['message'] as String?) ?? _defaultMessageForCode(code);
         _errorController.add(
-          PlayerException(code: code, message: message, httpStatus: httpStatus),
+          PlayerException.fromCode(
+            code,
+            httpStatus: httpStatus,
+            message: raw['message'] as String?,
+          ),
         );
     }
   }
 
-  static String _defaultMessageForCode(String code) => switch (code) {
-    'forbidden' => '播放被拦截，可尝试外部打开',
-    'not_found' => '媒体文件不存在',
-    'network' => '网络异常，加载失败',
-    'invalid_content' => '媒体内容无效，可尝试外部打开',
-    'unsupported_format' => '不支持此媒体格式，可尝试外部打开',
-    'unsupported_platform' => '当前平台暂不支持应用内播放，可尝试外部打开',
-    _ => '无法播放，可尝试外部打开',
-  };
+  Future<void> _invokeSessionCommand(
+    String method, {
+    int? sessionId,
+    Map<String, dynamic> extra = const {},
+  }) async {
+    final targetSessionId = sessionId ?? _activeSessionId;
+    if (targetSessionId <= 0 || !_isPlatformSupported()) return;
+    try {
+      await _methodChannel.invokeMethod<void>(method, <String, dynamic>{
+        'sessionId': targetSessionId,
+        ...extra,
+      });
+    } on MissingPluginException {
+      // 未注册原生通道的平台静默忽略
+    }
+  }
 
   @override
   Future<void> playUrl(String url) async {
@@ -277,40 +270,26 @@ class NativePlayerBackend implements InlineAudioBackend {
   }
 
   @override
-  Future<void> pause() async {
-    if (_disposed || _activeSessionId == 0 || !_isPlatformSupported()) return;
-    try {
-      await _methodChannel.invokeMethod<void>('pause', <String, dynamic>{
-        'sessionId': _activeSessionId,
-      });
-    } on MissingPluginException {
-      // ignore
-    }
+  Future<void> pause() {
+    if (_disposed) return Future<void>.value();
+    return _invokeSessionCommand('pause');
   }
 
   @override
-  Future<void> resume() async {
-    if (_disposed || _activeSessionId == 0 || !_isPlatformSupported()) return;
-    try {
-      await _methodChannel.invokeMethod<void>('resume', <String, dynamic>{
-        'sessionId': _activeSessionId,
-      });
-    } on MissingPluginException {
-      // ignore
-    }
+  Future<void> resume() {
+    if (_disposed) return Future<void>.value();
+    return _invokeSessionCommand('resume');
   }
 
   @override
-  Future<void> seek(Duration position) async {
-    if (_disposed || _activeSessionId == 0 || !_isPlatformSupported()) return;
-    try {
-      await _methodChannel.invokeMethod<void>('seek', <String, dynamic>{
-        'sessionId': _activeSessionId,
+  Future<void> seek(Duration position) {
+    if (_disposed) return Future<void>.value();
+    return _invokeSessionCommand(
+      'seek',
+      extra: {
         'positionMs': position.inMilliseconds < 0 ? 0 : position.inMilliseconds,
-      });
-    } on MissingPluginException {
-      // ignore
-    }
+      },
+    );
   }
 
   @override
@@ -318,14 +297,7 @@ class NativePlayerBackend implements InlineAudioBackend {
     if (_disposed) return;
     final previousSession = _activeSessionId;
     _activeSessionId++;
-    if (previousSession == 0 || !_isPlatformSupported()) return;
-    try {
-      await _methodChannel.invokeMethod<void>('stop', <String, dynamic>{
-        'sessionId': previousSession,
-      });
-    } on MissingPluginException {
-      // ignore
-    }
+    await _invokeSessionCommand('stop', sessionId: previousSession);
   }
 
   @override
@@ -345,12 +317,7 @@ class NativePlayerBackend implements InlineAudioBackend {
         // 忽略销毁阶段通道异常
       }
     }
-    await _positionController.close();
-    await _bufferedPositionController.close();
-    await _bufferedRatioController.close();
-    await _durationController.close();
-    await _seekCapabilityController.close();
-    await _completeController.close();
+    await _progressController.close();
     await _stateController.close();
     await _errorController.close();
   }

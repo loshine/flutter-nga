@@ -48,8 +48,16 @@ void main() {
       expect(userA.mimeType, 'audio/mpeg');
       expect(userA.title, 'voice.mp3');
       expect(userA.subtitle, 'FNGA');
+      expect(
+        userA.allowedCredentialDomains,
+        containsAll(['nga.cn', 'bbs.nga.cn']),
+      );
       expect(userA.toChannelMap(sessionId: 1)['title'], 'voice.mp3');
       expect(userA.toChannelMap(sessionId: 1)['subtitle'], 'FNGA');
+      expect(
+        userA.toChannelMap(sessionId: 1)['allowedCredentialDomains'],
+        userA.allowedCredentialDomains,
+      );
 
       expect(userA.cacheKey, isNot(userB.cacheKey));
       expect(userA.cacheKey, isNot(anonymous.cacheKey));
@@ -76,6 +84,7 @@ void main() {
       expect(reqA.headers.containsKey('Referer'), isFalse);
       expect(reqA.headers.containsKey('X-User-Agent'), isFalse);
       expect(reqA.headers['Accept-Encoding'], 'identity');
+      expect(reqA.allowedCredentialDomains, isEmpty);
       expect(reqA.extension, 'm4a');
       expect(reqA.mimeType, 'audio/mp4');
       // 站外匿名资源跨账号共享同一缓存键

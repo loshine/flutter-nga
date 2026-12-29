@@ -16,6 +16,7 @@ import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/dimen.dart';
+import 'package:flutter_nga/utils/native_player_service.dart';
 
 /// 格式化音频时长（不足 1 小时为 `MM:SS`，满 1 小时为 `H:MM:SS`）。
 String formatAudioDuration(Duration duration) => formatMediaDuration(duration);
@@ -27,7 +28,7 @@ String extractAudioDisplayTitle(String url, {required bool isExternal}) {
   return isExternal ? '站外音频' : '音频';
 }
 
-const _playbackErrorFallback = '无法播放，可尝试外部打开';
+const _playbackErrorFallback = PlayerException.defaultPlaybackErrorMessage;
 
 String _playButtonTooltip(InlineAudioPlaybackStatus status) => switch (status) {
   InlineAudioPlaybackStatus.playing => '暂停音频',

@@ -11,11 +11,10 @@ import UniformTypeIdentifiers
   import FlutterMacOS
 #endif
 
-/// 结构化播放错误信息，确保 403/404/网页防盗链等真实状态不会被 AVPlayer 吞掉。
+/// 结构化播放错误信息，确保 403/404/网页防盗链等真实状态不会被 AVPlayer 吞掉；文案统一由 Dart 侧映射。
 struct PlayerStructuredError: Error {
   let code: String
   let httpStatus: Int?
-  let message: String
 }
 
 /// L1 内存完整命中时的轻量资源加载器：零磁盘 I/O，支持任意偏移即时 Seek。
@@ -52,7 +51,9 @@ private final class InMemoryPlayerResourceLoader: NSObject, AVAssetResourceLoade
         ? total
         : min(total, dataRequest.requestedOffset + Int64(dataRequest.requestedLength))
       if endOffset > requestedOffset {
-        let slice = data.subdata(in: Int(requestedOffset)..<Int(endOffset))
+        let slice: Data = (requestedOffset == 0 && endOffset == total)
+          ? data
+          : data[Int(requestedOffset)..<Int(endOffset)]
         dataRequest.respond(with: slice)
       }
     }
@@ -83,13 +84,6 @@ final class StreamingPlayerResourceLoader: NSObject,
     "referer",
     "x-user-agent",
   ]
-  private static let ngaDomainSuffixes = [
-    "nga.cn",
-    "nga.178.com",
-    "ngabbs.com",
-    "ngabbs.cn",
-    "ngacn.cc",
-  ]
 
   private final class UpstreamTask {
     let task: URLSessionDataTask
@@ -106,13 +100,13 @@ final class StreamingPlayerResourceLoader: NSObject,
   }
 
   let loaderQueue = DispatchQueue(label: "io.github.loshine.flutternga.player.loader")
-  private let sessionDelegateQueue: OperationQueue
   private var urlSession: URLSession!
 
   private let originalURL: URL
   private let initialHost: String
   private let cacheKey: String
   private let headers: [String: String]
+  private let allowedCredentialDomains: [String]
   private let preferredExtension: String?
   private let preferredMimeType: String?
   private let cache: PlayerCacheStore
@@ -131,6 +125,7 @@ final class StreamingPlayerResourceLoader: NSObject,
     originalURL: URL,
     cacheKey: String,
     headers: [String: String],
+    allowedCredentialDomains: [String] = [],
     preferredExtension: String?,
     preferredMimeType: String?,
     cache: PlayerCacheStore,
@@ -141,6 +136,7 @@ final class StreamingPlayerResourceLoader: NSObject,
     self.initialHost = originalURL.host?.lowercased() ?? ""
     self.cacheKey = cacheKey
     self.headers = headers
+    self.allowedCredentialDomains = allowedCredentialDomains
     self.preferredExtension = preferredExtension
     self.preferredMimeType = preferredMimeType
     self.cache = cache
@@ -156,7 +152,6 @@ final class StreamingPlayerResourceLoader: NSObject,
     let opQueue = OperationQueue()
     opQueue.underlyingQueue = loaderQueue
     opQueue.maxConcurrentOperationCount = 1
-    self.sessionDelegateQueue = opQueue
 
     super.init()
 
@@ -168,7 +163,7 @@ final class StreamingPlayerResourceLoader: NSObject,
     self.urlSession = URLSession(
       configuration: config,
       delegate: self,
-      delegateQueue: sessionDelegateQueue
+      delegateQueue: opQueue
     )
   }
 
@@ -250,7 +245,7 @@ final class StreamingPlayerResourceLoader: NSObject,
         continue
       }
 
-      if fulfillDataRequest(request, dataRequest: dataRequest) {
+      if fulfillDataRequest(dataRequest: dataRequest) {
         request.finishLoading()
       } else {
         remaining.append(request)
@@ -269,10 +264,7 @@ final class StreamingPlayerResourceLoader: NSObject,
     meta.contentLength > 0 || meta.acceptRanges || meta.complete || streamEOF || !meta.ranges.isEmpty
   }
 
-  private func fulfillDataRequest(
-    _ request: AVAssetResourceLoadingRequest,
-    dataRequest: AVAssetResourceLoadingDataRequest
-  ) -> Bool {
+  private func fulfillDataRequest(dataRequest: AVAssetResourceLoadingDataRequest) -> Bool {
     let total = meta.contentLength
     let requestedEnd: Int64
     if dataRequest.requestsAllDataToEndOfResource {
@@ -297,7 +289,10 @@ final class StreamingPlayerResourceLoader: NSObject,
       let maxRead = Int(min(Int64(Self.responseChunkBytes), max(0, bytesLeft)))
       guard maxRead > 0 else { return true }
 
-      guard let chunk = cache.readAvailableData(for: cacheKey, from: currentOffset, maxLength: maxRead),
+      let hasLocalBytes =
+        meta.complete || PlayerByteRange.firstCoveredLength(in: meta.ranges, from: currentOffset) > 0
+      guard hasLocalBytes,
+        let chunk = cache.readAvailableData(for: cacheKey, from: currentOffset, maxLength: maxRead),
         !chunk.isEmpty
       else {
         if streamEOF && activeTasks.isEmpty {
@@ -344,10 +339,8 @@ final class StreamingPlayerResourceLoader: NSObject,
       request.setValue(value, forHTTPHeaderField: key)
     }
     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-    if offset > 0 || meta.acceptRanges {
+    if offset > 0 || meta.acceptRanges || !meta.hasStrongETag {
       request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
-    } else if !meta.hasStrongETag {
-      request.setValue("bytes=0-", forHTTPHeaderField: "Range")
     }
 
     let task = urlSession.dataTask(with: request)
@@ -397,7 +390,11 @@ final class StreamingPlayerResourceLoader: NSObject,
     let targetHost = targetURL.host?.lowercased() ?? ""
     var sanitized = request
     sanitized.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-    if !Self.shouldKeepSensitiveHeaders(initialHost: initialHost, targetHost: targetHost) {
+    if !Self.shouldKeepSensitiveHeaders(
+      initialHost: initialHost,
+      targetHost: targetHost,
+      allowedCredentialDomains: allowedCredentialDomains
+    ) {
       for (key, _) in sanitized.allHTTPHeaderFields ?? [:] {
         if Self.sensitiveHeaders.contains(key.lowercased()) {
           sanitized.setValue(nil, forHTTPHeaderField: key)
@@ -450,11 +447,7 @@ final class StreamingPlayerResourceLoader: NSObject,
       completionHandler(.cancel)
       activeTasks.removeValue(forKey: dataTask.taskIdentifier)
       failAllRequests(
-        with: PlayerStructuredError(
-          code: "invalid_content",
-          httpStatus: status,
-          message: "媒体内容无效，可尝试外部打开"
-        )
+        with: PlayerStructuredError(code: "invalid_content", httpStatus: status)
       )
       return
     }
@@ -475,22 +468,19 @@ final class StreamingPlayerResourceLoader: NSObject,
     }
 
     let etag = httpResponse.value(forHTTPHeaderField: "ETag")
-    let lastModified = httpResponse.value(forHTTPHeaderField: "Last-Modified")
     let effectiveExt = preferredExtension ?? httpResponse.suggestedFilename.flatMap {
       let ext = URL(fileURLWithPath: $0).pathExtension
       return ext.isEmpty ? nil : ext
     }
 
-    let updated = cache.updateSessionMetadata(
+    meta = cache.updateSessionMetadata(
       for: cacheKey,
       contentLength: totalLength,
       mimeType: contentType.isEmpty ? preferredMimeType : contentType,
       fileExtension: effectiveExt,
       acceptRanges: acceptRanges,
-      etag: etag,
-      lastModified: lastModified
+      etag: etag
     )
-    meta = updated.meta
     upstream.headerParsed = true
 
     completionHandler(.allow)
@@ -520,11 +510,7 @@ final class StreamingPlayerResourceLoader: NSObject,
       }
       if activeTasks.isEmpty {
         failAllRequests(
-          with: PlayerStructuredError(
-            code: "network",
-            httpStatus: nil,
-            message: "网络异常，加载失败"
-          )
+          with: PlayerStructuredError(code: "network", httpStatus: nil)
         )
       }
       return
@@ -545,7 +531,7 @@ final class StreamingPlayerResourceLoader: NSObject,
   }
 
   private func notifyBufferedProgress(force: Bool) {
-    let ratio = cache.cachedRatio(for: cacheKey)
+    let ratio = PlayerCacheStore.cachedRatio(for: meta)
     let current = ratio ?? -1
     if force || abs(current - lastReportedRatio) >= 0.02 || current >= 1.0 {
       lastReportedRatio = current
@@ -557,7 +543,7 @@ final class StreamingPlayerResourceLoader: NSObject,
     let nsError = NSError(
       domain: "io.github.loshine.flutternga.player",
       code: structured.httpStatus ?? -1,
-      userInfo: [NSLocalizedDescriptionKey: structured.message]
+      userInfo: [NSLocalizedDescriptionKey: structured.code]
     )
     for request in pendingRequests where !request.isFinished && !request.isCancelled {
       request.finishLoading(with: nsError)
@@ -572,15 +558,21 @@ final class StreamingPlayerResourceLoader: NSObject,
 
   // MARK: - 静态解析与安全工具
 
-  static func shouldKeepSensitiveHeaders(initialHost: String, targetHost: String) -> Bool {
+  static func shouldKeepSensitiveHeaders(
+    initialHost: String,
+    targetHost: String,
+    allowedCredentialDomains: [String]
+  ) -> Bool {
     guard !initialHost.isEmpty, !targetHost.isEmpty else { return false }
     if initialHost == targetHost { return true }
-    return isNgaHost(initialHost) && isNgaHost(targetHost)
+    guard !allowedCredentialDomains.isEmpty else { return false }
+    return matchesAllowedDomain(initialHost, domains: allowedCredentialDomains)
+      && matchesAllowedDomain(targetHost, domains: allowedCredentialDomains)
   }
 
-  private static func isNgaHost(_ host: String) -> Bool {
-    ngaDomainSuffixes.contains { suffix in
-      host == suffix || host.hasSuffix(".\(suffix)")
+  private static func matchesAllowedDomain(_ host: String, domains: [String]) -> Bool {
+    domains.contains { domain in
+      host == domain || host.hasSuffix(".\(domain)")
     }
   }
 
@@ -608,23 +600,11 @@ final class StreamingPlayerResourceLoader: NSObject,
   private static func mapHTTPStatusError(_ status: Int) -> PlayerStructuredError {
     switch status {
     case 401, 403:
-      return PlayerStructuredError(
-        code: "forbidden",
-        httpStatus: status,
-        message: "播放被拦截，可尝试外部打开"
-      )
+      return PlayerStructuredError(code: "forbidden", httpStatus: status)
     case 404, 410:
-      return PlayerStructuredError(
-        code: "not_found",
-        httpStatus: status,
-        message: "媒体文件不存在"
-      )
+      return PlayerStructuredError(code: "not_found", httpStatus: status)
     default:
-      return PlayerStructuredError(
-        code: "network",
-        httpStatus: status,
-        message: "网络异常（HTTP \(status)），加载失败"
-      )
+      return PlayerStructuredError(code: "network", httpStatus: status)
     }
   }
 }
@@ -634,24 +614,32 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
   static let methodChannelName = "io.github.loshine.flutternga/player"
   static let eventChannelName = "io.github.loshine.flutternga/player/events"
 
+  private struct ProgressSnapshot: Equatable {
+    let sessionId: Int
+    let positionMs: Int64
+    let bufferedMs: Int64
+    let durationMs: Int64
+    let bufferedRatio: Double?
+    let canSeek: Bool
+  }
+
   private let cache: PlayerCacheStore
   private let ioQueue = DispatchQueue(label: "io.github.loshine.flutternga.player.plugin.io")
+  private let inMemoryLoaderQueue = DispatchQueue(
+    label: "io.github.loshine.flutternga.player.memloader"
+  )
   private var methodChannel: FlutterMethodChannel?
   private var eventChannel: FlutterEventChannel?
   private var eventSink: FlutterEventSink?
 
   private var player: AVPlayer?
   private var timeObserver: Any?
-  private var statusObservation: NSKeyValueObservation?
-  private var timeControlObservation: NSKeyValueObservation?
-  private var loadedRangesObservation: NSKeyValueObservation?
-  private var durationObservation: NSKeyValueObservation?
-  private var endObserver: NSObjectProtocol?
-  private var failedEndObserver: NSObjectProtocol?
+  private var itemObservations: [NSKeyValueObservation] = []
+  private var itemNotificationObservers: [NSObjectProtocol] = []
   #if os(iOS)
-    private var memoryWarningObserver: NSObjectProtocol?
-    private var interruptionObserver: NSObjectProtocol?
-    private var routeChangeObserver: NSObjectProtocol?
+    private var systemObservers: [NSObjectProtocol] = []
+  #elseif os(macOS)
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
   #endif
 
   private var inMemoryLoader: InMemoryPlayerResourceLoader?
@@ -662,39 +650,58 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
   private var activeCacheKey: String?
   private var activeTitle: String = "音频"
   private var activeSubtitle: String = "FNGA"
-  private var isFullyCachedSession: Bool = false
   private var loaderBufferedRatio: Double?
   private var loaderSupportsRange: Bool = false
-  private var structuredError: PlayerStructuredError?
+  private var hasReportedError: Bool = false
   private var hasReportedReady: Bool = false
   private var isCompleted: Bool = false
   private var wantPlaying: Bool = false
+  private var lastEmittedProgress: ProgressSnapshot?
+  private var lastEmittedState: (Int, String)?
+
+  private var isFullyCachedSession: Bool {
+    (loaderBufferedRatio ?? 0) >= 1.0
+  }
 
   init(cache: PlayerCacheStore = .shared) {
     self.cache = cache
     super.init()
     #if os(iOS)
-      memoryWarningObserver = NotificationCenter.default.addObserver(
-        forName: UIApplication.didReceiveMemoryWarningNotification,
-        object: nil,
-        queue: .main
-      ) { [weak self] _ in
+      systemObservers = [
+        NotificationCenter.default.addObserver(
+          forName: UIApplication.didReceiveMemoryWarningNotification,
+          object: nil,
+          queue: nil
+        ) { [weak self] _ in
+          self?.ioQueue.async { [weak self] in
+            self?.cache.trimMemory()
+          }
+        },
+        NotificationCenter.default.addObserver(
+          forName: AVAudioSession.interruptionNotification,
+          object: nil,
+          queue: .main
+        ) { [weak self] notification in
+          self?.handleAudioSessionInterruption(notification)
+        },
+        NotificationCenter.default.addObserver(
+          forName: AVAudioSession.routeChangeNotification,
+          object: nil,
+          queue: .main
+        ) { [weak self] notification in
+          self?.handleAudioRouteChange(notification)
+        },
+      ]
+    #elseif os(macOS)
+      let source = DispatchSource.makeMemoryPressureSource(
+        eventMask: [.warning, .critical],
+        queue: ioQueue
+      )
+      source.setEventHandler { [weak self] in
         self?.cache.trimMemory()
       }
-      interruptionObserver = NotificationCenter.default.addObserver(
-        forName: AVAudioSession.interruptionNotification,
-        object: nil,
-        queue: .main
-      ) { [weak self] notification in
-        self?.handleAudioSessionInterruption(notification)
-      }
-      routeChangeObserver = NotificationCenter.default.addObserver(
-        forName: AVAudioSession.routeChangeNotification,
-        object: nil,
-        queue: .main
-      ) { [weak self] notification in
-        self?.handleAudioRouteChange(notification)
-      }
+      source.resume()
+      memoryPressureSource = source
     #endif
   }
 
@@ -722,18 +729,13 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
 
   func dispose() {
     #if os(iOS)
-      if let observer = memoryWarningObserver {
+      for observer in systemObservers {
         NotificationCenter.default.removeObserver(observer)
-        memoryWarningObserver = nil
       }
-      if let observer = interruptionObserver {
-        NotificationCenter.default.removeObserver(observer)
-        interruptionObserver = nil
-      }
-      if let observer = routeChangeObserver {
-        NotificationCenter.default.removeObserver(observer)
-        routeChangeObserver = nil
-      }
+      systemObservers.removeAll()
+    #elseif os(macOS)
+      memoryPressureSource?.cancel()
+      memoryPressureSource = nil
     #endif
     stopInternal(emitStopped: false)
     methodChannel?.setMethodCallHandler(nil)
@@ -757,33 +759,34 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
 
   // MARK: - MethodChannel 路由
 
+  private func matchesActiveSession(_ args: [String: Any]?) -> Bool {
+    let sessionId = (args?["sessionId"] as? NSNumber)?.intValue
+    return sessionId == nil || sessionId == activeSessionId
+  }
+
   private func handleMethodCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any]
     switch call.method {
     case "play":
       handlePlay(args: args, result: result)
     case "pause":
-      let sessionId = (args?["sessionId"] as? NSNumber)?.intValue
-      if sessionId == nil || sessionId == activeSessionId {
+      if matchesActiveSession(args) {
         pauseActivePlayback()
       }
       result(nil)
     case "resume":
-      let sessionId = (args?["sessionId"] as? NSNumber)?.intValue
-      if sessionId == nil || sessionId == activeSessionId {
+      if matchesActiveSession(args) {
         resumeActivePlayback()
       }
       result(nil)
     case "seek":
-      let sessionId = (args?["sessionId"] as? NSNumber)?.intValue
       let positionMs = (args?["positionMs"] as? NSNumber)?.int64Value ?? 0
-      if sessionId == nil || sessionId == activeSessionId {
+      if matchesActiveSession(args) {
         seekActivePlayback(toMs: positionMs, keepPausedIfCompleted: true)
       }
       result(nil)
     case "stop":
-      let sessionId = (args?["sessionId"] as? NSNumber)?.intValue
-      if sessionId == nil || sessionId == activeSessionId {
+      if matchesActiveSession(args) {
         stopInternal(emitStopped: true)
       }
       result(nil)
@@ -793,14 +796,8 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
         DispatchQueue.main.async { result(NSNumber(value: size)) }
       }
     case "clearCache":
-      let activeKey = activeCacheKey
       ioQueue.async { [weak self] in
-        self?.cache.clearCache(excluding: activeKey)
-        DispatchQueue.main.async { result(nil) }
-      }
-    case "trimMemory":
-      ioQueue.async { [weak self] in
-        self?.cache.trimMemory()
+        self?.cache.clearCache()
         DispatchQueue.main.async { result(nil) }
       }
     case "exportCachedFile":
@@ -831,6 +828,9 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     let title = (args?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     let subtitle = (args?["subtitle"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     let headers = (args?["headers"] as? [String: String]) ?? [:]
+    let allowedCredentialDomains = (args?["allowedCredentialDomains"] as? [String])?
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+      .filter { !$0.isEmpty } ?? []
 
     guard sessionId > 0, let remoteURL = URL(string: rawUrl), !cacheKey.isEmpty else {
       result(
@@ -853,75 +853,101 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     activeCacheKey = cacheKey
     activeTitle = (title?.isEmpty == false) ? title! : "音频"
     activeSubtitle = (subtitle?.isEmpty == false) ? subtitle! : "FNGA"
-    hasReportedReady = false
-    isCompleted = false
     wantPlaying = true
-    structuredError = nil
-    loaderBufferedRatio = nil
-    loaderSupportsRange = false
-    isFullyCachedSession = false
-    cache.pin(key: cacheKey)
     fngaPlayerLog("play session=\(sessionId) key=\(fngaPlayerShortKey(cacheKey)) title=\(activeTitle) url=\(fngaPlayerSanitizeURL(remoteURL))")
 
     emitState("loading")
     setupRemoteCommands()
     updateNowPlayingInfo(isPlaying: false)
+    result(nil)
 
-    let asset: AVURLAsset
-    if let hit = cache.lookupComplete(for: cacheKey) {
-      isFullyCachedSession = true
-      loaderBufferedRatio = 1.0
-      loaderSupportsRange = true
+    ioQueue.async { [weak self] in
+      guard let self else { return }
+      self.cache.pin(key: cacheKey)
+      let hit = self.cache.lookupComplete(for: cacheKey)
+      let preparedLoader: StreamingPlayerResourceLoader?
+      let preparedAsset: AVURLAsset
+      var preparedInMemoryLoader: InMemoryPlayerResourceLoader?
 
-      if let memoryData = hit.memoryData {
-        let ext = hit.meta.fileExtension
-        let memURL = URL(string: "\(InMemoryPlayerResourceLoader.scheme)://\(cacheKey).\(ext)")!
-        let memAsset = AVURLAsset(url: memURL)
-        let loader = InMemoryPlayerResourceLoader(data: memoryData, uti: hit.meta.uti)
-        inMemoryLoader = loader
-        memAsset.resourceLoader.setDelegate(loader, queue: .main)
-        asset = memAsset
-      } else if let localURL = hit.fileURL {
-        asset = AVURLAsset(url: localURL)
+      if let hit, let cached = self.makeCachedAsset(hit: hit, cacheKey: cacheKey) {
+        preparedAsset = cached.asset
+        preparedInMemoryLoader = cached.inMemoryLoader
+        preparedLoader = nil
       } else {
-        asset = makeStreamingAsset(
+        let streaming = self.makeStreamingAsset(
           sessionId: sessionId,
           remoteURL: remoteURL,
           cacheKey: cacheKey,
           headers: headers,
+          allowedCredentialDomains: allowedCredentialDomains,
           fileExtension: fileExtension,
           mimeType: mimeType
         )
+        preparedAsset = streaming.asset
+        preparedLoader = streaming.loader
       }
 
-      emitEvent([
-        "type": "progress",
-        "sessionId": sessionId,
-        "positionMs": 0,
-        "bufferedMs": 0,
-        "durationMs": 0,
-        "bufferedRatio": 1.0,
-        "canSeek": true,
-      ])
-    } else {
-      asset = makeStreamingAsset(
-        sessionId: sessionId,
-        remoteURL: remoteURL,
-        cacheKey: cacheKey,
-        headers: headers,
-        fileExtension: fileExtension,
-        mimeType: mimeType
-      )
+      DispatchQueue.main.async { [weak self] in
+        guard let self else {
+          preparedLoader?.cancel()
+          return
+        }
+        guard self.activeSessionId == sessionId else {
+          preparedLoader?.cancel()
+          if self.activeCacheKey != cacheKey {
+            self.ioQueue.async { [cache = self.cache] in
+              cache.unpin(key: cacheKey)
+            }
+          }
+          return
+        }
+
+        self.inMemoryLoader = preparedInMemoryLoader
+        self.streamingLoader = preparedLoader
+        if preparedLoader == nil {
+          self.loaderBufferedRatio = 1.0
+          self.loaderSupportsRange = true
+          self.emitProgressSnapshot(
+            ProgressSnapshot(
+              sessionId: sessionId,
+              positionMs: 0,
+              bufferedMs: 0,
+              durationMs: 0,
+              bufferedRatio: 1.0,
+              canSeek: true
+            )
+          )
+        }
+
+        let item = AVPlayerItem(asset: preparedAsset)
+        let avPlayer = AVPlayer(playerItem: item)
+        avPlayer.automaticallyWaitsToMinimizeStalling = true
+        self.player = avPlayer
+
+        self.observe(player: avPlayer, item: item, sessionId: sessionId)
+        if self.wantPlaying {
+          avPlayer.play()
+        }
+      }
     }
+  }
 
-    let item = AVPlayerItem(asset: asset)
-    let avPlayer = AVPlayer(playerItem: item)
-    avPlayer.automaticallyWaitsToMinimizeStalling = true
-    player = avPlayer
-
-    observe(player: avPlayer, item: item, sessionId: sessionId)
-    avPlayer.play()
-    result(nil)
+  private func makeCachedAsset(
+    hit: PlayerCompleteCacheHit,
+    cacheKey: String
+  ) -> (asset: AVURLAsset, inMemoryLoader: InMemoryPlayerResourceLoader?)? {
+    if let memoryData = hit.memoryData {
+      let ext = hit.meta.fileExtension
+      let memURL = URL(string: "\(InMemoryPlayerResourceLoader.scheme)://\(cacheKey).\(ext)")!
+      let memAsset = AVURLAsset(url: memURL)
+      let loader = InMemoryPlayerResourceLoader(data: memoryData, uti: hit.meta.uti)
+      memAsset.resourceLoader.setDelegate(loader, queue: inMemoryLoaderQueue)
+      return (memAsset, loader)
+    }
+    if let localURL = hit.fileURL {
+      return (AVURLAsset(url: localURL), nil)
+    }
+    return nil
   }
 
   private func makeStreamingAsset(
@@ -929,16 +955,18 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     remoteURL: URL,
     cacheKey: String,
     headers: [String: String],
+    allowedCredentialDomains: [String],
     fileExtension: String?,
     mimeType: String?
-  ) -> AVURLAsset {
+  ) -> (asset: AVURLAsset, loader: StreamingPlayerResourceLoader?) {
     guard let customURL = StreamingPlayerResourceLoader.customSchemeURL(for: remoteURL) else {
-      return AVURLAsset(url: remoteURL)
+      return (AVURLAsset(url: remoteURL), nil)
     }
     let loader = StreamingPlayerResourceLoader(
       originalURL: remoteURL,
       cacheKey: cacheKey,
       headers: headers,
+      allowedCredentialDomains: allowedCredentialDomains,
       preferredExtension: fileExtension,
       preferredMimeType: mimeType,
       cache: cache,
@@ -947,115 +975,102 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
           guard let self, self.activeSessionId == sessionId else { return }
           self.loaderBufferedRatio = ratio
           self.loaderSupportsRange = supportsRange
-          if (ratio ?? 0) >= 1.0 {
-            self.isFullyCachedSession = true
-          }
           self.emitProgress()
         }
       },
       onFatalError: { [weak self] error in
         DispatchQueue.main.async {
           guard let self, self.activeSessionId == sessionId else { return }
-          if self.structuredError == nil {
-            self.structuredError = error
-            self.emitError(error, sessionId: sessionId)
-          }
+          self.reportFatalErrorOnce(error, sessionId: sessionId)
         }
       }
     )
-    streamingLoader = loader
     let asset = AVURLAsset(url: customURL)
     asset.resourceLoader.setDelegate(loader, queue: loader.loaderQueue)
-    return asset
+    return (asset, loader)
   }
 
   private func observe(player: AVPlayer, item: AVPlayerItem, sessionId: Int) {
-    statusObservation = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
-      DispatchQueue.main.async {
-        guard let self, self.activeSessionId == sessionId else { return }
-        switch observedItem.status {
-        case .readyToPlay:
-          self.hasReportedReady = true
-          self.isCompleted = false
-          self.emitProgress()
-          self.emitState(self.wantPlaying ? "playing" : "paused")
-          self.updateNowPlayingInfo(isPlaying: self.wantPlaying)
-        case .failed:
-          if self.structuredError == nil {
-            let err = self.mapAVError(observedItem.error)
-            self.structuredError = err
-            self.emitError(err, sessionId: sessionId)
+    itemObservations = [
+      item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+        DispatchQueue.main.async {
+          guard let self, self.activeSessionId == sessionId else { return }
+          switch observedItem.status {
+          case .readyToPlay:
+            self.hasReportedReady = true
+            self.isCompleted = false
+            self.emitProgress()
+            self.emitState(self.wantPlaying ? "playing" : "paused")
+            self.updateNowPlayingInfo(isPlaying: self.wantPlaying)
+          case .failed:
+            self.reportFatalErrorOnce(self.mapAVError(observedItem.error), sessionId: sessionId)
+          case .unknown:
+            break
+          @unknown default:
+            break
           }
-        case .unknown:
-          break
-        @unknown default:
-          break
         }
-      }
-    }
-
-    timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) {
-      [weak self] observedPlayer, _ in
-      DispatchQueue.main.async {
-        guard let self, self.activeSessionId == sessionId, self.hasReportedReady, !self.isCompleted
-        else { return }
-        switch observedPlayer.timeControlStatus {
-        case .playing:
-          self.emitState("playing")
-          self.updateNowPlayingInfo(isPlaying: true)
-        case .paused:
-          self.emitState("paused")
-          self.updateNowPlayingInfo(isPlaying: false)
-        case .waitingToPlayAtSpecifiedRate:
+      },
+      player.observe(\.timeControlStatus, options: [.new]) { [weak self] observedPlayer, _ in
+        DispatchQueue.main.async {
+          guard let self, self.activeSessionId == sessionId, self.hasReportedReady, !self.isCompleted
+          else { return }
+          switch observedPlayer.timeControlStatus {
+          case .playing:
+            if self.emitState("playing") {
+              self.updateNowPlayingInfo(isPlaying: true)
+            }
+          case .paused:
+            if self.emitState("paused") {
+              self.updateNowPlayingInfo(isPlaying: false)
+            }
+          case .waitingToPlayAtSpecifiedRate:
+            self.emitProgress()
+          @unknown default:
+            break
+          }
+        }
+      },
+      item.observe(\.loadedTimeRanges, options: [.new]) { [weak self] _, _ in
+        DispatchQueue.main.async {
+          guard let self, self.activeSessionId == sessionId, !self.isFullyCachedSession else {
+            return
+          }
           self.emitProgress()
-        @unknown default:
-          break
         }
-      }
-    }
+      },
+      item.observe(\.duration, options: [.new]) { [weak self] _, _ in
+        DispatchQueue.main.async {
+          guard let self, self.activeSessionId == sessionId else { return }
+          self.emitProgress()
+          self.updateNowPlayingInfo(isPlaying: self.wantPlaying && !self.isCompleted)
+        }
+      },
+    ]
 
-    loadedRangesObservation = item.observe(\.loadedTimeRanges, options: [.new]) {
-      [weak self] _, _ in
-      DispatchQueue.main.async {
+    itemNotificationObservers = [
+      NotificationCenter.default.addObserver(
+        forName: .AVPlayerItemDidPlayToEndTime,
+        object: item,
+        queue: .main
+      ) { [weak self] _ in
         guard let self, self.activeSessionId == sessionId else { return }
-        self.emitProgress()
-      }
-    }
-
-    durationObservation = item.observe(\.duration, options: [.new]) { [weak self] _, _ in
-      DispatchQueue.main.async {
+        self.isCompleted = true
+        self.wantPlaying = false
+        self.emitCompletedProgress(sessionId: sessionId)
+        self.emitState("completed")
+        self.updateNowPlayingInfo(isPlaying: false)
+      },
+      NotificationCenter.default.addObserver(
+        forName: .AVPlayerItemFailedToPlayToEndTime,
+        object: item,
+        queue: .main
+      ) { [weak self] notification in
         guard let self, self.activeSessionId == sessionId else { return }
-        self.emitProgress()
-        self.updateNowPlayingInfo(isPlaying: self.wantPlaying && !self.isCompleted)
-      }
-    }
-
-    endObserver = NotificationCenter.default.addObserver(
-      forName: .AVPlayerItemDidPlayToEndTime,
-      object: item,
-      queue: .main
-    ) { [weak self] _ in
-      guard let self, self.activeSessionId == sessionId else { return }
-      self.isCompleted = true
-      self.wantPlaying = false
-      self.emitCompletedProgress(sessionId: sessionId)
-      self.emitState("completed")
-      self.updateNowPlayingInfo(isPlaying: false)
-    }
-
-    failedEndObserver = NotificationCenter.default.addObserver(
-      forName: .AVPlayerItemFailedToPlayToEndTime,
-      object: item,
-      queue: .main
-    ) { [weak self] notification in
-      guard let self, self.activeSessionId == sessionId else { return }
-      if self.structuredError == nil {
         let nsError = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-        let mapped = self.mapAVError(nsError)
-        self.structuredError = mapped
-        self.emitError(mapped, sessionId: sessionId)
-      }
-    }
+        self.reportFatalErrorOnce(self.mapAVError(nsError), sessionId: sessionId)
+      },
+    ]
 
     timeObserver = player.addPeriodicTimeObserver(
       forInterval: CMTime(seconds: 0.2, preferredTimescale: 600),
@@ -1074,28 +1089,22 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     hasReportedReady = false
     isCompleted = false
     wantPlaying = false
-    structuredError = nil
+    hasReportedError = false
     loaderBufferedRatio = nil
     loaderSupportsRange = false
-    isFullyCachedSession = false
+    lastEmittedProgress = nil
+    lastEmittedState = nil
 
-    statusObservation?.invalidate()
-    statusObservation = nil
-    timeControlObservation?.invalidate()
-    timeControlObservation = nil
-    loadedRangesObservation?.invalidate()
-    loadedRangesObservation = nil
-    durationObservation?.invalidate()
-    durationObservation = nil
+    for observation in itemObservations {
+      observation.invalidate()
+    }
+    itemObservations.removeAll()
 
-    if let endObserver {
-      NotificationCenter.default.removeObserver(endObserver)
-      self.endObserver = nil
+    for observer in itemNotificationObservers {
+      NotificationCenter.default.removeObserver(observer)
     }
-    if let failedEndObserver {
-      NotificationCenter.default.removeObserver(failedEndObserver)
-      self.failedEndObserver = nil
-    }
+    itemNotificationObservers.removeAll()
+
     if let timeObserver, let player {
       player.removeTimeObserver(timeObserver)
     }
@@ -1110,7 +1119,9 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     inMemoryLoader = nil
 
     if let previousKey {
-      cache.unpin(key: previousKey)
+      ioQueue.async { [cache] in
+        cache.unpin(key: previousKey)
+      }
     }
     if clearSystemControls {
       teardownRemoteCommands()
@@ -1182,57 +1193,46 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     let center = MPRemoteCommandCenter.shared()
     center.nextTrackCommand.isEnabled = false
     center.previousTrackCommand.isEnabled = false
-    center.playCommand.isEnabled = true
-    center.pauseCommand.isEnabled = true
-    center.togglePlayPauseCommand.isEnabled = true
-    center.stopCommand.isEnabled = true
-    center.changePlaybackPositionCommand.isEnabled = true
 
-    let playTarget = center.playCommand.addTarget { [weak self] _ in
-      guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
-      self.resumeActivePlayback()
-      return .success
-    }
-    let pauseTarget = center.pauseCommand.addTarget { [weak self] _ in
-      guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
-      self.pauseActivePlayback()
-      return .success
-    }
-    let toggleTarget = center.togglePlayPauseCommand.addTarget { [weak self] _ in
-      guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
-      if self.wantPlaying && !self.isCompleted {
-        self.pauseActivePlayback()
-      } else {
-        self.resumeActivePlayback()
+    func bind(
+      _ command: MPRemoteCommand,
+      _ action: @escaping (PlayerPlugin, MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus
+    ) {
+      command.isEnabled = true
+      let target = command.addTarget { [weak self] event in
+        guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
+        return action(self, event)
       }
-      return .success
+      remoteCommandTargets.append((command, target))
     }
-    let stopTarget = center.stopCommand.addTarget { [weak self] _ in
-      guard let self, self.activeSessionId > 0 else { return .noActionableNowPlayingItem }
-      self.stopInternal(emitStopped: true)
-      return .success
+
+    func bindAction(_ command: MPRemoteCommand, _ action: @escaping (PlayerPlugin) -> Void) {
+      bind(command) { plugin, _ in
+        action(plugin)
+        return .success
+      }
     }
-    let seekTarget = center.changePlaybackPositionCommand.addTarget { [weak self] event in
-      guard let self,
-        self.activeSessionId > 0,
-        let positionEvent = event as? MPChangePlaybackPositionCommandEvent
-      else {
+
+    bindAction(center.playCommand) { $0.resumeActivePlayback() }
+    bindAction(center.pauseCommand) { $0.pauseActivePlayback() }
+    bindAction(center.togglePlayPauseCommand) { plugin in
+      if plugin.wantPlaying && !plugin.isCompleted {
+        plugin.pauseActivePlayback()
+      } else {
+        plugin.resumeActivePlayback()
+      }
+    }
+    bindAction(center.stopCommand) { $0.stopInternal(emitStopped: true) }
+    bind(center.changePlaybackPositionCommand) { plugin, event in
+      guard let positionEvent = event as? MPChangePlaybackPositionCommandEvent else {
         return .noActionableNowPlayingItem
       }
-      self.seekActivePlayback(
+      plugin.seekActivePlayback(
         toMs: Int64(max(0, positionEvent.positionTime) * 1000.0),
         keepPausedIfCompleted: false
       )
       return .success
     }
-
-    remoteCommandTargets = [
-      (center.playCommand, playTarget),
-      (center.pauseCommand, pauseTarget),
-      (center.togglePlayPauseCommand, toggleTarget),
-      (center.stopCommand, stopTarget),
-      (center.changePlaybackPositionCommand, seekTarget),
-    ]
   }
 
   private func teardownRemoteCommands() {
@@ -1280,27 +1280,28 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       ? min(durationMs, max(0, Int64(positionSec * 1000.0)))
       : max(0, Int64(positionSec * 1000.0))
 
-    var loadedSec: Double = 0
-    for value in item.loadedTimeRanges {
-      let range = value.timeRangeValue
-      let start = cmTimeSeconds(range.start)
-      let end = start + cmTimeSeconds(range.duration)
-      if end > loadedSec {
-        loadedSec = end
+    let fullyCached = isFullyCachedSession
+    let bufferedMs: Int64
+    if fullyCached && durationMs > 0 {
+      bufferedMs = durationMs
+    } else {
+      var loadedSec: Double = 0
+      for value in item.loadedTimeRanges {
+        let range = value.timeRangeValue
+        let end = cmTimeSeconds(range.start) + cmTimeSeconds(range.duration)
+        if end > loadedSec {
+          loadedSec = end
+        }
+      }
+      if durationMs > 0 {
+        bufferedMs = min(durationMs, max(positionMs, Int64(loadedSec * 1000.0)))
+      } else {
+        bufferedMs = max(0, Int64(loadedSec * 1000.0))
       }
     }
 
-    let bufferedMs: Int64
-    if isFullyCachedSession && durationMs > 0 {
-      bufferedMs = durationMs
-    } else if durationMs > 0 {
-      bufferedMs = min(durationMs, max(positionMs, Int64(loadedSec * 1000.0)))
-    } else {
-      bufferedMs = max(0, Int64(loadedSec * 1000.0))
-    }
-
     let bufferedRatio: Double?
-    if isFullyCachedSession {
+    if fullyCached {
       bufferedRatio = 1.0
     } else if durationMs > 0 {
       let timeRatio = min(1.0, max(0.0, Double(bufferedMs) / Double(durationMs)))
@@ -1309,19 +1310,34 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       bufferedRatio = loaderBufferedRatio
     }
 
-    let seekableByItem = !item.seekableTimeRanges.isEmpty
-    let canSeek = durationMs > 0 && (isFullyCachedSession || loaderSupportsRange || seekableByItem)
+    let canSeek = durationMs > 0
+      && (fullyCached || loaderSupportsRange || !item.seekableTimeRanges.isEmpty)
 
+    emitProgressSnapshot(
+      ProgressSnapshot(
+        sessionId: activeSessionId,
+        positionMs: positionMs,
+        bufferedMs: bufferedMs,
+        durationMs: durationMs,
+        bufferedRatio: bufferedRatio,
+        canSeek: canSeek
+      )
+    )
+  }
+
+  private func emitProgressSnapshot(_ snapshot: ProgressSnapshot) {
+    if snapshot == lastEmittedProgress { return }
+    lastEmittedProgress = snapshot
     var payload: [String: Any] = [
       "type": "progress",
-      "sessionId": activeSessionId,
-      "positionMs": positionMs,
-      "bufferedMs": bufferedMs,
-      "durationMs": durationMs,
-      "canSeek": canSeek,
+      "sessionId": snapshot.sessionId,
+      "positionMs": snapshot.positionMs,
+      "bufferedMs": snapshot.bufferedMs,
+      "durationMs": snapshot.durationMs,
+      "canSeek": snapshot.canSeek,
     ]
-    if let bufferedRatio {
-      payload["bufferedRatio"] = bufferedRatio
+    if let ratio = snapshot.bufferedRatio {
+      payload["bufferedRatio"] = ratio
     }
     emitEvent(payload)
   }
@@ -1330,32 +1346,40 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     let durationSec = player?.currentItem.map { cmTimeSeconds($0.duration) } ?? 0
     let currentSec = player.map { cmTimeSeconds($0.currentTime()) } ?? 0
     let finalMs = Int64(max(durationSec, currentSec) * 1000.0)
-    emitEvent([
-      "type": "progress",
-      "sessionId": sessionId,
-      "positionMs": finalMs,
-      "bufferedMs": finalMs,
-      "durationMs": finalMs,
-      "bufferedRatio": 1.0,
-      "canSeek": finalMs > 0,
-    ])
+    emitProgressSnapshot(
+      ProgressSnapshot(
+        sessionId: sessionId,
+        positionMs: finalMs,
+        bufferedMs: finalMs,
+        durationMs: finalMs,
+        bufferedRatio: 1.0,
+        canSeek: finalMs > 0
+      )
+    )
   }
 
-  private func emitState(_ state: String) {
-    guard activeSessionId > 0 else { return }
+  @discardableResult
+  private func emitState(_ state: String) -> Bool {
+    guard activeSessionId > 0 else { return false }
+    if let last = lastEmittedState, last.0 == activeSessionId, last.1 == state {
+      return false
+    }
+    lastEmittedState = (activeSessionId, state)
     emitEvent([
       "type": "state",
       "sessionId": activeSessionId,
       "state": state,
     ])
+    return true
   }
 
-  private func emitError(_ error: PlayerStructuredError, sessionId: Int) {
+  private func reportFatalErrorOnce(_ error: PlayerStructuredError, sessionId: Int) {
+    guard !hasReportedError else { return }
+    hasReportedError = true
     var payload: [String: Any] = [
       "type": "error",
       "sessionId": sessionId,
       "code": error.code,
-      "message": error.message,
     ]
     if let status = error.httpStatus {
       payload["httpStatus"] = status
@@ -1381,18 +1405,10 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
 
   private func mapAVError(_ error: Error?) -> PlayerStructuredError {
     guard let nsError = error as NSError? else {
-      return PlayerStructuredError(
-        code: "playback_failed",
-        httpStatus: nil,
-        message: "无法播放，可尝试外部打开"
-      )
+      return PlayerStructuredError(code: "playback_failed", httpStatus: nil)
     }
     if nsError.domain == NSURLErrorDomain {
-      return PlayerStructuredError(
-        code: "network",
-        httpStatus: nil,
-        message: "网络异常，加载失败"
-      )
+      return PlayerStructuredError(code: "network", httpStatus: nil)
     }
     if nsError.domain == AVFoundationErrorDomain {
       switch nsError.code {
@@ -1400,20 +1416,12 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
         AVError.failedToParse.rawValue,
         AVError.decoderNotFound.rawValue,
         AVError.decodeFailed.rawValue:
-        return PlayerStructuredError(
-          code: "unsupported_format",
-          httpStatus: nil,
-          message: "不支持此媒体格式，可尝试外部打开"
-        )
+        return PlayerStructuredError(code: "unsupported_format", httpStatus: nil)
       default:
         break
       }
     }
-    return PlayerStructuredError(
-      code: "playback_failed",
-      httpStatus: nil,
-      message: "无法播放，可尝试外部打开"
-    )
+    return PlayerStructuredError(code: "playback_failed", httpStatus: nil)
   }
 
   #if os(iOS)

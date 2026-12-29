@@ -80,7 +80,6 @@ struct PlayerCacheMeta: Codable, Equatable {
   var fileExtension: String
   var acceptRanges: Bool = false
   var etag: String?
-  var lastModified: String?
   var complete: Bool = false
   var ranges: [PlayerByteRange] = []
   var lastAccessMs: Int64 = 0
@@ -90,6 +89,91 @@ struct PlayerCacheMeta: Codable, Equatable {
       return false
     }
     return !value.hasPrefix("W/") && !value.hasPrefix("w/")
+  }
+}
+
+/// 统一按字节上限淘汰的轻量内存 LRU 容器，供 L1 完整缓存与活跃流分片缓冲共用。
+private struct ByteBoundedLRU<Key: Hashable, Value> {
+  private(set) var entries: [Key: Value] = [:]
+  private var order: [Key] = []
+  private(set) var totalBytes: Int = 0
+  let maxBytes: Int
+  private let byteCount: (Value) -> Int
+
+  init(maxBytes: Int, byteCount: @escaping (Value) -> Int) {
+    self.maxBytes = maxBytes
+    self.byteCount = byteCount
+  }
+
+  subscript(key: Key) -> Value? {
+    entries[key]
+  }
+
+  mutating func touch(_ key: Key) {
+    guard entries[key] != nil else { return }
+    if order.last == key { return }
+    order.removeAll { $0 == key }
+    order.append(key)
+  }
+
+  mutating func set(_ value: Value, forKey key: Key, keepInserted: Bool) {
+    if let old = entries[key] {
+      totalBytes -= byteCount(old)
+      if order.last != key {
+        order.removeAll { $0 == key }
+        order.append(key)
+      }
+    } else {
+      order.append(key)
+    }
+    entries[key] = value
+    totalBytes += byteCount(value)
+    evictIfNeeded(keepKey: keepInserted ? key : nil)
+  }
+
+  mutating func removeAll(where shouldRemove: (Key) -> Bool) {
+    order.removeAll { key in
+      guard shouldRemove(key) else { return false }
+      if let removed = entries.removeValue(forKey: key) {
+        totalBytes -= byteCount(removed)
+      }
+      return true
+    }
+  }
+
+  mutating func removeAll() {
+    entries.removeAll()
+    order.removeAll()
+    totalBytes = 0
+  }
+
+  fileprivate mutating func evictIfNeeded(keepKey: Key?) {
+    while totalBytes > maxBytes, !order.isEmpty {
+      let oldest = order.removeFirst()
+      if let keepKey, oldest == keepKey {
+        order.append(oldest)
+        break
+      }
+      if let removed = entries.removeValue(forKey: oldest) {
+        totalBytes -= byteCount(removed)
+      }
+    }
+  }
+}
+
+private extension ByteBoundedLRU where Value == Data {
+  /// 就地向已存在分片追加数据，避免字典值引用计数 > 1 触发 Copy-on-Write 整块拷贝。
+  mutating func appendSequentially(
+    _ slice: Data.SubSequence,
+    at expectedOffset: Int,
+    forKey key: Key
+  ) -> Bool {
+    guard entries[key]?.count == expectedOffset else { return false }
+    entries[key]?.append(slice)
+    totalBytes += slice.count
+    touch(key)
+    evictIfNeeded(keepKey: nil)
+    return true
   }
 }
 
@@ -132,14 +216,11 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   private let queue = DispatchQueue(label: "io.github.loshine.flutternga.player.cache")
   private let fileManager = FileManager.default
+  private let jsonEncoder = JSONEncoder()
+  private let jsonDecoder = JSONDecoder()
 
-  private var memoryEntries: [String: MemoryEntry] = [:]
-  private var memoryOrder: [String] = []
-  private var currentMemoryBytes: Int = 0
-
-  private var activeChunks: [ChunkKey: Data] = [:]
-  private var activeChunkOrder: [ChunkKey] = []
-  private var currentActiveChunkBytes: Int = 0
+  private var memoryCache: ByteBoundedLRU<String, MemoryEntry>
+  private var activeChunkCache: ByteBoundedLRU<ChunkKey, Data>
 
   private var activeMetaByKey: [String: PlayerCacheMeta] = [:]
   private var writeHandles: [String: FileHandle] = [:]
@@ -169,6 +250,8 @@ final class PlayerCacheStore: @unchecked Sendable {
     self.maxMemoryBytes = maxMemoryBytes
     self.maxMemoryEntryBytes = maxMemoryEntryBytes
     self.maxActiveChunkBytes = maxActiveChunkBytes
+    self.memoryCache = ByteBoundedLRU(maxBytes: maxMemoryBytes) { $0.data.count }
+    self.activeChunkCache = ByteBoundedLRU(maxBytes: maxActiveChunkBytes) { $0.count }
   }
 
   // MARK: - UTI 与安全扩展名推导
@@ -195,27 +278,21 @@ final class PlayerCacheStore: @unchecked Sendable {
       {
         return utType.identifier
       }
-      if mime == "audio/mpeg" || mime == "audio/mp3" {
+      switch mime {
+      case "audio/mpeg", "audio/mp3":
         return UTType.mp3.identifier
-      }
-      if mime == "audio/mp4" || mime == "audio/x-m4a" || mime == "audio/m4a" {
+      case "audio/mp4", "audio/x-m4a", "audio/m4a":
         return UTType.mpeg4Audio.identifier
-      }
-      if mime == "video/mp4" {
+      case "video/mp4":
         return UTType.mpeg4Movie.identifier
-      }
-      if mime == "audio/wav" || mime == "audio/x-wav" {
+      case "audio/wav", "audio/x-wav":
         return UTType.wav.identifier
-      }
-      if mime == "audio/aac" || mime == "audio/aacp" {
-        if let aac = UTType(filenameExtension: "aac") {
-          return aac.identifier
-        }
-      }
-      if mime == "audio/flac" || mime == "audio/x-flac" {
-        if let flac = UTType(filenameExtension: "flac") {
-          return flac.identifier
-        }
+      case "audio/aac", "audio/aacp":
+        if let aac = UTType(filenameExtension: "aac") { return aac.identifier }
+      case "audio/flac", "audio/x-flac":
+        if let flac = UTType(filenameExtension: "flac") { return flac.identifier }
+      default:
+        break
       }
     }
 
@@ -238,7 +315,7 @@ final class PlayerCacheStore: @unchecked Sendable {
     queue.sync {
       pinnedKeys.remove(key)
       closeWriteHandleLocked(for: key)
-      evictActiveChunksLocked(for: key)
+      activeChunkCache.removeAll { $0.cacheKey == key }
       activeMetaByKey.removeValue(forKey: key)
       lastMetaFlushMs.removeValue(forKey: key)
     }
@@ -250,8 +327,8 @@ final class PlayerCacheStore: @unchecked Sendable {
   func lookupComplete(for key: String) -> PlayerCompleteCacheHit? {
     queue.sync {
       let now = Self.nowMs()
-      if let mem = memoryEntries[key] {
-        touchMemoryOrderLocked(key)
+      if let mem = memoryCache[key] {
+        memoryCache.touch(key)
         var updatedMeta = mem.meta
         updatedMeta.lastAccessMs = now
         let completeURL = completeFileURL(for: key, ext: updatedMeta.fileExtension)
@@ -283,9 +360,12 @@ final class PlayerCacheStore: @unchecked Sendable {
 
       if fileSize <= Int64(maxMemoryEntryBytes) {
         let warmMeta = meta
-        queue.async { [weak self] in
-          guard let self, self.memoryEntries[key] == nil else { return }
-          if let data = try? Data(contentsOf: fileURL), data.count == Int(fileSize) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+          guard let data = try? Data(contentsOf: fileURL), data.count == Int(fileSize) else {
+            return
+          }
+          self?.queue.async { [weak self] in
+            guard let self, self.memoryCache[key] == nil else { return }
             self.storeMemoryLocked(data, meta: warmMeta, for: key)
           }
         }
@@ -328,7 +408,6 @@ final class PlayerCacheStore: @unchecked Sendable {
         fileExtension: safeExt,
         acceptRanges: false,
         etag: nil,
-        lastModified: nil,
         complete: false,
         ranges: [],
         lastAccessMs: Self.nowMs()
@@ -338,15 +417,15 @@ final class PlayerCacheStore: @unchecked Sendable {
     }
   }
 
+  @discardableResult
   func updateSessionMetadata(
     for key: String,
     contentLength: Int64?,
     mimeType: String?,
     fileExtension: String?,
     acceptRanges: Bool?,
-    etag: String?,
-    lastModified: String?
-  ) -> (meta: PlayerCacheMeta, wasReset: Bool) {
+    etag: String?
+  ) -> PlayerCacheMeta {
     queue.sync {
       ensureDirectoryLocked()
       var meta = activeMetaByKey[key] ?? PlayerCacheMeta(
@@ -373,7 +452,7 @@ final class PlayerCacheStore: @unchecked Sendable {
 
       if reset {
         closeWriteHandleLocked(for: key)
-        evictActiveChunksLocked(for: key)
+        activeChunkCache.removeAll { $0.cacheKey == key }
         try? fileManager.removeItem(at: partFileURL(for: key))
         meta.ranges = []
         meta.complete = false
@@ -398,13 +477,10 @@ final class PlayerCacheStore: @unchecked Sendable {
       if let etag, !etag.isEmpty {
         meta.etag = etag
       }
-      if let lastModified, !lastModified.isEmpty {
-        meta.lastModified = lastModified
-      }
       meta.lastAccessMs = Self.nowMs()
       activeMetaByKey[key] = meta
       writeMetaAtomicallyLocked(meta, for: key)
-      return (meta, reset)
+      return meta
     }
   }
 
@@ -420,21 +496,26 @@ final class PlayerCacheStore: @unchecked Sendable {
       storeActiveChunksLocked(data: data, at: offset, for: key)
 
       if allowDisk {
-        ensureDirectoryLocked()
         if let handle = openWriteHandleLocked(for: key) {
           do {
             try handle.seek(toOffset: UInt64(offset))
             try handle.write(contentsOf: data)
-            meta.ranges = PlayerByteRange.merge(
-              meta.ranges + [PlayerByteRange(start: offset, end: endOffset)]
-            )
+            if let lastIndex = meta.ranges.indices.last, meta.ranges[lastIndex].end == offset {
+              meta.ranges[lastIndex].end = endOffset
+            } else {
+              meta.ranges = PlayerByteRange.merge(
+                meta.ranges + [PlayerByteRange(start: offset, end: endOffset)]
+              )
+            }
             let now = Self.nowMs()
             meta.lastAccessMs = now
-            let lastFlush = lastMetaFlushMs[key] ?? 0
-            if now - lastFlush >= 1000 {
-              try handle.synchronize()
-              writeMetaAtomicallyLocked(meta, for: key)
-              lastMetaFlushMs[key] = now
+            if meta.hasStrongETag {
+              let lastFlush = lastMetaFlushMs[key] ?? 0
+              if now - lastFlush >= 1000 {
+                try handle.synchronize()
+                writeMetaAtomicallyLocked(meta, for: key)
+                lastMetaFlushMs[key] = now
+              }
             }
           } catch {
             // 磁盘写失败降级为仅活跃内存播放，不阻断播放
@@ -450,7 +531,7 @@ final class PlayerCacheStore: @unchecked Sendable {
   func readAvailableData(for key: String, from offset: Int64, maxLength: Int) -> Data? {
     guard offset >= 0, maxLength > 0 else { return nil }
     return queue.sync {
-      if let mem = memoryEntries[key] {
+      if let mem = memoryCache[key] {
         guard offset < Int64(mem.data.count) else { return nil }
         let start = Int(offset)
         let end = min(mem.data.count, start + maxLength)
@@ -466,6 +547,19 @@ final class PlayerCacheStore: @unchecked Sendable {
       guard covered > 0 else { return nil }
 
       let toRead = Int(min(covered, Int64(maxLength)))
+      if let writeHandle = writeHandles[key] {
+        var buffer = Data(count: toRead)
+        let bytesRead = buffer.withUnsafeMutableBytes { rawBuffer -> Int in
+          guard let baseAddress = rawBuffer.baseAddress else { return -1 }
+          return pread(writeHandle.fileDescriptor, baseAddress, toRead, off_t(offset))
+        }
+        guard bytesRead > 0 else { return nil }
+        if bytesRead < toRead {
+          buffer.count = bytesRead
+        }
+        return buffer
+      }
+
       let path = partFileURL(for: key)
       guard let readHandle = try? FileHandle(forReadingFrom: path) else { return nil }
       defer { try? readHandle.close() }
@@ -481,19 +575,23 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   func currentMeta(for key: String) -> PlayerCacheMeta? {
     queue.sync {
-      activeMetaByKey[key] ?? memoryEntries[key]?.meta ?? readMetaLocked(for: key)
+      activeMetaByKey[key] ?? memoryCache[key]?.meta ?? readMetaLocked(for: key)
     }
   }
 
   func cachedRatio(for key: String) -> Double? {
     queue.sync {
-      if memoryEntries[key] != nil { return 1.0 }
+      if memoryCache[key] != nil { return 1.0 }
       guard let meta = activeMetaByKey[key] ?? readMetaLocked(for: key) else { return nil }
-      if meta.complete { return 1.0 }
-      guard meta.contentLength > 0 else { return nil }
-      let covered = PlayerByteRange.totalCoveredBytes(in: meta.ranges)
-      return min(1.0, max(0.0, Double(covered) / Double(meta.contentLength)))
+      return Self.cachedRatio(for: meta)
     }
+  }
+
+  static func cachedRatio(for meta: PlayerCacheMeta) -> Double? {
+    if meta.complete { return 1.0 }
+    guard meta.contentLength > 0 else { return nil }
+    let covered = PlayerByteRange.totalCoveredBytes(in: meta.ranges)
+    return min(1.0, max(0.0, Double(covered) / Double(meta.contentLength)))
   }
 
   /// 检查当前 `.part` 是否已完整覆盖整文件，若是则原子发布为 L2 完整文件并按阈值预热 L1。
@@ -549,10 +647,7 @@ final class PlayerCacheStore: @unchecked Sendable {
 
       let finalURL = completeFileURL(for: key, ext: meta.fileExtension)
       do {
-        if fileManager.fileExists(atPath: finalURL.path) {
-          try fileManager.removeItem(at: finalURL)
-        }
-        try fileManager.moveItem(at: partURL, to: finalURL)
+        try replaceItemLocked(at: finalURL, with: partURL)
       } catch {
         return nil
       }
@@ -564,11 +659,14 @@ final class PlayerCacheStore: @unchecked Sendable {
       activeMetaByKey[key] = meta
       writeMetaAtomicallyLocked(meta, for: key)
 
-      if finalLength <= Int64(maxMemoryEntryBytes),
-        let fullData = try? Data(contentsOf: finalURL),
-        Int64(fullData.count) == finalLength
-      {
-        storeMemoryLocked(fullData, meta: meta, for: key)
+      if finalLength <= Int64(maxMemoryEntryBytes) {
+        if let assembled = assembleFromActiveChunksLocked(for: key, totalLength: Int(finalLength)) {
+          storeMemoryLocked(assembled, meta: meta, for: key)
+        } else if let fullData = try? Data(contentsOf: finalURL),
+          Int64(fullData.count) == finalLength
+        {
+          storeMemoryLocked(fullData, meta: meta, for: key)
+        }
       }
 
       evictDiskIfNeededLocked()
@@ -581,13 +679,9 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   func trimMemory() {
     queue.sync {
-      let before = currentMemoryBytes + currentActiveChunkBytes
-      memoryEntries.removeAll()
-      memoryOrder.removeAll()
-      currentMemoryBytes = 0
-      activeChunks.removeAll()
-      activeChunkOrder.removeAll()
-      currentActiveChunkBytes = 0
+      let before = memoryCache.totalBytes + activeChunkCache.totalBytes
+      memoryCache.removeAll()
+      activeChunkCache.removeAll()
       fngaPlayerLog("trimMemory evicted=\(before)B")
     }
   }
@@ -615,17 +709,10 @@ final class PlayerCacheStore: @unchecked Sendable {
     }
   }
 
-  func clearCache(excluding activeKey: String? = nil) {
+  func clearCache() {
     queue.sync {
-      if let activeKey {
-        memoryEntries = memoryEntries.filter { $0.key == activeKey }
-        memoryOrder = memoryOrder.filter { $0 == activeKey }
-        currentMemoryBytes = memoryEntries.values.reduce(0) { $0 + $1.data.count }
-      } else {
-        memoryEntries.removeAll()
-        memoryOrder.removeAll()
-        currentMemoryBytes = 0
-      }
+      let keepKeys = pinnedKeys
+      memoryCache.removeAll { !keepKeys.contains($0) }
 
       guard fileManager.fileExists(atPath: rootDirectory.path),
         let urls = try? fileManager.contentsOfDirectory(
@@ -636,14 +723,9 @@ final class PlayerCacheStore: @unchecked Sendable {
         return
       }
 
-      var keepKeys = pinnedKeys
-      if let activeKey {
-        keepKeys.insert(activeKey)
-      }
       for url in urls {
-        let stem = url.deletingPathExtension().lastPathComponent
-        let baseKey = stem.split(separator: ".").first.map(String.init) ?? stem
-        if keepKeys.contains(baseKey) { continue }
+        let baseKey = Self.cacheKey(from: url)
+        if !baseKey.isEmpty && keepKeys.contains(baseKey) { continue }
         try? fileManager.removeItem(at: url)
       }
     }
@@ -654,19 +736,13 @@ final class PlayerCacheStore: @unchecked Sendable {
     queue.sync {
       let parentDir = destURL.deletingLastPathComponent()
       try? fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
-      let tmpURL = parentDir.appendingPathComponent(".\(destURL.lastPathComponent).export.tmp")
 
-      if let mem = memoryEntries[key], !mem.data.isEmpty {
+      if let mem = memoryCache[key], !mem.data.isEmpty {
         do {
-          try mem.data.write(to: tmpURL, options: .atomic)
-          if fileManager.fileExists(atPath: destURL.path) {
-            try fileManager.removeItem(at: destURL)
-          }
-          try fileManager.moveItem(at: tmpURL, to: destURL)
+          try mem.data.write(to: destURL, options: .atomic)
           fngaPlayerLog("exportCachedFile HIT L1_MEMORY key=\(fngaPlayerShortKey(key)) bytes=\(mem.data.count)")
           return true
         } catch {
-          try? fileManager.removeItem(at: tmpURL)
           return false
         }
       }
@@ -680,15 +756,13 @@ final class PlayerCacheStore: @unchecked Sendable {
         fngaPlayerLog("exportCachedFile MISS (missing file) key=\(fngaPlayerShortKey(key))")
         return false
       }
+      let tmpURL = parentDir.appendingPathComponent(".\(destURL.lastPathComponent).export.tmp")
       do {
         if fileManager.fileExists(atPath: tmpURL.path) {
           try fileManager.removeItem(at: tmpURL)
         }
         try fileManager.copyItem(at: sourceURL, to: tmpURL)
-        if fileManager.fileExists(atPath: destURL.path) {
-          try fileManager.removeItem(at: destURL)
-        }
-        try fileManager.moveItem(at: tmpURL, to: destURL)
+        try replaceItemLocked(at: destURL, with: tmpURL)
         fngaPlayerLog("exportCachedFile HIT L2_DISK key=\(fngaPlayerShortKey(key))")
         return true
       } catch {
@@ -706,6 +780,19 @@ final class PlayerCacheStore: @unchecked Sendable {
     }
   }
 
+  private func replaceItemLocked(at destURL: URL, with sourceURL: URL) throws {
+    if fileManager.fileExists(atPath: destURL.path) {
+      try fileManager.removeItem(at: destURL)
+    }
+    try fileManager.moveItem(at: sourceURL, to: destURL)
+  }
+
+  private static func cacheKey(from fileURL: URL) -> String {
+    let name = fileURL.lastPathComponent
+    guard !name.hasPrefix(".") else { return "" }
+    return name.split(separator: ".").first.map(String.init) ?? ""
+  }
+
   private func metaURL(for key: String) -> URL {
     rootDirectory.appendingPathComponent("\(key).meta")
   }
@@ -721,28 +808,18 @@ final class PlayerCacheStore: @unchecked Sendable {
   private func readMetaLocked(for key: String) -> PlayerCacheMeta? {
     let url = metaURL(for: key)
     guard let data = try? Data(contentsOf: url) else { return nil }
-    return try? JSONDecoder().decode(PlayerCacheMeta.self, from: data)
+    return try? jsonDecoder.decode(PlayerCacheMeta.self, from: data)
   }
 
   private func writeMetaAtomicallyLocked(_ meta: PlayerCacheMeta, for key: String) {
     ensureDirectoryLocked()
-    guard let data = try? JSONEncoder().encode(meta) else { return }
-    let url = metaURL(for: key)
-    let tmpURL = rootDirectory.appendingPathComponent(".\(key).meta.tmp")
-    do {
-      try data.write(to: tmpURL, options: .atomic)
-      if fileManager.fileExists(atPath: url.path) {
-        _ = try? fileManager.replaceItemAt(url, withItemAt: tmpURL)
-      } else {
-        try fileManager.moveItem(at: tmpURL, to: url)
-      }
-    } catch {
-      try? fileManager.removeItem(at: tmpURL)
-    }
+    guard let data = try? jsonEncoder.encode(meta) else { return }
+    try? data.write(to: metaURL(for: key), options: .atomic)
   }
 
   private func openWriteHandleLocked(for key: String) -> FileHandle? {
     if let existing = writeHandles[key] { return existing }
+    ensureDirectoryLocked()
     let url = partFileURL(for: key)
     if !fileManager.fileExists(atPath: url.path) {
       fileManager.createFile(atPath: url.path, contents: nil)
@@ -760,29 +837,7 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   private func storeMemoryLocked(_ data: Data, meta: PlayerCacheMeta, for key: String) {
     guard !data.isEmpty, data.count <= maxMemoryEntryBytes else { return }
-    if let old = memoryEntries[key] {
-      currentMemoryBytes -= old.data.count
-      memoryOrder.removeAll { $0 == key }
-    }
-    memoryEntries[key] = MemoryEntry(data: data, meta: meta)
-    memoryOrder.append(key)
-    currentMemoryBytes += data.count
-
-    while currentMemoryBytes > maxMemoryBytes, !memoryOrder.isEmpty {
-      let oldest = memoryOrder.removeFirst()
-      if oldest == key {
-        memoryOrder.append(oldest)
-        break
-      }
-      if let removed = memoryEntries.removeValue(forKey: oldest) {
-        currentMemoryBytes -= removed.data.count
-      }
-    }
-  }
-
-  private func touchMemoryOrderLocked(_ key: String) {
-    memoryOrder.removeAll { $0 == key }
-    memoryOrder.append(key)
+    memoryCache.set(MemoryEntry(data: data, meta: meta), forKey: key, keepInserted: true)
   }
 
   private func storeActiveChunksLocked(data: Data, at offset: Int64, for key: String) {
@@ -792,59 +847,52 @@ final class PlayerCacheStore: @unchecked Sendable {
       let blockIndex = currentOffset / chunkBlockSize
       let inBlockOffset = Int(currentOffset % chunkBlockSize)
       let copyLen = min(data.count - cursor, Int(chunkBlockSize) - inBlockOffset)
-      let slice = data.subdata(in: cursor..<(cursor + copyLen))
+      let slice = data[cursor..<(cursor + copyLen)]
       let chunkKey = ChunkKey(cacheKey: key, blockIndex: blockIndex)
 
       if inBlockOffset == 0 {
-        let existing = activeChunks[chunkKey]
+        let existing = activeChunkCache[chunkKey]
         if existing == nil || slice.count >= existing!.count {
-          putActiveChunkLocked(slice, for: chunkKey)
+          activeChunkCache.set(Data(slice), forKey: chunkKey, keepInserted: false)
         }
-      } else if var existing = activeChunks[chunkKey], existing.count == inBlockOffset {
-        existing.append(slice)
-        putActiveChunkLocked(existing, for: chunkKey)
+      } else {
+        _ = activeChunkCache.appendSequentially(slice, at: inBlockOffset, forKey: chunkKey)
       }
       cursor += copyLen
     }
   }
 
-  private func putActiveChunkLocked(_ data: Data, for chunkKey: ChunkKey) {
-    if let old = activeChunks[chunkKey] {
-      currentActiveChunkBytes -= old.count
-      activeChunkOrder.removeAll { $0 == chunkKey }
-    }
-    activeChunks[chunkKey] = data
-    activeChunkOrder.append(chunkKey)
-    currentActiveChunkBytes += data.count
-
-    while currentActiveChunkBytes > maxActiveChunkBytes, !activeChunkOrder.isEmpty {
-      let oldest = activeChunkOrder.removeFirst()
-      if let removed = activeChunks.removeValue(forKey: oldest) {
-        currentActiveChunkBytes -= removed.count
+  private func assembleFromActiveChunksLocked(for key: String, totalLength: Int) -> Data? {
+    guard totalLength > 0 else { return nil }
+    let blockSize = Int(chunkBlockSize)
+    let blockCount = (totalLength + blockSize - 1) / blockSize
+    var result = Data(capacity: totalLength)
+    for idx in 0..<blockCount {
+      let expectedSize = min(blockSize, totalLength - idx * blockSize)
+      guard let block = activeChunkCache[ChunkKey(cacheKey: key, blockIndex: Int64(idx))],
+        block.count >= expectedSize
+      else {
+        return nil
+      }
+      if block.count == expectedSize {
+        result.append(block)
+      } else {
+        result.append(block[0..<expectedSize])
       }
     }
+    return result.count == totalLength ? result : nil
   }
 
   private func readActiveChunkLocked(for key: String, from offset: Int64, maxLength: Int) -> Data? {
     let blockIndex = offset / chunkBlockSize
     let inBlockOffset = Int(offset % chunkBlockSize)
     let chunkKey = ChunkKey(cacheKey: key, blockIndex: blockIndex)
-    guard let block = activeChunks[chunkKey], inBlockOffset < block.count else {
+    guard let block = activeChunkCache[chunkKey], inBlockOffset < block.count else {
       return nil
     }
     let available = block.count - inBlockOffset
     let toRead = min(available, maxLength)
     return block.subdata(in: inBlockOffset..<(inBlockOffset + toRead))
-  }
-
-  private func evictActiveChunksLocked(for key: String) {
-    let matching = activeChunkOrder.filter { $0.cacheKey == key }
-    for chunkKey in matching {
-      if let removed = activeChunks.removeValue(forKey: chunkKey) {
-        currentActiveChunkBytes -= removed.count
-      }
-    }
-    activeChunkOrder.removeAll { $0.cacheKey == key }
   }
 
   private func removeKeyFilesLocked(key: String) {
@@ -870,12 +918,14 @@ final class PlayerCacheStore: @unchecked Sendable {
 
     var totalBytes: Int64 = 0
     var sizeByKey: [String: Int64] = [:]
+    var filesByKey: [String: [URL]] = [:]
     for url in urls {
       let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
       totalBytes += size
-      let key = url.lastPathComponent.split(separator: ".").first.map(String.init) ?? ""
+      let key = Self.cacheKey(from: url)
       if !key.isEmpty {
         sizeByKey[key, default: 0] += size
+        filesByKey[key, default: []].append(url)
       }
     }
     guard totalBytes > maxDiskBytes else { return }
@@ -889,7 +939,10 @@ final class PlayerCacheStore: @unchecked Sendable {
 
     for item in candidates {
       if totalBytes <= maxDiskBytes { break }
-      removeKeyFilesLocked(key: item.key)
+      closeWriteHandleLocked(for: item.key)
+      for fileURL in filesByKey[item.key] ?? [] {
+        try? fileManager.removeItem(at: fileURL)
+      }
       totalBytes -= item.size
     }
   }

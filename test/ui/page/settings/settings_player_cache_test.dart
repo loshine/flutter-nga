@@ -6,36 +6,11 @@ import 'package:toastification/toastification.dart';
 import 'package:flutter_nga/providers/media/player_cache_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/page/settings/settings_page.dart';
-import 'package:flutter_nga/utils/native_player_service.dart';
 import 'package:flutter_nga/utils/theme_builder.dart';
 
+import '../../../test_utils/fake_player_cache_manager.dart';
 import '../../../test_utils/preferences.dart';
 import '../../../test_utils/widget_test_helpers.dart';
-
-class _StubPlayerCacheManager implements PlayerCacheManager {
-  _StubPlayerCacheManager(this.sizeBytes);
-
-  int sizeBytes;
-  int clearCalls = 0;
-
-  @override
-  Future<void> clearCache() async {
-    clearCalls++;
-    sizeBytes = 0;
-  }
-
-  @override
-  Future<bool> exportCachedFile({
-    required String url,
-    required String destPath,
-  }) async => false;
-
-  @override
-  Future<int> getCacheSizeBytes() async => sizeBytes;
-
-  @override
-  Future<void> trimMemory() async {}
-}
 
 void main() {
   setUp(() {
@@ -45,7 +20,7 @@ void main() {
   testWidgets(
     'SettingsPage displays player cache size and clears after confirm',
     (tester) async {
-      final stubManager = _StubPlayerCacheManager(3 * 1024 * 1024);
+      final stubManager = FakePlayerCacheManager(sizeBytes: 3 * 1024 * 1024);
 
       await tester.pumpWidget(
         ToastificationWrapper(

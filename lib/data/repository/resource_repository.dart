@@ -20,6 +20,9 @@ import 'package:flutter_nga/data/entity/wot_armory.dart';
 import 'package:flutter_nga/data/entity/wow_character.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 
+export 'package:flutter_nga/utils/attachment_utils.dart'
+    show mimeTypeFromExtension, mimeTypeFromFileName;
+
 /// 从图片缓存读取 [url] 对应的原始字节，未命中返回 null。
 typedef CachedImageBytesLoader = Future<Uint8List?> Function(String url);
 
@@ -33,8 +36,8 @@ typedef AttachmentBytesSaver = Future<String?> Function({
   required Future<Uint8List> Function() loadBytes,
 });
 
-/// 尝试将已完整缓存的音频直接导出到 [destPath]；命中并成功写出返回 true。
-typedef CachedAudioFileExporter = Future<bool> Function(
+/// 尝试将已完整缓存的媒体直接导出到 [destPath]；命中并成功写出返回 true。
+typedef CachedMediaFileExporter = Future<bool> Function(
   String url,
   String destPath,
 );
@@ -118,10 +121,10 @@ class ResourceDataRepository implements ResourceRepository {
     CachedImageBytesLoader? loadCachedBytes,
     ImageBytesDownloader? downloadBytes,
     AttachmentBytesSaver? saveAttachmentBytes,
-    CachedAudioFileExporter? exportCachedAudioFile,
+    CachedMediaFileExporter? exportCachedMediaFile,
   }) : _customDownloadBytes = downloadBytes,
        _customSaveAttachmentBytes = saveAttachmentBytes,
-       _audioCacheExporter = exportCachedAudioFile {
+       _mediaCacheExporter = exportCachedMediaFile {
     _loadCachedBytes = loadCachedBytes ?? _loadFromImageCache;
     _downloadBytes = downloadBytes ?? _downloadWithDio;
   }
@@ -129,7 +132,7 @@ class ResourceDataRepository implements ResourceRepository {
   final Dio _dio;
   final ImageBytesDownloader? _customDownloadBytes;
   final AttachmentBytesSaver? _customSaveAttachmentBytes;
-  final CachedAudioFileExporter? _audioCacheExporter;
+  final CachedMediaFileExporter? _mediaCacheExporter;
   late final CachedImageBytesLoader _loadCachedBytes;
   late final ImageBytesDownloader _downloadBytes;
 
@@ -331,7 +334,10 @@ class ResourceDataRepository implements ResourceRepository {
     required String mimeType,
   }) async {
     if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      return _saveWithDialog(fileName, (file) => _downloadToFile(url, file));
+      return _saveWithDialog(
+        fileName,
+        (file) => _downloadToFile(url, file, fileName: fileName),
+      );
     }
 
     if (Platform.isAndroid) {
@@ -343,7 +349,7 @@ class ResourceDataRepository implements ResourceRepository {
         ),
       );
       try {
-        await _downloadToFile(url, tempFile);
+        await _downloadToFile(url, tempFile, fileName: fileName);
         final savedName = await _downloadChannel.invokeMethod<String>(
           'saveToDownloads',
           <String, dynamic>{
@@ -385,19 +391,26 @@ class ResourceDataRepository implements ResourceRepository {
       Directory(p.join(docsDir.path, 'Downloads')),
       fileName,
     );
-    await _downloadToFile(url, destination);
+    await _downloadToFile(url, destination, fileName: fileName);
     return '已保存：${p.basename(destination.path)}';
   }
 
-  Future<void> _downloadToFile(String url, File targetFile) async {
+  Future<void> _downloadToFile(
+    String url,
+    File targetFile, {
+    String? fileName,
+  }) async {
     if (_customDownloadBytes != null) {
       final bytes = await _loadAttachmentBytes(url);
       await targetFile.writeAsBytes(bytes, flush: true);
       return;
     }
-    final exporter = _audioCacheExporter;
-    if (exporter != null &&
-        resolveNgaAttachmentKind(pathOrUrl: url) == NgaAttachmentKind.audio) {
+    final exporter = _mediaCacheExporter;
+    final isAudioAttachment =
+        resolveNgaAttachmentKind(pathOrUrl: fileName) ==
+            NgaAttachmentKind.audio ||
+        resolveNgaAttachmentKind(pathOrUrl: url) == NgaAttachmentKind.audio;
+    if (exporter != null && isAudioAttachment) {
       try {
         final exported = await exporter(url, targetFile.path);
         if (exported &&
@@ -406,7 +419,7 @@ class ResourceDataRepository implements ResourceRepository {
           return;
         }
       } catch (e) {
-        debugPrint('导出音频缓存失败，回退网络下载: $e');
+        debugPrint('导出媒体缓存失败，回退网络下载: $e');
       }
     }
     await _dio.download(
@@ -495,30 +508,6 @@ String attachmentFileNameFromUrl(String url, {String? preferredName}) {
     name = name.substring(1).trim();
   }
   return name.isEmpty ? fallback : name;
-}
-
-/// 根据扩展名推断常见附件 MIME 类型，供系统保存与音频播放识别。
-String mimeTypeFromFileName(String fileName) {
-  return switch (extractAttachmentExtension(fileName)) {
-    'mp3' => 'audio/mpeg',
-    'aac' => 'audio/aac',
-    'ogg' => 'audio/ogg',
-    'm4a' => 'audio/mp4',
-    'wav' => 'audio/wav',
-    'flac' => 'audio/flac',
-    'mp4' => 'video/mp4',
-    'webm' => 'video/webm',
-    'zip' => 'application/zip',
-    'rar' => 'application/vnd.rar',
-    '7z' => 'application/x-7z-compressed',
-    'pdf' => 'application/pdf',
-    'txt' => 'text/plain',
-    'jpg' || 'jpeg' => 'image/jpeg',
-    'png' => 'image/png',
-    'gif' => 'image/gif',
-    'webp' => 'image/webp',
-    _ => 'application/octet-stream',
-  };
 }
 
 /// 由图片 URL 推断保存到相册时的文件名（不含扩展名）。

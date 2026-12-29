@@ -117,7 +117,6 @@ class SettingsPage extends HookConsumerWidget {
     final baseUrlState = ref.watch(baseUrlSettingsProvider);
     final userAgentState = ref.watch(userAgentSettingsProvider);
     final backgroundNotification = ref.watch(backgroundNotificationProvider);
-    final playerCacheStats = ref.watch(playerCacheStatsProvider);
     final colorScheme = Theme.of(context).colorScheme;
     final accountTint = CupertinoDynamicColor.resolve(
       CupertinoColors.systemBlue,
@@ -160,6 +159,7 @@ class SettingsPage extends HookConsumerWidget {
     }
 
     Future<void> handleClearPlayerCache() async {
+      final playerCacheStats = ref.read(playerCacheStatsProvider);
       if (playerCacheStats.isClearing) return;
       if (playerCacheStats.sizeBytes <= 0) {
         AppToast.info('暂无可清理的播放缓存');
@@ -447,18 +447,25 @@ class SettingsPage extends HookConsumerWidget {
                           }
                         },
                       ),
-                      M3SettingsTile(
-                        icon: AppIcons.storage(context),
-                        appleIconColor: contentTint,
-                        title: "播放缓存",
-                        subtitle: playerCacheStats.isClearing
-                            ? "正在清理…"
-                            : playerCacheStats.isLoading
-                            ? "正在统计…"
-                            : playerCacheStats.sizeBytes > 0
-                            ? "已占用 ${formatPlayerCacheBytes(playerCacheStats.sizeBytes)} · 点按清理"
-                            : "暂无缓存",
-                        onTap: handleClearPlayerCache,
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final playerCacheStats = ref.watch(
+                            playerCacheStatsProvider,
+                          );
+                          return M3SettingsTile(
+                            icon: AppIcons.storage(context),
+                            appleIconColor: contentTint,
+                            title: "播放缓存",
+                            subtitle: playerCacheStats.isClearing
+                                ? "正在清理…"
+                                : playerCacheStats.isLoading
+                                ? "正在统计…"
+                                : playerCacheStats.sizeBytes > 0
+                                ? "已占用 ${formatPlayerCacheBytes(playerCacheStats.sizeBytes)} · 点按清理"
+                                : "暂无缓存",
+                            onTap: handleClearPlayerCache,
+                          );
+                        },
                       ),
                     ],
                   ),

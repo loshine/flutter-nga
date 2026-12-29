@@ -123,6 +123,34 @@ String extractAttachmentExtension(String? pathOrUrl) {
   return value.substring(dotIndex + 1).toLowerCase();
 }
 
+/// 根据小写扩展名（不含 `.`）推断常见附件 MIME 类型。
+String mimeTypeFromExtension(String ext) {
+  return switch (ext.trim().toLowerCase()) {
+    'mp3' => 'audio/mpeg',
+    'aac' => 'audio/aac',
+    'ogg' => 'audio/ogg',
+    'm4a' => 'audio/mp4',
+    'wav' => 'audio/wav',
+    'flac' => 'audio/flac',
+    'mp4' => 'video/mp4',
+    'webm' => 'video/webm',
+    'zip' => 'application/zip',
+    'rar' => 'application/vnd.rar',
+    '7z' => 'application/x-7z-compressed',
+    'pdf' => 'application/pdf',
+    'txt' => 'text/plain',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'png' => 'image/png',
+    'gif' => 'image/gif',
+    'webp' => 'image/webp',
+    _ => 'application/octet-stream',
+  };
+}
+
+/// 根据文件名或 URL 推断常见附件 MIME 类型，供系统保存与媒体播放识别。
+String mimeTypeFromFileName(String fileName) =>
+    mimeTypeFromExtension(extractAttachmentExtension(fileName));
+
 /// 按服务端字段与扩展名判断 NGA 附件类别。
 ///
 /// - 显式 [isImgFlag] 为 `true` 或 `type == 'img'` 判定为图片；

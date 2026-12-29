@@ -7,28 +7,7 @@ import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/media/player_cache_provider.dart';
 import 'package:flutter_nga/utils/native_player_service.dart';
 
-class _FakePlayerCacheManager implements PlayerCacheManager {
-  int bytes = 1536 * 1024;
-  int clearCalls = 0;
-
-  @override
-  Future<void> clearCache() async {
-    clearCalls++;
-    bytes = 0;
-  }
-
-  @override
-  Future<bool> exportCachedFile({
-    required String url,
-    required String destPath,
-  }) async => false;
-
-  @override
-  Future<int> getCacheSizeBytes() async => bytes;
-
-  @override
-  Future<void> trimMemory() async {}
-}
+import '../test_utils/fake_player_cache_manager.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,7 +24,7 @@ void main() {
 
   group('PlayerCacheStatsNotifier', () {
     test('refreshes size and clears cache via PlayerCacheManager', () async {
-      final manager = _FakePlayerCacheManager();
+      final manager = FakePlayerCacheManager(sizeBytes: 1536 * 1024);
       final container = ProviderContainer(
         overrides: [playerCacheManagerProvider.overrideWithValue(manager)],
       );
@@ -117,17 +96,11 @@ void main() {
         addTearDown(backend.dispose);
 
         final states = <InlineAudioBackendState>[];
-        final durations = <Duration>[];
-        final bufferedPositions = <Duration>[];
-        final bufferedRatios = <double?>[];
-        final seekCapabilities = <bool>[];
+        final progressEvents = <InlineAudioProgress>[];
         final errors = <Object>[];
 
         backend.onStateChanged.listen(states.add);
-        backend.onDurationChanged.listen(durations.add);
-        backend.onBufferedPositionChanged.listen(bufferedPositions.add);
-        backend.onBufferedRatioChanged.listen(bufferedRatios.add);
-        backend.onSeekCapabilityChanged.listen(seekCapabilities.add);
+        backend.onProgressChanged.listen(progressEvents.add);
         backend.onError.listen(errors.add);
 
         await backend.playUrl(
@@ -139,6 +112,7 @@ void main() {
         expect(args['url'], 'https://img.nga.cn/attachments/mon_202612/a.mp3');
         expect(args['cacheKey'], isA<String>());
         expect((args['headers'] as Map)['Cookie'], 'uid=7');
+        expect(args['allowedCredentialDomains'], contains('nga.cn'));
 
         await emitNativeEvent({
           'type': 'progress',
@@ -154,13 +128,26 @@ void main() {
           'sessionId': session1,
           'state': 'playing',
         });
+        await emitNativeEvent({
+          'type': 'state',
+          'sessionId': session1,
+          'state': 'completed',
+        });
         await Future<void>.delayed(Duration.zero);
 
-        expect(durations, [const Duration(seconds: 90)]);
-        expect(bufferedPositions, [const Duration(seconds: 45)]);
-        expect(bufferedRatios, [0.5]);
-        expect(seekCapabilities, [true]);
-        expect(states, [InlineAudioBackendState.playing]);
+        expect(progressEvents, hasLength(1));
+        expect(progressEvents.single.position, const Duration(seconds: 15));
+        expect(
+          progressEvents.single.bufferedPosition,
+          const Duration(seconds: 45),
+        );
+        expect(progressEvents.single.duration, const Duration(seconds: 90));
+        expect(progressEvents.single.bufferedRatio, 0.5);
+        expect(progressEvents.single.canSeek, isTrue);
+        expect(states, [
+          InlineAudioBackendState.playing,
+          InlineAudioBackendState.completed,
+        ]);
 
         await backend.playUrl(
           'https://img.nga.cn/attachments/mon_202612/b.mp3',
@@ -174,7 +161,6 @@ void main() {
           'sessionId': session1,
           'code': 'forbidden',
           'httpStatus': 403,
-          'message': '旧会话 403',
         });
         await Future<void>.delayed(Duration.zero);
         expect(errors, isEmpty);
@@ -184,13 +170,14 @@ void main() {
           'sessionId': session2,
           'code': 'forbidden',
           'httpStatus': 403,
-          'message': '播放被拦截，可尝试外部打开',
         });
         await Future<void>.delayed(Duration.zero);
         expect(errors, hasLength(1));
         expect(
           errors.single,
-          isA<PlayerException>().having((e) => e.httpStatus, 'httpStatus', 403),
+          isA<PlayerException>()
+              .having((e) => e.httpStatus, 'httpStatus', 403)
+              .having((e) => e.message, 'message', '播放被拦截，可尝试外部打开'),
         );
       },
     );

@@ -644,7 +644,7 @@ void main() {
         final cachedBytes = Uint8List.fromList([0x49, 0x44, 0x33, 0x03, 0x00]);
         final repository = ResourceDataRepository(
           dio,
-          exportCachedAudioFile: (url, targetPath) async {
+          exportCachedMediaFile: (url, targetPath) async {
             await File(targetPath).writeAsBytes(cachedBytes, flush: true);
             return true;
           },
@@ -676,7 +676,7 @@ void main() {
       var exportAttempted = false;
       final repository = ResourceDataRepository(
         dio,
-        exportCachedAudioFile: (url, targetPath) async {
+        exportCachedMediaFile: (url, targetPath) async {
           exportAttempted = true;
           return false;
         },

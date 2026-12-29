@@ -40,8 +40,10 @@ void main() {
       ),
     );
 
-    backend.durationController.add(const Duration(seconds: 120));
-    backend.positionController.add(const Duration(seconds: 30));
+    backend.emitProgress(
+      duration: const Duration(seconds: 120),
+      position: const Duration(seconds: 30),
+    );
     await Future<void>.delayed(Duration.zero);
 
     expect(
@@ -74,7 +76,7 @@ void main() {
       InlineAudioPlaybackStatus.playing,
     );
 
-    backend.completeController.add(null);
+    backend.emitCompleted();
     await Future<void>.delayed(Duration.zero);
     expect(
       container.read(inlineAudioPlayerProvider).status,
@@ -104,12 +106,14 @@ void main() {
     final notifier = container.read(inlineAudioPlayerProvider.notifier);
 
     await notifier.play(urlA);
-    backend.durationController.add(const Duration(seconds: 90));
-    backend.positionController.add(const Duration(seconds: 40));
+    backend.emitProgress(
+      duration: const Duration(seconds: 90),
+      position: const Duration(seconds: 40),
+    );
     await Future<void>.delayed(Duration.zero);
 
     await notifier.play(urlB);
-    expect(backend.stopCount, 1);
+    expect(backend.stopCount, 0);
     expect(backend.playedUrls, [urlA, urlB]);
     final state = container.read(inlineAudioPlayerProvider);
     expect(state.activeUrl, urlB);
@@ -204,7 +208,7 @@ void main() {
   });
 
   test('tracks buffered progress, explicit loading state, errors, and account switch', () async {
-    final preparedBackend = FakeInlineAudioBackend(emitsPreparedState: true);
+    final preparedBackend = FakeInlineAudioBackend(autoPrepare: false);
     final preparedContainer = ProviderContainer(
       overrides: [
         inlineAudioBackendFactoryProvider.overrideWithValue(
@@ -224,7 +228,7 @@ void main() {
     );
 
     // 尚未解析出总时长时，使用原生字节缓冲比例
-    preparedBackend.bufferedRatioController.add(0.35);
+    preparedBackend.emitProgress(bufferedRatio: 0.35);
     await Future<void>.delayed(Duration.zero);
     expect(
       preparedContainer
@@ -234,11 +238,11 @@ void main() {
     );
 
     // 解析出时长、缓冲位置和可寻址能力，并真正进入播放态
-    preparedBackend.durationController.add(const Duration(seconds: 200));
-    preparedBackend.bufferedPositionController.add(
-      const Duration(seconds: 120),
+    preparedBackend.emitProgress(
+      duration: const Duration(seconds: 200),
+      bufferedPosition: const Duration(seconds: 120),
+      canSeek: false,
     );
-    preparedBackend.seekCapabilityController.add(false);
     preparedBackend.stateController.add(InlineAudioBackendState.playing);
     await Future<void>.delayed(Duration.zero);
 
@@ -248,7 +252,7 @@ void main() {
     expect(playingState.effectiveCanSeek, isFalse);
 
     // 播完后在系统播控中心点重播，收到原生 playing 事件应切回 playing；点停止应复位为 idle
-    preparedBackend.completeController.add(null);
+    preparedBackend.emitCompleted();
     await Future<void>.delayed(Duration.zero);
     expect(
       preparedContainer.read(inlineAudioPlayerProvider).status,
@@ -281,11 +285,7 @@ void main() {
     // 异步结构化错误正确映射
     await notifier.play(url);
     preparedBackend.errorController.add(
-      const PlayerException(
-        code: 'not_found',
-        httpStatus: 404,
-        message: '媒体文件不存在',
-      ),
+      PlayerException.fromCode('not_found', httpStatus: 404),
     );
     await Future<void>.delayed(Duration.zero);
     expect(

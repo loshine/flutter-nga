@@ -41,14 +41,13 @@ struct RunnerTests {
     let key = "ios_track"
     store.pin(key: key)
     _ = store.preparePartialSession(for: key, preferredExtension: "mp3", preferredMimeType: "audio/mpeg")
-    _ = store.updateSessionMetadata(
+    store.updateSessionMetadata(
       for: key,
       contentLength: Int64(bytes.count),
       mimeType: "audio/mpeg",
       fileExtension: "mp3",
       acceptRanges: true,
-      etag: "\"etag1\"",
-      lastModified: nil
+      etag: "\"etag1\""
     )
     _ = store.writePartialData(bytes, at: 0, for: key)
     let fileURL = store.promoteToCompleteIfReady(for: key, eofReached: true)
@@ -69,16 +68,19 @@ struct RunnerTests {
   }
 
   @Test func redirectSafetyAndRangeParsing() {
+    let domains = ["nga.cn", "ngabbs.com"]
     #expect(
       StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
         initialHost: "img.nga.cn",
-        targetHost: "ngabbs.com"
+        targetHost: "ngabbs.com",
+        allowedCredentialDomains: domains
       )
     )
     #expect(
       !StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
         initialHost: "img.nga.cn",
-        targetHost: "example.com"
+        targetHost: "example.com",
+        allowedCredentialDomains: domains
       )
     )
     let parsed = StreamingPlayerResourceLoader.parseContentRange("bytes 10-19/500")

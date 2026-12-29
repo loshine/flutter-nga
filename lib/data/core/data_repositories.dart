@@ -30,7 +30,7 @@ class DataRepositories {
     readingProgressRepository = ReadingProgressDataRepository(database);
     resourceRepository = ResourceDataRepository(
       dio,
-      exportCachedAudioFile: (url, destPath) => NativePlayerCacheManager
+      exportCachedMediaFile: (url, destPath) => NativePlayerCacheManager
           .instance
           .exportCachedFile(url: url, destPath: destPath),
     );

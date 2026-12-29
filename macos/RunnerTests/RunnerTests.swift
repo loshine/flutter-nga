@@ -48,14 +48,13 @@ class RunnerTests: XCTestCase {
     let key = "track_alpha"
     store.pin(key: key)
     _ = store.preparePartialSession(for: key, preferredExtension: "mp3", preferredMimeType: "audio/mpeg")
-    _ = store.updateSessionMetadata(
+    store.updateSessionMetadata(
       for: key,
       contentLength: Int64(payload.count),
       mimeType: "audio/mpeg",
       fileExtension: "mp3",
       acceptRanges: true,
-      etag: "\"v1\"",
-      lastModified: nil
+      etag: "\"v1\""
     )
 
     // 乱序写入两段，模拟 AVPlayer 尾探针 + 首部播放
@@ -86,9 +85,9 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: exportURL), payload)
     try? FileManager.default.removeItem(at: exportURL)
 
-    // 清理缓存（排除活跃 pin 键）
+    // 清理缓存（自动保护 pinnedKeys 中的活跃键）
     store.pin(key: key)
-    store.clearCache(excluding: key)
+    store.clearCache()
     XCTAssertGreaterThan(store.cacheSizeBytes(), 0)
     store.unpin(key: key)
     store.clearCache()
@@ -96,16 +95,19 @@ class RunnerTests: XCTestCase {
   }
 
   func testHeaderRedirectPolicyAndContentRangeParser() {
+    let domains = ["nga.cn", "ngabbs.com"]
     XCTAssertTrue(
       StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
         initialHost: "img.nga.cn",
-        targetHost: "bbs.nga.cn"
+        targetHost: "bbs.nga.cn",
+        allowedCredentialDomains: domains
       )
     )
     XCTAssertFalse(
       StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
         initialHost: "img.nga.cn",
-        targetHost: "cdn.thirdparty.com"
+        targetHost: "cdn.thirdparty.com",
+        allowedCredentialDomains: domains
       )
     )
 
