@@ -1,8 +1,10 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
+import 'package:flutter_nga/utils/native_player_service.dart';
 
 /// 帖子楼层内联音频的播放状态。
 enum InlineAudioPlaybackStatus {
@@ -14,15 +16,25 @@ enum InlineAudioPlaybackStatus {
   error,
 }
 
-/// 底层播放器事件状态（用于与具体播放库解耦并支持纯 Dart 单元测试）。
+/// 底层播放器事件状态（用于与具体原生播放实现解耦并支持纯 Dart 单元测试）。
 enum InlineAudioBackendState { stopped, playing, paused, completed, disposed }
 
-/// 底层音频播放抽象接口，默认由 [AudioplayersInlineBackend] 实现。
+/// 底层音频播放抽象接口，默认由 [NativePlayerBackend] 实现。
 abstract class InlineAudioBackend {
+  /// 原生后端是否在真正就绪（readyToPlay / STATE_READY）后再推送 `playing` 状态。
+  ///
+  /// 为 `true` 时，[InlineAudioPlayerNotifier.play] 会保持 `loading` 直到后端推送状态或错误；
+  /// 为 `false` 时，兼容在 `playUrl` 返回后即认为进入播放态的测试替身。
+  bool get emitsPreparedState => false;
+
   Stream<Duration> get onPositionChanged;
+  Stream<Duration> get onBufferedPositionChanged => const Stream.empty();
+  Stream<double?> get onBufferedRatioChanged => const Stream.empty();
   Stream<Duration> get onDurationChanged;
+  Stream<bool> get onSeekCapabilityChanged => const Stream.empty();
   Stream<void> get onPlayerComplete;
   Stream<InlineAudioBackendState> get onStateChanged;
+  Stream<Object> get onError => const Stream.empty();
 
   Future<void> playUrl(String url);
   Future<void> pause();
@@ -32,62 +44,6 @@ abstract class InlineAudioBackend {
   Future<void> dispose();
 }
 
-/// 基于 `audioplayers` 的跨平台内联音频后端实现。
-class AudioplayersInlineBackend implements InlineAudioBackend {
-  AudioplayersInlineBackend({AudioPlayer? player})
-    : _player = player ?? AudioPlayer() {
-    unawaited(_player.setReleaseMode(ReleaseMode.stop));
-  }
-
-  final AudioPlayer _player;
-
-  @override
-  Stream<Duration> get onPositionChanged => _player.onPositionChanged;
-
-  @override
-  Stream<Duration> get onDurationChanged => _player.onDurationChanged;
-
-  @override
-  Stream<void> get onPlayerComplete => _player.onPlayerComplete;
-
-  @override
-  Stream<InlineAudioBackendState> get onStateChanged =>
-      _player.onPlayerStateChanged.map(_mapPlayerState);
-
-  static InlineAudioBackendState _mapPlayerState(PlayerState state) {
-    switch (state) {
-      case PlayerState.stopped:
-        return InlineAudioBackendState.stopped;
-      case PlayerState.playing:
-        return InlineAudioBackendState.playing;
-      case PlayerState.paused:
-        return InlineAudioBackendState.paused;
-      case PlayerState.completed:
-        return InlineAudioBackendState.completed;
-      case PlayerState.disposed:
-        return InlineAudioBackendState.disposed;
-    }
-  }
-
-  @override
-  Future<void> playUrl(String url) => _player.play(UrlSource(url));
-
-  @override
-  Future<void> pause() => _player.pause();
-
-  @override
-  Future<void> resume() => _player.resume();
-
-  @override
-  Future<void> seek(Duration position) => _player.seek(position);
-
-  @override
-  Future<void> stop() => _player.release();
-
-  @override
-  Future<void> dispose() => _player.dispose();
-}
-
 /// 全局内联音频播放状态（全局互斥单实例）。
 @immutable
 class InlineAudioPlayerState {
@@ -95,7 +51,10 @@ class InlineAudioPlayerState {
     this.activeUrl,
     this.status = InlineAudioPlaybackStatus.idle,
     this.position = Duration.zero,
+    this.bufferedPosition = Duration.zero,
+    this.bufferedRatio,
     this.duration = Duration.zero,
+    this.canSeek,
     this.errorMessage,
   });
 
@@ -104,17 +63,59 @@ class InlineAudioPlayerState {
   final String? activeUrl;
   final InlineAudioPlaybackStatus status;
   final Duration position;
+  final Duration bufferedPosition;
+
+  /// 原生回报的字节级或时间级缓冲比例（`0.0..1.0`），在总时长尚未解析或完整缓存命中时也能显示缓冲轨。
+  final double? bufferedRatio;
+
   final Duration duration;
+
+  /// 原生回报的可寻址能力；为空时回退按 `duration > Duration.zero` 判断。
+  final bool? canSeek;
+
   final String? errorMessage;
 
   bool get hasActivePlayback =>
       activeUrl != null && status != InlineAudioPlaybackStatus.idle;
 
+  /// 当前有效的缓冲进度比例（`0.0..1.0`）。
+  double get effectiveBufferedProgress {
+    if (status == InlineAudioPlaybackStatus.completed) return 1.0;
+    double ratio = 0.0;
+    if (duration > Duration.zero && bufferedPosition > Duration.zero) {
+      ratio = (bufferedPosition.inMilliseconds / duration.inMilliseconds).clamp(
+        0.0,
+        1.0,
+      );
+    }
+    final reported = bufferedRatio;
+    if (reported != null && reported > ratio) {
+      ratio = reported.clamp(0.0, 1.0);
+    }
+    return ratio;
+  }
+
+  /// 当前是否允许拖动进度条。
+  bool get effectiveCanSeek {
+    if (duration <= Duration.zero) return false;
+    final seekableStatus =
+        status == InlineAudioPlaybackStatus.playing ||
+        status == InlineAudioPlaybackStatus.paused ||
+        status == InlineAudioPlaybackStatus.completed;
+    if (!seekableStatus) return false;
+    return canSeek ?? true;
+  }
+
   InlineAudioPlayerState copyWith({
     String? activeUrl,
     InlineAudioPlaybackStatus? status,
     Duration? position,
+    Duration? bufferedPosition,
+    double? bufferedRatio,
+    bool clearBufferedRatio = false,
     Duration? duration,
+    bool? canSeek,
+    bool clearCanSeek = false,
     String? errorMessage,
     bool clearErrorMessage = false,
   }) {
@@ -122,7 +123,12 @@ class InlineAudioPlayerState {
       activeUrl: activeUrl ?? this.activeUrl,
       status: status ?? this.status,
       position: position ?? this.position,
+      bufferedPosition: bufferedPosition ?? this.bufferedPosition,
+      bufferedRatio: clearBufferedRatio
+          ? null
+          : (bufferedRatio ?? this.bufferedRatio),
       duration: duration ?? this.duration,
+      canSeek: clearCanSeek ? null : (canSeek ?? this.canSeek),
       errorMessage: clearErrorMessage
           ? null
           : (errorMessage ?? this.errorMessage),
@@ -136,20 +142,29 @@ class InlineAudioPlayerState {
             other.activeUrl == activeUrl &&
             other.status == status &&
             other.position == position &&
+            other.bufferedPosition == bufferedPosition &&
+            other.bufferedRatio == bufferedRatio &&
             other.duration == duration &&
+            other.canSeek == canSeek &&
             other.errorMessage == errorMessage);
   }
 
   @override
-  int get hashCode =>
-      Object.hash(activeUrl, status, position, duration, errorMessage);
+  int get hashCode => Object.hash(
+    activeUrl,
+    status,
+    position,
+    bufferedPosition,
+    bufferedRatio,
+    duration,
+    canSeek,
+    errorMessage,
+  );
 }
 
 /// 后端工厂 Provider，测试时可通过 override 注入假实现。
 final inlineAudioBackendFactoryProvider =
-    Provider<InlineAudioBackend Function()>(
-      (ref) => AudioplayersInlineBackend.new,
-    );
+    Provider<InlineAudioBackend Function()>((ref) => NativePlayerBackend.new);
 
 /// 全局内联音频播放器 Provider（互斥单音频播放，滚动/翻页不中断）。
 final inlineAudioPlayerProvider =
@@ -167,6 +182,12 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
   @override
   InlineAudioPlayerState build() {
     _disposed = false;
+    // 切换登录账号时停止旧账号下的音频会话，避免携带旧账号 Cookie/缓存上下文继续播放。
+    ref.listen<int>(accountSessionVersionProvider, (previous, next) {
+      if (previous != null && previous != next && state.hasActivePlayback) {
+        unawaited(stop());
+      }
+    });
     ref.onDispose(() {
       _disposed = true;
       _operationSeq++;
@@ -197,6 +218,40 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
         }
         if (duration <= Duration.zero || duration == state.duration) return;
         state = state.copyWith(duration: duration);
+      }),
+      backend.onBufferedPositionChanged.listen((buffered) {
+        if (_disposed || _isStoppingOldSource || state.activeUrl == null) {
+          return;
+        }
+        if (state.status == InlineAudioPlaybackStatus.idle ||
+            state.status == InlineAudioPlaybackStatus.error) {
+          return;
+        }
+        final clamped = _clampPosition(buffered, state.duration);
+        if (clamped == state.bufferedPosition) return;
+        state = state.copyWith(bufferedPosition: clamped);
+      }),
+      backend.onBufferedRatioChanged.listen((ratio) {
+        if (_disposed || _isStoppingOldSource || state.activeUrl == null) {
+          return;
+        }
+        if (state.status == InlineAudioPlaybackStatus.idle ||
+            state.status == InlineAudioPlaybackStatus.error) {
+          return;
+        }
+        final clamped = ratio?.clamp(0.0, 1.0);
+        if (clamped == state.bufferedRatio) return;
+        state = state.copyWith(
+          bufferedRatio: clamped,
+          clearBufferedRatio: clamped == null,
+        );
+      }),
+      backend.onSeekCapabilityChanged.listen((canSeek) {
+        if (_disposed || _isStoppingOldSource || state.activeUrl == null) {
+          return;
+        }
+        if (canSeek == state.canSeek) return;
+        state = state.copyWith(canSeek: canSeek);
       }),
       backend.onPositionChanged.listen((position) {
         if (_disposed || _isStoppingOldSource || state.activeUrl == null) {
@@ -230,7 +285,8 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
               );
             }
           case InlineAudioBackendState.paused:
-            if (state.status == InlineAudioPlaybackStatus.playing) {
+            if (state.status == InlineAudioPlaybackStatus.playing ||
+                state.status == InlineAudioPlaybackStatus.loading) {
               state = state.copyWith(status: InlineAudioPlaybackStatus.paused);
             }
           case InlineAudioBackendState.completed:
@@ -239,6 +295,15 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
           case InlineAudioBackendState.disposed:
             break;
         }
+      }),
+      backend.onError.listen((error) {
+        if (_disposed || _isStoppingOldSource || state.activeUrl == null) {
+          return;
+        }
+        state = state.copyWith(
+          status: InlineAudioPlaybackStatus.error,
+          errorMessage: _formatErrorMessage(error),
+        );
       }),
     ]);
 
@@ -293,6 +358,7 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
       activeUrl: trimmed,
       status: InlineAudioPlaybackStatus.loading,
       position: Duration.zero,
+      bufferedPosition: Duration.zero,
       duration: Duration.zero,
     );
 
@@ -303,7 +369,8 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
       final backend = _ensureBackend();
       await backend.playUrl(trimmed);
       if (_disposed || seq != _operationSeq) return;
-      if (state.status == InlineAudioPlaybackStatus.loading) {
+      if (!backend.emitsPreparedState &&
+          state.status == InlineAudioPlaybackStatus.loading) {
         state = state.copyWith(
           status: InlineAudioPlaybackStatus.playing,
           clearErrorMessage: true,
@@ -353,9 +420,11 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
   Future<void> seek(String url, Duration position) async {
     final trimmed = url.trim();
     if (_disposed || state.activeUrl != trimmed) return;
-    if (state.status != InlineAudioPlaybackStatus.playing &&
-        state.status != InlineAudioPlaybackStatus.paused &&
-        state.status != InlineAudioPlaybackStatus.completed) {
+    if (!state.effectiveCanSeek &&
+        !(state.duration == Duration.zero &&
+            (state.status == InlineAudioPlaybackStatus.playing ||
+                state.status == InlineAudioPlaybackStatus.paused ||
+                state.status == InlineAudioPlaybackStatus.completed))) {
       return;
     }
 
@@ -399,6 +468,10 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
       position: state.duration > Duration.zero
           ? state.duration
           : state.position,
+      bufferedPosition: state.duration > Duration.zero
+          ? state.duration
+          : state.bufferedPosition,
+      bufferedRatio: 1.0,
       clearErrorMessage: true,
     );
   }
@@ -439,6 +512,9 @@ class InlineAudioPlayerNotifier extends Notifier<InlineAudioPlayerState> {
   }
 
   static String _formatErrorMessage(Object error) {
+    if (error is PlayerException) {
+      return error.message;
+    }
     final text = error.toString().toLowerCase();
     if (text.contains('403') || text.contains('forbidden')) {
       return '播放被拦截，可尝试外部打开';

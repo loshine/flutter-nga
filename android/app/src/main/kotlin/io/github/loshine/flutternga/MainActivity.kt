@@ -34,6 +34,7 @@ class MainActivity : FlutterActivity() {
     private var textUndoChannel: MethodChannel? = null
     private var downloadChannel: MethodChannel? = null
     private var unreadNotificationChannel: MethodChannel? = null
+    private var playerPlugin: PlayerPlugin? = null
     private var pendingInitialLink: String? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -137,6 +138,11 @@ class MainActivity : FlutterActivity() {
         ).also { channel ->
             channel.setMethodCallHandler(::handleUnreadNotificationCall)
         }
+        playerPlugin?.dispose()
+        playerPlugin = PlayerPlugin(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
         textUndoChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             TEXT_UNDO_CHANNEL,
@@ -187,6 +193,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        playerPlugin?.dispose()
+        playerPlugin = null
         unreadNotificationChannel?.setMethodCallHandler(null)
         unreadNotificationChannel = null
         downloadChannel?.setMethodCallHandler(null)
@@ -197,7 +205,16 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            PlayerCacheStore.trimMemory()
+        }
+    }
+
     override fun onDestroy() {
+        playerPlugin?.dispose()
+        playerPlugin = null
         downloadExecutor.shutdown()
         super.onDestroy()
     }

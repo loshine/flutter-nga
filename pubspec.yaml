@@ -58,7 +58,6 @@ dependencies:
   flutter_native_splash: ^2.4.8
   gal: ^3.0.1
   path: ^1.9.1
-  audioplayers: ^6.8.1
   video_player: ^2.14.1
   video_player_win: ^3.3.2
   chewie: ^1.18.1

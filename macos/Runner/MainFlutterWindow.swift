@@ -59,6 +59,7 @@ class MainFlutterWindow: NSWindow {
   }
 
   private var appleNativeChannel: FlutterMethodChannel?
+  private var playerPlugin: PlayerPlugin?
   private var isAppleWindowStyle = false
   private var menuState = NativeMenuState()
   private weak var newPostMenuItem: NSMenuItem?
@@ -166,6 +167,11 @@ class MainFlutterWindow: NSWindow {
       withId: "io.github.loshine.flutternga/liquid_glass_view"
     )
 
+    playerPlugin?.dispose()
+    let plugin = PlayerPlugin()
+    plugin.register(with: registrar.messenger)
+    playerPlugin = plugin
+
     super.awakeFromNib()
 
     DispatchQueue.main.async { [weak self] in
@@ -174,6 +180,7 @@ class MainFlutterWindow: NSWindow {
   }
 
   deinit {
+    playerPlugin?.dispose()
     NotificationCenter.default.removeObserver(self)
     NSWorkspace.shared.notificationCenter.removeObserver(self)
   }

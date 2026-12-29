@@ -314,6 +314,7 @@ class _AudioTimelineSnapshot {
   const _AudioTimelineSnapshot({
     required this.canSeek,
     required this.progress,
+    required this.bufferedProgress,
     required this.displayPosition,
     required this.duration,
     required this.onTapSeek,
@@ -325,6 +326,7 @@ class _AudioTimelineSnapshot {
   static const idle = _AudioTimelineSnapshot(
     canSeek: false,
     progress: 0.0,
+    bufferedProgress: 0.0,
     displayPosition: Duration.zero,
     duration: Duration.zero,
     onTapSeek: null,
@@ -335,6 +337,7 @@ class _AudioTimelineSnapshot {
 
   final bool canSeek;
   final double progress;
+  final double bufferedProgress;
   final Duration displayPosition;
   final Duration duration;
   final ValueChanged<double>? onTapSeek;
@@ -412,24 +415,21 @@ class _InteractiveAudioTimelineScopeState
 
   @override
   Widget build(BuildContext context) {
-    final (position, duration) = ref.watch(
+    final (position, bufferedProgress, duration, canSeek) = ref.watch(
       inlineAudioPlayerProvider.select((state) {
         if (state.activeUrl != widget.url) {
-          return (Duration.zero, Duration.zero);
+          return (Duration.zero, 0.0, Duration.zero, false);
         }
         return (
           _draggingMs != null ? Duration.zero : state.position,
+          state.effectiveBufferedProgress,
           state.duration,
+          state.effectiveCanSeek,
         );
       }),
     );
 
     final durationMs = duration.inMilliseconds;
-    final canSeek =
-        durationMs > 0 &&
-        (widget.status == InlineAudioPlaybackStatus.playing ||
-            widget.status == InlineAudioPlaybackStatus.paused ||
-            widget.status == InlineAudioPlaybackStatus.completed);
     final maxMs = durationMs > 0 ? durationMs.toDouble() : 1.0;
     final effectiveMs = (_draggingMs ?? position.inMilliseconds.toDouble())
         .clamp(0.0, maxMs);
@@ -444,6 +444,7 @@ class _InteractiveAudioTimelineScopeState
     final snapshot = _AudioTimelineSnapshot(
       canSeek: canSeek,
       progress: durationMs > 0 ? (effectiveMs / maxMs).clamp(0.0, 1.0) : 0.0,
+      bufferedProgress: bufferedProgress.clamp(0.0, 1.0),
       displayPosition: Duration(milliseconds: effectiveMs.round()),
       duration: duration,
       onTapSeek: canSeek ? (ratio) => seekToMs(ratio * maxMs) : null,
@@ -535,9 +536,11 @@ class _MaterialAudioTimelineView extends StatelessWidget {
           MaterialExpressiveProgressSlider(
             key: const Key('nga_audio_material_progress_slider'),
             progress: timeline.progress,
+            buffered: timeline.bufferedProgress,
             activeColor: timeline.canSeek
                 ? colorScheme.primary
                 : colorScheme.primary.withValues(alpha: 0.55),
+            bufferedColor: colorScheme.primary.withValues(alpha: 0.30),
             inactiveColor: colorScheme.onSurfaceVariant.withValues(
               alpha: timeline.canSeek ? 0.22 : 0.18,
             ),
@@ -799,6 +802,7 @@ class _AppleAudioTimelineRow extends StatelessWidget {
           child: AppleCapsuleProgressSlider(
             key: const Key('nga_audio_apple_progress_slider'),
             progress: timeline.progress,
+            buffered: timeline.bufferedProgress,
             enabled: timeline.canSeek,
             activeColor: isDark
                 ? Colors.white.withValues(alpha: 0.78)
@@ -806,6 +810,9 @@ class _AppleAudioTimelineRow extends StatelessWidget {
             draggingActiveColor: isDark
                 ? Colors.white
                 : const Color(0xFF1C1C1E).withValues(alpha: 0.88),
+            bufferedColor: isDark
+                ? Colors.white.withValues(alpha: 0.32)
+                : Colors.black.withValues(alpha: 0.22),
             trackColor: isDark
                 ? Colors.white.withValues(alpha: 0.16)
                 : Colors.black.withValues(alpha: 0.10),
@@ -1107,8 +1114,10 @@ class _AudioDockTimeline extends StatelessWidget {
     } else if (isApple) {
       progress = AppleCapsuleProgressSlider(
         progress: timeline.progress,
+        buffered: timeline.bufferedProgress,
         enabled: timeline.canSeek,
         activeColor: activeColor,
+        bufferedColor: colorScheme.primary.withValues(alpha: 0.28),
         trackColor: trackColor,
         onTapSeek: timeline.onTapSeek,
         onDragStart: timeline.onDragStart,
@@ -1118,7 +1127,9 @@ class _AudioDockTimeline extends StatelessWidget {
     } else {
       progress = MaterialExpressiveProgressSlider(
         progress: timeline.progress,
+        buffered: timeline.bufferedProgress,
         activeColor: activeColor,
+        bufferedColor: colorScheme.primary.withValues(alpha: 0.30),
         inactiveColor: trackColor,
         thumbColor: colorScheme.primary,
         height: 24,

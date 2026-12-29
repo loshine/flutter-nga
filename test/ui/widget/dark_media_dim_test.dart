@@ -331,6 +331,9 @@ void main() {
       expect(find.text('60%'), findsOneWidget);
 
       // 关闭调暗开关后，滑块自动收起，且状态与系数均持久化。
+      // SettingsPage 开启了 extendBodyBehindAppBar，需确保开关位于 AppBar 下方可点区域。
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 120));
+      await tester.pumpAndSettle();
       await tester.tap(tileFinder);
       await tester.pumpAndSettle();
       expect(container.read(themeProvider).darkMediaDimEnabled, isFalse);

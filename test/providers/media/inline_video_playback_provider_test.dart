@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 
-class _FakeAudioBackend implements InlineAudioBackend {
+class _FakeAudioBackend extends InlineAudioBackend {
   final _posController = StreamController<Duration>.broadcast();
   final _durController = StreamController<Duration>.broadcast();
   final _completeController = StreamController<void>.broadcast();

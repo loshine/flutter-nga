@@ -33,6 +33,12 @@ typedef AttachmentBytesSaver = Future<String?> Function({
   required Future<Uint8List> Function() loadBytes,
 });
 
+/// 尝试将已完整缓存的音频直接导出到 [destPath]；命中并成功写出返回 true。
+typedef CachedAudioFileExporter = Future<bool> Function(
+  String url,
+  String destPath,
+);
+
 /// 保存图片失败，[message] 可直接展示给用户。
 class SaveImageException implements Exception {
   const SaveImageException(this.message);
@@ -112,8 +118,10 @@ class ResourceDataRepository implements ResourceRepository {
     CachedImageBytesLoader? loadCachedBytes,
     ImageBytesDownloader? downloadBytes,
     AttachmentBytesSaver? saveAttachmentBytes,
+    CachedAudioFileExporter? exportCachedAudioFile,
   }) : _customDownloadBytes = downloadBytes,
-       _customSaveAttachmentBytes = saveAttachmentBytes {
+       _customSaveAttachmentBytes = saveAttachmentBytes,
+       _audioCacheExporter = exportCachedAudioFile {
     _loadCachedBytes = loadCachedBytes ?? _loadFromImageCache;
     _downloadBytes = downloadBytes ?? _downloadWithDio;
   }
@@ -121,6 +129,7 @@ class ResourceDataRepository implements ResourceRepository {
   final Dio _dio;
   final ImageBytesDownloader? _customDownloadBytes;
   final AttachmentBytesSaver? _customSaveAttachmentBytes;
+  final CachedAudioFileExporter? _audioCacheExporter;
   late final CachedImageBytesLoader _loadCachedBytes;
   late final ImageBytesDownloader _downloadBytes;
 
@@ -386,6 +395,20 @@ class ResourceDataRepository implements ResourceRepository {
       await targetFile.writeAsBytes(bytes, flush: true);
       return;
     }
+    final exporter = _audioCacheExporter;
+    if (exporter != null &&
+        resolveNgaAttachmentKind(pathOrUrl: url) == NgaAttachmentKind.audio) {
+      try {
+        final exported = await exporter(url, targetFile.path);
+        if (exported &&
+            await targetFile.exists() &&
+            await targetFile.length() > 0) {
+          return;
+        }
+      } catch (e) {
+        debugPrint('导出音频缓存失败，回退网络下载: $e');
+      }
+    }
     await _dio.download(
       url,
       targetFile.path,
@@ -474,8 +497,7 @@ String attachmentFileNameFromUrl(String url, {String? preferredName}) {
   return name.isEmpty ? fallback : name;
 }
 
-/// 根据扩展名推断常见附件 MIME 类型，供系统保存与下载管理器识别。
-@visibleForTesting
+/// 根据扩展名推断常见附件 MIME 类型，供系统保存与音频播放识别。
 String mimeTypeFromFileName(String fileName) {
   return switch (extractAttachmentExtension(fileName)) {
     'mp3' => 'audio/mpeg',

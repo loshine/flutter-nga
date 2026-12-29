@@ -31,6 +31,7 @@ import 'package:flutter_nga/utils/apple_native_service.dart';
 import 'package:flutter_nga/utils/deep_link_service.dart';
 import 'package:flutter_nga/utils/external_browser.dart';
 import 'package:flutter_nga/utils/linkroute/link_route.dart';
+import 'package:flutter_nga/utils/native_player_service.dart';
 import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/route.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
@@ -218,6 +219,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   @override
   void didHaveMemoryPressure() {
     NgaContentParser.clearCache();
+    unawaited(NativePlayerCacheManager.instance.trimMemory());
   }
 
   @override

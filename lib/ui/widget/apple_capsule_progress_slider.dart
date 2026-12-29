@@ -4,7 +4,7 @@ import 'package:flutter_nga/ui/widget/media_progress_scrub_host.dart';
 
 /// 现代 Apple (iOS 16–26 AVPlayer / Apple Music / Safari) 风格胶囊进度条（音视频共用）：
 /// - 无圆形手柄，视觉克制清爽；
-/// - 支持可选的缓冲进度段（视频使用、音频省略）；
+/// - 支持可选的缓冲进度段（音视频共用）；
 /// - 拖拽时胶囊平滑增粗并提亮已播填充色，水平宽度零延迟跟随手势。
 class AppleCapsuleProgressSlider extends StatelessWidget {
   const AppleCapsuleProgressSlider({

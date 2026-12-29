@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
+import 'package:flutter_nga/utils/native_player_service.dart';
 
 import '../../test_utils/fake_inline_audio_backend.dart';
 
@@ -81,6 +83,10 @@ void main() {
     expect(
       container.read(inlineAudioPlayerProvider).position,
       const Duration(seconds: 120),
+    );
+    expect(
+      container.read(inlineAudioPlayerProvider).effectiveBufferedProgress,
+      1.0,
     );
 
     // 播放完毕后再次点击重新播放
@@ -195,5 +201,77 @@ void main() {
 
     container.dispose();
     expect(backend.disposeCount, 1);
+  });
+
+  test('tracks buffered progress, explicit loading state, errors, and account switch', () async {
+    final preparedBackend = FakeInlineAudioBackend(emitsPreparedState: true);
+    final preparedContainer = ProviderContainer(
+      overrides: [
+        inlineAudioBackendFactoryProvider.overrideWithValue(
+          () => preparedBackend,
+        ),
+      ],
+    );
+    addTearDown(preparedContainer.dispose);
+
+    const url = 'https://img.nga.cn/attachments/mon_202612/stream.mp3';
+    final notifier = preparedContainer.read(inlineAudioPlayerProvider.notifier);
+
+    await notifier.play(url);
+    expect(
+      preparedContainer.read(inlineAudioPlayerProvider).status,
+      InlineAudioPlaybackStatus.loading,
+    );
+
+    // 尚未解析出总时长时，使用原生字节缓冲比例
+    preparedBackend.bufferedRatioController.add(0.35);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      preparedContainer
+          .read(inlineAudioPlayerProvider)
+          .effectiveBufferedProgress,
+      closeTo(0.35, 0.001),
+    );
+
+    // 解析出时长、缓冲位置和可寻址能力，并真正进入播放态
+    preparedBackend.durationController.add(const Duration(seconds: 200));
+    preparedBackend.bufferedPositionController.add(
+      const Duration(seconds: 120),
+    );
+    preparedBackend.seekCapabilityController.add(false);
+    preparedBackend.stateController.add(InlineAudioBackendState.playing);
+    await Future<void>.delayed(Duration.zero);
+
+    final playingState = preparedContainer.read(inlineAudioPlayerProvider);
+    expect(playingState.status, InlineAudioPlaybackStatus.playing);
+    expect(playingState.effectiveBufferedProgress, closeTo(0.60, 0.001));
+    expect(playingState.effectiveCanSeek, isFalse);
+
+    // 切换账号时自动停止当前音频会话
+    preparedContainer.read(accountSessionVersionProvider.notifier).bump();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      preparedContainer.read(inlineAudioPlayerProvider),
+      const InlineAudioPlayerState.idle(),
+    );
+
+    // 异步结构化错误正确映射
+    await notifier.play(url);
+    preparedBackend.errorController.add(
+      const PlayerException(
+        code: 'not_found',
+        httpStatus: 404,
+        message: '媒体文件不存在',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      preparedContainer.read(inlineAudioPlayerProvider).status,
+      InlineAudioPlaybackStatus.error,
+    );
+    expect(
+      preparedContainer.read(inlineAudioPlayerProvider).errorMessage,
+      '媒体文件不存在',
+    );
   });
 }

@@ -9,6 +9,7 @@ import 'package:toastification/toastification.dart';
 
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
+import 'package:flutter_nga/ui/widget/apple_capsule_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
@@ -17,8 +18,10 @@ import 'package:flutter_nga/utils/theme_builder.dart';
 
 import '../../test_utils/widget_test_helpers.dart';
 
-class _FakeBackend implements InlineAudioBackend {
+class _FakeBackend extends InlineAudioBackend {
   final positionController = StreamController<Duration>.broadcast();
+  final bufferedPositionController = StreamController<Duration>.broadcast();
+  final bufferedRatioController = StreamController<double?>.broadcast();
   final durationController = StreamController<Duration>.broadcast();
   final completeController = StreamController<void>.broadcast();
   final stateController = StreamController<InlineAudioBackendState>.broadcast();
@@ -32,6 +35,13 @@ class _FakeBackend implements InlineAudioBackend {
 
   @override
   Stream<Duration> get onPositionChanged => positionController.stream;
+
+  @override
+  Stream<Duration> get onBufferedPositionChanged =>
+      bufferedPositionController.stream;
+
+  @override
+  Stream<double?> get onBufferedRatioChanged => bufferedRatioController.stream;
 
   @override
   Stream<Duration> get onDurationChanged => durationController.stream;
@@ -82,6 +92,8 @@ class _FakeBackend implements InlineAudioBackend {
   @override
   Future<void> dispose() async {
     await positionController.close();
+    await bufferedPositionController.close();
+    await bufferedRatioController.close();
     await durationController.close();
     await completeController.close();
     await stateController.close();
@@ -211,8 +223,9 @@ void main() {
         expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
         expect(readSurfaceRadius(), BorderRadius.circular(12));
 
-        // 推送时长和进度，并验证 Material 3 Expressive 竖胶囊进度条可点击跳转
+        // 推送时长、缓冲和进度，并验证 Material 3 Expressive 竖胶囊进度条显示缓冲轨且可点击跳转
         backend.durationController.add(const Duration(seconds: 120));
+        backend.bufferedPositionController.add(const Duration(seconds: 90));
         backend.positionController.add(const Duration(seconds: 30));
         await tester.pump();
         expect(find.text('00:30 / 02:00'), findsOneWidget);
@@ -224,6 +237,8 @@ void main() {
           sliderFinder.first,
         );
         expect(activeSlider.showThumb, isTrue);
+        expect(activeSlider.buffered, closeTo(0.75, 0.01));
+        expect(activeSlider.bufferedColor, isNotNull);
         await tester.tapAt(tester.getCenter(sliderFinder.first));
         await tester.pump();
         expect(backend.seekedPositions, isNotEmpty);
@@ -346,11 +361,17 @@ void main() {
       expect(find.byIcon(CupertinoIcons.pause_fill), findsOneWidget);
 
       backend.durationController.add(const Duration(seconds: 100));
+      backend.bufferedPositionController.add(const Duration(seconds: 60));
       backend.positionController.add(const Duration(seconds: 25));
       await tester.pump();
       await tester.pump();
       expect(find.text('00:25'), findsOneWidget);
       expect(find.text('01:40'), findsOneWidget);
+      final appleSlider = tester.widget<AppleCapsuleProgressSlider>(
+        find.byKey(const Key('nga_audio_apple_progress_slider')),
+      );
+      expect(appleSlider.buffered, closeTo(0.60, 0.01));
+      expect(appleSlider.bufferedColor, isNotNull);
     });
 
     testWidgets('renders loading state in Apple style while audio prepares', (

@@ -5,8 +5,10 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var appleNativeChannel: FlutterMethodChannel?
   private var reduceTransparencyObserver: NSObjectProtocol?
+  private var playerPlugin: PlayerPlugin?
 
   deinit {
+    playerPlugin?.dispose()
     if let observer = reduceTransparencyObserver {
       NotificationCenter.default.removeObserver(observer)
     }
@@ -65,6 +67,11 @@ import UIKit
       IOSLiquidGlassViewFactory(),
       withId: "io.github.loshine.flutternga/liquid_glass_view"
     )
+
+    playerPlugin?.dispose()
+    let plugin = PlayerPlugin()
+    plugin.register(with: registrar.messenger())
+    playerPlugin = plugin
   }
 }
 
