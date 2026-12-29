@@ -3,7 +3,7 @@ import FlutterMacOS
 import UniformTypeIdentifiers
 import XCTest
 
-@testable import flutter_nga
+@testable import FNGA
 
 class RunnerTests: XCTestCase {
 

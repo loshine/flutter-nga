@@ -202,7 +202,7 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   func pin(key: String) {
     queue.sync {
-      pinnedKeys.insert(key)
+      _ = pinnedKeys.insert(key)
     }
   }
 
