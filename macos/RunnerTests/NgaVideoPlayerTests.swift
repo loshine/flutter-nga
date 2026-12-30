@@ -850,12 +850,97 @@ final class NgaVideoPlayerTests: XCTestCase {
     }
     XCTAssertEqual(cache.activeLeaseCount(for: cacheKey), 0)
   }
+
+  @MainActor
+  func testExitPipCancelsPendingStartAndStopsLateDidStart() throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("fnga_mac_pip_cancel_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let cache = PlayerCacheStore(directory: dir, maxDiskBytes: 4096)
+    let registry = StubMacTextureRegistry()
+    let displayLinks = StubMacDisplayLinkFactory()
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    view.wantsLayer = true
+    let plugin = NgaVideoPlayerPlugin(
+      messenger: nil,
+      textureRegistry: registry,
+      viewProvider: StubMacViewProvider(view: view),
+      assetProvider: StubMacAssetProvider(),
+      displayLinkFactory: displayLinks,
+      cache: cache,
+      streamingCoordinator: StreamingCacheCoordinator(cache: cache),
+      maxActiveInstances: 3
+    )
+    defer { plugin.dispose() }
+
+    let fakeFactory = FakeMacSystemPipDriverFactory()
+    let pipController = NgaVideoPipController(
+      messenger: nil,
+      videoPlugin: plugin,
+      driverFactory: fakeFactory
+    )
+    defer { pipController.dispose() }
+
+    var emittedEvents: [[String: Any]] = []
+    _ = pipController.onListen(withArguments: nil) { raw in
+      if let map = raw as? [String: Any] {
+        emittedEvents.append(map)
+      }
+    }
+
+    let source = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/mac_pip_cancel.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: false,
+      accountEpoch: 1
+    )
+    let player = try XCTUnwrap(plugin.createPlayerInstance(source: source))
+    player.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubMacPixelBufferSource())
+
+    var firstResult: Bool?
+    pipController.handleEnterPip(playerId: player.playerId, width: 1280, height: 720) { raw in
+      firstResult = raw as? Bool
+    }
+    let driver = try XCTUnwrap(fakeFactory.lastDriver)
+    pipController.handleExitPip()
+    XCTAssertEqual(firstResult, false)
+    driver.simulatePossible(true)
+    XCTAssertEqual(driver.startCount, 0)
+
+    var secondResult: Bool?
+    pipController.handleEnterPip(playerId: player.playerId, width: 1280, height: 720) { raw in
+      secondResult = raw as? Bool
+    }
+    XCTAssertEqual(secondResult, true)
+    XCTAssertEqual(driver.startCount, 1)
+
+    pipController.handleExitPip()
+    driver.simulateDidStart()
+    XCTAssertEqual(driver.stopCount, 1)
+    XCTAssertFalse(emittedEvents.contains { ($0["reason"] as? String) == "entered" })
+
+    driver.simulateDidStop()
+    XCTAssertEqual(emittedEvents.last?["reason"] as? String, "restored")
+  }
 }
 
 @MainActor
 private final class FakeMacSystemPipDriver: NgaSystemPipDriver {
   var isPictureInPicturePossible = false
   var isPictureInPictureActive = false
+  var startCount = 0
+  var stopCount = 0
   var onPossibleChanged: ((Bool) -> Void)?
   var onWillStart: (() -> Void)?
   var onDidStart: (() -> Void)?
@@ -865,8 +950,12 @@ private final class FakeMacSystemPipDriver: NgaSystemPipDriver {
   var onRestoreRequested: ((@escaping (Bool) -> Void) -> Void)?
 
   func setCanStartAutomaticallyFromInline(_ enabled: Bool) {}
-  func startPictureInPicture() {}
-  func stopPictureInPicture() {}
+  func startPictureInPicture() {
+    startCount += 1
+  }
+  func stopPictureInPicture() {
+    stopCount += 1
+  }
   func invalidate() {}
 
   func simulatePossible(_ possible: Bool) {

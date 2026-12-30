@@ -324,24 +324,24 @@ internal class PlayerPlugin(
 
         override fun onPlayerError(error: PlaybackException) {
             if (activeSessionId == 0) return
-            cancelProgressTicker()
-            wantPlaying = false
+            val failedSessionId = activeSessionId
             hasErrorInSession = true
             val mapped = mapPlayerPlaybackException(error)
             PlayerLogger.d {
-                "playerError session=$activeSessionId code=${mapped.code} " +
+                "playerError session=$failedSessionId code=${mapped.code} " +
                     "http=${mapped.httpStatus} exoCode=${error.errorCode}"
             }
-            PlayerPlaybackService.stopIfRunning(appContext)
             val payload = LinkedHashMap<String, Any?>(4).apply {
                 put("type", "error")
-                put("sessionId", activeSessionId)
+                put("sessionId", failedSessionId)
                 put("code", mapped.code)
                 if (mapped.httpStatus != null) {
                     put("httpStatus", mapped.httpStatus)
                 }
             }
             emitEvent(payload)
+            // 释放音频焦点、底层播放器媒体项、前台服务与缓存租约，但不补发 stopped 覆盖错误态。
+            stopInternal(emitStopped = false)
         }
     }
 
@@ -571,7 +571,7 @@ internal class PlayerPlugin(
         }
     }
 
-    private fun stopInternal() {
+    private fun stopInternal(emitStopped: Boolean = true) {
         cancelProgressTicker()
         val stoppedSession = activeSessionId
         PlayerLogger.d { "stop session=$stoppedSession" }
@@ -590,7 +590,7 @@ internal class PlayerPlugin(
             PlayerEngine.stopPlayback()
         }
         PlayerPlaybackService.stopIfRunning(appContext)
-        if (stoppedSession > 0) {
+        if (emitStopped && stoppedSession > 0) {
             emitEvent(
                 mapOf(
                     "type" to "state",

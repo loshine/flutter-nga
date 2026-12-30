@@ -167,6 +167,7 @@ final class StreamingCacheCoordinator: NSObject,
     var sentIfRange: Bool
     var isValidation: Bool
     var writeOffset: Int64
+    var receivedBytes: Int64 = 0
     var statusCode: Int = 0
     var validated206EndExclusive: Int64?
     var headerParsed: Bool = false
@@ -830,6 +831,17 @@ final class StreamingCacheCoordinator: NSObject,
       return
     }
 
+    if status == 204 || (status != 206 && httpResponse.expectedContentLength == 0) {
+      completionHandler(.cancel)
+      activeTasks.removeValue(forKey: dataTask.taskIdentifier)
+      failContextLocked(
+        context,
+        with: PlayerStructuredError(code: "invalid_content", httpStatus: status)
+      )
+      scheduleNextTasksLocked()
+      return
+    }
+
     let contentType = (httpResponse.value(forHTTPHeaderField: "Content-Type") ?? "")
       .split(separator: ";")
       .first?
@@ -1056,6 +1068,7 @@ final class StreamingCacheCoordinator: NSObject,
       context.mode = writeResult.mode
     }
     upstream.writeOffset = nextWriteOffset
+    upstream.receivedBytes += Int64(data.count)
 
     if context.mode == .nonRangeSequentialStreaming {
       let minDemand = context.consumers.values.flatMap(\.demands).map(\.start).min()
@@ -1100,6 +1113,27 @@ final class StreamingCacheCoordinator: NSObject,
       if !hasRemaining {
         failContextLocked(context, with: PlayerStructuredError(code: "network", httpStatus: nil))
       }
+      scheduleNextTasksLocked()
+      return
+    }
+
+    if removed.receivedBytes == 0 {
+      failContextLocked(
+        context,
+        with: PlayerStructuredError(
+          code: "invalid_content",
+          httpStatus: removed.statusCode > 0 ? removed.statusCode : nil
+        )
+      )
+      scheduleNextTasksLocked()
+      return
+    }
+
+    if removed.statusCode == 206,
+      let expectedEnd = removed.validated206EndExclusive,
+      removed.writeOffset < expectedEnd
+    {
+      failContextLocked(context, with: PlayerStructuredError(code: "network", httpStatus: 206))
       scheduleNextTasksLocked()
       return
     }

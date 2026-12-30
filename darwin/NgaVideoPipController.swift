@@ -228,6 +228,8 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
   private var activeDriver: NgaSystemPipDriver?
   private var desiredAutoEnterConfig: DesiredAutoEnterConfig?
   private var isInPipMode: Bool = false
+  private var isStartingPip: Bool = false
+  private var pendingExitRequested: Bool = false
   private var didRequestRestore: Bool = false
   private var pendingStartPlayerId: Int?
   private var pendingStartResult: FlutterResult?
@@ -448,6 +450,7 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     }
 
     cancelPendingStart(success: false)
+    pendingExitRequested = false
 
     player.prepareForPictureInPicture(width: width, height: height)
 
@@ -463,6 +466,7 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     }
 
     if driver.isPictureInPicturePossible {
+      isStartingPip = true
       driver.startPictureInPicture()
       result(true)
       return
@@ -482,10 +486,16 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
 
   func handleExitPip() {
     cancelPendingStart(success: false)
-    if let driver = activeDriver, driver.isPictureInPictureActive {
-      // 用户从 App 内主动点击「收回」，视作还原回内联界面而非销毁关闭。
-      didRequestRestore = true
-      driver.stopPictureInPicture()
+    if let driver = activeDriver {
+      if driver.isPictureInPictureActive {
+        // 用户从 App 内主动点击「收回」，视作还原回内联界面而非销毁关闭。
+        pendingExitRequested = false
+        didRequestRestore = true
+        driver.stopPictureInPicture()
+      } else if isStartingPip {
+        // startPictureInPicture() 已发起但尚未回调 didStart：标记待退出，待 didStart 到达后立即收口。
+        pendingExitRequested = true
+      }
     }
   }
 
@@ -521,6 +531,7 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
         self.pendingStartTimeoutWorkItem = nil
         self.pendingStartPlayerId = nil
         self.pendingStartResult = nil
+        self.isStartingPip = true
         driver.startPictureInPicture()
         pending(true)
       }
@@ -534,6 +545,14 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
 
     driver.onDidStart = { [weak self] in
       guard let self, !self.disposed, self.boundPlayerId == playerId else { return }
+      self.isStartingPip = false
+      if self.pendingExitRequested {
+        self.pendingExitRequested = false
+        self.isInPipMode = true
+        self.didRequestRestore = true
+        driver.stopPictureInPicture()
+        return
+      }
       self.isInPipMode = true
       self.videoPlugin?.player(for: playerId)?.setInPictureInPicture(true)
       self.emitEvent([
@@ -547,6 +566,8 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     driver.onFailedToStart = { [weak self] error in
       guard let self, !self.disposed, self.boundPlayerId == playerId else { return }
       fngaPlayerLog("Darwin PiP failedToStart playerId=\(playerId) err=\(error.localizedDescription)")
+      self.isStartingPip = false
+      self.pendingExitRequested = false
       self.isInPipMode = false
       self.didRequestRestore = false
       self.videoPlugin?.player(for: playerId)?.setInPictureInPicture(false)
@@ -593,6 +614,8 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
       guard let self, !self.disposed, self.boundPlayerId == playerId else { return }
       self.completePendingRestoreIfNeeded(restored: true)
       let reason = self.didRequestRestore ? "restored" : "closed"
+      self.isStartingPip = false
+      self.pendingExitRequested = false
       self.isInPipMode = false
       self.didRequestRestore = false
       self.videoPlugin?.player(for: playerId)?.setInPictureInPicture(false)
@@ -659,6 +682,8 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     activeDriver?.invalidate()
     activeDriver = nil
     boundPlayerId = nil
+    isStartingPip = false
+    pendingExitRequested = false
     isInPipMode = false
     didRequestRestore = false
   }

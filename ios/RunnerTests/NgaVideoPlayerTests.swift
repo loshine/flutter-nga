@@ -1257,6 +1257,167 @@ struct NgaVideoPlayerTests {
     }
     #expect(cache.activeLeaseCount(for: cacheKey) == 0)
   }
+
+  @Test func exitPipCancelsPendingStartAndStopsLateDidStart() async throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("fnga_ios_pip_cancel_enter_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let cache = PlayerCacheStore(directory: dir, maxDiskBytes: 4096)
+    let registry = StubTextureRegistry()
+    let displayLinks = StubDisplayLinkFactory()
+    let hostVC = UIViewController()
+    hostVC.view.frame = CGRect(x: 0, y: 0, width: 320, height: 640)
+    let plugin = NgaVideoPlayerPlugin(
+      messenger: nil,
+      textureRegistry: registry,
+      viewProvider: StubViewProvider(viewController: hostVC),
+      assetProvider: StubAssetProvider(),
+      displayLinkFactory: displayLinks,
+      cache: cache,
+      streamingCoordinator: StreamingCacheCoordinator(cache: cache),
+      maxActiveInstances: 2
+    )
+    defer { plugin.dispose() }
+
+    let fakeFactory = FakeIOSSystemPipDriverFactory()
+    let pipController = NgaVideoPipController(
+      messenger: nil,
+      videoPlugin: plugin,
+      driverFactory: fakeFactory,
+      possibleTimeoutSeconds: 1.0,
+      restoreTimeoutSeconds: 1.0
+    )
+    defer { pipController.dispose() }
+
+    var emittedEvents: [[String: Any]] = []
+    _ = pipController.onListen(withArguments: nil) { raw in
+      if let map = raw as? [String: Any] {
+        emittedEvents.append(map)
+      }
+    }
+
+    let source = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/pip_cancel_enter.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: false,
+      accountEpoch: 1
+    )
+    let player = try #require(plugin.createPlayerInstance(source: source))
+    player.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+
+    // 1. pendingStart 等待 possible 就绪期间调用 handleExitPip：立即返回 false，后续 possible=true 不启动
+    var firstEnterResult: Bool?
+    pipController.handleEnterPip(playerId: player.playerId, width: 1280, height: 720) { raw in
+      firstEnterResult = raw as? Bool
+    }
+    let driver = try #require(fakeFactory.lastDriver)
+    pipController.handleExitPip()
+    #expect(firstEnterResult == false)
+    driver.simulatePossible(true)
+    #expect(driver.startCount == 0)
+
+    // 2. startPictureInPicture 已发起但尚未回调 didStart 期间调用 handleExitPip：
+    // 迟到的 didStart 必须立刻 stopPictureInPicture 且不向外发 entered 事件。
+    var secondEnterResult: Bool?
+    pipController.handleEnterPip(playerId: player.playerId, width: 1280, height: 720) { raw in
+      secondEnterResult = raw as? Bool
+    }
+    #expect(secondEnterResult == true)
+    #expect(driver.startCount == 1)
+
+    pipController.handleExitPip()
+    driver.simulateDidStart()
+    #expect(driver.stopCount == 1)
+    #expect(emittedEvents.contains { ($0["reason"] as? String) == "entered" } == false)
+
+    driver.simulateDidStop()
+    #expect((emittedEvents.last?["reason"] as? String) == "restored")
+  }
+
+  @Test func audioPluginFatalErrorReleasesAudioSessionAndCacheLeaseWithoutStoppedState() async throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("fnga_ios_audio_fatal_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let cache = PlayerCacheStore(directory: dir, maxDiskBytes: 4096)
+    let fakeSession = FakeAudioSessionController()
+    let coordinator = AudioSessionCoordinator(
+      sessionController: fakeSession,
+      notificationCenter: NotificationCenter()
+    )
+    let previousCoordinator = PlayerPlugin.audioSessionCoordinator
+    PlayerPlugin.audioSessionCoordinator = coordinator
+    defer { PlayerPlugin.audioSessionCoordinator = previousCoordinator }
+
+    let plugin = PlayerPlugin(cache: cache)
+    defer { plugin.dispose() }
+
+    var emittedEvents: [[String: Any]] = []
+    _ = plugin.onListen(withArguments: nil) { raw in
+      if let map = raw as? [String: Any] {
+        emittedEvents.append(map)
+      }
+    }
+
+    let key = "audio_fatal_403"
+    var playReturned = false
+    plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "play",
+        arguments: [
+          "sessionId": 1,
+          "url": "https://media.nga.cn/broken.mp3",
+          "cacheKey": key,
+          "title": "Broken",
+          "subtitle": "NGA",
+        ]
+      )
+    ) { _ in
+      playReturned = true
+    }
+    #expect(playReturned)
+    #expect(coordinator.isPlaybackSessionActive == true)
+
+    let acquireDeadline = Date().addingTimeInterval(2.0)
+    while Date() < acquireDeadline && cache.activeLeaseCount(for: key) == 0 {
+      try await Task.sleep(nanoseconds: 15_000_000)
+    }
+    #expect(cache.activeLeaseCount(for: key) >= 1)
+
+    plugin.reportFatalErrorOnce(PlayerStructuredError(code: "http_403", httpStatus: 403), sessionId: 1)
+    // 重复上报同一旧会话必须被忽略
+    plugin.reportFatalErrorOnce(PlayerStructuredError(code: "http_403", httpStatus: 403), sessionId: 1)
+
+    let releaseDeadline = Date().addingTimeInterval(2.0)
+    while Date() < releaseDeadline && cache.activeLeaseCount(for: key) > 0 {
+      try await Task.sleep(nanoseconds: 15_000_000)
+    }
+    #expect(cache.activeLeaseCount(for: key) == 0)
+    #expect(coordinator.isPlaybackSessionActive == false)
+    #expect(fakeSession.setActiveCalls.last?.0 == false)
+
+    let errorEvents = emittedEvents.filter { ($0["type"] as? String) == "error" }
+    #expect(errorEvents.count == 1)
+    #expect((errorEvents.first?["code"] as? String) == "http_403")
+    #expect((errorEvents.first?["httpStatus"] as? Int) == 403)
+    #expect(
+      emittedEvents.contains {
+        ($0["type"] as? String) == "state" && ($0["state"] as? String) == "stopped"
+      } == false
+    )
+  }
 }
 
 @MainActor

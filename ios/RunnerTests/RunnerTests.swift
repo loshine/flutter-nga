@@ -1348,4 +1348,92 @@ struct RunnerTests {
     #expect(store.lookupComplete(for: "concurrent_b", policy: .video) == nil)
     leaseC.releaseOnce()
   }
+
+  @Test func emptyResponsesAndTruncated206FailBoundedWithoutInfiniteRetry() async throws {
+    let cases: [(name: String, plan: MockHTTPProtocol.ResponsePlan, expected: PlayerStructuredError)] = [
+      (
+        name: "http_204",
+        plan: MockHTTPProtocol.ResponsePlan(statusCode: 204),
+        expected: PlayerStructuredError(code: "invalid_content", httpStatus: 204)
+      ),
+      (
+        name: "empty_200",
+        plan: MockHTTPProtocol.ResponsePlan(
+          statusCode: 200,
+          headers: ["Content-Length": "0"],
+          body: Data()
+        ),
+        expected: PlayerStructuredError(code: "invalid_content", httpStatus: 200)
+      ),
+      (
+        name: "truncated_206",
+        plan: MockHTTPProtocol.ResponsePlan(
+          statusCode: 206,
+          headers: ["Content-Range": "bytes 0-127/256"],
+          body: Data(repeating: 0x5A, count: 16)
+        ),
+        expected: PlayerStructuredError(code: "network", httpStatus: 206)
+      ),
+    ]
+
+    for testCase in cases {
+      let dir = try makeTempDir("fnga_ios_empty_\(testCase.name)")
+      defer { try? FileManager.default.removeItem(at: dir) }
+
+      let store = PlayerCacheStore(directory: dir, maxDiskBytes: 4096)
+      let coordinator = StreamingCacheCoordinator(
+        cache: store,
+        zeroDemandGraceInterval: 0,
+        protocolClasses: [MockHTTPProtocol.self]
+      )
+      defer { coordinator.invalidate() }
+
+      MockHTTPProtocol.reset { _ in testCase.plan }
+
+      let key = "bounded_\(testCase.name)"
+      let lease = store.acquireLease(for: key, policy: .video)
+      _ = store.preparePartialSession(
+        for: key,
+        lease: lease,
+        preferredExtension: "mp4",
+        preferredMimeType: "video/mp4"
+      )
+      let error = await withCheckedContinuation { continuation in
+        let cid = UUID()
+        coordinator.registerConsumer(
+          consumerId: cid,
+          cacheKey: key,
+          policy: .video,
+          originalURL: URL(string: "https://media.nga.cn/\(testCase.name).mp4")!,
+          headers: [:],
+          allowedCredentialDomains: [],
+          allowedCredentialExactHosts: [],
+          preferredExtension: "mp4",
+          preferredMimeType: "video/mp4",
+          meta: store.currentMeta(for: key)!,
+          needsCrossSessionValidation: false,
+          callbacks: StreamingCacheCoordinator.ConsumerCallbacks(
+            loaderQueue: .main,
+            onDataOrStateUpdated: { _, _ in },
+            onGenerationChanged: { _ in },
+            onFullStreamEOF: {},
+            onFatalError: { err in
+              coordinator.unregisterConsumer(consumerId: cid, cacheKey: key)
+              continuation.resume(returning: err)
+            }
+          )
+        )
+        coordinator.updateConsumerDemand(
+          consumerId: cid,
+          cacheKey: key,
+          generation: lease.generation,
+          demands: [ConsumerDemandRange(start: 0, end: 128, priority: .high, isValidation: false)],
+          needsCrossSessionValidation: false
+        )
+      }
+      #expect(error == testCase.expected)
+      #expect(MockHTTPProtocol.snapshotRequests().count == 1)
+      lease.releaseOnce()
+    }
+  }
 }

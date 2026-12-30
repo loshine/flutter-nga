@@ -225,7 +225,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     return sessionId == nil || sessionId == activeSessionId
   }
 
-  private func handleMethodCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+  func handleMethodCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any]
     switch call.method {
     case "play":
@@ -885,8 +885,8 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     return true
   }
 
-  private func reportFatalErrorOnce(_ error: PlayerStructuredError, sessionId: Int) {
-    guard !hasReportedError else { return }
+  func reportFatalErrorOnce(_ error: PlayerStructuredError, sessionId: Int) {
+    guard activeSessionId == sessionId, !hasReportedError else { return }
     hasReportedError = true
     var payload: [String: Any] = [
       "type": "error",
@@ -897,6 +897,9 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       payload["httpStatus"] = status
     }
     emitEvent(payload)
+    // 发生致命错误后立即收尾释放播放器、流式加载器、缓存租约与音频会话，避免残留占用；
+    // emitStopped=false 以保留 Dart 侧当前展示的错误状态。
+    stopInternal(emitStopped: false, clearSystemControls: true)
   }
 
   private func emitEvent(_ payload: [String: Any]) {
