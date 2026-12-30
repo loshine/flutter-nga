@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSink
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
@@ -26,6 +27,7 @@ import org.mockito.Mockito
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -348,7 +350,7 @@ class PlayerCacheAndHttpTest {
             DataSpec.Builder()
                 .setUri(fakeUri("https://cdn.nga.cn/video.mp4?token=secret"))
                 .setPosition(2L)
-                .setLength(C.LENGTH_UNSET.toLong())
+                .setLength(4L)
                 .build(),
         )
         assertEquals(4L, openedLen)
@@ -905,6 +907,678 @@ class PlayerCacheAndHttpTest {
         }
     }
 
+    @Test
+    fun atomicExportPreOFallbackHandlesFreshAndOverwriteSafely() {
+        val tmpDir = Files.createTempDirectory("fnga_export_preo_test").toFile()
+        try {
+            // 1. 新文件首次导出（目标文件尚不存在）
+            val freshDest = File(tmpDir, "fresh.mp4")
+            val freshBytes = "FRESH_PRE_O_EXPORT_PAYLOAD".toByteArray()
+            assertFalse(freshDest.exists())
+            val freshOk = AtomicFileExporter.writeAtomically(
+                destFile = freshDest,
+                expectedLength = freshBytes.size.toLong(),
+                replaceFile = AtomicFileExporter::replaceAtomicallyPreO,
+            ) { out ->
+                out.write(freshBytes)
+                freshBytes.size.toLong()
+            }
+            assertTrue(freshOk)
+            assertArrayEquals(freshBytes, freshDest.readBytes())
+            assertTrue(tmpDir.listFiles().orEmpty().none { it.name.endsWith(".export.tmp") })
+
+            // 2. 覆盖已存在目标文件
+            val overwrittenBytes = "OVERWRITTEN_PRE_O_CONTENT_12345".toByteArray()
+            val overwriteOk = AtomicFileExporter.writeAtomically(
+                destFile = freshDest,
+                expectedLength = overwrittenBytes.size.toLong(),
+                replaceFile = AtomicFileExporter::replaceAtomicallyPreO,
+            ) { out ->
+                out.write(overwrittenBytes)
+                overwrittenBytes.size.toLong()
+            }
+            assertTrue(overwriteOk)
+            assertArrayEquals(overwrittenBytes, freshDest.readBytes())
+            assertTrue(tmpDir.listFiles().orEmpty().none { it.name.endsWith(".export.tmp") })
+
+            // 3. 长度校验失败时不得覆盖目标文件且必须清理临时文件
+            val badLen = AtomicFileExporter.writeAtomically(
+                destFile = freshDest,
+                expectedLength = 999L,
+                replaceFile = AtomicFileExporter::replaceAtomicallyPreO,
+            ) { out ->
+                out.write("SHORT".toByteArray())
+                5L
+            }
+            assertFalse(badLen)
+            assertArrayEquals(overwrittenBytes, freshDest.readBytes())
+            assertTrue(tmpDir.listFiles().orEmpty().none { it.name.endsWith(".export.tmp") })
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    // --- 8. P1-1: AdmissionPlayerDataSource closes delegate before releasing lease on open failure ---
+
+    @Test
+    fun openFailureClosesActiveDelegateBeforeReleasingLease() {
+        val coordinator = InMemoryTestCoordinator(maxDiskBytes = 200L * 1024L * 1024L)
+        val events = ArrayList<String>()
+
+        // 场景 A: 通用 IOException，且 delegate.close() 抛二次异常时需挂到 suppressed 且仍释放租约
+        val ioFailingCacheDs = object : BaseDataSource(false) {
+            override fun open(dataSpec: DataSpec): Long {
+                events.add("open_io")
+                throw IOException("network boom")
+            }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = C.RESULT_END_OF_INPUT
+            override fun getUri(): Uri? = null
+            override fun close() {
+                events.add("close_io_leaseCount=${coordinator.registry.activeLeaseCount("io_fail_key")}")
+                throw IOException("close secondary failure")
+            }
+        }
+        val dsIo = AdmissionPlayerDataSource(
+            policy = PlayerCachePolicy.VIDEO,
+            coordinator = coordinator,
+            cacheDataSource = ioFailingCacheDs,
+            directDataSource = CountingDataSource(100L),
+        )
+        try {
+            dsIo.open(
+                DataSpec.Builder()
+                    .setUri(fakeUri("https://cdn.nga.cn/fail.mp4"))
+                    .setKey("io_fail_key")
+                    .build(),
+            )
+            fail("应当重新抛出 IOException")
+        } catch (e: IOException) {
+            assertEquals("network boom", e.message)
+            assertEquals(1, e.suppressed.size)
+            assertEquals("close secondary failure", e.suppressed.first().message)
+        }
+        assertEquals(listOf("open_io", "close_io_leaseCount=1"), events)
+        assertEquals(0, coordinator.registry.activeLeaseCount("io_fail_key"))
+
+        // 场景 B: 连续两次 CacheVersionChangedException（第 2 次中止路径）必须关闭 delegate 并释放租约
+        events.clear()
+        var versionOpenCalls = 0
+        var versionCloseCalls = 0
+        val doubleVersionChangeDs = object : BaseDataSource(false) {
+            override fun open(dataSpec: DataSpec): Long {
+                versionOpenCalls++
+                events.add("open_v$versionOpenCalls")
+                throw CacheVersionChangedException(versionOpenCalls.toLong() + 1L)
+            }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = C.RESULT_END_OF_INPUT
+            override fun getUri(): Uri? = null
+            override fun close() {
+                versionCloseCalls++
+                events.add("close_v${versionCloseCalls}_lease=${coordinator.registry.activeLeaseCount("ver_fail_key")}")
+            }
+        }
+        val dsVer = AdmissionPlayerDataSource(
+            policy = PlayerCachePolicy.VIDEO,
+            coordinator = coordinator,
+            cacheDataSource = doubleVersionChangeDs,
+            directDataSource = CountingDataSource(100L),
+        )
+        try {
+            dsVer.open(
+                DataSpec.Builder()
+                    .setUri(fakeUri("https://cdn.nga.cn/v.mp4"))
+                    .setKey("ver_fail_key")
+                    .build(),
+            )
+            fail("第二次 CacheVersionChangedException 应当抛出")
+        } catch (e: CacheVersionChangedException) {
+            assertEquals(3L, e.newGeneration)
+        }
+        assertEquals(2, versionOpenCalls)
+        assertEquals(2, versionCloseCalls)
+        assertEquals(
+            listOf("open_v1", "close_v1_lease=1", "open_v2", "close_v2_lease=1"),
+            events,
+        )
+        assertEquals(0, coordinator.registry.activeLeaseCount("ver_fail_key"))
+    }
+
+    // --- 9. P1-2: Concurrent two-writer generation guard & deferred stale cleanup ---
+
+    @Test
+    fun concurrentOldGenerationWriterIsBlockedAndTriggersDeferredStaleCleanupOnClose() {
+        val cleanedKeys = ArrayList<String>()
+        val coordinator = InMemoryTestCoordinator(
+            maxDiskBytes = 200L * 1024L * 1024L,
+            onCleanup = { cleanedKeys.add(it) },
+        )
+        val dummyCache = FakeCache(LeaseAwareCacheEvictor(1024L, { emptySet() }))
+
+        val key = "concurrent_gen_key"
+        val leaseA = coordinator.acquireLease(key, PlayerCachePolicy.VIDEO)
+        assertEquals(1L, leaseA.generation)
+        val obs1 = coordinator.simulateObservation(
+            key = key,
+            policy = PlayerCachePolicy.VIDEO,
+            observation = UpstreamHttpObservation(
+                statusCode = 206,
+                totalLength = 2048L,
+                etag = "\"v1\"",
+                hasStrongETag = true,
+                acceptRanges = true,
+                isNonRange200 = false,
+            ),
+            generation = 1L,
+        )
+        assertFalse(obs1.versionChanged)
+
+        // Writer A 在 generation=1 上打开并写入第一段有效数据
+        val delegateA = RecordingDataSink()
+        val sinkA = AdmissionCacheDataSink(
+            cache = dummyCache,
+            coordinator = coordinator,
+            activeContextProvider = { key to 1L },
+            delegateFactory = { _, _ -> delegateA },
+        )
+        val spec = DataSpec.Builder()
+            .setUri(fakeUri("https://cdn.nga.cn/v.mp4"))
+            .setKey(key)
+            .build()
+        sinkA.open(spec)
+        assertEquals(1, delegateA.openCount)
+        assertEquals(1, coordinator.registry.activeWriterCount(key))
+
+        val initialGen1Bytes = "GEN1_BEFORE_BUMP".toByteArray()
+        sinkA.write(initialGen1Bytes, 0, initialGen1Bytes.size)
+        assertArrayEquals(initialGen1Bytes, delegateA.writtenBytes())
+
+        // Writer B 观测到新 ETag ("v2")，触发 generation 1 -> 2
+        val leaseB1 = coordinator.acquireLease(key, PlayerCachePolicy.VIDEO)
+        val bumpObs = coordinator.simulateObservation(
+            key = key,
+            policy = PlayerCachePolicy.VIDEO,
+            observation = UpstreamHttpObservation(
+                statusCode = 206,
+                totalLength = 2048L,
+                etag = "\"v2\"",
+                hasStrongETag = true,
+                acceptRanges = true,
+                isNonRange200 = false,
+            ),
+            generation = leaseB1.generation,
+        )
+        assertTrue(bumpObs.versionChanged)
+        assertEquals(2L, bumpObs.newGeneration)
+
+        // Writer B 尝试清理旧缓存，但因 Writer A 仍在排空，清理必须延迟且不得误清
+        coordinator.clearStaleResource(key)
+        assertTrue("旧世代写入器未关闭前不得提前执行清理", cleanedKeys.isEmpty())
+        assertTrue(coordinator.isStaleClearPending(key))
+        leaseB1.releaseOnce()
+
+        // Writer B 重试获取 generation=2 租约并收到新响应，但在 Writer A 关闭前禁止开启新的磁盘写入
+        val leaseB2 = coordinator.acquireLease(key, PlayerCachePolicy.VIDEO)
+        assertEquals(2L, leaseB2.generation)
+        val obs2 = coordinator.simulateObservation(
+            key = key,
+            policy = PlayerCachePolicy.VIDEO,
+            observation = UpstreamHttpObservation(
+                statusCode = 206,
+                totalLength = 2048L,
+                etag = "\"v2\"",
+                hasStrongETag = true,
+                acceptRanges = true,
+                isNonRange200 = false,
+            ),
+            generation = 2L,
+        )
+        assertFalse(obs2.versionChanged)
+
+        val delegateBBlocked = RecordingDataSink()
+        val sinkBWhileDraining = AdmissionCacheDataSink(
+            cache = dummyCache,
+            coordinator = coordinator,
+            activeContextProvider = { key to 2L },
+            delegateFactory = { _, _ -> delegateBBlocked },
+        )
+        sinkBWhileDraining.open(spec)
+        sinkBWhileDraining.write("SHOULD_NOT_WRITE_YET".toByteArray(), 0, 20)
+        sinkBWhileDraining.close()
+        assertEquals(0, delegateBBlocked.openCount)
+        assertEquals(0, delegateBBlocked.writtenBytes().size)
+
+        // Writer A 继续调用 write() -> 必须立即检测世代过时、中止脱离 delegateA，绝不转发过期字节
+        val staleBytes = "STALE_GEN1_DATA_MUST_BE_BLOCKED".toByteArray()
+        sinkA.write(staleBytes, 0, staleBytes.size)
+        sinkA.write(staleBytes, 0, staleBytes.size)
+        assertArrayEquals(initialGen1Bytes, delegateA.writtenBytes())
+        assertEquals(1, delegateA.closeCount)
+        assertTrue("Writer A close 前旧缓存尚未触发清理", cleanedKeys.isEmpty())
+
+        // Writer A 关闭 -> 注销最后一个旧写入器 -> 触发延迟清理旧缓存
+        sinkA.close()
+        assertEquals(0, coordinator.registry.activeWriterCount(key))
+        assertEquals(listOf(key), cleanedKeys)
+        assertFalse(coordinator.isStaleClearPending(key))
+        leaseA.releaseOnce()
+
+        // 清理完成后，generation=2 的新写入器可正常注册并写入干净的 gen2 数据
+        val delegateB2 = RecordingDataSink()
+        val sinkB2 = AdmissionCacheDataSink(
+            cache = dummyCache,
+            coordinator = coordinator,
+            activeContextProvider = { key to 2L },
+            delegateFactory = { _, _ -> delegateB2 },
+        )
+        sinkB2.open(spec)
+        val gen2Bytes = "CLEAN_GEN2_PAYLOAD".toByteArray()
+        sinkB2.write(gen2Bytes, 0, gen2Bytes.size)
+        sinkB2.close()
+        assertEquals(1, delegateB2.openCount)
+        assertArrayEquals(gen2Bytes, delegateB2.writtenBytes())
+        assertEquals(1, delegateB2.closeCount)
+
+        leaseB2.releaseOnce()
+    }
+
+    // --- 10. P1-3: Capped 206 continuation, wildcard 206 total, and length cross-check ---
+
+    @Test
+    fun unbounded206CappedChunksContinueSeamlesslyAndReportFullTotalLength() {
+        val fullPayload = ByteArray(1024) { idx -> ((idx * 31 + 7) and 0xFF).toByte() }
+        val connections = ArrayList<FakeHttpURLConnection>()
+        val source = RedirectSafePlayerHttpDataSource(
+            initialHeaders = mapOf("User-Agent" to "NgaTest"),
+            connectionFactory = { url ->
+                val chunkIndex = connections.size
+                val conn = if (chunkIndex == 0) {
+                    // 第一段限长返回 0-511/1024（并在流中刻意附带多余字节验证严格按 rangeLength 截断）
+                    FakeHttpURLConnection(
+                        url = url,
+                        code = 206,
+                        headers = mapOf(
+                            "Content-Range" to listOf("bytes 0-511/1024"),
+                            "Content-Length" to listOf("512"),
+                            "ETag" to listOf("\"chunk-v1\""),
+                        ),
+                        body = fullPayload.copyOfRange(0, 700),
+                    )
+                } else {
+                    // 第二段续传 512-1023/1024
+                    FakeHttpURLConnection(
+                        url = url,
+                        code = 206,
+                        headers = mapOf(
+                            "Content-Range" to listOf("bytes 512-1023/1024"),
+                            "Content-Length" to listOf("512"),
+                            "ETag" to listOf("\"chunk-v1\""),
+                        ),
+                        body = fullPayload.copyOfRange(512, 1024),
+                    )
+                }
+                connections.add(conn)
+                conn
+            },
+        )
+
+        val openedLen = source.open(
+            DataSpec.Builder()
+                .setUri(fakeUri("https://cdn.nga.cn/chunked.mp4"))
+                .setPosition(0L)
+                .setLength(C.LENGTH_UNSET.toLong())
+                .build(),
+        )
+        assertEquals(1024L, openedLen)
+        assertEquals(1, connections.size)
+
+        val actual = ByteArrayOutputStream()
+        val buf = ByteArray(200)
+        while (true) {
+            val n = source.read(buf, 0, buf.size)
+            if (n == C.RESULT_END_OF_INPUT) break
+            actual.write(buf, 0, n)
+        }
+        source.close()
+
+        assertArrayEquals(fullPayload, actual.toByteArray())
+        assertEquals(2, connections.size)
+        assertTrue("开启下一分片前必须先断开上一分片连接", connections[0].disconnected)
+        assertEquals("bytes=512-", connections[1].sentRequestHeaders["Range"])
+
+        // 续传阶段若 ETag 变化，必须拒绝继续拼接损坏数据
+        var mismatchCall = 0
+        val mismatchSource = RedirectSafePlayerHttpDataSource(
+            initialHeaders = emptyMap(),
+            connectionFactory = { url ->
+                mismatchCall++
+                if (mismatchCall == 1) {
+                    FakeHttpURLConnection(
+                        url = url,
+                        code = 206,
+                        headers = mapOf(
+                            "Content-Range" to listOf("bytes 0-511/1024"),
+                            "ETag" to listOf("\"v1\""),
+                        ),
+                        body = fullPayload.copyOfRange(0, 512),
+                    )
+                } else {
+                    FakeHttpURLConnection(
+                        url = url,
+                        code = 206,
+                        headers = mapOf(
+                            "Content-Range" to listOf("bytes 512-1023/1024"),
+                            "ETag" to listOf("\"v2\""),
+                        ),
+                        body = fullPayload.copyOfRange(512, 1024),
+                    )
+                }
+            },
+        )
+        assertEquals(
+            1024L,
+            mismatchSource.open(
+                DataSpec.Builder()
+                    .setUri(fakeUri("https://cdn.nga.cn/chunked_mutated.mp4"))
+                    .setPosition(0L)
+                    .setLength(C.LENGTH_UNSET.toLong())
+                    .build(),
+            ),
+        )
+        val firstChunk = ByteArray(512)
+        assertEquals(512, mismatchSource.read(firstChunk, 0, firstChunk.size))
+        try {
+            mismatchSource.read(ByteArray(64), 0, 64)
+            fail("续传分片 ETag 变化应当抛错中止读取")
+        } catch (e: HttpDataSource.HttpDataSourceException) {
+            assertEquals(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, e.reason)
+        } finally {
+            mismatchSource.close()
+        }
+    }
+
+    @Test
+    fun unbounded206WithWildcardTotalReturnsLengthUnsetAndLengthCrossCheckRejectsMismatch() {
+        val body = ByteArray(512) { idx -> (idx % 127).toByte() }
+        val source = RedirectSafePlayerHttpDataSource(
+            initialHeaders = emptyMap(),
+            connectionFactory = { url ->
+                FakeHttpURLConnection(
+                    url = url,
+                    code = 206,
+                    headers = mapOf(
+                        "Content-Range" to listOf("bytes 0-511/*"),
+                        "Content-Length" to listOf("512"),
+                    ),
+                    body = body + ByteArray(100),
+                )
+            },
+        )
+        val openedLen = source.open(
+            DataSpec.Builder()
+                .setUri(fakeUri("https://cdn.nga.cn/wildcard.mp4"))
+                .setPosition(0L)
+                .setLength(C.LENGTH_UNSET.toLong())
+                .build(),
+        )
+        assertEquals(C.LENGTH_UNSET.toLong(), openedLen)
+
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(256)
+        while (true) {
+            val n = source.read(buf, 0, buf.size)
+            if (n == C.RESULT_END_OF_INPUT) break
+            out.write(buf, 0, n)
+        }
+        assertArrayEquals(body, out.toByteArray())
+        source.close()
+
+        // ContentMetadata 长度与持久化/内存已知总长不一致时不得判定为完整缓存
+        assertNull(
+            resolveVerifiedContentLength(
+                exoContentLength = 512L,
+                persistedContentLength = 1024L,
+                knownContentLength = null,
+                staleClearPending = false,
+            ),
+        )
+        assertNull(
+            resolveVerifiedContentLength(
+                exoContentLength = 512L,
+                persistedContentLength = null,
+                knownContentLength = 1024L,
+                staleClearPending = false,
+            ),
+        )
+        assertNull(
+            resolveVerifiedContentLength(
+                exoContentLength = 1024L,
+                persistedContentLength = 1024L,
+                knownContentLength = 1024L,
+                staleClearPending = true,
+            ),
+        )
+        assertEquals(
+            1024L,
+            resolveVerifiedContentLength(
+                exoContentLength = 1024L,
+                persistedContentLength = 1024L,
+                knownContentLength = 1024L,
+                staleClearPending = false,
+            ),
+        )
+    }
+
+    // --- 11. P1-10: Redirect safe-header allowlist & sticky credential stripping ---
+
+    @Test
+    fun untrustedRedirectUsesSafeHeaderAllowlistAndStickyStrippingAcrossBounce() {
+        // 场景 A: 重定向到非信任域时，仅保留安全白名单头，剥离任意自定义头（如 X-Custom-Token / X-Api-Key）
+        val hopConnections = ArrayList<FakeHttpURLConnection>()
+        val source = RedirectSafePlayerHttpDataSource(
+            initialHeaders = mapOf(
+                "Cookie" to "nga=secret",
+                "Authorization" to "Bearer top-secret",
+                "X-Custom-Token" to "custom-secret",
+                "X-Api-Key" to "api-secret",
+                "Referer" to "https://bbs.nga.cn/read.php?tid=1",
+                "User-Agent" to "NgaApp/1.0",
+                "Accept" to "*/*",
+                "Accept-Language" to "zh-CN",
+                "Cache-Control" to "no-cache",
+                "Pragma" to "no-cache",
+                "If-None-Match" to "\"etag-0\"",
+            ),
+            allowedCredentialDomains = listOf("nga.cn"),
+            connectionFactory = { url ->
+                val conn = when (url.host) {
+                    "bbs.nga.cn" -> FakeHttpURLConnection(
+                        url = url,
+                        code = 302,
+                        headers = mapOf("Location" to listOf("https://untrusted.cdn.net/bounce")),
+                    )
+                    "untrusted.cdn.net" -> FakeHttpURLConnection(
+                        url = url,
+                        code = 302,
+                        headers = mapOf("Location" to listOf("https://cdn.nga.cn/final.mp4")),
+                    )
+                    else -> FakeHttpURLConnection(
+                        url = url,
+                        code = 200,
+                        headers = mapOf("Content-Length" to listOf("4")),
+                        body = "GOOD".toByteArray(),
+                    )
+                }
+                hopConnections.add(conn)
+                conn
+            },
+        )
+
+        assertEquals(
+            4L,
+            source.open(
+                DataSpec.Builder()
+                    .setUri(fakeUri("https://bbs.nga.cn/start.mp4"))
+                    .build(),
+            ),
+        )
+        source.close()
+
+        assertEquals(3, hopConnections.size)
+
+        // Hop 0 (trusted origin bbs.nga.cn): 完整请求头均存在
+        val hop0 = hopConnections[0].sentRequestHeaders
+        assertEquals("nga=secret", hop0["Cookie"])
+        assertEquals("Bearer top-secret", hop0["Authorization"])
+        assertEquals("custom-secret", hop0["X-Custom-Token"])
+        assertEquals("api-secret", hop0["X-Api-Key"])
+        assertEquals("NgaApp/1.0", hop0["User-Agent"])
+
+        // Hop 1 (untrusted.cdn.net): 凭据与所有非白名单自定义头必须被剥离，安全白名单头保留
+        val hop1 = hopConnections[1].sentRequestHeaders
+        assertFalse(hop1.containsKey("Cookie"))
+        assertFalse(hop1.containsKey("Authorization"))
+        assertFalse(hop1.containsKey("X-Custom-Token"))
+        assertFalse(hop1.containsKey("X-Api-Key"))
+        assertFalse(hop1.containsKey("Referer"))
+        assertEquals("NgaApp/1.0", hop1["User-Agent"])
+        assertEquals("*/*", hop1["Accept"])
+        assertEquals("zh-CN", hop1["Accept-Language"])
+        assertEquals("no-cache", hop1["Cache-Control"])
+        assertEquals("no-cache", hop1["Pragma"])
+        assertEquals("\"etag-0\"", hop1["If-None-Match"])
+        assertEquals("identity", hop1["Accept-Encoding"])
+
+        // Hop 2 (bounce 回 trusted cdn.nga.cn): 剥离状态单调不可逆，绝不得重新附带 Cookie/Authorization/X-Custom-Token
+        val hop2 = hopConnections[2].sentRequestHeaders
+        assertFalse(hop2.containsKey("Cookie"))
+        assertFalse(hop2.containsKey("Authorization"))
+        assertFalse(hop2.containsKey("X-Custom-Token"))
+        assertFalse(hop2.containsKey("X-Api-Key"))
+        assertFalse(hop2.containsKey("Referer"))
+        assertEquals("NgaApp/1.0", hop2["User-Agent"])
+        assertEquals("*/*", hop2["Accept"])
+        assertEquals("identity", hop2["Accept-Encoding"])
+    }
+
+    // --- 12. P2-1 & P2-2: Write reservations, post-lease eviction & keyStates pruning ---
+
+    @Test
+    fun inFlightReservationsAndPostLeaseEvictionEnforceDiskBudget() {
+        lateinit var evictor: LeaseAwareCacheEvictor
+        lateinit var fakeCache: FakeCache
+        var postLeaseEvictionCalls = 0
+        val registry = CacheLeaseRegistry(
+            isFullyCachedProvider = { true },
+            onLastLeaseReleased = {
+                postLeaseEvictionCalls++
+                evictor.evictIfOverBudget(fakeCache)
+            },
+        )
+        evictor = LeaseAwareCacheEvictor(
+            maxBytes = 100L,
+            activeLeaseKeysProvider = registry::snapshotActiveLeaseKeys,
+            activeReservedBytesProvider = registry::snapshotReservedBytes,
+        )
+        fakeCache = FakeCache(evictor)
+
+        // 1. 在途写入预留：kA 刚准入 70B（尚未落盘任何分片），kB 申请 40B 应因 70+40>100 被拒绝
+        val leaseA = registry.acquireLease("kA", PlayerCachePolicy.VIDEO)
+        registry.recordUpstreamObservation(
+            cacheKey = "kA",
+            leaseGeneration = leaseA.generation,
+            policy = PlayerCachePolicy.VIDEO,
+            observation = UpstreamHttpObservation(200, 70L, "\"a\"", true, true, false),
+            persistedMeta = null,
+            hasEvictableBudget = { incoming -> evictor.hasEvictableBudget("kA", incoming) },
+        )
+        assertFalse(evictor.hasEvictableBudget("kB", 40L))
+        // kA 实际写入 30B 后按 max(actual=30, reserved=70)=70 计算，不重复扣减，kB 申请 30B 可通过
+        fakeCache.addCachedSpan("kA", 0L, 30L, 1L)
+        assertTrue(evictor.hasEvictableBudget("kB", 30L))
+        assertFalse(evictor.hasEvictableBudget("kB", 31L))
+        leaseA.releaseOnce()
+        // kA 释放租约后预留立即解除
+        assertTrue(evictor.hasEvictableBudget("kB", 100L))
+        fakeCache.removeResource("kA")
+
+        // 2. 租约全部锁定时缓存暂时超限（120B > 100B），最后一条租约释放时自动触发超限淘汰回落至 <= 100B
+        val l1 = registry.acquireLease("p1", PlayerCachePolicy.VIDEO)
+        val l2 = registry.acquireLease("p2", PlayerCachePolicy.VIDEO)
+        val l3 = registry.acquireLease("p3", PlayerCachePolicy.VIDEO)
+        fakeCache.addCachedSpan("p1", 0L, 40L, 10L)
+        fakeCache.addCachedSpan("p2", 0L, 40L, 20L)
+        fakeCache.addCachedSpan("p3", 0L, 40L, 30L)
+        assertEquals(120L, evictor.trackedBytes)
+        assertTrue(evictor.isOverBudget())
+
+        val beforeReleaseEvictions = postLeaseEvictionCalls
+        l1.releaseOnce()
+        assertEquals(beforeReleaseEvictions + 1, postLeaseEvictionCalls)
+        assertFalse("释放 p1 租约后应自动淘汰超限的 p1 分片", fakeCache.hasSpan("p1"))
+        assertTrue(fakeCache.hasSpan("p2"))
+        assertTrue(fakeCache.hasSpan("p3"))
+        assertEquals(80L, evictor.trackedBytes)
+        assertFalse(evictor.isOverBudget())
+
+        l2.releaseOnce()
+        l3.releaseOnce()
+    }
+
+    @Test
+    fun idleKeyStatesArePrunedAndBoundedOverLongSessions() {
+        val registry = CacheLeaseRegistry(
+            isFullyCachedProvider = { true },
+            maxIdleKeyStates = 3,
+        )
+
+        // 无历史元数据的空闲 key 在最后一条租约释放后立即从 keyStates 清理
+        val simpleLease = registry.acquireLease("ephemeral_key", PlayerCachePolicy.AUDIO)
+        assertEquals(1, registry.trackedKeyStateCount())
+        assertTrue(registry.snapshotActiveLeaseKeys().contains("ephemeral_key"))
+        simpleLease.releaseOnce()
+        assertEquals(0, registry.trackedKeyStateCount())
+        assertTrue(registry.snapshotActiveLeaseKeys().isEmpty())
+
+        // 活跃 key 绝不会被空闲淘汰；有准入历史记录的空闲 key 严格受 maxIdleKeyStates 上限约束
+        val activeLease = registry.acquireLease("pinned_active", PlayerCachePolicy.VIDEO)
+        registry.recordUpstreamObservation(
+            cacheKey = "pinned_active",
+            leaseGeneration = activeLease.generation,
+            policy = PlayerCachePolicy.VIDEO,
+            observation = UpstreamHttpObservation(200, 1024L, "\"p\"", true, true, false),
+            persistedMeta = null,
+            hasEvictableBudget = { true },
+        )
+
+        for (i in 1..10) {
+            val k = "history_key_$i"
+            val l = registry.acquireLease(k, PlayerCachePolicy.VIDEO)
+            registry.recordUpstreamObservation(
+                cacheKey = k,
+                leaseGeneration = l.generation,
+                policy = PlayerCachePolicy.VIDEO,
+                observation = UpstreamHttpObservation(200, 2048L, "\"e$i\"", true, true, false),
+                persistedMeta = null,
+                hasEvictableBudget = { true },
+            )
+            l.releaseOnce()
+        }
+
+        // 1 条活跃 + 最多 3 条空闲历史 = 4 条，不会随浏览量无限增长
+        assertEquals(4, registry.trackedKeyStateCount())
+        assertEquals(setOf("pinned_active"), registry.snapshotActiveLeaseKeys())
+        assertNotNull(registry.getAdmission("pinned_active", activeLease.generation))
+        // 最早的空闲 key 已被回收，最近 3 个空闲 key 仍保留
+        assertNull(registry.getAdmission("history_key_1", 1L))
+        assertNotNull(registry.getAdmission("history_key_10", 1L))
+
+        activeLease.releaseOnce()
+        // 全部释放后仍受 maxIdleKeyStates=3 约束
+        assertEquals(3, registry.trackedKeyStateCount())
+    }
+
     // --- Helpers & Test Fakes ---
 
     private fun fakeUri(raw: String): Uri {
@@ -928,9 +1602,13 @@ class PlayerCacheAndHttpTest {
         private val contentTypeHeader: String? = "video/mp4",
     ) : HttpURLConnection(url) {
         val sentRequestHeaders = LinkedHashMap<String, String>()
+        var disconnected = false
+            private set
 
         override fun connect() {}
-        override fun disconnect() {}
+        override fun disconnect() {
+            disconnected = true
+        }
         override fun usingProxy(): Boolean = false
 
         override fun setRequestProperty(key: String?, value: String?) {
@@ -1021,10 +1699,37 @@ class PlayerCacheAndHttpTest {
         override fun close() {}
     }
 
+    private class RecordingDataSink : DataSink {
+        private val buffer = ByteArrayOutputStream()
+        var openCount = 0
+            private set
+        var closeCount = 0
+            private set
+
+        fun writtenBytes(): ByteArray = buffer.toByteArray()
+
+        override fun open(dataSpec: DataSpec) {
+            openCount++
+        }
+
+        override fun write(buffer: ByteArray, offset: Int, length: Int) {
+            this.buffer.write(buffer, offset, length)
+        }
+
+        override fun close() {
+            closeCount++
+        }
+    }
+
     private class InMemoryTestCoordinator(
         private val maxDiskBytes: Long,
+        private val onCleanup: (String) -> Unit = {},
     ) : PlayerCacheCoordinator {
-        val registry = CacheLeaseRegistry()
+        val registry = CacheLeaseRegistry(
+            onCleanupKey = { key ->
+                onCleanup(key)
+            },
+        )
         val memoryStore = HashMap<String, ByteArray>()
         var evictableBudgetOverride: Boolean? = null
         var getMemoryHitCount = 0
@@ -1046,7 +1751,9 @@ class PlayerCacheAndHttpTest {
         }
 
         override fun isFullyCached(cacheKey: String, policy: PlayerCachePolicy): Boolean =
-            policy.useMemoryCache && memoryStore.containsKey(cacheKey)
+            !registry.isStaleClearPending(cacheKey) &&
+                policy.useMemoryCache &&
+                memoryStore.containsKey(cacheKey)
 
         override fun getAdmission(cacheKey: String, generation: Long): AdmissionDecision? =
             registry.getAdmission(cacheKey, generation)
@@ -1054,12 +1761,30 @@ class PlayerCacheAndHttpTest {
         override fun shouldWriteToDisk(cacheKey: String, generation: Long): Boolean =
             registry.shouldWriteToDisk(cacheKey, generation)
 
+        override fun tryRegisterCacheWriter(cacheKey: String, generation: Long): Boolean =
+            registry.tryRegisterCacheWriter(cacheKey, generation)
+
+        override fun isWriterGenerationCurrent(cacheKey: String, generation: Long): Boolean =
+            registry.isWriterGenerationCurrent(cacheKey, generation)
+
+        override fun unregisterCacheWriter(cacheKey: String, generation: Long) {
+            if (registry.unregisterCacheWriter(cacheKey, generation) { key -> onCleanup(key) }) {
+                clearStaleCalls++
+            }
+        }
+
+        override fun isStaleClearPending(cacheKey: String): Boolean =
+            registry.isStaleClearPending(cacheKey)
+
         override fun hasEvictableBudget(cacheKey: String, incomingBytes: Long): Boolean =
             evictableBudgetOverride ?: (incomingBytes <= maxDiskBytes)
 
         override fun clearColdUnverifiedPartialIfNeeded(cacheKey: String, generation: Long) {}
         override fun clearStaleResource(cacheKey: String) {
-            clearStaleCalls++
+            registry.consumePendingClearIfSafe(cacheKey) { key ->
+                clearStaleCalls++
+                onCleanup(key)
+            }
         }
         override fun removeEmptyMetadataIfUnspanned(cacheKey: String) {}
 

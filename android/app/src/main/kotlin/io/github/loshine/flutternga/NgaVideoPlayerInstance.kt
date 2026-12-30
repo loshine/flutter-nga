@@ -80,6 +80,7 @@ internal interface NgaExoPlayerAdapter {
     var playbackParameters: PlaybackParameters
     val playbackState: Int
     val isPlaying: Boolean
+    val isLoading: Boolean
     val currentPosition: Long
     val bufferedPosition: Long
     val duration: Long
@@ -138,6 +139,9 @@ internal class RealNgaExoPlayerAdapter(
 
     override val isPlaying: Boolean
         get() = exoPlayer.isPlaying
+
+    override val isLoading: Boolean
+        get() = exoPlayer.isLoading
 
     override val currentPosition: Long
         get() = exoPlayer.currentPosition
@@ -441,17 +445,24 @@ internal class NgaVideoPlayerInstance(
             bufferingTickerScheduled = false
             if (isDisposed || !isPrepared) return
             emitBufferingUpdateIfChanged()
-            val state = exoPlayer.playbackState
-            val durationMs = VideoPlayerSupport.sanitizeDurationMs(exoPlayer.duration)
-            val bufferedMs = VideoPlayerSupport.sanitizeBufferedMs(exoPlayer.bufferedPosition, durationMs)
-            val fullyBuffered = durationMs > 0L && (isFullyCachedSession || bufferedMs >= durationMs)
-            val isLiveOrDynamic = exoPlayer.isCurrentMediaItemLive || exoPlayer.isCurrentMediaItemDynamic
-            if ((state == Player.STATE_READY || state == Player.STATE_BUFFERING) &&
-                (isBuffering || !fullyBuffered || isLiveOrDynamic)
-            ) {
+            if (shouldRunBufferingTicker()) {
                 scheduleBufferingTicker()
             }
         }
+    }
+
+    private fun shouldRunBufferingTicker(): Boolean {
+        if (isDisposed || !isPrepared) return false
+        val state = exoPlayer.playbackState
+        if (state != Player.STATE_READY && state != Player.STATE_BUFFERING) return false
+        if (!exoPlayer.playWhenReady && !exoPlayer.isPlaying && !exoPlayer.isLoading) {
+            return false
+        }
+        val durationMs = VideoPlayerSupport.sanitizeDurationMs(exoPlayer.duration)
+        val bufferedMs = VideoPlayerSupport.sanitizeBufferedMs(exoPlayer.bufferedPosition, durationMs)
+        val fullyBuffered = durationMs > 0L && (isFullyCachedSession || bufferedMs >= durationMs)
+        val isLiveOrDynamic = exoPlayer.isCurrentMediaItemLive || exoPlayer.isCurrentMediaItemDynamic
+        return isBuffering || !fullyBuffered || isLiveOrDynamic
     }
 
     private fun endBufferingIfNeeded() {
@@ -488,7 +499,11 @@ internal class NgaVideoPlayerInstance(
                     endBufferingIfNeeded()
                     maybeSendInitialized()
                     emitBufferingUpdateIfChanged()
-                    scheduleBufferingTicker()
+                    if (shouldRunBufferingTicker()) {
+                        scheduleBufferingTicker()
+                    } else {
+                        cancelBufferingTicker()
+                    }
                 }
                 Player.STATE_ENDED -> {
                     cancelBufferingTicker()
@@ -519,6 +534,18 @@ internal class NgaVideoPlayerInstance(
             }
         }
 
+        override fun onIsLoadingChanged(isLoading: Boolean) {
+            if (isDisposed || !isPrepared) return
+            if (isLoading) {
+                scheduleBufferingTicker()
+            } else {
+                emitBufferingUpdateIfChanged()
+                if (!exoPlayer.playWhenReady && !exoPlayer.isPlaying) {
+                    cancelBufferingTicker()
+                }
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isDisposed || !isPrepared) return
             if (isPlaying) {
@@ -533,6 +560,8 @@ internal class NgaVideoPlayerInstance(
             )
             if (isPlaying) {
                 scheduleBufferingTicker()
+            } else if (!exoPlayer.playWhenReady && !exoPlayer.isLoading) {
+                cancelBufferingTicker()
             }
         }
 
@@ -654,6 +683,9 @@ internal class NgaVideoPlayerInstance(
         onUsageUpdated(playerId)
         applyAudioAttributes()
         exoPlayer.play()
+        if (isPrepared && !isFullyCachedSession) {
+            scheduleBufferingTicker()
+        }
     }
 
     fun pause() {
@@ -661,13 +693,16 @@ internal class NgaVideoPlayerInstance(
         wantsPlay = false
         onUsageUpdated(playerId)
         exoPlayer.pause()
+        if (!exoPlayer.isPlaying && !exoPlayer.isLoading) {
+            cancelBufferingTicker()
+        }
     }
 
     fun seekTo(positionMs: Long) {
         if (isDisposed) return
         onUsageUpdated(playerId)
         exoPlayer.seekTo(max(0L, positionMs))
-        if (!isFullyCachedSession) {
+        if (isPrepared && !isFullyCachedSession) {
             scheduleBufferingTicker()
         }
     }
@@ -705,6 +740,9 @@ internal class NgaVideoPlayerInstance(
 
     @VisibleForTesting
     internal fun preventsDisplaySleepForTesting(): Boolean = preventsDisplaySleep
+
+    @VisibleForTesting
+    internal fun isBufferingTickerScheduledForTesting(): Boolean = bufferingTickerScheduled
 
     override fun onSurfaceAvailable() {
         if (isDisposed || !needsSurface) return

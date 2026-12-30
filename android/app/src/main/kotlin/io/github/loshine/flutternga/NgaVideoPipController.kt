@@ -15,6 +15,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import androidx.annotation.RequiresApi
+import androidx.annotation.VisibleForTesting
+import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -207,6 +209,29 @@ internal class NgaVideoPipStateMachine {
 
     fun currentProtectedPlayerId(): Int? =
         if (inPipMode) activePlayerId else null
+
+    /**
+     * 校验系统画中画 RemoteAction 广播：仅在活跃 PiP 模式下、存在有效 `activePlayerId`、
+     * 且动作属于显式白名单时才构造转发给 Flutter 的事件载荷。
+     */
+    fun buildValidatedRemoteActionPayload(rawAction: String?): Map<String, Any>? {
+        if (!inPipMode) return null
+        val playerId = activePlayerId ?: return null
+        val actionName = rawAction?.takeIf { it in ALLOWED_REMOTE_ACTIONS } ?: return null
+        return LinkedHashMap<String, Any>(3).apply {
+            put("type", "pipAction")
+            put("action", actionName)
+            put("playerId", playerId)
+        }
+    }
+
+    companion object {
+        val ALLOWED_REMOTE_ACTIONS: Set<String> = setOf(
+            "togglePlayPause",
+            "seekBackward",
+            "seekForward",
+        )
+    }
 }
 
 /**
@@ -250,17 +275,16 @@ internal class NgaVideoPipController(
     private val actionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (disposed || intent?.action != ACTION_PIP_CONTROL) return
-            val actionName = intent.getStringExtra(EXTRA_ACTION) ?: return
-            val playerId = stateMachine.activePlayerId
-            val payload = LinkedHashMap<String, Any>(3).apply {
-                put("type", "pipAction")
-                put("action", actionName)
-                if (playerId != null) {
-                    put("playerId", playerId)
-                }
-            }
+            val payload = stateMachine.buildValidatedRemoteActionPayload(
+                intent.getStringExtra(EXTRA_ACTION),
+            ) ?: return
             emitEvent(payload)
         }
+    }
+
+    @VisibleForTesting
+    internal fun onActionBroadcastForTesting(intent: Intent?) {
+        actionReceiver.onReceive(activity, intent)
     }
 
     init {
@@ -456,12 +480,12 @@ internal class NgaVideoPipController(
     private fun registerActionReceiverIfSupported() {
         if (receiverRegistered || !isPipSupported()) return
         val filter = IntentFilter(ACTION_PIP_CONTROL)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Api33.registerReceiver(activity, actionReceiver, filter)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            activity.registerReceiver(actionReceiver, filter)
-        }
+        ContextCompat.registerReceiver(
+            activity,
+            actionReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         receiverRegistered = true
     }
 
@@ -610,22 +634,11 @@ internal class NgaVideoPipController(
             .build()
     }
 
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private object Api33 {
-        fun registerReceiver(
-            activity: Activity,
-            receiver: BroadcastReceiver,
-            filter: IntentFilter,
-        ) {
-            activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        }
-    }
-
     companion object {
         const val METHOD_CHANNEL = "io.github.loshine.flutternga/video_pip"
         const val EVENT_CHANNEL = "io.github.loshine.flutternga/video_pip/events"
-        private const val ACTION_PIP_CONTROL = "io.github.loshine.flutternga.VIDEO_PIP_CONTROL"
-        private const val EXTRA_ACTION = "action"
+        internal const val ACTION_PIP_CONTROL = "io.github.loshine.flutternga.VIDEO_PIP_CONTROL"
+        internal const val EXTRA_ACTION = "action"
         private const val REQUEST_CODE_SEEK_BACKWARD = 2101
         private const val REQUEST_CODE_TOGGLE_PLAY_PAUSE = 2102
         private const val REQUEST_CODE_SEEK_FORWARD = 2103

@@ -1,6 +1,9 @@
 package io.github.loshine.flutternga
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.view.Surface
@@ -1054,5 +1057,160 @@ class NgaVideoPlayerTest {
         assertTrue(harness.plugin.hasActiveInstance(id1))
         assertFalse(harness.plugin.hasActiveInstance(id2))
         assertTrue(harness.plugin.hasActiveInstance(id3))
+    }
+
+    @Test
+    fun pipRemoteActionsRequireActivePipModeAndAllowlistedAction() {
+        val sm = NgaVideoPipStateMachine()
+
+        // 未进入 PiP 模式时，即使存在 candidate 或 prepareManualEnter，也必须拒绝广播动作
+        sm.updateAutoEnterConfig(enabled = true, playerId = 5, width = 1280, height = 720, isPlaying = true)
+        assertNull(sm.buildValidatedRemoteActionPayload("togglePlayPause"))
+
+        sm.prepareManualEnter(playerId = 5, width = 1280, height = 720, isPlaying = true)
+        assertNull("inPipMode 为 false 时不得转发 RemoteAction", sm.buildValidatedRemoteActionPayload("togglePlayPause"))
+
+        // 进入 PiP 模式后，仅白名单动作放行，非白名单/空动作一律拒绝
+        assertNotNull(sm.onPictureInPictureModeChanged(true))
+        for (allowed in listOf("togglePlayPause", "seekBackward", "seekForward")) {
+            val payload = sm.buildValidatedRemoteActionPayload(allowed)
+            assertNotNull("白名单动作 $allowed 应放行", payload)
+            assertEquals("pipAction", payload!!["type"])
+            assertEquals(allowed, payload["action"])
+            assertEquals(5, payload["playerId"])
+        }
+        assertNull(sm.buildValidatedRemoteActionPayload("arbitraryAction"))
+        assertNull(sm.buildValidatedRemoteActionPayload(""))
+        assertNull(sm.buildValidatedRemoteActionPayload(null))
+
+        // 退出 PiP 模式后再次拒绝
+        assertNotNull(sm.onPictureInPictureModeChanged(false))
+        assertNull(sm.buildValidatedRemoteActionPayload("togglePlayPause"))
+
+        // 端到端验证 NgaVideoPipController.actionReceiver 广播过滤
+        val activity = Mockito.mock(Activity::class.java)
+        val appContext = Mockito.mock(Context::class.java)
+        val pm = Mockito.mock(PackageManager::class.java)
+        Mockito.`when`(activity.applicationContext).thenReturn(appContext)
+        Mockito.`when`(appContext.packageManager).thenReturn(pm)
+        val messenger = Mockito.mock(BinaryMessenger::class.java)
+        val emitted = ArrayList<Map<*, *>>()
+        val eventSink = Mockito.mock(EventChannel.EventSink::class.java)
+        Mockito.doAnswer { inv ->
+            emitted.add(inv.arguments[0] as Map<*, *>)
+            null
+        }.`when`(eventSink).success(Mockito.any())
+
+        val controller = NgaVideoPipController(activity, messenger)
+        controller.onListen(null, eventSink)
+
+        fun mockActionIntent(intentAction: String, extraAction: String?): Intent =
+            Mockito.mock(Intent::class.java).also {
+                Mockito.`when`(it.action).thenReturn(intentAction)
+                Mockito.`when`(it.getStringExtra(NgaVideoPipController.EXTRA_ACTION)).thenReturn(extraAction)
+            }
+
+        // 不在 PiP 模式 -> 丢弃
+        controller.onActionBroadcastForTesting(
+            mockActionIntent(NgaVideoPipController.ACTION_PIP_CONTROL, "togglePlayPause"),
+        )
+        assertTrue(emitted.isEmpty())
+
+        // 模拟通过自动进入进入 PiP 模式（activePlayerId = 33, inPipMode = true）
+        controller.onMethodCall(
+            MethodCall(
+                "setAutoEnterConfig",
+                mapOf(
+                    "enabled" to true,
+                    "playerId" to 33,
+                    "width" to 1280,
+                    "height" to 720,
+                    "isPlaying" to true,
+                ),
+            ),
+            RecordingResult(),
+        )
+        controller.onPictureInPictureModeChanged(true)
+        emitted.clear()
+
+        // 非法 Intent action 或非白名单动作 -> 丢弃
+        controller.onActionBroadcastForTesting(
+            mockActionIntent("other.ACTION", "togglePlayPause"),
+        )
+        controller.onActionBroadcastForTesting(
+            mockActionIntent(NgaVideoPipController.ACTION_PIP_CONTROL, "hackSeek"),
+        )
+        assertTrue(emitted.isEmpty())
+
+        // 合法白名单动作 -> 转发给 Flutter 且附带 playerId
+        controller.onActionBroadcastForTesting(
+            mockActionIntent(NgaVideoPipController.ACTION_PIP_CONTROL, "seekForward"),
+        )
+        assertEquals(1, emitted.size)
+        assertEquals("pipAction", emitted.first()["type"])
+        assertEquals("seekForward", emitted.first()["action"])
+        assertEquals(33, emitted.first()["playerId"])
+
+        controller.dispose()
+    }
+
+    @Test
+    fun bufferingTickerStopsWhenPausedAndIdleAndRestartsOnLoadingPlayOrSeek() {
+        val harness = InstanceHarness(sourceType = VideoSourceType.FILE, uri = "file:///sdcard/long.mp4")
+        val postedRunnables = ArrayList<Runnable>()
+        Mockito.`when`(harness.mainHandler.postDelayed(Mockito.any(), Mockito.anyLong())).thenAnswer { inv ->
+            postedRunnables.add(inv.arguments[0] as Runnable)
+            true
+        }
+
+        harness.instance.prepare()
+        val listener = harness.captureListener()
+
+        // 长视频未缓冲完：先处于暂停但仍在后台预缓冲（isLoading = true）
+        Mockito.`when`(harness.exoPlayer.playbackState).thenReturn(Player.STATE_READY)
+        Mockito.`when`(harness.exoPlayer.duration).thenReturn(600_000L)
+        Mockito.`when`(harness.exoPlayer.bufferedPosition).thenReturn(30_000L)
+        Mockito.`when`(harness.exoPlayer.playWhenReady).thenReturn(false)
+        Mockito.`when`(harness.exoPlayer.isPlaying).thenReturn(false)
+        Mockito.`when`(harness.exoPlayer.isLoading).thenReturn(true)
+
+        listener.onPlaybackStateChanged(Player.STATE_READY)
+        assertTrue(harness.instance.isBufferingTickerScheduledForTesting())
+        assertEquals(1, postedRunnables.size)
+
+        // isLoading = true 时执行一次 ticker 仍应继续调度
+        postedRunnables.removeAt(0).run()
+        assertTrue(harness.instance.isBufferingTickerScheduledForTesting())
+        assertEquals(1, postedRunnables.size)
+
+        // 暂停且不再加载（!playWhenReady && !isPlaying && !isLoading）-> ticker 触发后停止续约
+        Mockito.`when`(harness.exoPlayer.isLoading).thenReturn(false)
+        postedRunnables.removeAt(0).run()
+        assertFalse(harness.instance.isBufferingTickerScheduledForTesting())
+        assertTrue(postedRunnables.isEmpty())
+
+        // onIsLoadingChanged(true) 重新拉起 ticker；onIsLoadingChanged(false) 立即取消
+        Mockito.`when`(harness.exoPlayer.isLoading).thenReturn(true)
+        listener.onIsLoadingChanged(true)
+        assertTrue(harness.instance.isBufferingTickerScheduledForTesting())
+
+        Mockito.`when`(harness.exoPlayer.isLoading).thenReturn(false)
+        listener.onIsLoadingChanged(false)
+        assertFalse(harness.instance.isBufferingTickerScheduledForTesting())
+
+        // play() 重新拉起 ticker
+        Mockito.`when`(harness.exoPlayer.playWhenReady).thenReturn(true)
+        harness.instance.play()
+        assertTrue(harness.instance.isBufferingTickerScheduledForTesting())
+
+        // 暂停且不加载后取消，随后 seekTo() 重新拉起 ticker
+        Mockito.`when`(harness.exoPlayer.playWhenReady).thenReturn(false)
+        harness.instance.pause()
+        assertFalse(harness.instance.isBufferingTickerScheduledForTesting())
+
+        harness.instance.seekTo(120_000L)
+        assertTrue(harness.instance.isBufferingTickerScheduledForTesting())
+
+        harness.instance.dispose()
     }
 }
