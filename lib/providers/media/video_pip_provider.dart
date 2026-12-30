@@ -218,11 +218,16 @@ final videoPipProvider = NotifierProvider<VideoPipNotifier, VideoPipState>(
 /// 全局系统级画中画状态机与播放器所有权托管控制器。
 class VideoPipNotifier extends Notifier<VideoPipState> {
   static const Duration _remoteSeekDelta = Duration(seconds: 10);
+  static const Duration _darwinBackgroundPipGracePeriod = Duration(
+    milliseconds: 1200,
+  );
 
   bool _disposed = false;
   late VideoPipBackend _backend;
   StreamSubscription<VideoPipNativeEvent>? _eventSub;
 
+  AppLifecycleState _appLifecycleState = AppLifecycleState.resumed;
+  Timer? _darwinBackgroundPipTimer;
   VideoPipCandidate? _autoEnterCandidate;
   bool _isActiveSessionDetached = false;
   NgaVideoController? _reloadingDetachedSource;
@@ -283,6 +288,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
 
     ref.onDispose(() {
       _disposed = true;
+      _cancelDarwinBackgroundPipTimer();
       unawaited(_eventSub?.cancel());
       _eventSub = null;
       _detachControllerObserver();
@@ -349,6 +355,15 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     return state.isInFloatingOrPip;
   }
 
+  /// 当前浮窗或系统画中画会话是否仍在托管指定的楼层控制器实例（供热替换完成前校验会话未被关闭或切换）。
+  bool isHostingController(String ownerToken, NgaVideoController? controller) {
+    final session = state.session;
+    if (controller == null || session == null) return false;
+    return state.isInFloatingOrPip &&
+        session.ownerToken == ownerToken &&
+        identical(session.controller, controller);
+  }
+
   /// 指定楼层视频是否被登记为退后台自动进入系统画中画的当前候选。
   bool isTokenAutoEnterCandidate(String ownerToken) {
     if (!state.isSupported) return false;
@@ -406,13 +421,65 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     return true;
   }
 
+  bool get _isAppInBackground =>
+      _appLifecycleState == AppLifecycleState.paused ||
+      _appLifecycleState == AppLifecycleState.hidden;
+
+  void _cancelDarwinBackgroundPipTimer() {
+    _darwinBackgroundPipTimer?.cancel();
+    _darwinBackgroundPipTimer = null;
+  }
+
+  void _pauseActiveOrCandidateForBackground() {
+    final session = state.session;
+    if (session != null &&
+        !session.controller.isDisposed &&
+        (session.controller.wantsPlay || session.controller.value.isPlaying)) {
+      unawaited(session.controller.pause());
+    }
+    final candidate = _autoEnterCandidate;
+    if (candidate != null &&
+        !identical(candidate.controller, session?.controller) &&
+        !candidate.controller.isDisposed &&
+        (candidate.controller.wantsPlay ||
+            candidate.controller.value.isPlaying)) {
+      unawaited(candidate.controller.pause());
+    }
+  }
+
+  void _scheduleDarwinBackgroundPipGuard() {
+    if (_disposed || _isAndroidOverlayPlatform || state.isActive) return;
+    _cancelDarwinBackgroundPipTimer();
+    _darwinBackgroundPipTimer = Timer(_darwinBackgroundPipGracePeriod, () {
+      _darwinBackgroundPipTimer = null;
+      if (_disposed || !_isAppInBackground || state.isActive) return;
+      _pauseActiveOrCandidateForBackground();
+      if (state.isEntering) {
+        if (state.isInAppFloating) {
+          _setState(
+            state.copyWith(
+              isEntering: false,
+              isActive: false,
+              isAndroidOverlayActive: false,
+            ),
+          );
+        } else {
+          _finalizeSession(disposeIfDetached: true);
+        }
+      }
+    });
+  }
+
   /// 供 `VideoPipRootHost` 响应应用生命周期切换：
   /// 1. 托管中的脱离态应用内浮窗若不满足后台自动进 PiP 条件（或 Android 未进 PiP 即进入 paused），负责安全暂停；
-  /// 2. macOS 隐藏/最小化窗口（`AppLifecycleState.hidden`）时，若有标准视频正在播放则自动转入系统 PiP。
+  /// 2. macOS 隐藏/最小化窗口（`AppLifecycleState.hidden`）时，若有标准视频正在播放则自动转入系统 PiP；
+  /// 3. Darwin 切后台后若系统未在宽限期内进入 PiP（例如用户关闭了系统自动 PiP 或启动失败），自动暂停防止后台出声。
   void handleAppLifecycleState(AppLifecycleState lifecycleState) {
     if (_disposed) return;
+    _appLifecycleState = lifecycleState;
 
     if (lifecycleState == AppLifecycleState.resumed) {
+      _cancelDarwinBackgroundPipTimer();
       // iOS / macOS 切回前台时自动退出系统级 PiP，无缝还原回应用内浮窗或原楼层，
       // 确保系统 PiP 仅在应用位于后台时出现。
       if (!_isAndroidOverlayPlatform && state.isActive && !state.isEntering) {
@@ -430,9 +497,19 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
         !state.isEntering) {
       final candidate = _resolveActiveAutoEnterCandidate();
       if (candidate != null) {
+        _scheduleDarwinBackgroundPipGuard();
         unawaited(enterPip(candidate));
         return;
       }
+    }
+
+    // iOS / macOS 进入后台态后，如果存在自动进 PiP 候选但尚未收到进入系统 PiP 回调，
+    // 启动有限宽限期兜底，防止用户禁用自动 PiP 或启动失败后在无小窗状态下持续后台出声。
+    if (!_isAndroidOverlayPlatform &&
+        _isAppInBackground &&
+        !state.isActive &&
+        _resolveActiveAutoEnterCandidate() != null) {
+      _scheduleDarwinBackgroundPipGuard();
     }
 
     final session = state.session;
@@ -706,6 +783,12 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     if (_disposed || !ref.mounted) return false;
 
     if (!ok) {
+      _cancelDarwinBackgroundPipTimer();
+      if (_isAppInBackground &&
+          !controller.isDisposed &&
+          (controller.wantsPlay || controller.value.isPlaying)) {
+        unawaited(controller.pause());
+      }
       if (state.session?.ownerToken == session.ownerToken && !state.isActive) {
         if (state.isInAppFloating) {
           _setState(
@@ -871,6 +954,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     if (uri == null) return;
 
     _reloadingDetachedSource = source;
+    final initialPauseEpoch = source.pauseEpoch;
     final volume = source.value.volume;
     final speed = source.value.playbackSpeed;
     final looping = source.value.isLooping;
@@ -911,6 +995,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
         return;
       }
 
+      final pausedDuringReload = source.pauseEpoch != initialPauseEpoch;
       final latestSession = state.session!;
       replaceSessionController(
         latestSession.toCandidate(controller: fresh),
@@ -918,7 +1003,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
       );
       unawaited(source.dispose());
 
-      if (autoPlay) {
+      if (autoPlay && !pausedDuringReload) {
         await fresh.play();
       }
       final updated = state.session;
@@ -1021,6 +1106,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
 
   void _handleModeChanged(VideoPipModeChangedEvent event) {
     if (event.active) {
+      _cancelDarwinBackgroundPipTimer();
       // 可能是退后台自动进入画中画：如果尚无 session，从自动进入候选提升为活跃会话。
       var session = state.session;
       if (session == null) {
@@ -1046,9 +1132,11 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     }
 
     // 退出或启动失败
+    _cancelDarwinBackgroundPipTimer();
     final session = state.session;
     if (session == null) {
-      if (event.reason == VideoPipModeReason.closed) {
+      if (event.reason == VideoPipModeReason.closed ||
+          (event.reason == VideoPipModeReason.failed && _isAppInBackground)) {
         final candidate = _autoEnterCandidate;
         if (candidate != null &&
             !candidate.controller.isDisposed &&
@@ -1076,6 +1164,9 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     }
 
     if (event.reason == VideoPipModeReason.failed) {
+      if (_isAppInBackground && !session.controller.isDisposed) {
+        unawaited(session.controller.pause());
+      }
       if (state.isInAppFloating) {
         _setState(
           state.copyWith(
@@ -1144,9 +1235,10 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
   }
 
   Future<void> _handleRemoteAction(VideoPipRemoteActionEvent event) async {
+    if (!state.isActive) return;
     final session = state.session;
     if (session == null || session.controller.isDisposed) return;
-    if (event.playerId != null && event.playerId != session.playerId) return;
+    if (event.playerId == null || event.playerId != session.playerId) return;
 
     final controller = session.controller;
     if (!controller.value.isInitialized) return;
@@ -1188,6 +1280,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
   }
 
   void _finalizeSession({required bool disposeIfDetached}) {
+    _cancelDarwinBackgroundPipTimer();
     final session = state.session;
     final wasDetached = _isActiveSessionDetached;
     _isActiveSessionDetached = false;

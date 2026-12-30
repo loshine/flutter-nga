@@ -26,6 +26,7 @@ const Set<String> _forbiddenCustomHeaders = <String>{
   'range',
   'accept-encoding',
   'authorization',
+  'proxy-authorization',
   'referer',
   'x-user-agent',
   'if-range',

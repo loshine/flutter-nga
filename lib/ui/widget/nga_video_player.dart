@@ -499,7 +499,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       onDownload: widget.onDownload,
       onOpenExternal: widget.onOpenExternal,
       isOwnerVisible: () =>
-          mounted && !_coveredByRoute && _tickerEnabled && _inViewport,
+          mounted &&
+          !_coveredByRoute &&
+          _tickerEnabled &&
+          (_computeCurrentViewportVisibility() ?? _inViewport),
       onRelinquishOwnership: _relinquishControllerToFloating,
     );
   }
@@ -735,25 +738,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     });
   }
 
-  void _evaluateViewportVisibility() {
-    if (!_needsViewportTracking ||
-        _chewieController?.isFullScreen == true ||
-        _isInPipOrEntering) {
-      return;
-    }
-    // 被新页面覆盖时原路由可能仍保留布局；弹窗和播放器自己的全屏不暂停。
-    if (!_isPageVisible) {
-      _pauseForPageHidden();
-      return;
-    }
+  bool? _computeCurrentViewportVisibility() {
+    if (!mounted) return false;
     final renderObject = context.findRenderObject();
     if (renderObject is! RenderBox ||
         !renderObject.attached ||
         !renderObject.hasSize) {
-      return;
+      return null;
     }
     final size = renderObject.size;
-    if (size.height <= 0 || size.width <= 0) return;
+    if (size.height <= 0 || size.width <= 0) return null;
 
     final topLeft = renderObject.localToGlobal(Offset.zero);
     final itemRect = topLeft & size;
@@ -775,15 +769,37 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final visibleFraction = (intersection.isEmpty || intersection.height <= 0)
         ? 0.0
         : (intersection.height / itemRect.height).clamp(0.0, 1.0);
+    final threshold = !_inViewport && _isAutoplayMode
+        ? _enterViewportThreshold
+        : _exitViewportThreshold;
+    return visibleFraction >= threshold;
+  }
 
-    if (!_inViewport &&
-        visibleFraction >=
-            (_isAutoplayMode
-                ? _enterViewportThreshold
-                : _exitViewportThreshold)) {
+  void _evaluateViewportVisibility() {
+    if (!_needsViewportTracking || _chewieController?.isFullScreen == true) {
+      return;
+    }
+    // 浮窗或系统 PiP 期间仍需同步实际视口可见性，供「展开」决策判断是否回到内联；
+    // 仅跳过自动暂停与回收动作，避免干扰浮窗续播。
+    if (_isInPipOrEntering) {
+      final liveVisible = _computeCurrentViewportVisibility();
+      if (liveVisible != null) {
+        _inViewport = liveVisible;
+      }
+      return;
+    }
+    // 被新页面覆盖时原路由可能仍保留布局；弹窗和播放器自己的全屏不暂停。
+    if (!_isPageVisible) {
+      _pauseForPageHidden();
+      return;
+    }
+    final liveVisible = _computeCurrentViewportVisibility();
+    if (liveVisible == null) return;
+
+    if (!_inViewport && liveVisible) {
       _inViewport = true;
       _onEnterViewport();
-    } else if (visibleFraction < _exitViewportThreshold &&
+    } else if (!liveVisible &&
         (_inViewport ||
             _videoController?.wantsPlay == true ||
             _videoController?.value.isPlaying == true ||
@@ -946,6 +962,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (!mounted || !identical(_videoController, source)) return;
     final volume = source.value.volume;
     final speed = source.value.playbackSpeed;
+    final pauseEpoch = source.pauseEpoch;
     final epoch = _initEpoch;
     if (!await _exitFullScreenIfNeeded()) return;
     if (!mounted ||
@@ -960,6 +977,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       initialPosition: initialPosition,
       autoPlay: autoPlay,
       replacingForPip: _isInPipOrEntering,
+      sourcePauseEpoch: pauseEpoch,
     );
   }
 
@@ -970,6 +988,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     Duration? initialPosition,
     bool autoPlay = true,
     bool replacingForPip = false,
+    int? sourcePauseEpoch,
   }) async {
     final trimmedUrl = widget.url.trim();
     final uri = Uri.tryParse(trimmedUrl);
@@ -1065,7 +1084,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         _ensureChewieController(controller);
       }
 
-      if (replacingForPip && _isInPipOrEntering) {
+      final sourcePausedDuringReload =
+          replacedVideo != null &&
+          sourcePauseEpoch != null &&
+          replacedVideo.pauseEpoch != sourcePauseEpoch;
+      final pipStillHostingReplaced =
+          replacingForPip &&
+          _pipNotifier?.isHostingController(_token, replacedVideo) == true;
+      final pipClosedOrSwitched = replacingForPip && !pipStillHostingReplaced;
+
+      if (pipStillHostingReplaced) {
         final replacement = _buildPipCandidate();
         if (replacement != null) {
           _pipNotifier?.replaceSessionController(
@@ -1087,12 +1115,15 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         }
       }
 
-      final pausedDuringInit = _pauseRequestedDuringInit;
+      final pausedDuringInit =
+          _pauseRequestedDuringInit ||
+          sourcePausedDuringReload ||
+          pipClosedOrSwitched;
       _pauseRequestedDuringInit = false;
       final shouldPlayNow =
           autoPlay &&
           !pausedDuringInit &&
-          ((replacingForPip && _isInPipOrEntering) ||
+          (pipStillHostingReplaced ||
               (_isPageVisible && (_inViewport || showControls)));
       if (shouldPlayNow) {
         await controller.play();
@@ -1142,7 +1173,12 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       isApple: context.isAppleStyle,
       looping: widget.mode.isLooping,
       allowFullScreen: true,
-      onEnterPip: _pipNotifier != null ? _handleEnterFloating : null,
+      onEnterPip:
+          _pipNotifier != null &&
+              controller is NgaVideoController &&
+              controller.nativePlayerId >= 0
+          ? _handleEnterFloating
+          : null,
       onDownload: _handleDownload,
       onOpenExternal: _handleOpenExternal,
       routePageBuilder:

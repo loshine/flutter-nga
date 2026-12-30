@@ -527,6 +527,7 @@ void main() {
                 'RANGE': 'bytes=0-10',
                 'Accept-Encoding': 'gzip',
                 'authorization': 'Bearer hijack',
+                'Proxy-Authorization': 'Basic hijack',
                 'Referer': 'https://evil.example/',
                 'x-user-agent': 'EvilUA',
                 'IF-RANGE': 'etag',
@@ -564,6 +565,10 @@ void main() {
         expect(
           headers.keys.map((k) => k.toLowerCase()),
           isNot(contains('authorization')),
+        );
+        expect(
+          headers.keys.map((k) => k.toLowerCase()),
+          isNot(contains('proxy-authorization')),
         );
         expect(
           headers.keys.map((k) => k.toLowerCase()),
