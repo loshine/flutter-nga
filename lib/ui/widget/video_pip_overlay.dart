@@ -101,12 +101,10 @@ class _VideoPipRootHostState extends ConsumerState<VideoPipRootHost>
         !showAndroidOverlay && overlay.showInAppFloating && hasReadySession;
 
     final ratio = hasReadySession
-        ? (session.controller.value.size.width > 0 &&
-                  session.controller.value.size.height > 0
-              ? session.controller.value.aspectRatio
-              : (session.aspectRatio.isFinite && session.aspectRatio > 0
-                    ? session.aspectRatio
-                    : 16 / 9))
+        ? resolveVideoAspectRatio(
+            session.controller.value,
+            fallback: session.aspectRatio,
+          )
         : (16 / 9);
 
     return Stack(
@@ -164,6 +162,8 @@ class _InAppFloatingVideoWindowState
   Offset? _position;
   bool _isDragging = false;
   bool _controlsVisible = true;
+  bool _lastIsPlaying = false;
+  bool _lastIsEnded = false;
   Timer? _hideTimer;
 
   NgaVideoController get _controller => widget.session.controller;
@@ -171,6 +171,7 @@ class _InAppFloatingVideoWindowState
   @override
   void initState() {
     super.initState();
+    _syncCachedPlaybackFlags();
     _controller.addListener(_onVideoChanged);
     _restartHideTimerIfPlaying();
   }
@@ -180,10 +181,17 @@ class _InAppFloatingVideoWindowState
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.session.controller, _controller)) {
       oldWidget.session.controller.removeListener(_onVideoChanged);
+      _syncCachedPlaybackFlags();
       _controller.addListener(_onVideoChanged);
       _controlsVisible = true;
       _restartHideTimerIfPlaying();
     }
+  }
+
+  void _syncCachedPlaybackFlags() {
+    final val = _controller.value;
+    _lastIsPlaying = val.isPlaying;
+    _lastIsEnded = isVideoPositionAtEnd(val);
   }
 
   @override
@@ -196,7 +204,14 @@ class _InAppFloatingVideoWindowState
   void _onVideoChanged() {
     if (!mounted) return;
     final val = _controller.value;
-    if (!val.isPlaying && !_controlsVisible) {
+    final isPlaying = val.isPlaying;
+    final isEnded = isVideoPositionAtEnd(val);
+    final shouldRevealControls = !isPlaying && !_controlsVisible;
+    final stateChanged = isPlaying != _lastIsPlaying || isEnded != _lastIsEnded;
+    if (!shouldRevealControls && !stateChanged) return;
+    _lastIsPlaying = isPlaying;
+    _lastIsEnded = isEnded;
+    if (shouldRevealControls) {
       _hideTimer?.cancel();
       setState(() => _controlsVisible = true);
       return;
@@ -262,16 +277,103 @@ class _InAppFloatingVideoWindowState
     return Size(width, finalHeight);
   }
 
+  (String label, IconData icon) _resolvePlayPauseAction({
+    required bool isApple,
+    required bool isPlaying,
+    required bool isEnded,
+  }) {
+    if (isPlaying) {
+      return ('暂停', isApple ? CupertinoIcons.pause_fill : Icons.pause_rounded);
+    }
+    if (isEnded) {
+      return (
+        '重播',
+        isApple ? CupertinoIcons.arrow_counterclockwise : Icons.replay_rounded,
+      );
+    }
+    return (
+      '播放',
+      isApple ? CupertinoIcons.play_fill : Icons.play_arrow_rounded,
+    );
+  }
+
+  Widget _buildControlsOverlay({
+    required bool isApple,
+    required bool isPlaying,
+    required bool isEnded,
+  }) {
+    final (actionLabel, actionIcon) = _resolvePlayPauseAction(
+      isApple: isApple,
+      isPlaying: isPlaying,
+      isEnded: isEnded,
+    );
+    return IgnorePointer(
+      ignoring: !_controlsVisible,
+      child: AnimatedOpacity(
+        opacity: _controlsVisible ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 160),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x88000000), Color(0x22000000), Color(0x77000000)],
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                top: 6,
+                left: 6,
+                child: _FloatingCircleAction(
+                  key: const Key('in_app_floating_video_close_button'),
+                  label: '关闭小窗',
+                  icon: isApple ? CupertinoIcons.xmark : Icons.close_rounded,
+                  size: 28,
+                  iconSize: 15,
+                  onTap: () => unawaited(
+                    ref.read(videoPipProvider.notifier).closeInAppFloating(),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 6,
+                right: 6,
+                child: _FloatingCircleAction(
+                  key: const Key('in_app_floating_video_expand_button'),
+                  label: '展开播放',
+                  icon: isApple
+                      ? CupertinoIcons.arrow_up_left_arrow_down_right
+                      : Icons.open_in_full_rounded,
+                  size: 28,
+                  iconSize: 14,
+                  onTap: () =>
+                      ref.read(videoPipProvider.notifier).expandInAppFloating(),
+                ),
+              ),
+              Center(
+                child: _FloatingCircleAction(
+                  key: const Key('in_app_floating_video_play_pause_button'),
+                  label: actionLabel,
+                  icon: actionIcon,
+                  size: 40,
+                  iconSize: 22,
+                  onTap: () => unawaited(_togglePlayPause()),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;
     final padding = MediaQuery.paddingOf(context);
     final colorScheme = Theme.of(context).colorScheme;
     final val = _controller.value;
-    final durationMs = val.duration.inMilliseconds;
-    final progress = durationMs > 0
-        ? (val.position.inMilliseconds / durationMs).clamp(0.0, 1.0)
-        : 0.0;
     final isEnded = isVideoPositionAtEnd(val);
 
     return LayoutBuilder(
@@ -369,113 +471,38 @@ class _InAppFloatingVideoWindowState
                           ),
                         ),
                         // 悬浮控制层：点击视频切换显隐，播放 3 秒后自动隐藏。
-                        IgnorePointer(
-                          ignoring: !_controlsVisible,
-                          child: AnimatedOpacity(
-                            opacity: _controlsVisible ? 1.0 : 0.0,
-                            duration: const Duration(milliseconds: 160),
-                            child: DecoratedBox(
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Color(0x88000000),
-                                    Color(0x22000000),
-                                    Color(0x77000000),
-                                  ],
-                                ),
-                              ),
-                              child: Stack(
-                                children: [
-                                  Positioned(
-                                    top: 6,
-                                    left: 6,
-                                    child: _FloatingCircleAction(
-                                      key: const Key(
-                                        'in_app_floating_video_close_button',
-                                      ),
-                                      label: '关闭小窗',
-                                      icon: isApple
-                                          ? CupertinoIcons.xmark
-                                          : Icons.close_rounded,
-                                      size: 28,
-                                      iconSize: 15,
-                                      onTap: () => unawaited(
-                                        ref
-                                            .read(videoPipProvider.notifier)
-                                            .closeInAppFloating(),
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    top: 6,
-                                    right: 6,
-                                    child: _FloatingCircleAction(
-                                      key: const Key(
-                                        'in_app_floating_video_expand_button',
-                                      ),
-                                      label: '展开播放',
-                                      icon: isApple
-                                          ? CupertinoIcons
-                                                .arrow_up_left_arrow_down_right
-                                          : Icons.open_in_full_rounded,
-                                      size: 28,
-                                      iconSize: 14,
-                                      onTap: () => ref
-                                          .read(videoPipProvider.notifier)
-                                          .expandInAppFloating(),
-                                    ),
-                                  ),
-                                  Center(
-                                    child: _FloatingCircleAction(
-                                      key: const Key(
-                                        'in_app_floating_video_play_pause_button',
-                                      ),
-                                      label: val.isPlaying
-                                          ? '暂停'
-                                          : (isEnded ? '重播' : '播放'),
-                                      icon: val.isPlaying
-                                          ? (isApple
-                                                ? CupertinoIcons.pause_fill
-                                                : Icons.pause_rounded)
-                                          : (isEnded
-                                                ? (isApple
-                                                      ? CupertinoIcons
-                                                            .arrow_counterclockwise
-                                                      : Icons.replay_rounded)
-                                                : (isApple
-                                                      ? CupertinoIcons.play_fill
-                                                      : Icons
-                                                            .play_arrow_rounded)),
-                                      size: 40,
-                                      iconSize: 22,
-                                      onTap: () =>
-                                          unawaited(_togglePlayPause()),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                        _buildControlsOverlay(
+                          isApple: isApple,
+                          isPlaying: val.isPlaying,
+                          isEnded: isEnded,
                         ),
-                        // 底部常驻细进度条
+                        // 底部常驻细进度条：局部监听控制器进度，避免每帧触发整张浮窗重建。
                         Positioned(
                           left: 0,
                           right: 0,
                           bottom: 0,
                           height: 2.5,
-                          child: ColoredBox(
-                            color: Colors.white.withValues(alpha: 0.22),
-                            child: FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: progress,
-                              child: ColoredBox(
-                                color: isApple
-                                    ? Colors.white
-                                    : colorScheme.primary,
-                              ),
-                            ),
+                          child: ValueListenableBuilder<VideoPlayerValue>(
+                            valueListenable: _controller,
+                            builder: (context, value, _) {
+                              final durationMs = value.duration.inMilliseconds;
+                              final progress = durationMs > 0
+                                  ? (value.position.inMilliseconds / durationMs)
+                                        .clamp(0.0, 1.0)
+                                  : 0.0;
+                              return ColoredBox(
+                                color: Colors.white.withValues(alpha: 0.22),
+                                child: FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: progress,
+                                  child: ColoredBox(
+                                    color: isApple
+                                        ? Colors.white
+                                        : colorScheme.primary,
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -587,42 +614,23 @@ class _DetachedPipRestorePageState
     final uri = Uri.tryParse(widget.session.url);
     if (uri == null) return;
     _reloadingAndroid = true;
-    final volume = source.value.volume;
-    final speed = source.value.playbackSpeed;
-    final looping = source.value.isLooping;
-
-    late final NgaVideoController fresh;
-    fresh = NgaVideoController(
-      videoUri: uri,
-      muted: volume <= 0,
-      onAndroidReload: ({initialPosition, required autoPlay}) =>
-          _reloadOnAndroid(
-            fresh,
-            initialPosition: initialPosition,
-            autoPlay: autoPlay,
-          ),
-    );
+    final initialPauseEpoch = source.pauseEpoch;
     try {
-      await fresh.initialize().timeout(const Duration(seconds: 20));
-      if (!mounted || !identical(_controller, source)) {
-        unawaited(fresh.dispose());
-        return;
-      }
-      final setupCalls = <Future<void>>[
-        if (looping) fresh.setLooping(true),
-        if ((volume - 1.0).abs() > 0.001) fresh.setVolume(volume),
-        if ((speed - 1.0).abs() > 0.01) fresh.setPlaybackSpeed(speed),
-        if (initialPosition != null && initialPosition > Duration.zero)
-          fresh.seekTo(initialPosition),
-      ];
-      if (setupCalls.isNotEmpty) {
-        await Future.wait(setupCalls);
-      }
-      if (!mounted || !identical(_controller, source)) {
-        unawaited(fresh.dispose());
-        return;
-      }
+      final fresh = await createReloadedAndroidVideoController(
+        videoUri: uri,
+        source: source,
+        initialPosition: initialPosition,
+        bindReload: (next) =>
+            ({initialPosition, required autoPlay}) => _reloadOnAndroid(
+              next,
+              initialPosition: initialPosition,
+              autoPlay: autoPlay,
+            ),
+        isStillValid: () => mounted && identical(_controller, source),
+      );
+      if (fresh == null || !mounted) return;
 
+      final pausedDuringReload = source.pauseEpoch != initialPauseEpoch;
       source.removeListener(_onControllerChanged);
       final oldChewie = _chewieController;
       _controller = fresh;
@@ -634,12 +642,10 @@ class _DetachedPipRestorePageState
       oldChewie?.dispose();
       unawaited(source.dispose());
 
-      if (autoPlay) {
+      if (autoPlay && !pausedDuringReload) {
         await fresh.play();
       }
       _syncAutoEnterCandidate();
-    } catch (_) {
-      unawaited(fresh.dispose());
     } finally {
       _reloadingAndroid = false;
     }
@@ -649,9 +655,7 @@ class _DetachedPipRestorePageState
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final shouldPause =
         _pipNotifier?.shouldPauseOnAppLifecycle(_restoreToken, state) ??
-        (state == AppLifecycleState.paused ||
-            state == AppLifecycleState.inactive ||
-            state == AppLifecycleState.hidden);
+        isBackgroundAppLifecycleState(state);
     if (shouldPause &&
         !_controller.isDisposed &&
         (_controller.wantsPlay || _controller.value.isPlaying)) {
@@ -697,10 +701,10 @@ class _DetachedPipRestorePageState
     url: widget.session.url,
     title: widget.session.title,
     controller: _controller,
-    aspectRatio:
-        _controller.value.size.width > 0 && _controller.value.size.height > 0
-        ? _controller.value.aspectRatio
-        : widget.session.aspectRatio,
+    aspectRatio: resolveVideoAspectRatio(
+      _controller.value,
+      fallback: widget.session.aspectRatio,
+    ),
     onDownload: widget.session.onDownload,
     onOpenExternal: widget.session.onOpenExternal,
   );
@@ -726,10 +730,10 @@ class _DetachedPipRestorePageState
   }
 
   ChewieController _buildChewieController({required bool isApple}) {
-    final ratio =
-        _controller.value.size.width > 0 && _controller.value.size.height > 0
-        ? _controller.value.aspectRatio
-        : widget.session.aspectRatio;
+    final ratio = resolveVideoAspectRatio(
+      _controller.value,
+      fallback: widget.session.aspectRatio,
+    );
     return buildNgaChewieController(
       controller: _controller,
       aspectRatio: ratio,

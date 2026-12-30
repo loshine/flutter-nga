@@ -210,7 +210,10 @@ internal object RedirectSecurityPolicy {
     }
 
     fun isSafeHeaderForUntrustedRedirect(name: String): Boolean =
-        SAFE_UNTRUSTED_REDIRECT_HEADERS.contains(name.trim().lowercase(Locale.ROOT))
+        isSafeLowercaseHeaderForUntrustedRedirect(name.trim().lowercase(Locale.ROOT))
+
+    fun isSafeLowercaseHeaderForUntrustedRedirect(lowercaseTrimmedName: String): Boolean =
+        SAFE_UNTRUSTED_REDIRECT_HEADERS.contains(lowercaseTrimmedName)
 
     fun hasCredentialHeaders(headers: Map<String, String>): Boolean =
         headers.any { (k, v) ->
@@ -324,6 +327,10 @@ internal class RedirectSafePlayerHttpDataSource(
         val credentialsStripped: Boolean,
     )
 
+    private val carriesCredentials by lazy {
+        RedirectSecurityPolicy.hasCredentialHeaders(initialHeaders)
+    }
+
     private var connection: HttpURLConnection? = null
     private var inputStream: InputStream? = null
     private var opened = false
@@ -332,7 +339,6 @@ internal class RedirectSafePlayerHttpDataSource(
     private var currentContinuationUrl: URL? = null
     private var sessionCredentialsStripped = false
     private var sanitizedFinalUrl: String? = null
-    private var originalDataSpecLength = C.LENGTH_UNSET.toLong()
     private var totalBytesRemaining = C.LENGTH_UNSET.toLong()
     private var chunkBytesRemaining = C.LENGTH_UNSET.toLong()
     private var currentReadPosition = 0L
@@ -360,17 +366,10 @@ internal class RedirectSafePlayerHttpDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
+        resetTransferState()
         activeDataSpec = dataSpec
-        initialEndpoint = null
-        currentContinuationUrl = null
-        sessionCredentialsStripped = false
         sanitizedFinalUrl = null
-        originalDataSpecLength = dataSpec.length
-        totalBytesRemaining = C.LENGTH_UNSET.toLong()
-        chunkBytesRemaining = C.LENGTH_UNSET.toLong()
         currentReadPosition = dataSpec.position
-        expectedTotalLength = null
-        expectedStrongETag = null
 
         val initialUrlStr = dataSpec.uri.toString()
         val startUrl = try {
@@ -397,6 +396,7 @@ internal class RedirectSafePlayerHttpDataSource(
 
         val executed = executeRequest(
             startUrl = startUrl,
+            startEndpoint = parsedInitialEndpoint,
             dataSpec = dataSpec,
             rangePosition = dataSpec.position,
             rangeLength = dataSpec.length,
@@ -421,20 +421,15 @@ internal class RedirectSafePlayerHttpDataSource(
         if (responseCode == 416) {
             val parsed416 = Rfc9110ContentRange.parse416(contentRangeHeader)
             val observedTotal = parsed416?.totalLength
-            val observationResult = onResponseObserved?.invoke(
-                UpstreamHttpObservation(
-                    statusCode = 416,
-                    totalLength = observedTotal,
-                    etag = etag,
-                    hasStrongETag = hasStrongETag,
-                    acceptRanges = true,
-                    isNonRange200 = false,
-                ),
-            )
             closeConnectionQuietly()
-            if (observationResult?.versionChanged == true) {
-                throw CacheVersionChangedException(observationResult.newGeneration)
-            }
+            observeAndValidateResponse(
+                statusCode = 416,
+                totalLength = observedTotal,
+                etag = etag,
+                hasStrongETag = hasStrongETag,
+                acceptRanges = true,
+                isNonRange200 = false,
+            )
             if (observedTotal != null && observedTotal > 0L && dataSpec.position == observedTotal) {
                 totalBytesRemaining = 0L
                 chunkBytesRemaining = 0L
@@ -459,11 +454,7 @@ internal class RedirectSafePlayerHttpDataSource(
             )
         }
 
-        val contentType = conn.contentType?.lowercase(Locale.ROOT).orEmpty()
-        if (contentType.startsWith("text/html") || contentType.startsWith("application/xhtml")) {
-            closeConnectionQuietly()
-            throw InvalidPlayerContentException("源站返回了网页而非媒体流", dataSpec)
-        }
+        rejectHtmlIfNeeded(conn, dataSpec, "源站返回了网页而非媒体流")
 
         val totalLength: Long?
         val bytesToSkip: Long
@@ -533,31 +524,20 @@ internal class RedirectSafePlayerHttpDataSource(
                 "toRead=$totalBytesRemaining chunk=$chunkBytesRemaining type=${conn.contentType} url=$sanitizedFinalUrl"
         }
 
-        val observationResult = onResponseObserved?.invoke(
-            UpstreamHttpObservation(
-                statusCode = responseCode,
-                totalLength = totalLength,
-                etag = etag,
-                hasStrongETag = hasStrongETag,
-                acceptRanges = acceptRanges,
-                isNonRange200 = isNonRange200,
-            ),
+        observeAndValidateResponse(
+            statusCode = responseCode,
+            totalLength = totalLength,
+            etag = etag,
+            hasStrongETag = hasStrongETag,
+            acceptRanges = acceptRanges,
+            isNonRange200 = isNonRange200,
         )
-        if (observationResult?.versionChanged == true) {
-            closeConnectionQuietly()
-            throw CacheVersionChangedException(observationResult.newGeneration)
-        }
 
-        inputStream = try {
-            conn.inputStream
-        } catch (e: IOException) {
-            closeConnectionQuietly()
-            throw HttpDataSource.HttpDataSourceException.createForIOException(
-                e,
-                dataSpec,
-                HttpDataSource.HttpDataSourceException.TYPE_OPEN,
-            )
-        }
+        inputStream = openInputStreamOrThrow(
+            conn = conn,
+            dataSpec = dataSpec,
+            ioType = HttpDataSource.HttpDataSourceException.TYPE_OPEN,
+        )
 
         opened = true
         transferStarted(dataSpec)
@@ -633,21 +613,24 @@ internal class RedirectSafePlayerHttpDataSource(
         try {
             closeCurrentStreamAndConnectionQuietly()
         } finally {
-            activeDataSpec = null
-            initialEndpoint = null
-            currentContinuationUrl = null
-            sessionCredentialsStripped = false
-            originalDataSpecLength = C.LENGTH_UNSET.toLong()
-            totalBytesRemaining = C.LENGTH_UNSET.toLong()
-            chunkBytesRemaining = C.LENGTH_UNSET.toLong()
-            currentReadPosition = 0L
-            expectedTotalLength = null
-            expectedStrongETag = null
+            resetTransferState()
             if (opened) {
                 opened = false
                 transferEnded()
             }
         }
+    }
+
+    private fun resetTransferState() {
+        activeDataSpec = null
+        initialEndpoint = null
+        currentContinuationUrl = null
+        sessionCredentialsStripped = false
+        totalBytesRemaining = C.LENGTH_UNSET.toLong()
+        chunkBytesRemaining = C.LENGTH_UNSET.toLong()
+        currentReadPosition = 0L
+        expectedTotalLength = null
+        expectedStrongETag = null
     }
 
     private fun openNextContinuationChunk() {
@@ -664,13 +647,14 @@ internal class RedirectSafePlayerHttpDataSource(
 
         closeCurrentStreamAndConnectionQuietly()
 
-        val nextRangeLength = if (originalDataSpecLength == C.LENGTH_UNSET.toLong()) {
+        val nextRangeLength = if (spec.length == C.LENGTH_UNSET.toLong()) {
             C.LENGTH_UNSET.toLong()
         } else {
             totalBytesRemaining
         }
         val executed = executeRequest(
             startUrl = startUrl,
+            startEndpoint = RedirectSecurityPolicy.parseEndpoint(startUrl.toString()),
             dataSpec = spec,
             rangePosition = currentReadPosition,
             rangeLength = nextRangeLength,
@@ -695,19 +679,14 @@ internal class RedirectSafePlayerHttpDataSource(
             closeCurrentStreamAndConnectionQuietly()
             if (responseCode == 416) {
                 val parsed416 = Rfc9110ContentRange.parse416(contentRangeHeader)
-                val observationResult = onResponseObserved?.invoke(
-                    UpstreamHttpObservation(
-                        statusCode = 416,
-                        totalLength = parsed416?.totalLength,
-                        etag = etag,
-                        hasStrongETag = hasStrongETag,
-                        acceptRanges = true,
-                        isNonRange200 = false,
-                    ),
+                observeAndValidateResponse(
+                    statusCode = 416,
+                    totalLength = parsed416?.totalLength,
+                    etag = etag,
+                    hasStrongETag = hasStrongETag,
+                    acceptRanges = true,
+                    isNonRange200 = false,
                 )
-                if (observationResult?.versionChanged == true) {
-                    throw CacheVersionChangedException(observationResult.newGeneration)
-                }
             }
             throw HttpDataSource.InvalidResponseCodeException(
                 responseCode,
@@ -719,11 +698,7 @@ internal class RedirectSafePlayerHttpDataSource(
             )
         }
 
-        val contentType = conn.contentType?.lowercase(Locale.ROOT).orEmpty()
-        if (contentType.startsWith("text/html") || contentType.startsWith("application/xhtml")) {
-            closeCurrentStreamAndConnectionQuietly()
-            throw InvalidPlayerContentException("源站续传返回了网页而非媒体流", spec)
-        }
+        rejectHtmlIfNeeded(conn, spec, "源站续传返回了网页而非媒体流")
 
         val parsed206 = Rfc9110ContentRange.parse206(contentRangeHeader, currentReadPosition)
         if (parsed206 == null) {
@@ -741,20 +716,14 @@ internal class RedirectSafePlayerHttpDataSource(
         val etagChanged = expectedStrongETag != null &&
             (!hasStrongETag || etag != expectedStrongETag)
 
-        val observationResult = onResponseObserved?.invoke(
-            UpstreamHttpObservation(
-                statusCode = 206,
-                totalLength = parsed206.totalLength,
-                etag = etag,
-                hasStrongETag = hasStrongETag,
-                acceptRanges = true,
-                isNonRange200 = false,
-            ),
+        observeAndValidateResponse(
+            statusCode = 206,
+            totalLength = parsed206.totalLength,
+            etag = etag,
+            hasStrongETag = hasStrongETag,
+            acceptRanges = true,
+            isNonRange200 = false,
         )
-        if (observationResult?.versionChanged == true) {
-            closeCurrentStreamAndConnectionQuietly()
-            throw CacheVersionChangedException(observationResult.newGeneration)
-        }
         if (totalChanged || etagChanged) {
             closeCurrentStreamAndConnectionQuietly()
             throw HttpDataSource.HttpDataSourceException(
@@ -769,20 +738,67 @@ internal class RedirectSafePlayerHttpDataSource(
         }
 
         chunkBytesRemaining = min(totalBytesRemaining, parsed206.rangeLength)
-        inputStream = try {
-            conn.inputStream
-        } catch (e: IOException) {
+        inputStream = openInputStreamOrThrow(
+            conn = conn,
+            dataSpec = spec,
+            ioType = HttpDataSource.HttpDataSourceException.TYPE_READ,
+        )
+    }
+
+    private fun rejectHtmlIfNeeded(
+        conn: HttpURLConnection,
+        dataSpec: DataSpec,
+        errorMessage: String,
+    ) {
+        val contentType = conn.contentType?.lowercase(Locale.ROOT).orEmpty()
+        if (contentType.startsWith("text/html") || contentType.startsWith("application/xhtml")) {
             closeCurrentStreamAndConnectionQuietly()
-            throw HttpDataSource.HttpDataSourceException.createForIOException(
-                e,
-                spec,
-                HttpDataSource.HttpDataSourceException.TYPE_READ,
-            )
+            throw InvalidPlayerContentException(errorMessage, dataSpec)
         }
+    }
+
+    private fun observeAndValidateResponse(
+        statusCode: Int,
+        totalLength: Long?,
+        etag: String?,
+        hasStrongETag: Boolean,
+        acceptRanges: Boolean,
+        isNonRange200: Boolean,
+    ) {
+        val observationResult = onResponseObserved?.invoke(
+            UpstreamHttpObservation(
+                statusCode = statusCode,
+                totalLength = totalLength,
+                etag = etag,
+                hasStrongETag = hasStrongETag,
+                acceptRanges = acceptRanges,
+                isNonRange200 = isNonRange200,
+            ),
+        )
+        if (observationResult?.versionChanged == true) {
+            closeCurrentStreamAndConnectionQuietly()
+            throw CacheVersionChangedException(observationResult.newGeneration)
+        }
+    }
+
+    private fun openInputStreamOrThrow(
+        conn: HttpURLConnection,
+        dataSpec: DataSpec,
+        ioType: Int,
+    ): InputStream = try {
+        conn.inputStream
+    } catch (e: IOException) {
+        closeCurrentStreamAndConnectionQuietly()
+        throw HttpDataSource.HttpDataSourceException.createForIOException(
+            e,
+            dataSpec,
+            ioType,
+        )
     }
 
     private fun executeRequest(
         startUrl: URL,
+        startEndpoint: RedirectSecurityPolicy.Endpoint?,
         dataSpec: DataSpec,
         rangePosition: Long,
         rangeLength: Long,
@@ -790,13 +806,12 @@ internal class RedirectSafePlayerHttpDataSource(
         initialCredentialsStripped: Boolean,
         ioType: Int,
     ): ExecutedHttpResponse {
-        val carriesCredentials = RedirectSecurityPolicy.hasCredentialHeaders(initialHeaders)
         var currentUrl = startUrl
+        var currentEndpoint = startEndpoint
         var credentialsStripped = initialCredentialsStripped
         var redirectCount = 0
 
         while (true) {
-            val currentEndpoint = RedirectSecurityPolicy.parseEndpoint(currentUrl.toString())
             val allowFullHeaders = !credentialsStripped &&
                 RedirectSecurityPolicy.shouldKeepSensitiveHeaders(
                     initial = initialEndpoint,
@@ -857,6 +872,7 @@ internal class RedirectSafePlayerHttpDataSource(
                     "HTTP redirect #$redirectCount $responseCode -> ${RedirectSecurityPolicy.sanitizeUrl(resolved.toString())}"
                 }
                 currentUrl = resolved
+                currentEndpoint = targetEndpoint
                 redirectCount++
                 continue
             }
@@ -885,27 +901,30 @@ internal class RedirectSafePlayerHttpDataSource(
             requestMethod = "GET"
         }
 
-        for ((key, value) in initialHeaders) {
-            val lower = key.trim().lowercase(Locale.ROOT)
-            if (lower == "accept-encoding" || lower == "range") continue
-            if (!allowFullHeaders && !RedirectSecurityPolicy.isSafeHeaderForUntrustedRedirect(key)) {
-                continue
-            }
-            conn.setRequestProperty(key, value)
-        }
-        for ((key, value) in dataSpec.httpRequestHeaders) {
-            val lower = key.trim().lowercase(Locale.ROOT)
-            if (lower == "accept-encoding" || lower == "range") continue
-            if (!allowFullHeaders && !RedirectSecurityPolicy.isSafeHeaderForUntrustedRedirect(key)) {
-                continue
-            }
-            conn.setRequestProperty(key, value)
-        }
+        applyFilteredHeaders(conn, initialHeaders, allowFullHeaders)
+        applyFilteredHeaders(conn, dataSpec.httpRequestHeaders, allowFullHeaders)
         conn.setRequestProperty("Accept-Encoding", "identity")
         HttpUtil.buildRangeRequestHeader(rangePosition, rangeLength)?.let { range ->
             conn.setRequestProperty("Range", range)
         }
         return conn
+    }
+
+    private fun applyFilteredHeaders(
+        conn: HttpURLConnection,
+        headers: Map<String, String>,
+        allowFullHeaders: Boolean,
+    ) {
+        for ((key, value) in headers) {
+            val lower = key.trim().lowercase(Locale.ROOT)
+            if (lower == "accept-encoding" || lower == "range") continue
+            if (!allowFullHeaders &&
+                !RedirectSecurityPolicy.isSafeLowercaseHeaderForUntrustedRedirect(lower)
+            ) {
+                continue
+            }
+            conn.setRequestProperty(key, value)
+        }
     }
 
     private fun resolveRedirectUrl(

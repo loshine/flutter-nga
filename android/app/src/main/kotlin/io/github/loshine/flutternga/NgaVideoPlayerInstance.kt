@@ -537,7 +537,9 @@ internal class NgaVideoPlayerInstance(
         override fun onIsLoadingChanged(isLoading: Boolean) {
             if (isDisposed || !isPrepared) return
             if (isLoading) {
-                scheduleBufferingTicker()
+                if (shouldRunBufferingTicker()) {
+                    scheduleBufferingTicker()
+                }
             } else {
                 emitBufferingUpdateIfChanged()
                 if (!exoPlayer.playWhenReady && !exoPlayer.isPlaying) {

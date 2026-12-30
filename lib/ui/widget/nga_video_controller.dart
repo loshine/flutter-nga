@@ -153,3 +153,97 @@ class NgaVideoController extends VideoPlayerController {
 bool isVideoPositionAtEnd(VideoPlayerValue value) =>
     value.isCompleted ||
     (value.duration > Duration.zero && value.position >= value.duration);
+
+/// 根据已解码视频帧尺寸解析展示宽高比，尺寸无效时回退至 [fallback]。
+double resolveVideoAspectRatio(
+  VideoPlayerValue value, {
+  double fallback = 16 / 9,
+}) {
+  if (value.size.width > 0 && value.size.height > 0) {
+    return value.aspectRatio;
+  }
+  return fallback.isFinite && fallback > 0 ? fallback : (16 / 9);
+}
+
+/// 解析原生画中画参数所需的整数像素宽高，尺寸尚未就绪时按宽高比合成规范值。
+(int width, int height) resolveVideoPixelDimensions(
+  VideoPlayerValue value, {
+  double fallbackAspectRatio = 16 / 9,
+}) {
+  if (value.size.width > 0 && value.size.height > 0) {
+    return (value.size.width.round(), value.size.height.round());
+  }
+  final safeRatio = resolveVideoAspectRatio(
+    value,
+    fallback: fallbackAspectRatio,
+  );
+  return ((safeRatio * 1000).round().clamp(100, 10000), 1000);
+}
+
+/// 将循环、音量、倍速与起始位置批量应用到刚完成初始化的控制器。
+Future<void> applyNgaVideoControllerSettings(
+  NgaVideoController controller, {
+  bool looping = false,
+  double volume = 1.0,
+  double playbackSpeed = 1.0,
+  Duration? initialPosition,
+}) async {
+  final setupCalls = <Future<void>>[
+    if (looping) controller.setLooping(true),
+    if ((volume - 1.0).abs() > 0.001) controller.setVolume(volume),
+    if ((playbackSpeed - 1.0).abs() > 0.01)
+      controller.setPlaybackSpeed(playbackSpeed),
+    if (initialPosition != null && initialPosition > Duration.zero)
+      controller.seekTo(initialPosition),
+  ];
+  if (setupCalls.isNotEmpty) {
+    await Future.wait(setupCalls);
+  }
+}
+
+/// 为脱离态浮窗或独立全屏续播页创建并初始化 Android Exynos 播完重建后的替代控制器。
+///
+/// 在初始化和配置恢复两段异步等待后都会检查 [isStillValid]；若中途被取消、
+/// 销毁或初始化失败，会自动释放新建实例并返回 `null`。
+Future<NgaVideoController?> createReloadedAndroidVideoController({
+  required Uri videoUri,
+  required NgaVideoController source,
+  Duration? initialPosition,
+  required AndroidVideoReloadHandler Function(NgaVideoController fresh)
+  bindReload,
+  required bool Function() isStillValid,
+}) async {
+  final volume = source.value.volume;
+  final speed = source.value.playbackSpeed;
+  final looping = source.value.isLooping;
+
+  late final NgaVideoController fresh;
+  fresh = NgaVideoController(
+    videoUri: videoUri,
+    muted: volume <= 0,
+    onAndroidReload: ({initialPosition, required autoPlay}) =>
+        bindReload(fresh)(initialPosition: initialPosition, autoPlay: autoPlay),
+  );
+  try {
+    await fresh.initialize().timeout(const Duration(seconds: 20));
+    if (!isStillValid()) {
+      unawaited(fresh.dispose());
+      return null;
+    }
+    await applyNgaVideoControllerSettings(
+      fresh,
+      looping: looping,
+      volume: volume,
+      playbackSpeed: speed,
+      initialPosition: initialPosition,
+    );
+    if (!isStillValid()) {
+      unawaited(fresh.dispose());
+      return null;
+    }
+    return fresh;
+  } catch (_) {
+    unawaited(fresh.dispose());
+    return null;
+  }
+}

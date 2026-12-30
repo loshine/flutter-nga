@@ -160,24 +160,30 @@ internal class LeaseAwareCacheEvictor(
         if (incomingBytes <= 0L || incomingBytes > maxBytes) return false
         val pinnedKeys = activeLeaseKeysProvider()
         val reservedByKey = activeReservedBytesProvider()
+        val hasOtherPinned = pinnedKeys.size > 1 || (pinnedKeys.size == 1 && !pinnedKeys.contains(cacheKey))
+        val hasOtherReserved = reservedByKey.size > 1 || (reservedByKey.size == 1 && !reservedByKey.containsKey(cacheKey))
+        if (!hasOtherPinned && !hasOtherReserved) {
+            return true
+        }
         val actualPinnedByKey = HashMap<String, Long>()
-        for (span in leastRecentlyUsed) {
-            if (span.key != cacheKey && pinnedKeys.contains(span.key)) {
-                actualPinnedByKey[span.key] = (actualPinnedByKey[span.key] ?: 0L) + span.length
+        if (hasOtherPinned) {
+            for (span in leastRecentlyUsed) {
+                val key = span.key
+                if (key != cacheKey && pinnedKeys.contains(key)) {
+                    actualPinnedByKey[key] = (actualPinnedByKey[key] ?: 0L) + span.length
+                }
             }
         }
-        val protectedOtherKeys = HashSet<String>()
-        for (key in pinnedKeys) {
-            if (key != cacheKey) protectedOtherKeys.add(key)
-        }
-        for (key in reservedByKey.keys) {
-            if (key != cacheKey) protectedOtherKeys.add(key)
+        for ((key, reserved) in reservedByKey) {
+            if (key != cacheKey) {
+                val actual = actualPinnedByKey[key] ?: 0L
+                if (reserved > actual) {
+                    actualPinnedByKey[key] = reserved
+                }
+            }
         }
         var pinnedOtherBytes = 0L
-        for (key in protectedOtherKeys) {
-            val actual = actualPinnedByKey[key] ?: 0L
-            val reserved = reservedByKey[key] ?: 0L
-            val effective = maxOf(actual, reserved)
+        for (effective in actualPinnedByKey.values) {
             if (effective > maxBytes - pinnedOtherBytes) {
                 return false
             }
@@ -192,23 +198,32 @@ internal class LeaseAwareCacheEvictor(
      * 严格遵守 `SimpleCache -> evictor` 锁序，避免与 `SimpleCache` 内部回调死锁。
      */
     fun evictIfOverBudget(cache: Cache) {
-        val attempted = HashSet<CacheSpan>()
+        var attempted: MutableSet<CacheSpan>? = null
+        var lastVictim: CacheSpan? = null
         while (true) {
             val victim = synchronized(this) {
+                val prev = lastVictim
+                if (prev != null) {
+                    lastVictim = null
+                    if (leastRecentlyUsed.contains(prev)) {
+                        (attempted ?: HashSet<CacheSpan>().also { attempted = it }).add(prev)
+                    }
+                }
                 if (currentSize <= maxBytes || leastRecentlyUsed.isEmpty()) {
                     null
                 } else {
                     val pinnedKeys = activeLeaseKeysProvider()
                     leastRecentlyUsed.firstOrNull { candidate ->
-                        !pinnedKeys.contains(candidate.key) && !attempted.contains(candidate)
+                        !pinnedKeys.contains(candidate.key) && attempted?.contains(candidate) != true
                     }
                 }
             } ?: break
-            attempted.add(victim)
             try {
                 cache.removeSpan(victim)
+                lastVictim = victim
             } catch (_: Exception) {
                 // 忽略并发移除失败
+                (attempted ?: HashSet<CacheSpan>().also { attempted = it }).add(victim)
             }
         }
     }
@@ -255,9 +270,20 @@ internal data class PersistedCacheMeta(
     val contentLength: Long?,
 )
 
+internal class CacheWriterToken(val generation: Long) {
+    @Volatile
+    var invalidated: Boolean = false
+}
+
+internal data class KeyLengthStatus(
+    val knownContentLength: Long?,
+    val staleClearPending: Boolean,
+)
+
 internal data class ObservationHandleResult(
     val observationResult: ObservationResult,
     val persistStrongETag: Boolean,
+    val clearStrongETagFlag: Boolean = false,
     val contentLengthToPersist: Long?,
     val etagToPersist: String?,
 )
@@ -306,7 +332,9 @@ internal class CacheLeaseRegistry(
     private class KeyState {
         var generation: Long = 1L
         val activeLeaseIds = HashSet<String>()
-        val activeWritersByGeneration = HashMap<Long, Int>()
+        var activeWriterCount: Int = 0
+        var activeWriterGeneration: Long = 0L
+        var activeWriterToken: CacheWriterToken? = null
         var admission: AdmissionDecision? = null
         var knownETag: String? = null
         var knownHasStrongETag: Boolean = false
@@ -316,20 +344,7 @@ internal class CacheLeaseRegistry(
         var pendingClearStaleResource: Boolean = false
         var currentSessionStartedPartial: Boolean = false
 
-        fun totalActiveWriters(): Int {
-            var total = 0
-            for (count in activeWritersByGeneration.values) {
-                total += count
-            }
-            return total
-        }
-
-        fun hasActiveOldWriters(): Boolean {
-            for ((gen, count) in activeWritersByGeneration) {
-                if (gen < generation && count > 0) return true
-            }
-            return false
-        }
+        fun hasActiveWriters(): Boolean = activeWriterCount > 0
 
         fun isPrunableWithoutHistory(): Boolean =
             generation == 1L &&
@@ -368,22 +383,24 @@ internal class CacheLeaseRegistry(
     }
 
     fun activeWriterCount(cacheKey: String): Int = synchronized(storeLock) {
-        keyStates[cacheKey]?.totalActiveWriters() ?: 0
+        keyStates[cacheKey]?.activeWriterCount ?: 0
     }
 
     fun currentGeneration(cacheKey: String): Long = synchronized(storeLock) {
         keyStates[cacheKey]?.generation ?: 1L
     }
 
-    fun knownContentLength(cacheKey: String): Long? = synchronized(storeLock) {
-        val state = keyStates[cacheKey] ?: return@synchronized null
-        if (state.pendingClearStaleResource) return@synchronized null
-        state.knownContentLength ?: state.admission?.contentLength
+    fun keyLengthStatus(cacheKey: String): KeyLengthStatus = synchronized(storeLock) {
+        val state = keyStates[cacheKey] ?: return@synchronized EMPTY_LENGTH_STATUS
+        if (state.pendingClearStaleResource) return@synchronized STALE_LENGTH_STATUS
+        KeyLengthStatus(
+            knownContentLength = state.knownContentLength ?: state.admission?.contentLength,
+            staleClearPending = false,
+        )
     }
 
     fun isStaleClearPending(cacheKey: String): Boolean = synchronized(storeLock) {
-        val state = keyStates[cacheKey] ?: return@synchronized false
-        state.pendingClearStaleResource || state.hasActiveOldWriters()
+        keyStates[cacheKey]?.pendingClearStaleResource == true
     }
 
     @VisibleForTesting
@@ -397,8 +414,10 @@ internal class CacheLeaseRegistry(
             idleKeyOrder.remove(cacheKey)
             val leaseId = UUID.randomUUID().toString()
             state.activeLeaseIds.add(leaseId)
-            activeLeaseKeys.add(cacheKey)
-            refreshSnapshotsLocked()
+            if (activeLeaseKeys.add(cacheKey)) {
+                refreshLeaseSnapshotLocked()
+                refreshReservedBytesSnapshotLocked()
+            }
             return CacheLease(
                 leaseId = leaseId,
                 cacheKey = cacheKey,
@@ -415,20 +434,14 @@ internal class CacheLeaseRegistry(
             val state = keyStates[lease.cacheKey] ?: return
             state.activeLeaseIds.remove(lease.leaseId)
             if (state.activeLeaseIds.isEmpty()) {
-                activeLeaseKeys.remove(lease.cacheKey)
-                notifyLastLeaseReleased = true
-                if (state.totalActiveWriters() == 0) {
-                    val complete = isFullyCachedProvider(lease.cacheKey)
-                    val shouldCleanup = state.pendingClearStaleResource ||
-                        (state.partialNeedsCleanupOnRelease && !complete)
-                    if (shouldCleanup) {
-                        state.resetMetadata()
-                        onCleanupKey(lease.cacheKey)
-                    }
+                if (activeLeaseKeys.remove(lease.cacheKey)) {
+                    refreshLeaseSnapshotLocked()
                 }
+                notifyLastLeaseReleased = true
+                maybeCleanupDrainedKeyLocked(lease.cacheKey, state)
+                onKeyStatePossiblyIdleLocked(lease.cacheKey, state)
+                refreshReservedBytesSnapshotLocked()
             }
-            onKeyStatePossiblyIdleLocked(lease.cacheKey, state)
-            refreshSnapshotsLocked()
         }
         if (notifyLastLeaseReleased) {
             onLastLeaseReleased(lease.cacheKey)
@@ -445,68 +458,61 @@ internal class CacheLeaseRegistry(
     fun shouldWriteToDisk(cacheKey: String, generation: Long): Boolean =
         synchronized(storeLock) {
             val state = keyStates[cacheKey] ?: return@synchronized false
-            if (state.generation != generation) return@synchronized false
-            if (state.pendingClearStaleResource || state.hasActiveOldWriters()) {
+            if (state.generation != generation || state.pendingClearStaleResource) {
                 return@synchronized false
             }
             state.admission?.admittedToDisk == true
         }
 
-    fun tryRegisterCacheWriter(cacheKey: String, generation: Long): Boolean =
+    fun tryRegisterCacheWriter(cacheKey: String, generation: Long): CacheWriterToken? =
         synchronized(storeLock) {
-            val state = keyStates[cacheKey] ?: return@synchronized false
-            if (state.generation != generation) return@synchronized false
-            if (state.pendingClearStaleResource || state.hasActiveOldWriters()) {
-                return@synchronized false
+            val state = keyStates[cacheKey] ?: return@synchronized null
+            if (state.generation != generation || state.pendingClearStaleResource) {
+                return@synchronized null
             }
-            if (state.admission?.admittedToDisk != true) return@synchronized false
+            if (state.activeWriterCount > 0 && state.activeWriterGeneration != generation) {
+                return@synchronized null
+            }
+            if (state.admission?.admittedToDisk != true) return@synchronized null
             idleKeyOrder.remove(cacheKey)
-            state.activeWritersByGeneration[generation] =
-                (state.activeWritersByGeneration[generation] ?: 0) + 1
+            val existingToken = state.activeWriterToken
+            val token = if (state.activeWriterCount > 0 &&
+                state.activeWriterGeneration == generation &&
+                existingToken != null
+            ) {
+                existingToken
+            } else {
+                CacheWriterToken(generation).also {
+                    state.activeWriterGeneration = generation
+                    state.activeWriterToken = it
+                }
+            }
+            state.activeWriterCount += 1
             activeWriterKeys.add(cacheKey)
-            refreshSnapshotsLocked()
-            true
-        }
-
-    fun isWriterGenerationCurrent(cacheKey: String, generation: Long): Boolean =
-        synchronized(storeLock) {
-            val state = keyStates[cacheKey] ?: return@synchronized false
-            state.generation == generation && !state.pendingClearStaleResource
+            refreshReservedBytesSnapshotLocked()
+            token
         }
 
     fun unregisterCacheWriter(
         cacheKey: String,
         generation: Long,
-        onClearStale: ((String) -> Unit)? = null,
     ): Boolean = synchronized(storeLock) {
         val state = keyStates[cacheKey] ?: return@synchronized false
-        val currentCount = state.activeWritersByGeneration[generation] ?: 0
-        if (currentCount <= 1) {
-            state.activeWritersByGeneration.remove(generation)
-        } else {
-            state.activeWritersByGeneration[generation] = currentCount - 1
-        }
-        if (state.totalActiveWriters() == 0) {
-            activeWriterKeys.remove(cacheKey)
-        }
-        var clearedStale = false
-        if (state.totalActiveWriters() == 0) {
-            if (state.pendingClearStaleResource) {
-                state.pendingClearStaleResource = false
-                state.currentSessionStartedPartial = false
-                (onClearStale ?: onCleanupKey)(cacheKey)
-                clearedStale = true
-            } else if (state.activeLeaseIds.isEmpty() &&
-                state.partialNeedsCleanupOnRelease &&
-                !isFullyCachedProvider(cacheKey)
-            ) {
-                state.resetMetadata()
-                (onClearStale ?: onCleanupKey)(cacheKey)
-                clearedStale = true
+        if (state.activeWriterCount > 0 && state.activeWriterGeneration == generation) {
+            state.activeWriterCount -= 1
+            if (state.activeWriterCount == 0) {
+                state.activeWriterGeneration = 0L
+                state.activeWriterToken = null
             }
         }
+        val clearedStale = if (!state.hasActiveWriters()) {
+            activeWriterKeys.remove(cacheKey)
+            maybeCleanupDrainedKeyLocked(cacheKey, state)
+        } else {
+            false
+        }
         onKeyStatePossiblyIdleLocked(cacheKey, state)
-        refreshSnapshotsLocked()
+        refreshReservedBytesSnapshotLocked()
         clearedStale
     }
 
@@ -519,7 +525,7 @@ internal class CacheLeaseRegistry(
     ): Boolean = synchronized(storeLock) {
         val state = keyStates[cacheKey] ?: return@synchronized false
         if (state.generation != generation) return@synchronized false
-        if (state.pendingClearStaleResource || state.totalActiveWriters() > 0) {
+        if (state.pendingClearStaleResource || state.hasActiveWriters()) {
             return@synchronized false
         }
         if (!hasAnySpans || isFullyCached) return@synchronized false
@@ -529,7 +535,7 @@ internal class CacheLeaseRegistry(
             state.knownETag = null
             state.knownHasStrongETag = false
             state.knownContentLength = null
-            refreshSnapshotsLocked()
+            refreshReservedBytesSnapshotLocked()
             return@synchronized true
         }
         false
@@ -545,20 +551,15 @@ internal class CacheLeaseRegistry(
     ): ObservationHandleResult = synchronized(storeLock) {
         val state = keyStates.getOrPut(cacheKey) { KeyState() }
         if (leaseGeneration != state.generation) {
-            return@synchronized ObservationHandleResult(
-                observationResult = ObservationResult(
-                    versionChanged = false,
-                    newGeneration = state.generation,
-                ),
-                persistStrongETag = false,
-                contentLengthToPersist = null,
-                etagToPersist = null,
+            return@synchronized noMetaObservationResult(
+                versionChanged = false,
+                newGeneration = state.generation,
             )
         }
 
         // 旧世代写入器尚未排空时，磁盘上的 persistedMeta 属于旧世代，绝不能用于与新世代观测做比对。
         val effectivePersistedMeta =
-            if (state.pendingClearStaleResource || state.hasActiveOldWriters()) null else persistedMeta
+            if (state.pendingClearStaleResource) null else persistedMeta
 
         val prevStrongETag = when {
             state.knownHasStrongETag -> state.knownETag
@@ -579,28 +580,19 @@ internal class CacheLeaseRegistry(
 
         if (etagChanged || lengthChanged) {
             state.generation += 1L
+            state.activeWriterToken?.invalidated = true
             state.resetMetadata(pendingClearStaleResource = true)
-            refreshSnapshotsLocked()
-            return@synchronized ObservationHandleResult(
-                observationResult = ObservationResult(
-                    versionChanged = true,
-                    newGeneration = state.generation,
-                ),
-                persistStrongETag = false,
-                contentLengthToPersist = null,
-                etagToPersist = null,
+            refreshReservedBytesSnapshotLocked()
+            return@synchronized noMetaObservationResult(
+                versionChanged = true,
+                newGeneration = state.generation,
             )
         }
 
         if (observation.statusCode == 416) {
-            return@synchronized ObservationHandleResult(
-                observationResult = ObservationResult(
-                    versionChanged = false,
-                    newGeneration = state.generation,
-                ),
-                persistStrongETag = false,
-                contentLengthToPersist = null,
-                etagToPersist = null,
+            return@synchronized noMetaObservationResult(
+                versionChanged = false,
+                newGeneration = state.generation,
             )
         }
 
@@ -626,7 +618,7 @@ internal class CacheLeaseRegistry(
             hasEvictableBudget(totalLen)
 
         if (admittedToDisk) {
-            if (!state.pendingClearStaleResource && !state.hasActiveOldWriters()) {
+            if (!state.pendingClearStaleResource) {
                 state.currentSessionStartedPartial = true
             }
             if (!observation.hasStrongETag) {
@@ -643,20 +635,20 @@ internal class CacheLeaseRegistry(
             admittedToDisk = admittedToDisk,
             acceptRanges = state.acceptRanges,
         )
-        refreshSnapshotsLocked()
+        refreshReservedBytesSnapshotLocked()
 
-        val canPersistMeta = admittedToDisk &&
-            !state.pendingClearStaleResource &&
-            !state.hasActiveOldWriters()
+        val canPersistMeta = admittedToDisk && !state.pendingClearStaleResource
+        val persistStrongETag = canPersistMeta && observation.hasStrongETag && observation.etag != null
 
         ObservationHandleResult(
             observationResult = ObservationResult(
                 versionChanged = false,
                 newGeneration = state.generation,
             ),
-            persistStrongETag = canPersistMeta && observation.hasStrongETag && observation.etag != null,
+            persistStrongETag = persistStrongETag,
+            clearStrongETagFlag = canPersistMeta && !observation.hasStrongETag,
             contentLengthToPersist = if (canPersistMeta) totalLen else null,
-            etagToPersist = if (canPersistMeta && observation.hasStrongETag) observation.etag else null,
+            etagToPersist = if (persistStrongETag) observation.etag else null,
         )
     }
 
@@ -666,10 +658,11 @@ internal class CacheLeaseRegistry(
     ): Boolean = synchronized(storeLock) {
         val state = keyStates[cacheKey]
         if (state != null) {
-            if (state.hasActiveOldWriters() || state.totalActiveWriters() > 0) {
+            if (state.hasActiveWriters()) {
                 // 仍有活跃写入器未关闭，延迟至最后一个写入器 unregister 时再安全清理。
+                state.activeWriterToken?.invalidated = true
                 state.pendingClearStaleResource = true
-                refreshSnapshotsLocked()
+                refreshReservedBytesSnapshotLocked()
                 return@synchronized false
             }
             state.pendingClearStaleResource = false
@@ -679,7 +672,7 @@ internal class CacheLeaseRegistry(
         if (state != null) {
             onKeyStatePossiblyIdleLocked(cacheKey, state)
         }
-        refreshSnapshotsLocked()
+        refreshReservedBytesSnapshotLocked()
         true
     }
 
@@ -687,9 +680,32 @@ internal class CacheLeaseRegistry(
         block(activeLeaseKeysSnapshot.get())
     }
 
+    private fun maybeCleanupDrainedKeyLocked(cacheKey: String, state: KeyState): Boolean {
+        if (state.hasActiveWriters()) return false
+        if (state.pendingClearStaleResource) {
+            if (state.activeLeaseIds.isEmpty()) {
+                state.resetMetadata()
+            } else {
+                state.pendingClearStaleResource = false
+                state.currentSessionStartedPartial = false
+            }
+            onCleanupKey(cacheKey)
+            return true
+        }
+        if (state.activeLeaseIds.isEmpty() &&
+            state.partialNeedsCleanupOnRelease &&
+            !isFullyCachedProvider(cacheKey)
+        ) {
+            state.resetMetadata()
+            onCleanupKey(cacheKey)
+            return true
+        }
+        return false
+    }
+
     private fun onKeyStatePossiblyIdleLocked(cacheKey: String, state: KeyState) {
         if (state.activeLeaseIds.isNotEmpty() ||
-            state.totalActiveWriters() > 0 ||
+            state.hasActiveWriters() ||
             state.pendingClearStaleResource
         ) {
             idleKeyOrder.remove(cacheKey)
@@ -708,7 +724,7 @@ internal class CacheLeaseRegistry(
             val oldestState = keyStates[oldestKey]
             if (oldestState != null &&
                 oldestState.activeLeaseIds.isEmpty() &&
-                oldestState.totalActiveWriters() == 0 &&
+                !oldestState.hasActiveWriters() &&
                 !oldestState.pendingClearStaleResource
             ) {
                 keyStates.remove(oldestKey)
@@ -716,37 +732,59 @@ internal class CacheLeaseRegistry(
         }
     }
 
-    private fun refreshSnapshotsLocked() {
+    private fun refreshLeaseSnapshotLocked() {
         activeLeaseKeysSnapshot.set(
             if (activeLeaseKeys.isEmpty()) emptySet() else HashSet(activeLeaseKeys),
         )
+    }
+
+    private fun refreshReservedBytesSnapshotLocked() {
         if (activeLeaseKeys.isEmpty() && activeWriterKeys.isEmpty()) {
             reservedBytesSnapshot.set(emptyMap())
             return
         }
         val reserved = HashMap<String, Long>()
-        fun collectReservation(key: String) {
-            val state = keyStates[key] ?: return
-            if (state.pendingClearStaleResource) return
-            val admission = state.admission ?: return
-            val len = admission.contentLength ?: return
-            if (admission.admittedToDisk && len > 0L) {
-                reserved[key] = len
-            }
-        }
         for (key in activeLeaseKeys) {
-            collectReservation(key)
+            collectReservationLocked(key, reserved)
         }
         for (key in activeWriterKeys) {
             if (!reserved.containsKey(key)) {
-                collectReservation(key)
+                collectReservationLocked(key, reserved)
             }
         }
         reservedBytesSnapshot.set(if (reserved.isEmpty()) emptyMap() else reserved)
     }
 
+    private fun collectReservationLocked(key: String, reserved: MutableMap<String, Long>) {
+        val state = keyStates[key] ?: return
+        if (state.pendingClearStaleResource) return
+        val admission = state.admission ?: return
+        val len = admission.contentLength ?: return
+        if (admission.admittedToDisk && len > 0L) {
+            reserved[key] = len
+        }
+    }
+
+    private fun noMetaObservationResult(
+        versionChanged: Boolean,
+        newGeneration: Long,
+    ): ObservationHandleResult = ObservationHandleResult(
+        observationResult = ObservationResult(
+            versionChanged = versionChanged,
+            newGeneration = newGeneration,
+        ),
+        persistStrongETag = false,
+        clearStrongETagFlag = false,
+        contentLengthToPersist = null,
+        etagToPersist = null,
+    )
+
     companion object {
         const val DEFAULT_MAX_IDLE_KEY_STATES = 256
+        private val EMPTY_LENGTH_STATUS =
+            KeyLengthStatus(knownContentLength = null, staleClearPending = false)
+        private val STALE_LENGTH_STATUS =
+            KeyLengthStatus(knownContentLength = null, staleClearPending = true)
     }
 }
 
@@ -862,8 +900,7 @@ internal interface PlayerCacheCoordinator {
     fun isFullyCached(cacheKey: String, policy: PlayerCachePolicy): Boolean
     fun getAdmission(cacheKey: String, generation: Long): AdmissionDecision?
     fun shouldWriteToDisk(cacheKey: String, generation: Long): Boolean
-    fun tryRegisterCacheWriter(cacheKey: String, generation: Long): Boolean
-    fun isWriterGenerationCurrent(cacheKey: String, generation: Long): Boolean
+    fun tryRegisterCacheWriter(cacheKey: String, generation: Long): CacheWriterToken?
     fun unregisterCacheWriter(cacheKey: String, generation: Long)
     fun isStaleClearPending(cacheKey: String): Boolean
     fun hasEvictableBudget(cacheKey: String, incomingBytes: Long): Boolean
@@ -880,7 +917,7 @@ internal interface PlayerCacheCoordinator {
 
 /**
  * 仅在准入策略允许写入磁盘且当前世代有效时才委托给真实 [CacheDataSink]，否则安全丢弃写入、零磁盘残留。
- * 在 [write] 期间持续校验世代，一旦发现版本变更立即中止并脱离底层 sink，并在 [close] 注销写入器以触发延迟清理。
+ * 在 [write] 期间通过无锁 [CacheWriterToken] 校验世代，一旦发现版本变更立即中止并脱离底层 sink，并在 [close] 注销写入器以触发延迟清理。
  */
 @OptIn(UnstableApi::class)
 internal class AdmissionCacheDataSink(
@@ -893,21 +930,22 @@ internal class AdmissionCacheDataSink(
 
     private var activeDelegate: DataSink? = null
     private var registeredKey: String? = null
-    private var registeredGeneration: Long = 0L
-    private var aborted: Boolean = false
+    private var writerToken: CacheWriterToken? = null
 
     override fun open(dataSpec: DataSpec) {
         if (activeDelegate != null || registeredKey != null) {
             close()
         }
-        aborted = false
         val (key, generation) = activeContextProvider()
         val resolvedKey = key ?: dataSpec.key
-        if (!resolvedKey.isNullOrBlank() &&
+        val token = if (!resolvedKey.isNullOrBlank()) {
             coordinator.tryRegisterCacheWriter(resolvedKey, generation)
-        ) {
+        } else {
+            null
+        }
+        if (resolvedKey != null && token != null) {
             registeredKey = resolvedKey
-            registeredGeneration = generation
+            writerToken = token
             val delegate = delegateFactory(cache, fragmentSize)
             try {
                 delegate.open(dataSpec)
@@ -921,23 +959,20 @@ internal class AdmissionCacheDataSink(
                     }
                 }
                 registeredKey = null
-                registeredGeneration = 0L
-                coordinator.unregisterCacheWriter(resolvedKey, generation)
+                writerToken = null
+                coordinator.unregisterCacheWriter(resolvedKey, token.generation)
                 throw t
             }
         } else {
             activeDelegate = null
             registeredKey = null
-            registeredGeneration = 0L
+            writerToken = null
         }
     }
 
     override fun write(buffer: ByteArray, offset: Int, length: Int) {
-        if (aborted) return
         val delegate = activeDelegate ?: return
-        val key = registeredKey
-        if (key == null || !coordinator.isWriterGenerationCurrent(key, registeredGeneration)) {
-            aborted = true
+        if (writerToken?.invalidated == true) {
             activeDelegate = null
             try {
                 delegate.close()
@@ -952,16 +987,15 @@ internal class AdmissionCacheDataSink(
     override fun close() {
         val delegate = activeDelegate
         val key = registeredKey
-        val generation = registeredGeneration
+        val token = writerToken
         activeDelegate = null
         registeredKey = null
-        registeredGeneration = 0L
-        aborted = false
+        writerToken = null
         try {
             delegate?.close()
         } finally {
-            if (key != null) {
-                coordinator.unregisterCacheWriter(key, generation)
+            if (key != null && token != null) {
+                coordinator.unregisterCacheWriter(key, token.generation)
             }
         }
     }
@@ -1202,14 +1236,7 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
 
     private val registry = CacheLeaseRegistry(
         isFullyCachedProvider = { key -> isDiskFullyCached(simpleCache, key) },
-        onCleanupKey = { key ->
-            memoryCache.remove(key)
-            try {
-                simpleCache?.removeResource(key)
-            } catch (_: Exception) {
-                // ignore
-            }
-        },
+        onCleanupKey = ::removeKeyResources,
         onLastLeaseReleased = { schedulePostLeaseEvictionIfNeeded() },
     )
 
@@ -1306,11 +1333,12 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
     fun describeCacheTier(cacheKey: String, policy: PlayerCachePolicy = PlayerCachePolicy.AUDIO): String {
         if (policy.useMemoryCache && memoryCache.get(cacheKey) != null) return "L1_MEMORY"
         val cache = simpleCache ?: return "NETWORK"
-        if (resolveDiskCompleteLength(cache, cacheKey) != null) {
+        val snapshot = inspectDiskCache(cache, cacheKey)
+        if (snapshot.completeLength != null) {
             return "L2_DISK_FULL"
         }
-        val expectedLength = resolveBestKnownLength(cache, cacheKey)
-        val cachedBytes = if (expectedLength != null && expectedLength > 0L) {
+        val expectedLength = snapshot.bestKnownLength
+        val cachedBytes = if (expectedLength != null) {
             cache.getCachedBytes(cacheKey, 0L, expectedLength)
         } else {
             0L
@@ -1321,18 +1349,19 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
     fun getCachedRatio(cacheKey: String, policy: PlayerCachePolicy = PlayerCachePolicy.AUDIO): Double? {
         if (policy.useMemoryCache && memoryCache.get(cacheKey) != null) return 1.0
         val cache = simpleCache ?: return null
-        if (resolveDiskCompleteLength(cache, cacheKey) != null) return 1.0
-        val expectedLength = resolveBestKnownLength(cache, cacheKey) ?: return null
-        if (expectedLength <= 0L) return null
+        val snapshot = inspectDiskCache(cache, cacheKey)
+        if (snapshot.completeLength != null) return 1.0
+        val expectedLength = snapshot.bestKnownLength ?: return null
         val cachedBytes = cache.getCachedBytes(cacheKey, 0L, expectedLength)
         if (cachedBytes <= 0L) return 0.0
         return (cachedBytes.toDouble() / expectedLength.toDouble()).coerceIn(0.0, 1.0)
     }
 
     override fun isFullyCached(cacheKey: String, policy: PlayerCachePolicy): Boolean {
-        if (registry.isStaleClearPending(cacheKey)) return false
+        val status = registry.keyLengthStatus(cacheKey)
+        if (status.staleClearPending) return false
         if (policy.useMemoryCache && memoryCache.get(cacheKey) != null) return true
-        return isDiskFullyCached(simpleCache, cacheKey)
+        return resolveDiskCompleteLength(simpleCache, cacheKey, status) != null
     }
 
     override fun getAdmission(cacheKey: String, generation: Long): AdmissionDecision? =
@@ -1341,22 +1370,11 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
     override fun shouldWriteToDisk(cacheKey: String, generation: Long): Boolean =
         registry.shouldWriteToDisk(cacheKey, generation)
 
-    override fun tryRegisterCacheWriter(cacheKey: String, generation: Long): Boolean =
+    override fun tryRegisterCacheWriter(cacheKey: String, generation: Long): CacheWriterToken? =
         registry.tryRegisterCacheWriter(cacheKey, generation)
 
-    override fun isWriterGenerationCurrent(cacheKey: String, generation: Long): Boolean =
-        registry.isWriterGenerationCurrent(cacheKey, generation)
-
     override fun unregisterCacheWriter(cacheKey: String, generation: Long) {
-        val cache = simpleCache
-        registry.unregisterCacheWriter(cacheKey, generation) { key ->
-            memoryCache.remove(key)
-            try {
-                cache?.removeResource(key)
-            } catch (_: Exception) {
-                // ignore
-            }
-        }
+        registry.unregisterCacheWriter(cacheKey, generation)
     }
 
     override fun isStaleClearPending(cacheKey: String): Boolean =
@@ -1396,14 +1414,8 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
 
     override fun clearStaleResource(cacheKey: String) {
         memoryCache.remove(cacheKey)
-        val cache = simpleCache ?: return
-        registry.consumePendingClearIfSafe(cacheKey) { key ->
-            try {
-                cache.removeResource(key)
-            } catch (_: Exception) {
-                // ignore
-            }
-        }
+        if (simpleCache == null) return
+        registry.consumePendingClearIfSafe(cacheKey, ::removeKeyResources)
     }
 
     override fun removeEmptyMetadataIfUnspanned(cacheKey: String) {
@@ -1435,36 +1447,25 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
         )
         if (result.observationResult.versionChanged) {
             memoryCache.remove(cacheKey)
-        } else if (cache != null && !registry.isStaleClearPending(cacheKey)) {
-            if (result.persistStrongETag && result.etagToPersist != null) {
+        } else if (cache != null) {
+            val etagToPersist = if (result.persistStrongETag) result.etagToPersist else null
+            val contentLength = result.contentLengthToPersist?.takeIf { it > 0L }
+            if (etagToPersist != null || result.clearStrongETagFlag || contentLength != null) {
                 try {
                     val mutations = ContentMetadataMutations()
-                        .set(META_ETAG, result.etagToPersist)
-                        .set(META_STRONG_ETAG, 1L)
-                    if (result.contentLengthToPersist != null && result.contentLengthToPersist > 0L) {
-                        mutations.set(META_CONTENT_LENGTH, result.contentLengthToPersist)
+                    if (etagToPersist != null) {
+                        mutations
+                            .set(META_ETAG, etagToPersist)
+                            .set(META_STRONG_ETAG, 1L)
+                    } else if (result.clearStrongETagFlag) {
+                        mutations.set(META_STRONG_ETAG, 0L)
+                    }
+                    if (contentLength != null) {
+                        mutations.set(META_CONTENT_LENGTH, contentLength)
                     }
                     cache.applyContentMetadataMutations(cacheKey, mutations)
                 } catch (_: Exception) {
-                    // 持久化强 ETag 失败时不影响当前流播放
-                }
-            } else {
-                try {
-                    val mutations = ContentMetadataMutations()
-                    var hasMutation = false
-                    if (!observation.hasStrongETag) {
-                        mutations.set(META_STRONG_ETAG, 0L)
-                        hasMutation = true
-                    }
-                    if (result.contentLengthToPersist != null && result.contentLengthToPersist > 0L) {
-                        mutations.set(META_CONTENT_LENGTH, result.contentLengthToPersist)
-                        hasMutation = true
-                    }
-                    if (hasMutation) {
-                        cache.applyContentMetadataMutations(cacheKey, mutations)
-                    }
-                } catch (_: Exception) {
-                    // ignore
+                    // 持久化元数据失败时不影响当前流播放
                 }
             }
         }
@@ -1698,27 +1699,63 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
         }
     }
 
-    private fun resolveDiskCompleteLength(cache: SimpleCache?, cacheKey: String): Long? {
-        if (cache == null) return null
+    private data class DiskCacheSnapshot(
+        val completeLength: Long?,
+        val bestKnownLength: Long?,
+    )
+
+    private fun removeKeyResources(cacheKey: String) {
+        memoryCache.remove(cacheKey)
+        try {
+            simpleCache?.removeResource(cacheKey)
+        } catch (_: Exception) {
+            // ignore
+        }
+    }
+
+    private fun inspectDiskCache(
+        cache: SimpleCache,
+        cacheKey: String,
+        status: KeyLengthStatus = registry.keyLengthStatus(cacheKey),
+    ): DiskCacheSnapshot {
+        val metadata = cache.getContentMetadata(cacheKey)
+        val exoLen = ContentMetadata.getContentLength(metadata)
+        val persistedLen = metadata.get(META_CONTENT_LENGTH, -1L)
+        val knownLen = status.knownContentLength ?: -1L
+        val verified = resolveVerifiedContentLength(
+            exoContentLength = exoLen,
+            persistedContentLength = persistedLen.takeIf { it > 0L },
+            knownContentLength = knownLen.takeIf { it > 0L },
+            staleClearPending = status.staleClearPending,
+        )
+        val completeLength = if (verified != null && cache.isCached(cacheKey, 0L, verified)) {
+            verified
+        } else {
+            null
+        }
+        val maxLen = maxOf(exoLen, persistedLen, knownLen)
+        return DiskCacheSnapshot(
+            completeLength = completeLength,
+            bestKnownLength = if (maxLen > 0L) maxLen else null,
+        )
+    }
+
+    private fun resolveDiskCompleteLength(
+        cache: SimpleCache?,
+        cacheKey: String,
+        status: KeyLengthStatus = registry.keyLengthStatus(cacheKey),
+    ): Long? {
+        if (cache == null || status.staleClearPending) return null
         val metadata = cache.getContentMetadata(cacheKey)
         val exoLen = ContentMetadata.getContentLength(metadata)
         val persistedLen = metadata.get(META_CONTENT_LENGTH, -1L).takeIf { it > 0L }
-        val knownLen = registry.knownContentLength(cacheKey)
         val verified = resolveVerifiedContentLength(
             exoContentLength = exoLen,
             persistedContentLength = persistedLen,
-            knownContentLength = knownLen,
-            staleClearPending = registry.isStaleClearPending(cacheKey),
+            knownContentLength = status.knownContentLength,
+            staleClearPending = false,
         ) ?: return null
         return if (cache.isCached(cacheKey, 0L, verified)) verified else null
-    }
-
-    private fun resolveBestKnownLength(cache: SimpleCache, cacheKey: String): Long? {
-        val metadata = cache.getContentMetadata(cacheKey)
-        val exoLen = ContentMetadata.getContentLength(metadata).takeIf { it > 0L }
-        val persistedLen = metadata.get(META_CONTENT_LENGTH, -1L).takeIf { it > 0L }
-        val knownLen = registry.knownContentLength(cacheKey)?.takeIf { it > 0L }
-        return listOfNotNull(exoLen, persistedLen, knownLen).maxOrNull()
     }
 
     private fun isDiskFullyCached(cache: SimpleCache?, cacheKey: String): Boolean =

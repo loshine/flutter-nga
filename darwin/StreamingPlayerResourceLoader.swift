@@ -32,13 +32,24 @@ struct PlayerStructuredError: Error, Equatable {
 struct Validated206Range: Equatable {
   let start: Int64
   let end: Int64
+  let endExclusive: Int64
   let total: Int64?
 
+  init(start: Int64, end: Int64, endExclusive: Int64? = nil, total: Int64?) {
+    self.start = start
+    self.end = end
+    if let endExclusive {
+      self.endExclusive = endExclusive
+    } else {
+      let (computed, overflow) = end.addingReportingOverflow(1)
+      self.endExclusive = overflow ? Int64.max : computed
+    }
+    self.total = total
+  }
+
   var expectedLength: Int64 {
-    let (span, overflow1) = end.subtractingReportingOverflow(start)
-    guard !overflow1 else { return Int64.max }
-    let (length, overflow2) = span.addingReportingOverflow(1)
-    return overflow2 ? Int64.max : length
+    let (length, overflow) = endExclusive.subtractingReportingOverflow(start)
+    return overflow ? Int64.max : length
   }
 }
 
@@ -751,30 +762,24 @@ final class StreamingCacheCoordinator: NSObject,
     if upstream.credentialsStripped {
       // Foundation 的 `URLRequest.allHTTPHeaderFields = ...` 为合并语义而非清空替换；
       // 命中非受信源后必须重建干净的 URLRequest，仅写入白名单头与 Accept-Encoding: identity，彻底杜绝任何凭据/自定义头残留。
-      var clean = URLRequest(
+      sanitized = URLRequest(
         url: targetURL,
         cachePolicy: .reloadIgnoringLocalCacheData,
         timeoutInterval: request.timeoutInterval
       )
-      clean.httpMethod = request.httpMethod ?? "GET"
+      sanitized.httpMethod = request.httpMethod ?? "GET"
       let filteredFromRequest = StreamingPlayerResourceLoader.filterSafeRedirectHeaders(
         request.allHTTPHeaderFields ?? [:]
       )
       for (key, value) in filteredFromRequest {
-        clean.setValue(value, forHTTPHeaderField: key)
+        sanitized.setValue(value, forHTTPHeaderField: key)
       }
-      for (key, value) in upstream.headers {
-        if clean.value(forHTTPHeaderField: key) == nil {
-          clean.setValue(value, forHTTPHeaderField: key)
-        }
-      }
-      sanitized = clean
     } else {
       sanitized = request
-      for (key, value) in upstream.headers {
-        if sanitized.value(forHTTPHeaderField: key) == nil {
-          sanitized.setValue(value, forHTTPHeaderField: key)
-        }
+    }
+    for (key, value) in upstream.headers {
+      if sanitized.value(forHTTPHeaderField: key) == nil {
+        sanitized.setValue(value, forHTTPHeaderField: key)
       }
     }
     sanitized.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -864,19 +869,8 @@ final class StreamingCacheCoordinator: NSObject,
         scheduleNextTasksLocked()
         return
       }
-      let (endExclusive, endOverflow) = validated.end.addingReportingOverflow(1)
-      guard !endOverflow else {
-        fngaPlayerLog(
-          "Reject overflowing 206 Content-Range end for key=\(fngaPlayerShortKey(context.cacheKey))"
-        )
-        completionHandler(.cancel)
-        activeTasks.removeValue(forKey: dataTask.taskIdentifier)
-        failContextLocked(context, with: PlayerStructuredError(code: "network", httpStatus: 206))
-        scheduleNextTasksLocked()
-        return
-      }
       upstream.writeOffset = validated.start
-      upstream.validated206EndExclusive = endExclusive
+      upstream.validated206EndExclusive = validated.endExclusive
       totalLength = validated.total
       acceptRanges = true
     } else {
@@ -1864,7 +1858,9 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
     }
   }
 
-  static func parseContentRange(_ header: String?) -> (start: Int64, end: Int64, total: Int64?)? {
+  static func parseContentRange(
+    _ header: String?
+  ) -> (start: Int64, end: Int64, endExclusive: Int64, total: Int64?)? {
     guard let raw = header?.trimmingCharacters(in: .whitespacesAndNewlines),
       raw.lowercased().hasPrefix("bytes ")
     else {
@@ -1905,14 +1901,12 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
       total = parsedTotal
     }
 
-    let (_, endExclusiveOverflow) = end.addingReportingOverflow(1)
+    let (endExclusive, endExclusiveOverflow) = end.addingReportingOverflow(1)
     guard !endExclusiveOverflow else { return nil }
-    let (span, overflow1) = end.subtractingReportingOverflow(start)
-    guard !overflow1 else { return nil }
-    let (length, overflow2) = span.addingReportingOverflow(1)
-    guard !overflow2, length > 0 else { return nil }
+    let (length, lengthOverflow) = endExclusive.subtractingReportingOverflow(start)
+    guard !lengthOverflow, length > 0 else { return nil }
 
-    return (start, end, total)
+    return (start, end, endExclusive, total)
   }
 
   /// RFC 9110 严格校验 206 `Content-Range`：要求 `start == expectedStart`、无整数溢出且满足边界约束。
@@ -1920,17 +1914,17 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
     _ header: String?,
     expectedStart: Int64
   ) -> Validated206Range? {
-    guard expectedStart >= 0, let parsed = parseContentRange(header) else {
+    guard expectedStart >= 0, let parsed = parseContentRange(header),
+      parsed.start == expectedStart
+    else {
       return nil
     }
-    guard parsed.start == expectedStart else {
-      return nil
-    }
-    let (_, endExclusiveOverflow) = parsed.end.addingReportingOverflow(1)
-    guard !endExclusiveOverflow else {
-      return nil
-    }
-    return Validated206Range(start: parsed.start, end: parsed.end, total: parsed.total)
+    return Validated206Range(
+      start: parsed.start,
+      end: parsed.end,
+      endExclusive: parsed.endExclusive,
+      total: parsed.total
+    )
   }
 
   /// 解析 416 `Content-Range: bytes */<N>`，返回合法正整数 `N`；`bytes */*` 或非法值返回 `nil`。

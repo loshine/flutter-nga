@@ -273,13 +273,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     return ids
   }
 
-  private func syncProtectedPlayerToPlugin() {
-    videoPlugin?.protectedFloatingOrAutoEnterPlayerId =
-      desiredAutoEnterConfig?.playerId
-      ?? pendingStartPlayerId
-      ?? (isInPipMode ? boundPlayerId : nil)
-  }
-
   func register() {
     guard let messenger else { return }
     let mChannel = FlutterMethodChannel(
@@ -308,7 +301,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     completePendingRestoreIfNeeded(restored: false)
     desiredAutoEnterConfig = nil
     teardownBoundDriver()
-    videoPlugin?.protectedFloatingOrAutoEnterPlayerId = nil
     videoPlugin?.protectedPlayerIdsProvider = nil
     pendingEventsBeforeListen.removeAll()
     methodChannel?.setMethodCallHandler(nil)
@@ -409,7 +401,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     } else {
       desiredAutoEnterConfig = nil
     }
-    syncProtectedPlayerToPlugin()
     if isInPipMode {
       // 已在系统画中画中时不拆卸当前活跃驱动，记录最新期望目标待退出后立即补绑。
       activeDriver?.setCanStartAutomaticallyFromInline(
@@ -425,7 +416,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     guard let config = desiredAutoEnterConfig, driverFactory.isSupported() else {
       activeDriver?.setCanStartAutomaticallyFromInline(false)
       teardownBoundDriver()
-      syncProtectedPlayerToPlugin()
       return
     }
     if let driver = ensureBoundDriver(
@@ -440,7 +430,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
       }
       teardownBoundDriver()
     }
-    syncProtectedPlayerToPlugin()
   }
 
   func handleEnterPip(
@@ -482,7 +471,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     // AVPictureInPictureController 创建后 isPictureInPicturePossible 异步就绪，短时等待避免误报失败。
     pendingStartPlayerId = playerId
     pendingStartResult = result
-    syncProtectedPlayerToPlugin()
     let timeoutItem = DispatchWorkItem { [weak self] in
       MainActor.assumeIsolated {
         self?.cancelPendingStart(success: false)
@@ -547,7 +535,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     driver.onDidStart = { [weak self] in
       guard let self, !self.disposed, self.boundPlayerId == playerId else { return }
       self.isInPipMode = true
-      self.syncProtectedPlayerToPlugin()
       self.videoPlugin?.player(for: playerId)?.setInPictureInPicture(true)
       self.emitEvent([
         "type": "pipModeChanged",
@@ -562,7 +549,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
       fngaPlayerLog("Darwin PiP failedToStart playerId=\(playerId) err=\(error.localizedDescription)")
       self.isInPipMode = false
       self.didRequestRestore = false
-      self.syncProtectedPlayerToPlugin()
       self.videoPlugin?.player(for: playerId)?.setInPictureInPicture(false)
       self.emitEvent([
         "type": "pipModeChanged",
@@ -609,7 +595,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
       let reason = self.didRequestRestore ? "restored" : "closed"
       self.isInPipMode = false
       self.didRequestRestore = false
-      self.syncProtectedPlayerToPlugin()
       self.videoPlugin?.player(for: playerId)?.setInPictureInPicture(false)
       self.emitEvent([
         "type": "pipModeChanged",
@@ -626,14 +611,12 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
   private func handlePlayerWillDispose(_ playerId: Int) {
     if desiredAutoEnterConfig?.playerId == playerId {
       desiredAutoEnterConfig = nil
-      syncProtectedPlayerToPlugin()
     }
     guard boundPlayerId == playerId else { return }
     let wasActive = isInPipMode
     cancelPendingStart(success: false)
     completePendingRestoreIfNeeded(restored: false)
     teardownBoundDriver()
-    syncProtectedPlayerToPlugin()
     if wasActive {
       emitEvent([
         "type": "pipModeChanged",
@@ -650,7 +633,6 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     pendingStartTimeoutWorkItem?.cancel()
     pendingStartTimeoutWorkItem = nil
     pendingStartPlayerId = nil
-    syncProtectedPlayerToPlugin()
     if !success, let previousPendingId, !isInPipMode {
       videoPlugin?.player(for: previousPendingId)?.setInPictureInPicture(false)
     }

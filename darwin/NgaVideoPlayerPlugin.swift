@@ -38,8 +38,6 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
 
   private(set) var players: [Int: NgaVideoPlayer] = [:]
   var onPlayerWillDispose: ((Int) -> Void)?
-  /// 受保护的系统画中画 / 应用内浮窗 / 自动进入目标播放器 ID（由 `NgaVideoPipController` 同步更新，淘汰时豁免）。
-  var protectedFloatingOrAutoEnterPlayerId: Int?
   /// 可选受保护播放器 ID 集合回调（同时覆盖系统 PiP 活跃实例与待补绑的应用内浮窗/自动进入目标）。
   var protectedPlayerIdsProvider: (() -> Set<Int>)?
   private var nextPlayerId: Int = 1
@@ -420,25 +418,20 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
     return instance
   }
 
-  private func isProtectedFromEviction(_ player: NgaVideoPlayer) -> Bool {
-    if player.isInPictureInPicture { return true }
-    if let protectedId = protectedFloatingOrAutoEnterPlayerId, player.playerId == protectedId {
-      return true
-    }
-    if let extraProtected = protectedPlayerIdsProvider?(),
-      extraProtected.contains(player.playerId)
-    {
-      return true
-    }
-    return false
+  private func isProtectedFromEviction(
+    _ player: NgaVideoPlayer,
+    protectedIds: Set<Int>
+  ) -> Bool {
+    player.isInPictureInPicture || protectedIds.contains(player.playerId)
   }
 
   @discardableResult
   func evictOverflowInstancesIfNeeded() -> Bool {
     guard players.count >= maxActiveInstances else { return true }
 
+    let protectedIds = protectedPlayerIdsProvider?() ?? []
     let pausedCandidates = players.values
-      .filter { $0.isPausedForEviction && !isProtectedFromEviction($0) }
+      .filter { $0.isPausedForEviction && !isProtectedFromEviction($0, protectedIds: protectedIds) }
       .sorted { $0.lastActiveOrder < $1.lastActiveOrder }
 
     for candidate in pausedCandidates {
@@ -451,7 +444,7 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
 
     if players.count >= maxActiveInstances {
       let remaining = players.values
-        .filter { !isProtectedFromEviction($0) }
+        .filter { !isProtectedFromEviction($0, protectedIds: protectedIds) }
         .sorted { $0.lastActiveOrder < $1.lastActiveOrder }
       for candidate in remaining {
         if players.count < maxActiveInstances { break }
@@ -471,8 +464,9 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
   }
 
   func trimMemory() {
+    let protectedIds = protectedPlayerIdsProvider?() ?? []
     let paused = players.values
-      .filter { $0.isPausedForEviction && !isProtectedFromEviction($0) }
+      .filter { $0.isPausedForEviction && !isProtectedFromEviction($0, protectedIds: protectedIds) }
       .sorted { $0.lastActiveOrder < $1.lastActiveOrder }
     for instance in paused {
       instance.dispose(

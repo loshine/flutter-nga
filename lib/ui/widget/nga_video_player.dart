@@ -215,7 +215,6 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   ProviderSubscription<InlineVideoPlaybackState>? _coordinatorSub;
   VideoPipNotifier? _pipNotifier;
   ProviderSubscription<VideoPipState>? _pipSub;
-  bool _pipSupported = false;
   bool _isInInlinePipPlaceholder = false;
   bool _isInSystemPipPlaceholder = false;
 
@@ -298,9 +297,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final shouldPause =
         _pipNotifier?.shouldPauseOnAppLifecycle(_token, state) ??
-        (state == AppLifecycleState.paused ||
-            state == AppLifecycleState.inactive ||
-            state == AppLifecycleState.hidden);
+        isBackgroundAppLifecycleState(state);
     if (shouldPause) {
       _pauseSilently();
     }
@@ -412,55 +409,53 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     );
   }
 
+  bool _updatePipPlaceholderFlags(VideoPipState s) {
+    final ownsSession = s.session?.ownerToken == _token;
+    final nextPlaceholder =
+        (s.isInAppFloating || s.isActive) &&
+        !s.isAndroidOverlayActive &&
+        ownsSession;
+    final nextSystemPip =
+        s.isActive && !s.isAndroidOverlayActive && ownsSession;
+    final changed =
+        _isInInlinePipPlaceholder != nextPlaceholder ||
+        _isInSystemPipPlaceholder != nextSystemPip;
+    _isInInlinePipPlaceholder = nextPlaceholder;
+    _isInSystemPipPlaceholder = nextSystemPip;
+    return changed;
+  }
+
   void _attachPip() {
     final container = maybeProviderContainerOf(context);
     if (container == null) {
       _pipSub?.close();
       _pipSub = null;
       _pipNotifier = null;
-      _pipSupported = false;
       _isInInlinePipPlaceholder = false;
       _isInSystemPipPlaceholder = false;
       return;
     }
     _pipNotifier = container.read(videoPipProvider.notifier);
-    final current = container.read(videoPipProvider);
-    _pipSupported = current.isSupported;
-    _isInInlinePipPlaceholder =
-        (current.isInAppFloating || current.isActive) &&
-        !current.isAndroidOverlayActive &&
-        current.session?.ownerToken == _token;
-    _isInSystemPipPlaceholder =
-        current.isActive &&
-        !current.isAndroidOverlayActive &&
-        current.session?.ownerToken == _token;
+    _updatePipPlaceholderFlags(container.read(videoPipProvider));
     if (_pipSub != null) return;
     _pipSub = container.listen<VideoPipState>(videoPipProvider, (
       previous,
       next,
     ) {
       if (!mounted) return;
-      final supportChanged = _pipSupported != next.isSupported;
-      _pipSupported = next.isSupported;
+      final wasHosting =
+          previous?.isInFloatingOrPip == true &&
+          previous?.session?.ownerToken == _token;
+      final isHosting =
+          next.isInFloatingOrPip && next.session?.ownerToken == _token;
+      final placeholderChanged = _updatePipPlaceholderFlags(next);
 
-      final nextPlaceholder =
-          (next.isInAppFloating || next.isActive) &&
-          !next.isAndroidOverlayActive &&
-          next.session?.ownerToken == _token;
-      final nextSystemPip =
-          next.isActive &&
-          !next.isAndroidOverlayActive &&
-          next.session?.ownerToken == _token;
-      final placeholderChanged =
-          _isInInlinePipPlaceholder != nextPlaceholder ||
-          _isInSystemPipPlaceholder != nextSystemPip;
-      _isInInlinePipPlaceholder = nextPlaceholder;
-      _isInSystemPipPlaceholder = nextSystemPip;
-
-      if (supportChanged) {
+      if (previous?.isSupported != next.isSupported) {
         _syncPipAutoEnterCandidate();
       }
-
+      if (wasHosting && !isHosting) {
+        _scheduleVisibilityCheck();
+      }
       if (placeholderChanged) {
         _scheduleSafeSetState();
       }
@@ -486,10 +481,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         controller.nativePlayerId < 0) {
       return null;
     }
-    final ratio =
-        controller.value.size.width > 0 && controller.value.size.height > 0
-        ? controller.value.aspectRatio
-        : (_aspectRatio ?? _defaultVideoAspectRatio);
+    final ratio = resolveVideoAspectRatio(
+      controller.value,
+      fallback: _aspectRatio ?? _defaultVideoAspectRatio,
+    );
     return VideoPipCandidate(
       ownerToken: _token,
       url: widget.url.trim(),
@@ -502,7 +497,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           mounted &&
           !_coveredByRoute &&
           _tickerEnabled &&
-          (_computeCurrentViewportVisibility() ?? _inViewport),
+          (_computeCurrentViewportVisibility() ?? false),
       onRelinquishOwnership: _relinquishControllerToFloating,
     );
   }
@@ -513,26 +508,15 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void _syncPipAutoEnterCandidate() {
     final pip = _pipNotifier;
     if (pip == null) return;
-    if (!_isStandardPipEligible || !_isPageVisible) {
+    if (!_isStandardPipEligible ||
+        !_isPageVisible ||
+        !isControllerEligibleForAutoEnterPip(_videoController)) {
       pip.clearAutoEnterCandidate(_token);
       return;
     }
-    final controller = _videoController;
-    if (controller == null ||
-        controller.isDisposed ||
-        !controller.value.isInitialized ||
-        controller.value.hasError ||
-        isVideoPositionAtEnd(controller.value)) {
-      pip.clearAutoEnterCandidate(_token);
-      return;
-    }
-    if (controller.wantsPlay || controller.value.isPlaying) {
-      final candidate = _buildPipCandidate();
-      if (candidate != null) {
-        pip.syncAutoEnterCandidate(candidate);
-      }
-    } else {
-      pip.clearAutoEnterCandidate(_token);
+    final candidate = _buildPipCandidate();
+    if (candidate != null) {
+      pip.syncAutoEnterCandidate(candidate);
     }
   }
 
@@ -776,16 +760,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _evaluateViewportVisibility() {
-    if (!_needsViewportTracking || _chewieController?.isFullScreen == true) {
-      return;
-    }
-    // 浮窗或系统 PiP 期间仍需同步实际视口可见性，供「展开」决策判断是否回到内联；
-    // 仅跳过自动暂停与回收动作，避免干扰浮窗续播。
-    if (_isInPipOrEntering) {
-      final liveVisible = _computeCurrentViewportVisibility();
-      if (liveVisible != null) {
-        _inViewport = liveVisible;
-      }
+    if (!_needsViewportTracking ||
+        _chewieController?.isFullScreen == true ||
+        _isInPipOrEntering) {
       return;
     }
     // 被新页面覆盖时原路由可能仍保留布局；弹窗和播放器自己的全屏不暂停。
@@ -1053,17 +1030,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       await controller.initialize().timeout(const Duration(seconds: 20));
       if (!mounted || epoch != _initEpoch) return;
 
-      final setupCalls = <Future<void>>[
-        if (widget.mode.isLooping) controller.setLooping(true),
-        if ((volume - 1.0).abs() > 0.001) controller.setVolume(volume),
-        if ((playbackSpeed - 1.0).abs() > 0.01)
-          controller.setPlaybackSpeed(playbackSpeed),
-        if (initialPosition != null && initialPosition > Duration.zero)
-          controller.seekTo(initialPosition),
-      ];
-      if (setupCalls.isNotEmpty) {
-        await Future.wait(setupCalls);
-      }
+      await applyNgaVideoControllerSettings(
+        controller,
+        looping: widget.mode.isLooping,
+        volume: volume,
+        playbackSpeed: playbackSpeed,
+        initialPosition: initialPosition,
+      );
 
       if (!mounted || epoch != _initEpoch) return;
       _initializingController = null;
@@ -1161,10 +1134,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final existing = _chewieController;
     if (existing != null) return existing;
 
-    final ratio =
-        controller.value.size.width > 0 && controller.value.size.height > 0
-        ? controller.value.aspectRatio
-        : (_aspectRatio ?? _defaultVideoAspectRatio);
+    final ratio = resolveVideoAspectRatio(
+      controller.value,
+      fallback: _aspectRatio ?? _defaultVideoAspectRatio,
+    );
 
     late final ChewieController chewie;
     chewie = buildNgaChewieController(

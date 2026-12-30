@@ -1761,14 +1761,11 @@ class PlayerCacheAndHttpTest {
         override fun shouldWriteToDisk(cacheKey: String, generation: Long): Boolean =
             registry.shouldWriteToDisk(cacheKey, generation)
 
-        override fun tryRegisterCacheWriter(cacheKey: String, generation: Long): Boolean =
+        override fun tryRegisterCacheWriter(cacheKey: String, generation: Long): CacheWriterToken? =
             registry.tryRegisterCacheWriter(cacheKey, generation)
 
-        override fun isWriterGenerationCurrent(cacheKey: String, generation: Long): Boolean =
-            registry.isWriterGenerationCurrent(cacheKey, generation)
-
         override fun unregisterCacheWriter(cacheKey: String, generation: Long) {
-            if (registry.unregisterCacheWriter(cacheKey, generation) { key -> onCleanup(key) }) {
+            if (registry.unregisterCacheWriter(cacheKey, generation)) {
                 clearStaleCalls++
             }
         }
