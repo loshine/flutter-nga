@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
+import 'package:flutter_nga/providers/media/video_pip_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
@@ -156,14 +157,22 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   InlineVideoPlaybackNotifier? _coordinator;
   ProviderSubscription<InlineVideoPlaybackState>? _coordinatorSub;
+  VideoPipNotifier? _pipNotifier;
+  ProviderSubscription<VideoPipState>? _pipSub;
+  bool _pipSupported = false;
+  bool _isInInlinePipPlaceholder = false;
 
   bool get _isPlatformSupported =>
       widget.platformSupportedOverride ?? isInlineVideoSupportedPlatform();
 
   bool get _isAutoplayMode => widget.mode.isAutoplay;
 
+  bool get _isInPipOrEntering =>
+      _pipNotifier?.isTokenInPipOrEntering(_token) == true;
+
   bool get _isPageVisible =>
       _chewieController?.isFullScreen == true ||
+      _isInPipOrEntering ||
       (_tickerEnabled && !_coveredByRoute);
 
   bool get _needsViewportTracking =>
@@ -187,6 +196,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _attachScrollPosition();
     _attachCoordinator();
+    _attachPip();
     _syncChewieStyleIfNeeded();
     _scheduleVisibilityCheck();
   }
@@ -214,7 +224,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   @override
   void didPushNext() {
-    if (_chewieController?.isFullScreen == true) return;
+    if (_chewieController?.isFullScreen == true || _isInPipOrEntering) return;
     _coveredByRoute = true;
     _pauseForPageHidden();
   }
@@ -231,6 +241,17 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
+      if (_isInPipOrEntering) return;
+      final isAutoEnterCandidate =
+          _pipNotifier?.isTokenAutoEnterCandidate(_token) == true;
+      if (isAutoEnterCandidate) {
+        // Android 进 PiP 时 Activity 保持可见仅触发 inactive，锁屏或禁权才到 paused；
+        // iOS/macOS 需保留播放直至 AVKit 完成自动切窗回调。
+        if (!usesAndroidFullscreenPipOverlay() ||
+            state == AppLifecycleState.inactive) {
+          return;
+        }
+      }
       _pauseSilently();
     }
   }
@@ -240,12 +261,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _initEpoch++;
     _loopPauseHideTimer?.cancel();
     _detachScrollPosition();
+    _pipNotifier?.clearAutoEnterCandidate(_token);
     _coordinator?.unregisterVideo(_token);
     _coordinatorSub?.close();
     _coordinatorSub = null;
+    _pipSub?.close();
+    _pipSub = null;
     WidgetsBinding.instance.removeObserver(this);
     _disposeControllers();
     _coordinator = null;
+    _pipNotifier = null;
     _overlayMode.dispose();
     super.dispose();
   }
@@ -337,6 +362,119 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     );
   }
 
+  void _attachPip() {
+    final container = maybeProviderContainerOf(context);
+    if (container == null) {
+      _pipSub?.close();
+      _pipSub = null;
+      _pipNotifier = null;
+      _pipSupported = false;
+      _isInInlinePipPlaceholder = false;
+      return;
+    }
+    _pipNotifier = container.read(videoPipProvider.notifier);
+    final current = container.read(videoPipProvider);
+    _pipSupported = current.isSupported;
+    _isInInlinePipPlaceholder =
+        current.isActive &&
+        !current.isAndroidOverlayActive &&
+        current.session?.ownerToken == _token;
+    if (_pipSub != null) return;
+    _pipSub = container.listen<VideoPipState>(videoPipProvider, (
+      previous,
+      next,
+    ) {
+      if (!mounted) return;
+      final supportChanged = _pipSupported != next.isSupported;
+      _pipSupported = next.isSupported;
+
+      final nextPlaceholder =
+          next.isActive &&
+          !next.isAndroidOverlayActive &&
+          next.session?.ownerToken == _token;
+      final placeholderChanged = _isInInlinePipPlaceholder != nextPlaceholder;
+      _isInInlinePipPlaceholder = nextPlaceholder;
+
+      if (supportChanged) {
+        final existingChewie = _chewieController;
+        final video = _videoController;
+        if (existingChewie != null &&
+            video != null &&
+            video.value.isInitialized &&
+            !existingChewie.isFullScreen) {
+          existingChewie.dispose();
+          _chewieController = null;
+          _ensureChewieController(video);
+        }
+        _syncPipAutoEnterCandidate();
+      }
+
+      if (supportChanged || placeholderChanged) {
+        _scheduleSafeSetState();
+      }
+    });
+  }
+
+  VideoPipCandidate? _buildPipCandidate() {
+    final controller = _videoController;
+    if (controller == null ||
+        controller.isDisposed ||
+        !controller.value.isInitialized ||
+        controller.nativePlayerId < 0) {
+      return null;
+    }
+    final ratio =
+        controller.value.size.width > 0 && controller.value.size.height > 0
+        ? controller.value.aspectRatio
+        : (_aspectRatio ?? _defaultVideoAspectRatio);
+    return VideoPipCandidate(
+      ownerToken: _token,
+      url: widget.url.trim(),
+      title: _title,
+      controller: controller,
+      aspectRatio: ratio,
+      onDownload: widget.onDownload,
+      onOpenExternal: widget.onOpenExternal,
+    );
+  }
+
+  bool get _isStandardPipEligible =>
+      !widget.mode.isAutoplay || _showChewieControls;
+
+  void _syncPipAutoEnterCandidate() {
+    final pip = _pipNotifier;
+    if (pip == null) return;
+    if (!_pipSupported || !_isStandardPipEligible || !_isPageVisible) {
+      pip.clearAutoEnterCandidate(_token);
+      return;
+    }
+    final controller = _videoController;
+    if (controller == null ||
+        controller.isDisposed ||
+        !controller.value.isInitialized ||
+        controller.value.hasError ||
+        isVideoPositionAtEnd(controller.value)) {
+      pip.clearAutoEnterCandidate(_token);
+      return;
+    }
+    if (controller.wantsPlay || controller.value.isPlaying) {
+      final candidate = _buildPipCandidate();
+      if (candidate != null) {
+        pip.syncAutoEnterCandidate(candidate);
+      }
+    } else {
+      pip.clearAutoEnterCandidate(_token);
+    }
+  }
+
+  Future<void> _handleEnterPip() async {
+    final pip = _pipNotifier;
+    if (pip == null || !_pipSupported) return;
+    final candidate = _buildPipCandidate();
+    if (candidate == null) return;
+    await pip.enterPip(candidate);
+  }
+
   void _syncChewieStyleIfNeeded() {
     final isApple = context.isAppleStyle;
     final changed = _lastIsAppleStyle != null && _lastIsAppleStyle != isApple;
@@ -389,6 +527,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   bool _canEvictToIdle() =>
       mounted &&
       !_inViewport &&
+      !_isInPipOrEntering &&
       _loadState == _VideoLoadState.ready &&
       _videoController != null &&
       _chewieController?.isFullScreen != true;
@@ -512,7 +651,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _initializingController = null;
     video?.removeListener(_onVideoValueChanged);
     chewie?.dispose();
-    if (video != null) {
+    final transferredToPip = _pipNotifier?.detachOwner(_token) == true;
+    if (video != null && !transferredToPip) {
       unawaited(video.dispose());
     }
   }
@@ -533,7 +673,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _evaluateViewportVisibility() {
-    if (!_needsViewportTracking || _chewieController?.isFullScreen == true) {
+    if (!_needsViewportTracking ||
+        _chewieController?.isFullScreen == true ||
+        _isInPipOrEntering) {
       return;
     }
     // 被新页面覆盖时原路由可能仍保留布局；弹窗和播放器自己的全屏不暂停。
@@ -687,6 +829,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
     _wasAudiblePlaying = false;
     _coordinator?.releaseAudibleVideo(_token);
+    _pipNotifier?.clearAutoEnterCandidate(_token);
   }
 
   void _syncChromelessOverlayMode() {
@@ -753,6 +896,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       showControls: _showChewieControls || !_isAutoplayMode,
       initialPosition: initialPosition,
       autoPlay: autoPlay,
+      replacingForPip: _isInPipOrEntering,
     );
   }
 
@@ -762,6 +906,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     double playbackSpeed = 1.0,
     Duration? initialPosition,
     bool autoPlay = true,
+    bool replacingForPip = false,
   }) async {
     final trimmedUrl = widget.url.trim();
     final uri = Uri.tryParse(trimmedUrl);
@@ -779,18 +924,29 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final muted = volume <= 0;
 
     final epoch = ++_initEpoch;
-    _disposeControllers();
+    final replacedChewie = replacingForPip ? _chewieController : null;
+    final replacedVideo = replacingForPip ? _videoController : null;
+    if (replacingForPip) {
+      unawaited(_initializingController?.dispose());
+      _initializingController = null;
+    } else {
+      _disposeControllers();
+    }
     _pauseRequestedDuringInit = false;
     _coordinator?.markInViewport(_token);
     _coordinator?.registerActiveVideo(
       _token,
       onAccountInvalidated: _handleAccountInvalidated,
     );
-    setState(() {
-      _loadState = _VideoLoadState.initializing;
-      _errorMessage = null;
+    if (!replacingForPip) {
+      setState(() {
+        _loadState = _VideoLoadState.initializing;
+        _errorMessage = null;
+        _showChewieControls = showControls;
+      });
+    } else {
       _showChewieControls = showControls;
-    });
+    }
     _attachScrollPosition();
     _scheduleVisibilityCheck();
 
@@ -836,16 +992,34 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       }
 
       controller.addListener(_onVideoValueChanged);
+      if (replacingForPip) {
+        replacedVideo?.removeListener(_onVideoValueChanged);
+        _chewieController = null;
+      }
       _videoController = controller;
 
       if (showControls) {
         _ensureChewieController(controller);
       }
 
+      if (replacingForPip && _isInPipOrEntering) {
+        final replacement = _buildPipCandidate();
+        if (replacement != null) {
+          _pipNotifier?.replaceSessionController(replacement);
+        }
+      }
+
       setState(() {
         _loadState = _VideoLoadState.ready;
       });
       _syncChromelessOverlayMode();
+
+      if (replacingForPip) {
+        replacedChewie?.dispose();
+        if (replacedVideo != null && !identical(replacedVideo, controller)) {
+          unawaited(replacedVideo.dispose());
+        }
+      }
 
       final pausedDuringInit = _pauseRequestedDuringInit;
       _pauseRequestedDuringInit = false;
@@ -856,6 +1030,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           (_inViewport || showControls);
       if (shouldPlayNow) {
         await controller.play();
+        _syncPipAutoEnterCandidate();
       } else {
         _coordinator?.releaseVisibleAutoplay(_token);
         if (autoPlay && !pausedDuringInit) {
@@ -886,10 +1061,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   Widget _buildChewieControls(BuildContext context) {
+    final onEnterPip = (_pipSupported && _pipNotifier != null)
+        ? _handleEnterPip
+        : null;
     if (context.isAppleStyle) {
-      return const AppleVideoControls();
+      return AppleVideoControls(onEnterPip: onEnterPip);
     }
-    return const MaterialExpressiveVideoControls();
+    return MaterialExpressiveVideoControls(onEnterPip: onEnterPip);
   }
 
   ChewieController _ensureChewieController(VideoPlayerController controller) {
@@ -1032,6 +1210,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (!_showChewieControls) {
       _syncChromelessOverlayMode();
     }
+    _syncPipAutoEnterCandidate();
   }
 
   void _scheduleHideLoopPauseButton() {
@@ -1181,6 +1360,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
             onTap: _handleStandardPlayTap,
           );
         }
+        if (_isInInlinePipPlaceholder) {
+          return _buildInlinePipPlaceholder(context);
+        }
         if (_showChewieControls) {
           final chewie = _ensureChewieController(controller);
           return ColoredBox(
@@ -1190,6 +1372,50 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         }
         return _buildChromelessAutoplayView(context, controller);
     }
+  }
+
+  Widget _buildInlinePipPlaceholder(BuildContext context) {
+    final isApple = context.isAppleStyle;
+    return Stack(
+      key: const Key('nga_video_inline_pip_placeholder'),
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Color(0xFF141418)),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isApple
+                      ? CupertinoIcons.rectangle_on_rectangle
+                      : Icons.picture_in_picture_alt_rounded,
+                  color: Colors.white70,
+                  size: 30,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  '正在画中画中播放',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.tonal(
+                  key: const Key('nga_video_inline_pip_reclaim_button'),
+                  onPressed: () => unawaited(_pipNotifier?.exitPip()),
+                  child: const Text('收回'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        _buildTopRightMoreMenu(),
+      ],
+    );
   }
 
   Widget _buildChromelessAutoplayView(

@@ -947,4 +947,98 @@ class NgaVideoPlayerTest {
             assertNull(res.errorCode)
         }
     }
+
+    // --- 14. Android PiP 宽高比钳制与生命周期状态机 ---
+
+    @Test
+    fun pipAspectRatioClampsToAndroidSafeBounds() {
+        assertEquals(16 to 9, NgaVideoPipMath.clampAspectRatio(0, 0))
+        assertEquals(16 to 9, NgaVideoPipMath.clampAspectRatio(-100, 100))
+        assertEquals(239 to 100, NgaVideoPipMath.clampAspectRatio(4000, 1000))
+        assertEquals(100 to 239, NgaVideoPipMath.clampAspectRatio(1000, 4000))
+
+        val (w, h) = NgaVideoPipMath.clampAspectRatio(1280, 720)
+        assertEquals(1778, w)
+        assertEquals(1000, h)
+    }
+
+    @Test
+    fun pipStateMachineDistinguishesRestoreVsCloseAndAutoEnter() {
+        val sm = NgaVideoPipStateMachine()
+
+        // 1. 退后台自动进入并由系统放大还原（未触发 onStop）
+        sm.updateAutoEnterConfig(
+            enabled = true,
+            playerId = 7,
+            width = 1920,
+            height = 1080,
+            isPlaying = true,
+        )
+        assertTrue(sm.shouldEnterOnUserLeaveHint())
+        val autoEntered = sm.onPictureInPictureModeChanged(true)!!
+        assertTrue(autoEntered.active)
+        assertEquals("entered", autoEntered.reason)
+        assertEquals(7, autoEntered.playerId)
+        assertEquals(7, sm.currentProtectedPlayerId())
+
+        val restored = sm.onPictureInPictureModeChanged(false)!!
+        assertFalse(restored.active)
+        assertEquals("restored", restored.reason)
+        assertEquals(7, restored.playerId)
+        assertNull(sm.currentProtectedPlayerId())
+        sm.onActivityResume()
+        assertNull(sm.onActivityStop())
+
+        // 2. 手动进入后支持热替换 playerId（如播完重建），且 onStop 先于退窗回调立即发 closed
+        sm.prepareManualEnter(playerId = 9, width = 720, height = 1280, isPlaying = true)
+        assertTrue(sm.onPictureInPictureModeChanged(true)!!.active)
+        assertTrue(sm.updatePlaybackState(playerId = 9, isPlaying = false, width = null, height = null))
+        assertFalse(sm.isPlaying)
+        assertTrue(
+            sm.updatePlaybackState(
+                playerId = 12,
+                isPlaying = true,
+                width = 1280,
+                height = 720,
+                replaceActivePlayer = true,
+            ),
+        )
+        assertEquals(12, sm.activePlayerId)
+        assertEquals(12, sm.currentProtectedPlayerId())
+        assertTrue(sm.isPlaying)
+
+        val closed = sm.onActivityStop()!!
+        assertFalse(closed.active)
+        assertEquals("closed", closed.reason)
+        assertEquals(12, closed.playerId)
+        // 紧随其后的重复退窗回调应被抑制
+        assertNull(sm.onPictureInPictureModeChanged(false))
+
+        // 3. 若系统先触发 onPictureInPictureModeChanged(false) 再触发 onStop（未 onResume）也补发 closed
+        sm.prepareManualEnter(playerId = 15, width = 1280, height = 720, isPlaying = true)
+        assertTrue(sm.onPictureInPictureModeChanged(true)!!.active)
+        assertEquals("restored", sm.onPictureInPictureModeChanged(false)!!.reason)
+        val lateClosed = sm.onActivityStop()!!
+        assertEquals("closed", lateClosed.reason)
+        assertEquals(15, lateClosed.playerId)
+    }
+
+    @Test
+    fun protectedPipPlayerIsSkippedDuringEviction() {
+        val harness = PluginHarness(maxActiveInstances = 2)
+        val (id1, gen1) = harness.createPlayer(accountEpoch = 1L)
+        harness.preparePlayer(id1, gen1)
+        harness.pausePlayer(id1, gen1)
+        harness.plugin.protectedPipPlayerId = id1
+
+        val (id2, gen2) = harness.createPlayer(accountEpoch = 1L)
+        harness.preparePlayer(id2, gen2)
+        harness.pausePlayer(id2, gen2)
+
+        // 创建第 3 个实例时超过 maxActive=2，只能淘汰 id2，受 PiP 保护的 id1 必须保留
+        val (id3, _) = harness.createPlayer(accountEpoch = 1L)
+        assertTrue(harness.plugin.hasActiveInstance(id1))
+        assertFalse(harness.plugin.hasActiveInstance(id2))
+        assertTrue(harness.plugin.hasActiveInstance(id3))
+    }
 }

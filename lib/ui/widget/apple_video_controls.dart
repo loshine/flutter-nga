@@ -21,7 +21,9 @@ const _appleBarBorder = Color.fromRGBO(255, 255, 255, 0.14);
 ///   - 第一行：操作栏（快退 10 秒 / 播放暂停重播 / 快进 10 秒 / 倍速）；
 ///   - 第二行：独立进度条与当前时间 / 总时长，避免窄屏或竖屏视频挤压进度条。
 class AppleVideoControls extends StatefulWidget {
-  const AppleVideoControls({super.key});
+  const AppleVideoControls({super.key, this.onEnterPip});
+
+  final Future<void> Function()? onEnterPip;
 
   @override
   State<AppleVideoControls> createState() => _AppleVideoControlsState();
@@ -204,6 +206,17 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
     );
   }
 
+  Widget _buildPipButton() => _AppleIconButton(
+    key: const Key('apple_video_pip_button'),
+    tooltip: '画中画',
+    icon: CupertinoIcons.rectangle_on_rectangle,
+    size: 16,
+    onTap: () {
+      cancelHideTimer();
+      unawaited(widget.onEnterPip?.call());
+    },
+  );
+
   Widget _buildMoreButton() => _AppleIconButton(
     tooltip: '更多操作',
     icon: CupertinoIcons.ellipsis,
@@ -219,6 +232,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
           children: [
             _buildPlayButton(),
             if (chewie.allowMuting) _buildMuteButton(),
+            if (widget.onEnterPip != null) _buildPipButton(),
             if (chewie.allowFullScreen) _buildFullScreenButton(),
             if (hasMoreOptions) _buildMoreButton(),
           ],
@@ -228,11 +242,20 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
   }
 
   Widget _buildTopBar() {
+    final hasLeading = chewie.allowFullScreen || widget.onEnterPip != null;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        if (chewie.allowFullScreen)
-          _AppleCapsule(child: _buildFullScreenButton())
+        if (hasLeading)
+          _AppleCapsule(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (chewie.allowFullScreen) _buildFullScreenButton(),
+                if (widget.onEnterPip != null) _buildPipButton(),
+              ],
+            ),
+          )
         else
           const SizedBox.shrink(),
         _AppleCapsule(

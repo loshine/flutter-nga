@@ -726,6 +726,188 @@ struct NgaVideoPlayerTests {
     #expect(lastActive?.0 == false)
     #expect(lastActive?.1 == [.notifyOthersOnDeactivation])
   }
+
+  @Test @MainActor func videoPipControllerHandlesAsyncPossibleRestoreAndEvictionProtection() async throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("fnga_ios_pip_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let cache = PlayerCacheStore(directory: dir)
+    let registry = StubTextureRegistry()
+    let displayLinks = StubDisplayLinkFactory()
+    let vc = UIViewController()
+    vc.loadViewIfNeeded()
+    let viewProvider = StubViewProvider(viewController: vc)
+    let plugin = NgaVideoPlayerPlugin(
+      messenger: nil,
+      textureRegistry: registry,
+      viewProvider: viewProvider,
+      assetProvider: StubAssetProvider(),
+      displayLinkFactory: displayLinks,
+      cache: cache,
+      streamingCoordinator: StreamingCacheCoordinator(cache: cache),
+      maxActiveInstances: 2
+    )
+    defer { plugin.dispose() }
+
+    let fakeFactory = FakeIOSSystemPipDriverFactory()
+    let pipController = NgaVideoPipController(
+      messenger: nil,
+      videoPlugin: plugin,
+      driverFactory: fakeFactory,
+      possibleTimeoutSeconds: 1.0,
+      restoreTimeoutSeconds: 1.0
+    )
+    defer { pipController.dispose() }
+
+    var emittedEvents: [[String: Any]] = []
+    _ = pipController.onListen(withArguments: nil) { raw in
+      if let map = raw as? [String: Any] {
+        emittedEvents.append(map)
+      }
+    }
+
+    let source = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/pip_demo.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: false,
+      accountEpoch: 1
+    )
+    let player = try #require(plugin.createPlayerInstance(source: source))
+    player.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+    player.play()
+
+    // 1. 预绑定自动进入配置
+    pipController.handleSetAutoEnterConfig(
+      enabled: true,
+      playerId: player.playerId,
+      width: 1280,
+      height: 720
+    )
+    let driver = try #require(fakeFactory.lastDriver)
+    #expect(driver.autoStartEnabled == true)
+
+    // 2. isPictureInPicturePossible 尚未就绪时调用 enterPip，就绪后自动启动并回传 true
+    var enterResult: Bool?
+    pipController.handleEnterPip(
+      playerId: player.playerId,
+      width: 1280,
+      height: 720
+    ) { raw in
+      enterResult = raw as? Bool
+    }
+    #expect(enterResult == nil)
+    driver.simulatePossible(true)
+    #expect(enterResult == true)
+    #expect(driver.startCount == 1)
+
+    // 3. 进入 PiP 后 DisplayLink 暂停且不受容量淘汰
+    driver.simulateDidStart()
+    #expect(player.isInPictureInPicture)
+    #expect(displayLinks.lastLink?.running == false)
+    #expect((emittedEvents.last?["active"] as? Bool) == true)
+
+    _ = plugin.createPlayerInstance(source: source)
+    _ = plugin.createPlayerInstance(source: source)
+    #expect(plugin.player(for: player.playerId) != nil)
+
+    // 4. 点击小窗还原触发 restoreRequested + completeRestore 握手，再 DidStop(restored)
+    var restoreCompletedValue: Bool?
+    driver.simulateRestoreRequested { ok in
+      restoreCompletedValue = ok
+    }
+    #expect((emittedEvents.last?["type"] as? String) == "restoreRequested")
+    pipController.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "completeRestore",
+        arguments: ["playerId": player.playerId, "restored": true]
+      )
+    ) { _ in }
+    #expect(restoreCompletedValue == true)
+
+    driver.simulateDidStop()
+    #expect(!player.isInPictureInPicture)
+    #expect((emittedEvents.last?["reason"] as? String) == "restored")
+  }
+}
+
+@MainActor
+private final class FakeIOSSystemPipDriver: NgaSystemPipDriver {
+  var isPictureInPicturePossible = false
+  var isPictureInPictureActive = false
+  var autoStartEnabled = false
+  var startCount = 0
+  var stopCount = 0
+  var invalidated = false
+
+  var onPossibleChanged: ((Bool) -> Void)?
+  var onWillStart: (() -> Void)?
+  var onDidStart: (() -> Void)?
+  var onFailedToStart: ((Error) -> Void)?
+  var onWillStop: (() -> Void)?
+  var onDidStop: (() -> Void)?
+  var onRestoreRequested: ((@escaping (Bool) -> Void) -> Void)?
+
+  func setCanStartAutomaticallyFromInline(_ enabled: Bool) {
+    autoStartEnabled = enabled
+  }
+
+  func startPictureInPicture() {
+    startCount += 1
+  }
+
+  func stopPictureInPicture() {
+    stopCount += 1
+  }
+
+  func invalidate() {
+    invalidated = true
+  }
+
+  func simulatePossible(_ possible: Bool) {
+    isPictureInPicturePossible = possible
+    onPossibleChanged?(possible)
+  }
+
+  func simulateDidStart() {
+    onWillStart?()
+    isPictureInPictureActive = true
+    onDidStart?()
+  }
+
+  func simulateRestoreRequested(_ completion: @escaping (Bool) -> Void) {
+    onRestoreRequested?(completion)
+  }
+
+  func simulateDidStop() {
+    onWillStop?()
+    isPictureInPictureActive = false
+    onDidStop?()
+  }
+}
+
+@MainActor
+private final class FakeIOSSystemPipDriverFactory: NgaSystemPipDriverFactory {
+  var supported = true
+  private(set) var lastDriver: FakeIOSSystemPipDriver?
+
+  func isSupported() -> Bool { supported }
+
+  func makeDriver(playerLayer: AVPlayerLayer) -> NgaSystemPipDriver? {
+    let driver = FakeIOSSystemPipDriver()
+    lastDriver = driver
+    return driver
+  }
 }
 
 private final class AsyncFlag: @unchecked Sendable {

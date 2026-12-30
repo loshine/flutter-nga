@@ -15,6 +15,11 @@ const EventChannel _defaultVideoPlayerEventChannel = EventChannel(
   'io.github.loshine.flutternga/video_player/events',
 );
 
+/// `NgaVideoController.initialize()` 在独立 [Zone] 内绑定的回调键，用于在
+/// `createWithOptions` 返回真实原生 `playerId` 时同步回传，避免依赖
+/// `VideoPlayerController.playerId` 的 `@visibleForTesting` 成员。
+const Object ngaVideoControllerPlayerIdSinkKey = Object();
+
 /// 自定义请求头禁止覆盖的受保护字段（大小写无关）。
 const Set<String> _forbiddenCustomHeaders = <String>{
   'cookie',
@@ -835,6 +840,10 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
         onListen: () => _onEntryListen(entry),
       );
       _players[playerId] = entry;
+      final idSink = Zone.current[ngaVideoControllerPlayerIdSinkKey];
+      if (idSink is void Function(int)) {
+        idSink(playerId);
+      }
       return playerId;
     });
   }

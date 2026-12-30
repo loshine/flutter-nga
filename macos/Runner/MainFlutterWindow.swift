@@ -61,6 +61,7 @@ class MainFlutterWindow: NSWindow {
   private var appleNativeChannel: FlutterMethodChannel?
   private var playerPlugin: PlayerPlugin?
   private var ngaVideoPlayerPlugin: NgaVideoPlayerPlugin?
+  private var ngaVideoPipController: NgaVideoPipController?
   private var isAppleWindowStyle = false
   private var menuState = NativeMenuState()
   private weak var newPostMenuItem: NSMenuItem?
@@ -183,6 +184,14 @@ class MainFlutterWindow: NSWindow {
     videoPlugin.register()
     ngaVideoPlayerPlugin = videoPlugin
 
+    ngaVideoPipController?.dispose()
+    let pipController = NgaVideoPipController(
+      messenger: videoRegistrar.messenger,
+      videoPlugin: videoPlugin
+    )
+    pipController.register()
+    ngaVideoPipController = pipController
+
     super.awakeFromNib()
 
     DispatchQueue.main.async { [weak self] in
@@ -192,6 +201,11 @@ class MainFlutterWindow: NSWindow {
 
   deinit {
     playerPlugin?.dispose()
+    if let pipController = ngaVideoPipController {
+      Task { @MainActor in
+        pipController.dispose()
+      }
+    }
     if let videoPlugin = ngaVideoPlayerPlugin {
       Task { @MainActor in
         videoPlugin.dispose()

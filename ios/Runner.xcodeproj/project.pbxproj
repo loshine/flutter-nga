@@ -19,6 +19,7 @@
 		A1B2C3D4000100010000000C /* NgaVideoPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000100010000000B /* NgaVideoPlayer.swift */; };
 		A1B2C3D4000100010000000E /* NgaVideoTexture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000100010000000D /* NgaVideoTexture.swift */; };
 		A1B2C3D40001000100000010 /* VideoDisplayLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000100010000000F /* VideoDisplayLink.swift */; };
+		A1B2C3D40001000100000012 /* NgaVideoPipController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40001000100000011 /* NgaVideoPipController.swift */; };
 		A1B2C3D40001000200000002 /* NgaVideoPlayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40001000200000001 /* NgaVideoPlayerTests.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		9740EEB41CF90195004384FC /* Debug.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 9740EEB21CF90195004384FC /* Debug.xcconfig */; };
@@ -67,6 +68,7 @@
 		A1B2C3D4000100010000000B /* NgaVideoPlayer.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NgaVideoPlayer.swift; path = ../../darwin/NgaVideoPlayer.swift; sourceTree = "<group>"; };
 		A1B2C3D4000100010000000D /* NgaVideoTexture.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NgaVideoTexture.swift; path = ../../darwin/NgaVideoTexture.swift; sourceTree = "<group>"; };
 		A1B2C3D4000100010000000F /* VideoDisplayLink.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = VideoDisplayLink.swift; path = ../../darwin/VideoDisplayLink.swift; sourceTree = "<group>"; };
+		A1B2C3D40001000100000011 /* NgaVideoPipController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NgaVideoPipController.swift; path = ../../darwin/NgaVideoPipController.swift; sourceTree = "<group>"; };
 		A1B2C3D40001000200000001 /* NgaVideoPlayerTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NgaVideoPlayerTests.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
@@ -157,6 +159,7 @@
 				A1B2C3D4000100010000000B /* NgaVideoPlayer.swift */,
 				A1B2C3D4000100010000000D /* NgaVideoTexture.swift */,
 				A1B2C3D4000100010000000F /* VideoDisplayLink.swift */,
+				A1B2C3D40001000100000011 /* NgaVideoPipController.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -327,6 +330,7 @@
 				A1B2C3D4000100010000000C /* NgaVideoPlayer.swift in Sources */,
 				A1B2C3D4000100010000000E /* NgaVideoTexture.swift in Sources */,
 				A1B2C3D40001000100000010 /* VideoDisplayLink.swift in Sources */,
+				A1B2C3D40001000100000012 /* NgaVideoPipController.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

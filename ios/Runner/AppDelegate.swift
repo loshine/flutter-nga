@@ -7,9 +7,15 @@ import UIKit
   private var reduceTransparencyObserver: NSObjectProtocol?
   private var playerPlugin: PlayerPlugin?
   private var ngaVideoPlayerPlugin: NgaVideoPlayerPlugin?
+  private var ngaVideoPipController: NgaVideoPipController?
 
   deinit {
     playerPlugin?.dispose()
+    if let pipController = ngaVideoPipController {
+      Task { @MainActor in
+        pipController.dispose()
+      }
+    }
     if let videoPlugin = ngaVideoPlayerPlugin {
       Task { @MainActor in
         videoPlugin.dispose()
@@ -90,6 +96,14 @@ import UIKit
     )
     videoPlugin.register()
     ngaVideoPlayerPlugin = videoPlugin
+
+    ngaVideoPipController?.dispose()
+    let pipController = NgaVideoPipController(
+      messenger: videoRegistrar.messenger(),
+      videoPlugin: videoPlugin
+    )
+    pipController.register()
+    ngaVideoPipController = pipController
   }
 }
 

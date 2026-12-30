@@ -75,6 +75,8 @@ internal class NgaVideoPlayerPlugin @VisibleForTesting internal constructor(
     private var nextGeneration = 1L
     private var usageSeq = 0L
     private var minValidAccountEpoch = 0L
+    @Volatile
+    internal var protectedPipPlayerId: Int? = null
 
     init {
         PlayerLogger.init(appContext)
@@ -368,8 +370,10 @@ internal class NgaVideoPlayerPlugin @VisibleForTesting internal constructor(
         emitErrorCode: String?,
     ): Boolean {
         var oldest: TrackedInstance? = null
+        val protectedId = protectedPipPlayerId
         for (tracked in instances.values) {
             if (excludePlayerId != null && tracked.instance.playerId == excludePlayerId) continue
+            if (protectedId != null && tracked.instance.playerId == protectedId) continue
             if (!tracked.instance.isPausedOrIdle) continue
             if (oldest == null || tracked.lastUsedSeq < oldest.lastUsedSeq) {
                 oldest = tracked

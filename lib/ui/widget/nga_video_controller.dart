@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
+
+import 'package:flutter_nga/utils/native_video_player_platform.dart';
 
 typedef AndroidVideoReloadHandler = Future<void> Function({
   Duration? initialPosition,
@@ -14,7 +18,12 @@ class NgaVideoController extends VideoPlayerController {
     this.onAndroidReload,
   }) : super.networkUrl(
          videoUri,
-         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: muted),
+         // 禁用 video_player 内置的无条件退后台暂停观察者，统一由 NgaVideoPlayer 与
+         // PiP 状态机按是否处于画中画 / 自动进入候选精细控制前后台播放生命周期。
+         videoPlayerOptions: VideoPlayerOptions(
+           mixWithOthers: muted,
+           allowBackgroundPlayback: true,
+         ),
        );
 
   final AndroidVideoReloadHandler? onAndroidReload;
@@ -23,6 +32,23 @@ class NgaVideoController extends VideoPlayerController {
   bool _wantsPlay = false;
   bool get wantsPlay => _wantsPlay;
   bool _disposed = false;
+  bool get isDisposed => _disposed;
+  int? _nativePlayerId;
+
+  /// 当前已分配的原生播放器 ID（未初始化或非受管后端返回 `-1`）。
+  int get nativePlayerId => _nativePlayerId ?? -1;
+
+  @override
+  Future<void> initialize() {
+    return runZoned(
+      super.initialize,
+      zoneValues: <Object, Object>{
+        ngaVideoControllerPlayerIdSinkKey: (int id) {
+          _nativePlayerId = id;
+        },
+      },
+    );
+  }
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;

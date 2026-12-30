@@ -15,7 +15,9 @@ import 'package:flutter_nga/utils/motion.dart';
 /// - 顶部右侧悬浮倍速胶囊、静音与更多菜单（M3 圆角 BottomSheet）；
 /// - 底部独立宽进度条（M3 Expressive 竖胶囊滑块）+ 时间与全屏操作行。
 class MaterialExpressiveVideoControls extends StatefulWidget {
-  const MaterialExpressiveVideoControls({super.key});
+  const MaterialExpressiveVideoControls({super.key, this.onEnterPip});
+
+  final Future<void> Function()? onEnterPip;
 
   @override
   State<MaterialExpressiveVideoControls> createState() =>
@@ -123,11 +125,13 @@ class _MaterialExpressiveVideoControlsState
     final extra = chewie.additionalOptions?.call(context) ?? const [];
     final showSpeed = includeSpeedOption && chewie.allowPlaybackSpeedChanging;
     final showMute = includeMuteOption && chewie.allowMuting;
-    if (extra.isEmpty && !showSpeed && !showMute) return;
+    final showPip = widget.onEnterPip != null;
+    if (extra.isEmpty && !showSpeed && !showMute && !showPip) return;
     cancelHideTimer();
 
     var openSpeedAfterClose = false;
     var toggleMuteAfterClose = false;
+    var enterPipAfterClose = false;
     final isMuted = latestValue.volume <= 0;
     await _showControlsSheet<void>(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
@@ -173,6 +177,19 @@ class _MaterialExpressiveVideoControlsState
                   Navigator.of(sheetContext).pop();
                 },
               ),
+            if (showPip)
+              ListTile(
+                leading: Icon(
+                  Icons.picture_in_picture_alt_rounded,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                title: const Text('画中画'),
+                shape: tileShape,
+                onTap: () {
+                  enterPipAfterClose = true;
+                  Navigator.of(sheetContext).pop();
+                },
+              ),
             for (final item in extra)
               ListTile(
                 leading: Icon(
@@ -193,6 +210,10 @@ class _MaterialExpressiveVideoControlsState
     }
     if (openSpeedAfterClose && mounted) {
       await _openSpeedSheet();
+      return;
+    }
+    if (enterPipAfterClose && mounted) {
+      await widget.onEnterPip?.call();
       return;
     }
     restartHideTimerIfPlaying();
@@ -351,14 +372,23 @@ class _MaterialExpressiveVideoControlsState
                                     8,
                                     0,
                                   ),
-                                  child: Align(
-                                    alignment: Alignment.topRight,
-                                    child: _buildTopFloatingCluster(
-                                      layout: layout,
-                                      accentOnDark: accentOnDark,
-                                      textTheme: textTheme,
-                                      speedLabel: speedLabel,
-                                    ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      if (widget.onEnterPip != null)
+                                        _buildTopPipCapsule(
+                                          buttonExtent: layout.buttonExtent,
+                                        )
+                                      else
+                                        const SizedBox.shrink(),
+                                      _buildTopFloatingCluster(
+                                        layout: layout,
+                                        accentOnDark: accentOnDark,
+                                        textTheme: textTheme,
+                                        speedLabel: speedLabel,
+                                      ),
+                                    ],
                                   ),
                                 ),
                               Expanded(
@@ -622,6 +652,29 @@ class _MaterialExpressiveVideoControlsState
           onTap: () => unawaited(seekBy(const Duration(seconds: 10))),
         ),
       ],
+    );
+  }
+
+  Widget _buildTopPipCapsule({required double buttonExtent}) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0x88141418),
+        borderRadius: BorderRadius.circular(Dimen.radiusLargeIncreased),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: _ExpressiveSmallIconButton(
+          key: const Key('m3_video_pip_button'),
+          tooltip: '画中画',
+          icon: Icons.picture_in_picture_alt_rounded,
+          iconSize: 20,
+          touchExtent: buttonExtent,
+          onTap: () {
+            cancelHideTimer();
+            unawaited(widget.onEnterPip?.call());
+          },
+        ),
+      ),
     );
   }
 
@@ -1098,6 +1151,7 @@ class _ExpressiveSecondaryCircleButton extends StatelessWidget {
 
 class _ExpressiveSmallIconButton extends StatelessWidget {
   const _ExpressiveSmallIconButton({
+    super.key,
     required this.tooltip,
     required this.icon,
     required this.onTap,

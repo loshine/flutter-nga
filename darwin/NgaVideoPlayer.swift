@@ -234,6 +234,7 @@ final class NgaVideoPlayer {
   private(set) var isPlaying = false
   private(set) var wantsPlay = false
   private(set) var waitingForFrame = false
+  private(set) var isInPictureInPicture = false
   private(set) var volume: Double = 1.0
   private(set) var lastActiveOrder: Int = 0
 
@@ -279,7 +280,7 @@ final class NgaVideoPlayer {
   }
 
   var isPausedForEviction: Bool {
-    !isPlaying && !wantsPlay
+    !isPlaying && !wantsPlay && !isInPictureInPicture
   }
 
   init(
@@ -459,10 +460,16 @@ final class NgaVideoPlayer {
     self.frameUpdater?.pixelBufferSource = outputSource
     self.player = avPlayer
 
-    // 挂载隐藏 AVPlayerLayer 规避 iOS 加密流黑屏或宽高交换问题，并在 dispose 时移除
+    // 挂载底层 AVPlayerLayer 规避 iOS 加密流黑屏或宽高交换问题，同时供系统画中画复用；
+    // 放置在最底层并使用非零尺寸与 0.01 透明度，避免遮挡 Flutter 渲染但满足 AVKit PiP 可见层要求。
     let layer = AVPlayerLayer(player: avPlayer)
+    layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+    layer.opacity = 0.01
+    layer.videoGravity = .resizeAspect
     self.playerLayer = layer
-    viewProvider.flutterLayer?.addSublayer(layer)
+    if let hostLayer = viewProvider.flutterLayer {
+      hostLayer.insertSublayer(layer, at: 0)
+    }
 
     observePlayerAndItem(player: avPlayer, item: item)
     loadTracksAndDuration(asset: preparedAsset, item: item)
@@ -570,6 +577,51 @@ final class NgaVideoPlayer {
     }
   }
 
+  /// 为系统画中画更新底层 `AVPlayerLayer` 的非零比例区域，确保挂在有效视图树上。
+  func preparePlayerLayerForPip(width: Int, height: Int) {
+    guard !disposed, let avPlayer = player else { return }
+    let layer: AVPlayerLayer
+    if let existing = playerLayer {
+      layer = existing
+    } else {
+      layer = AVPlayerLayer(player: avPlayer)
+      layer.opacity = 0.01
+      layer.videoGravity = .resizeAspect
+      playerLayer = layer
+    }
+    if layer.superlayer == nil, let hostLayer = viewProvider.flutterLayer {
+      hostLayer.insertSublayer(layer, at: 0)
+    }
+    let ratio: CGFloat = (width > 0 && height > 0) ? CGFloat(width) / CGFloat(height) : (16.0 / 9.0)
+    let clampedRatio = min(max(ratio, 0.35), 3.0)
+    let targetWidth: CGFloat = 240.0
+    let targetHeight: CGFloat = max(80.0, targetWidth / clampedRatio)
+    let hostBounds = viewProvider.flutterLayer?.bounds ?? CGRect(x: 0, y: 0, width: 320, height: 480)
+    let originX = max(0, (hostBounds.width - targetWidth) * 0.5)
+    let originY = max(0, (hostBounds.height - targetHeight) * 0.5)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layer.frame = CGRect(x: originX, y: originY, width: targetWidth, height: targetHeight)
+    layer.opacity = 0.01
+    layer.isHidden = false
+    CATransaction.commit()
+  }
+
+  /// 切换系统画中画状态：进入时暂停纹理 DisplayLink 省电，退出时立即恢复并抓最新帧。
+  func setInPictureInPicture(_ active: Bool) {
+    guard !disposed else { return }
+    if isInPictureInPicture == active { return }
+    isInPictureInPicture = active
+    if active {
+      waitingForFrame = false
+      displayLink?.running = false
+    } else {
+      waitingForFrame = true
+      updateDisplayLinkRunningState()
+    }
+    syncAudioSessionState()
+  }
+
   func enableWaitingForFrame() {
     guard !disposed else { return }
     waitingForFrame = true
@@ -640,7 +692,7 @@ final class NgaVideoPlayer {
 
   private func updateDisplayLinkRunningState() {
     guard !disposed else { return }
-    let shouldRun = isPrepared && (isPlaying || waitingForFrame)
+    let shouldRun = isPrepared && !isInPictureInPicture && (isPlaying || waitingForFrame)
     displayLink?.running = shouldRun
   }
 
@@ -678,6 +730,7 @@ final class NgaVideoPlayer {
         isPlaying: isPlaying,
         wantsPlay: wantsPlay,
         isAudible: isAudible,
+        isInPictureInPicture: isInPictureInPicture,
         pauseForInterruption: { [weak self] in
           guard let self, !self.disposed else { return }
           self.isPlaying = false
@@ -725,7 +778,12 @@ final class NgaVideoPlayer {
       player.observe(\.rate, options: [.new]) { [weak self] observedPlayer, _ in
         Task { @MainActor [weak self] in
           guard let self, !self.disposed else { return }
-          self.emitIsPlayingIfChanged(observedPlayer.rate > 0)
+          let nowPlaying = observedPlayer.rate > 0
+          if self.isInPictureInPicture {
+            self.isPlaying = nowPlaying
+            self.wantsPlay = nowPlaying
+          }
+          self.emitIsPlayingIfChanged(nowPlaying)
         }
       },
     ]

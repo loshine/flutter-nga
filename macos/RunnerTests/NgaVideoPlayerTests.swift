@@ -526,4 +526,126 @@ final class NgaVideoPlayerTests: XCTestCase {
     XCTAssertFalse(link.running)
     link.invalidate()
   }
+
+  @MainActor
+  func testMacPipControllerStartCloseAndDisposeUnbind() throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("fnga_mac_pip_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let cache = PlayerCacheStore(directory: dir)
+    let registry = StubMacTextureRegistry()
+    let displayLinks = StubMacDisplayLinkFactory()
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    view.wantsLayer = true
+    let plugin = NgaVideoPlayerPlugin(
+      messenger: nil,
+      textureRegistry: registry,
+      viewProvider: StubMacViewProvider(view: view),
+      assetProvider: StubMacAssetProvider(),
+      displayLinkFactory: displayLinks,
+      cache: cache,
+      streamingCoordinator: StreamingCacheCoordinator(cache: cache),
+      maxActiveInstances: 3
+    )
+    defer { plugin.dispose() }
+
+    let fakeFactory = FakeMacSystemPipDriverFactory()
+    let pipController = NgaVideoPipController(
+      messenger: nil,
+      videoPlugin: plugin,
+      driverFactory: fakeFactory
+    )
+    defer { pipController.dispose() }
+
+    var emittedEvents: [[String: Any]] = []
+    _ = pipController.onListen(withArguments: nil) { raw in
+      if let map = raw as? [String: Any] {
+        emittedEvents.append(map)
+      }
+    }
+
+    let source = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/mac_pip.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: false,
+      accountEpoch: 1
+    )
+    let player = try XCTUnwrap(plugin.createPlayerInstance(source: source))
+    player.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubMacPixelBufferSource())
+    player.play()
+
+    var entered: Bool?
+    pipController.handleEnterPip(playerId: player.playerId, width: 1280, height: 720) { raw in
+      entered = raw as? Bool
+    }
+    let driver = try XCTUnwrap(fakeFactory.lastDriver)
+    driver.simulatePossible(true)
+    XCTAssertEqual(entered, true)
+
+    driver.simulateDidStart()
+    XCTAssertTrue(player.isInPictureInPicture)
+    XCTAssertEqual(displayLinks.lastLink?.running, false)
+
+    // 用户直接点 × 关闭（未触发 restoreRequested）-> reason == "closed"
+    driver.simulateDidStop()
+    XCTAssertFalse(player.isInPictureInPicture)
+    XCTAssertEqual(emittedEvents.last?["reason"] as? String, "closed")
+  }
+}
+
+@MainActor
+private final class FakeMacSystemPipDriver: NgaSystemPipDriver {
+  var isPictureInPicturePossible = false
+  var isPictureInPictureActive = false
+  var onPossibleChanged: ((Bool) -> Void)?
+  var onWillStart: (() -> Void)?
+  var onDidStart: (() -> Void)?
+  var onFailedToStart: ((Error) -> Void)?
+  var onWillStop: (() -> Void)?
+  var onDidStop: (() -> Void)?
+  var onRestoreRequested: ((@escaping (Bool) -> Void) -> Void)?
+
+  func setCanStartAutomaticallyFromInline(_ enabled: Bool) {}
+  func startPictureInPicture() {}
+  func stopPictureInPicture() {}
+  func invalidate() {}
+
+  func simulatePossible(_ possible: Bool) {
+    isPictureInPicturePossible = possible
+    onPossibleChanged?(possible)
+  }
+
+  func simulateDidStart() {
+    onWillStart?()
+    isPictureInPictureActive = true
+    onDidStart?()
+  }
+
+  func simulateDidStop() {
+    onWillStop?()
+    isPictureInPictureActive = false
+    onDidStop?()
+  }
+}
+
+@MainActor
+private final class FakeMacSystemPipDriverFactory: NgaSystemPipDriverFactory {
+  private(set) var lastDriver: FakeMacSystemPipDriver?
+  func isSupported() -> Bool { true }
+  func makeDriver(playerLayer: AVPlayerLayer) -> NgaSystemPipDriver? {
+    let driver = FakeMacSystemPipDriver()
+    lastDriver = driver
+    return driver
+  }
 }

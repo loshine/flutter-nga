@@ -36,6 +36,7 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
   private var pendingEventsBeforeListen: [[String: Any]] = []
 
   private(set) var players: [Int: NgaVideoPlayer] = [:]
+  var onPlayerWillDispose: ((Int) -> Void)?
   private var nextPlayerId: Int = 1
   private var nextGeneration: Int64 = 1
   private var activityOrderSeq: Int = 0
@@ -185,6 +186,7 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
 
     case "dispose":
       if let player = matchPlayer(args: args) {
+        onPlayerWillDispose?(player.playerId)
         player.dispose()
       }
       result(nil)
@@ -416,12 +418,20 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
     }
 
     if players.count >= maxActiveInstances {
-      let remaining = players.values.sorted { $0.lastActiveOrder < $1.lastActiveOrder }
+      let remaining = players.values
+        .filter { !$0.isInPictureInPicture }
+        .sorted { $0.lastActiveOrder < $1.lastActiveOrder }
       for candidate in remaining {
         if players.count < maxActiveInstances { break }
+        onPlayerWillDispose?(candidate.playerId)
         candidate.dispose()
       }
     }
+  }
+
+  func player(for playerId: Int) -> NgaVideoPlayer? {
+    guard let instance = players[playerId], !instance.disposed else { return nil }
+    return instance
   }
 
   func trimMemory() {
@@ -441,6 +451,7 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
       targets = Array(players.values)
     }
     for instance in targets {
+      onPlayerWillDispose?(instance.playerId)
       instance.dispose()
     }
   }
@@ -449,6 +460,7 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
     let all = Array(players.values)
     players.removeAll()
     for instance in all {
+      onPlayerWillDispose?(instance.playerId)
       instance.dispose()
     }
   }

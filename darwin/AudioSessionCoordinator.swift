@@ -55,6 +55,7 @@
       var isPlaying: Bool
       var wantsPlay: Bool
       var isAudible: Bool
+      var isInPictureInPicture: Bool
       let pauseForInterruption: () -> Void
       let pauseForRouteChange: () -> Void
       let resumeAfterInterruption: () -> Void
@@ -128,6 +129,7 @@
       isPlaying: Bool,
       wantsPlay: Bool,
       isAudible: Bool,
+      isInPictureInPicture: Bool = false,
       pauseForInterruption: @escaping () -> Void,
       pauseForRouteChange: @escaping () -> Void,
       resumeAfterInterruption: @escaping () -> Void
@@ -136,6 +138,7 @@
         isPlaying: isPlaying,
         wantsPlay: wantsPlay,
         isAudible: isAudible,
+        isInPictureInPicture: isInPictureInPicture,
         pauseForInterruption: pauseForInterruption,
         pauseForRouteChange: pauseForRouteChange,
         resumeAfterInterruption: resumeAfterInterruption
@@ -145,7 +148,7 @@
         interruptedVideoIds.remove(playerId)
       }
 
-      if (wantsPlay || isPlaying) && isAudible {
+      if ((wantsPlay || isPlaying) && isAudible) || isInPictureInPicture {
         if audioIsActive {
           audioIsActive = false
           audioPauseHandler?()
@@ -154,6 +157,19 @@
       } else {
         deactivateSessionIfIdle()
       }
+    }
+
+    /// 进入系统画中画前显式激活 `.playback` 会话（iOS 要求非空 `.playback` 会话方能启动 PiP）。
+    func activateForPictureInPicture(playerId: Int) {
+      if audioIsActive {
+        audioIsActive = false
+        audioPauseHandler?()
+      }
+      if var reg = videos[playerId] {
+        reg.isInPictureInPicture = true
+        videos[playerId] = reg
+      }
+      activatePlaybackSessionIfNeeded()
     }
 
     func unregisterVideo(playerId: Int) {
@@ -165,7 +181,9 @@
     // MARK: - Session Activation / Deactivation
 
     private var hasActiveAudibleVideo: Bool {
-      videos.values.contains { $0.isAudible && ($0.wantsPlay || $0.isPlaying) }
+      videos.values.contains {
+        ($0.isAudible && ($0.wantsPlay || $0.isPlaying)) || $0.isInPictureInPicture
+      }
     }
 
     private func activatePlaybackSessionIfNeeded() {
