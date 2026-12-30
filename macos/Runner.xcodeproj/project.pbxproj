@@ -29,6 +29,14 @@
 		33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC11122044BFA00003C045 /* MainFlutterWindow.swift */; };
 		A1B2C3D40002000100000002 /* PlayerCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000001 /* PlayerCache.swift */; };
 		A1B2C3D40002000100000004 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000003 /* Player.swift */; };
+		A1B2C3D40002000100000006 /* StreamingPlayerResourceLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000005 /* StreamingPlayerResourceLoader.swift */; };
+		A1B2C3D40002000100000008 /* AudioSessionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000007 /* AudioSessionCoordinator.swift */; };
+		A1B2C3D4000200010000000A /* NgaVideoPlayerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000009 /* NgaVideoPlayerPlugin.swift */; };
+		A1B2C3D4000200010000000C /* NgaVideoPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000200010000000B /* NgaVideoPlayer.swift */; };
+		A1B2C3D4000200010000000E /* NgaVideoTexture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000200010000000D /* NgaVideoTexture.swift */; };
+		A1B2C3D40002000100000010 /* VideoDisplayLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000200010000000F /* VideoDisplayLink.swift */; };
+		A1B2C3D40002000100000012 /* NgaVideoPipController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000100000011 /* NgaVideoPipController.swift */; };
+		A1B2C3D40002000200000002 /* NgaVideoPlayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40002000200000001 /* NgaVideoPlayerTests.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 /* End PBXBuildFile section */
 
@@ -75,6 +83,14 @@
 		33CC11122044BFA00003C045 /* MainFlutterWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFlutterWindow.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000001 /* PlayerCache.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = PlayerCache.swift; path = ../../darwin/PlayerCache.swift; sourceTree = "<group>"; };
 		A1B2C3D40002000100000003 /* Player.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = Player.swift; path = ../../darwin/Player.swift; sourceTree = "<group>"; };
+		A1B2C3D40002000100000005 /* StreamingPlayerResourceLoader.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = StreamingPlayerResourceLoader.swift; path = ../../darwin/StreamingPlayerResourceLoader.swift; sourceTree = "<group>"; };
+		A1B2C3D40002000100000007 /* AudioSessionCoordinator.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = AudioSessionCoordinator.swift; path = ../../darwin/AudioSessionCoordinator.swift; sourceTree = "<group>"; };
+		A1B2C3D40002000100000009 /* NgaVideoPlayerPlugin.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NgaVideoPlayerPlugin.swift; path = ../../darwin/NgaVideoPlayerPlugin.swift; sourceTree = "<group>"; };
+		A1B2C3D4000200010000000B /* NgaVideoPlayer.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NgaVideoPlayer.swift; path = ../../darwin/NgaVideoPlayer.swift; sourceTree = "<group>"; };
+		A1B2C3D4000200010000000D /* NgaVideoTexture.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NgaVideoTexture.swift; path = ../../darwin/NgaVideoTexture.swift; sourceTree = "<group>"; };
+		A1B2C3D4000200010000000F /* VideoDisplayLink.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = VideoDisplayLink.swift; path = ../../darwin/VideoDisplayLink.swift; sourceTree = "<group>"; };
+		A1B2C3D40002000100000011 /* NgaVideoPipController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NgaVideoPipController.swift; path = ../../darwin/NgaVideoPipController.swift; sourceTree = "<group>"; };
+		A1B2C3D40002000200000001 /* NgaVideoPlayerTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NgaVideoPlayerTests.swift; sourceTree = "<group>"; };
 		33CEB47222A05771004F2AC0 /* Flutter-Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Debug.xcconfig"; sourceTree = "<group>"; };
 		33CEB47422A05771004F2AC0 /* Flutter-Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Flutter-Release.xcconfig"; sourceTree = "<group>"; };
 		33CEB47722A0578A004F2AC0 /* Flutter-Generated.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = "Flutter-Generated.xcconfig"; path = "ephemeral/Flutter-Generated.xcconfig"; sourceTree = "<group>"; };
@@ -109,6 +125,7 @@
 			isa = PBXGroup;
 			children = (
 				331C80D7294CF71000263BE5 /* RunnerTests.swift */,
+				A1B2C3D40002000200000001 /* NgaVideoPlayerTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -173,6 +190,13 @@
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				A1B2C3D40002000100000001 /* PlayerCache.swift */,
 				A1B2C3D40002000100000003 /* Player.swift */,
+				A1B2C3D40002000100000005 /* StreamingPlayerResourceLoader.swift */,
+				A1B2C3D40002000100000007 /* AudioSessionCoordinator.swift */,
+				A1B2C3D40002000100000009 /* NgaVideoPlayerPlugin.swift */,
+				A1B2C3D4000200010000000B /* NgaVideoPlayer.swift */,
+				A1B2C3D4000200010000000D /* NgaVideoTexture.swift */,
+				A1B2C3D4000200010000000F /* VideoDisplayLink.swift */,
+				A1B2C3D40002000100000011 /* NgaVideoPipController.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
 				33CC11242044D66E0003C045 /* Resources */,
@@ -345,6 +369,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C80D8294CF71000263BE5 /* RunnerTests.swift in Sources */,
+				A1B2C3D40002000200000002 /* NgaVideoPlayerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -356,6 +381,13 @@
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				A1B2C3D40002000100000002 /* PlayerCache.swift in Sources */,
 				A1B2C3D40002000100000004 /* Player.swift in Sources */,
+				A1B2C3D40002000100000006 /* StreamingPlayerResourceLoader.swift in Sources */,
+				A1B2C3D40002000100000008 /* AudioSessionCoordinator.swift in Sources */,
+				A1B2C3D4000200010000000A /* NgaVideoPlayerPlugin.swift in Sources */,
+				A1B2C3D4000200010000000C /* NgaVideoPlayer.swift in Sources */,
+				A1B2C3D4000200010000000E /* NgaVideoTexture.swift in Sources */,
+				A1B2C3D40002000100000010 /* VideoDisplayLink.swift in Sources */,
+				A1B2C3D40002000100000012 /* NgaVideoPipController.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -26,6 +26,7 @@ import 'package:flutter_nga/ui/widget/app_adaptive_theme.dart';
 import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/ui/widget/m3_expressive_refresh.dart';
 import 'package:flutter_nga/ui/widget/simple_scroll_behavior.dart';
+import 'package:flutter_nga/ui/widget/video_pip_overlay.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/apple_native_service.dart';
 import 'package:flutter_nga/utils/deep_link_service.dart';
@@ -468,9 +469,12 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                   ? () => const CupertinoFooter()
                   : () => const M3ExpressiveLoadFooter();
             }
-            final appContent = ScrollConfiguration(
-              behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
-              child: child!,
+            final appContent = VideoPipRootHost(
+              navigatorKey: _navigatorKey,
+              child: ScrollConfiguration(
+                behavior: SimpleScrollBehavior(isAppleStyle: isAppleStyle),
+                child: child!,
+              ),
             );
             // 仅 Apple 风格在根部包裹 CupertinoTheme：CupertinoTheme 会注入
             // IconTheme(color: primary)，若包在 Material 分支外层会覆盖 Material 默认

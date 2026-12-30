@@ -6,9 +6,21 @@ import UIKit
   private var appleNativeChannel: FlutterMethodChannel?
   private var reduceTransparencyObserver: NSObjectProtocol?
   private var playerPlugin: PlayerPlugin?
+  private var ngaVideoPlayerPlugin: NgaVideoPlayerPlugin?
+  private var ngaVideoPipController: NgaVideoPipController?
 
   deinit {
     playerPlugin?.dispose()
+    if let pipController = ngaVideoPipController {
+      Task { @MainActor in
+        pipController.dispose()
+      }
+    }
+    if let videoPlugin = ngaVideoPlayerPlugin {
+      Task { @MainActor in
+        videoPlugin.dispose()
+      }
+    }
     if let observer = reduceTransparencyObserver {
       NotificationCenter.default.removeObserver(observer)
     }
@@ -70,8 +82,28 @@ import UIKit
 
     playerPlugin?.dispose()
     let plugin = PlayerPlugin()
+    PlayerPlugin.audioSessionCoordinator = AudioSessionCoordinator.shared
     plugin.register(with: registrar.messenger())
     playerPlugin = plugin
+
+    let videoRegistrar =
+      engineBridge.pluginRegistry.registrar(forPlugin: "NgaVideoPlayerPlugin") ?? registrar
+    ngaVideoPlayerPlugin?.dispose()
+    let videoPlugin = NgaVideoPlayerPlugin(
+      messenger: videoRegistrar.messenger(),
+      textureRegistry: videoRegistrar.textures(),
+      registrar: videoRegistrar
+    )
+    videoPlugin.register()
+    ngaVideoPlayerPlugin = videoPlugin
+
+    ngaVideoPipController?.dispose()
+    let pipController = NgaVideoPipController(
+      messenger: videoRegistrar.messenger(),
+      videoPlugin: videoPlugin
+    )
+    pipController.register()
+    ngaVideoPipController = pipController
   }
 }
 

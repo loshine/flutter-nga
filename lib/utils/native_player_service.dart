@@ -73,18 +73,25 @@ abstract class PlayerCacheManager {
   });
 }
 
+/// 判断指定平台是否启用自建原生音视频播放、缓存与系统画中画（Android / iOS / macOS）。
+bool isNativeMediaPlatformSupported({
+  bool isWeb = kIsWeb,
+  TargetPlatform? platform,
+}) {
+  if (isWeb) return false;
+  final target = platform ?? defaultTargetPlatform;
+  return target == TargetPlatform.android ||
+      target == TargetPlatform.iOS ||
+      target == TargetPlatform.macOS;
+}
+
 /// 基于原生 MethodChannel 的播放器缓存治理实现（支持 Android / iOS / macOS）。
 class NativePlayerCacheManager implements PlayerCacheManager {
   NativePlayerCacheManager._();
 
   static final NativePlayerCacheManager instance = NativePlayerCacheManager._();
 
-  static bool get isSupportedPlatform {
-    if (kIsWeb) return false;
-    return defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-  }
+  static bool get isSupportedPlatform => isNativeMediaPlatformSupported();
 
   Future<T> _invokeSafely<T>(Future<T> Function() action, T fallback) async {
     if (!isSupportedPlatform) return fallback;

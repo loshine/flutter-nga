@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -35,6 +36,8 @@ class MainActivity : FlutterActivity() {
     private var downloadChannel: MethodChannel? = null
     private var unreadNotificationChannel: MethodChannel? = null
     private var playerPlugin: PlayerPlugin? = null
+    private var videoPlayerPlugin: NgaVideoPlayerPlugin? = null
+    private var videoPipController: NgaVideoPipController? = null
     private var pendingInitialLink: String? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -64,9 +67,29 @@ class MainActivity : FlutterActivity() {
         UnreadNotifications.isAppVisible = true
     }
 
+    override fun onResume() {
+        super.onResume()
+        videoPipController?.onActivityResume()
+    }
+
     override fun onStop() {
         UnreadNotifications.isAppVisible = false
+        videoPipController?.onActivityStop()
         super.onStop()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        videoPipController?.onUserLeaveHint()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        videoPipController?.onPictureInPictureModeChanged(isInPictureInPictureMode)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -143,6 +166,20 @@ class MainActivity : FlutterActivity() {
             applicationContext,
             flutterEngine.dartExecutor.binaryMessenger,
         )
+        videoPlayerPlugin?.dispose()
+        videoPlayerPlugin = NgaVideoPlayerPlugin(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+            flutterEngine.renderer,
+        )
+        videoPipController?.dispose()
+        videoPipController = NgaVideoPipController(
+            activity = this,
+            messenger = flutterEngine.dartExecutor.binaryMessenger,
+            onProtectedPlayerChanged = { protectedId ->
+                videoPlayerPlugin?.protectedPipPlayerId = protectedId
+            },
+        )
         textUndoChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             TEXT_UNDO_CHANNEL,
@@ -193,6 +230,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        videoPipController?.dispose()
+        videoPipController = null
+        videoPlayerPlugin?.dispose()
+        videoPlayerPlugin = null
         playerPlugin?.dispose()
         playerPlugin = null
         unreadNotificationChannel?.setMethodCallHandler(null)
@@ -208,11 +249,18 @@ class MainActivity : FlutterActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            if (level != TRIM_MEMORY_UI_HIDDEN) {
+                videoPlayerPlugin?.trimMemory()
+            }
             PlayerCacheStore.trimMemory()
         }
     }
 
     override fun onDestroy() {
+        videoPipController?.dispose()
+        videoPipController = null
+        videoPlayerPlugin?.dispose()
+        videoPlayerPlugin = null
         playerPlugin?.dispose()
         playerPlugin = null
         downloadExecutor.shutdown()

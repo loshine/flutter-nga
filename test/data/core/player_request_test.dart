@@ -125,5 +125,46 @@ void main() {
         'forum.example.com',
       ]);
     });
+
+    test(
+      'isolates cacheKey by cookie hash when userUid is missing or empty',
+      () {
+        const url = 'https://img.nga.cn/attachments/mon_202612/18/video.mp4';
+        final cookieA1 = buildPlayerRequest(
+          rawUrl: url,
+          baseUrl: 'https://bbs.nga.cn',
+          userUid: null,
+          loginCookie: 'ngaPassportCid=secret_alpha',
+        );
+        final cookieA2 = buildPlayerRequest(
+          rawUrl: url,
+          baseUrl: 'https://bbs.nga.cn',
+          userUid: '   ',
+          loginCookie: '  ngaPassportCid=secret_alpha  ',
+        );
+        final cookieB = buildPlayerRequest(
+          rawUrl: url,
+          baseUrl: 'https://bbs.nga.cn',
+          userUid: '',
+          loginCookie: 'ngaPassportCid=secret_beta',
+        );
+        final withUid = buildPlayerRequest(
+          rawUrl: url,
+          baseUrl: 'https://bbs.nga.cn',
+          userUid: '10001',
+          loginCookie: 'ngaPassportCid=secret_alpha',
+        );
+        final anonymous = buildPlayerRequest(
+          rawUrl: url,
+          baseUrl: 'https://bbs.nga.cn',
+        );
+
+        expect(cookieA1.cacheKey, cookieA2.cacheKey);
+        expect(cookieA1.cacheKey, isNot(cookieB.cacheKey));
+        expect(cookieA1.cacheKey, isNot(withUid.cacheKey));
+        expect(cookieA1.cacheKey, isNot(anonymous.cacheKey));
+        expect(cookieA1.cacheKey, isNot(contains('secret_alpha')));
+      },
+    );
   });
 }
