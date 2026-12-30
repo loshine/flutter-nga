@@ -57,12 +57,7 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
   static bool isSupportedForPlatform({
     required bool isWeb,
     required TargetPlatform platform,
-  }) {
-    if (isWeb) return false;
-    return platform == TargetPlatform.android ||
-        platform == TargetPlatform.iOS ||
-        platform == TargetPlatform.macOS;
-  }
+  }) => isNativeMediaPlatformSupported(isWeb: isWeb, platform: platform);
 
   /// 当前运行平台是否支持自建原生视频播放器。
   static bool get isSupportedPlatform =>
@@ -112,6 +107,51 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
     }
   }
 
+  void _closeEntry(_PlayerEntry entry) {
+    entry.isDisposed = true;
+    entry.bufferedEvents.clear();
+    if (!entry.controller.isClosed) {
+      unawaited(entry.controller.close());
+    }
+  }
+
+  _PlayerEntry? _activeEntry(int playerId) {
+    final entry = _players[playerId];
+    if (entry == null ||
+        entry.isDisposed ||
+        entry.isSyntheticErrorOnly ||
+        !_isPlatformSupported()) {
+      return null;
+    }
+    return entry;
+  }
+
+  Future<void> _invokePlayerMethod(
+    int playerId,
+    String method, [
+    Map<String, Object?> extra = const <String, Object?>{},
+  ]) async {
+    final entry = _activeEntry(playerId);
+    if (entry == null) return;
+    await _methodChannel.invokeMethod<void>(method, <String, dynamic>{
+      'playerId': entry.playerId,
+      'generation': entry.generation,
+      ...extra,
+    });
+  }
+
+  int _failCreate(String code, {String? message, Object? details}) =>
+      _registerSyntheticErrorEntry(
+        error: _platformExceptionFromCode(
+          code,
+          message: message,
+          details: details,
+        ),
+        platformEpoch: _platformEpoch,
+        accountEpoch: _accountEpoch,
+        initSeq: _latestInitSeq,
+      ).playerId;
+
   void _disposeEntriesBeforeInit(int initSeq) {
     if (_players.isEmpty) return;
     final toDispose = _players.values
@@ -121,11 +161,7 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
         .toList(growable: false);
     for (final entry in toDispose) {
       _players.remove(entry.playerId);
-      entry.isDisposed = true;
-      entry.bufferedEvents.clear();
-      if (!entry.controller.isClosed) {
-        unawaited(entry.controller.close());
-      }
+      _closeEntry(entry);
     }
   }
 
@@ -134,11 +170,7 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
     final entries = _players.values.toList(growable: false);
     _players.clear();
     for (final entry in entries) {
-      entry.isDisposed = true;
-      entry.bufferedEvents.clear();
-      if (!entry.controller.isClosed) {
-        unawaited(entry.controller.close());
-      }
+      _closeEntry(entry);
     }
   }
 
@@ -540,39 +572,18 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
       final startInitSeq = _latestInitSeq;
 
       if (queuedInitSeq != startInitSeq) {
-        return _registerSyntheticErrorEntry(
-          error: _platformExceptionFromCode(
-            'playback_failed',
-            message: '播放器已重置，请重新加载',
-          ),
-          platformEpoch: _platformEpoch,
-          accountEpoch: _accountEpoch,
-          initSeq: _latestInitSeq,
-        ).playerId;
+        return _failCreate('playback_failed', message: '播放器已重置，请重新加载');
       }
 
       if (queuedAccountEpoch != _accountEpoch) {
-        return _registerSyntheticErrorEntry(
-          error: _platformExceptionFromCode(
-            'account_changed',
-            message: '账号已切换，请重新加载',
-          ),
-          platformEpoch: _platformEpoch,
-          accountEpoch: _accountEpoch,
-          initSeq: _latestInitSeq,
-        ).playerId;
+        return _failCreate('account_changed', message: '账号已切换，请重新加载');
       }
 
       if (!_isPlatformSupported()) {
-        return _registerSyntheticErrorEntry(
-          error: _platformExceptionFromCode(
-            PlayerException.unsupportedPlatform.code,
-            message: PlayerException.unsupportedPlatform.message,
-          ),
-          platformEpoch: _platformEpoch,
-          accountEpoch: _accountEpoch,
-          initSeq: _latestInitSeq,
-        ).playerId;
+        return _failCreate(
+          PlayerException.unsupportedPlatform.code,
+          message: PlayerException.unsupportedPlatform.message,
+        );
       }
 
       final dataSource = options.dataSource;
@@ -584,85 +595,35 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
         case DataSourceType.network:
           final rawUri = dataSource.uri?.trim() ?? '';
           if (rawUri.isEmpty) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                'invalid_content',
-                message: '视频地址无效，可尝试外部打开',
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+            return _failCreate('invalid_content', message: '视频地址无效，可尝试外部打开');
           }
 
           final PlayerRequest request;
           try {
             request = await _requestResolver(rawUri);
           } on PlayerException catch (error) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                error.code,
-                message: error.message,
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+            return _failCreate(error.code, message: error.message);
           } on PlatformException catch (error) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                error.code,
-                message: error.message,
-                details: error.details,
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+            return _failCreate(
+              error.code,
+              message: error.message,
+              details: error.details,
+            );
           } catch (_) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode('playback_failed'),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+            return _failCreate('playback_failed');
           }
 
           if (_latestInitSeq != startInitSeq ||
               _platformEpoch != startPlatformEpoch) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                'playback_failed',
-                message: '播放器已重置，请重新加载',
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+            return _failCreate('playback_failed', message: '播放器已重置，请重新加载');
           }
 
           if (_accountEpoch != startAccountEpoch) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                'account_changed',
-                message: '账号已切换，请重新加载',
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+            return _failCreate('account_changed', message: '账号已切换，请重新加载');
           }
 
           if (!_isValidHttpUrl(request.url)) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                'invalid_content',
-                message: '视频地址无效，可尝试外部打开',
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+            return _failCreate('invalid_content', message: '视频地址无效，可尝试外部打开');
           }
 
           final mergedHeaders = _mergeSafeNetworkHeaders(
@@ -683,44 +644,14 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
             'accountEpoch': startAccountEpoch,
           };
         case DataSourceType.file:
-          final fileUri = dataSource.uri?.trim() ?? '';
-          if (fileUri.isEmpty) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                'invalid_content',
-                message: '视频路径无效，可尝试外部打开',
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
-          }
-          createArgs = <String, dynamic>{
-            'sourceType': 'file',
-            'uri': fileUri,
-            'headers': const <String, String>{},
-            'allowedCredentialDomains': const <String>[],
-            'allowedCredentialExactHosts': const <String>[],
-            'formatHint': ?formatHint,
-            'mixWithOthers': mixWithOthers,
-            'accountEpoch': startAccountEpoch,
-          };
         case DataSourceType.contentUri:
-          final contentUri = dataSource.uri?.trim() ?? '';
-          if (contentUri.isEmpty) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                'invalid_content',
-                message: '视频路径无效，可尝试外部打开',
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+          final localUri = dataSource.uri?.trim() ?? '';
+          if (localUri.isEmpty) {
+            return _failCreate('invalid_content', message: '视频路径无效，可尝试外部打开');
           }
           createArgs = <String, dynamic>{
-            'sourceType': 'contentUri',
-            'uri': contentUri,
+            'sourceType': dataSource.sourceType.name,
+            'uri': localUri,
             'headers': const <String, String>{},
             'allowedCredentialDomains': const <String>[],
             'allowedCredentialExactHosts': const <String>[],
@@ -731,15 +662,7 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
         case DataSourceType.asset:
           final asset = dataSource.asset?.trim() ?? '';
           if (asset.isEmpty) {
-            return _registerSyntheticErrorEntry(
-              error: _platformExceptionFromCode(
-                'invalid_content',
-                message: '视频资源路径无效',
-              ),
-              platformEpoch: _platformEpoch,
-              accountEpoch: _accountEpoch,
-              initSeq: _latestInitSeq,
-            ).playerId;
+            return _failCreate('invalid_content', message: '视频资源路径无效');
           }
           createArgs = <String, dynamic>{
             'sourceType': 'asset',
@@ -763,26 +686,16 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
           createArgs,
         );
       } on MissingPluginException {
-        return _registerSyntheticErrorEntry(
-          error: _platformExceptionFromCode(
-            PlayerException.unsupportedPlatform.code,
-            message: PlayerException.unsupportedPlatform.message,
-          ),
-          platformEpoch: _platformEpoch,
-          accountEpoch: _accountEpoch,
-          initSeq: _latestInitSeq,
-        ).playerId;
+        return _failCreate(
+          PlayerException.unsupportedPlatform.code,
+          message: PlayerException.unsupportedPlatform.message,
+        );
       } on PlatformException catch (error) {
-        return _registerSyntheticErrorEntry(
-          error: _platformExceptionFromCode(
-            error.code,
-            message: error.message,
-            details: error.details,
-          ),
-          platformEpoch: _platformEpoch,
-          accountEpoch: _accountEpoch,
-          initSeq: _latestInitSeq,
-        ).playerId;
+        return _failCreate(
+          error.code,
+          message: error.message,
+          details: error.details,
+        );
       }
 
       final playerId = _safeFiniteInt(rawResult?['playerId']);
@@ -790,12 +703,7 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
       final generation = _safeFiniteInt(rawResult?['generation']);
 
       if (playerId == null || textureId == null || generation == null) {
-        return _registerSyntheticErrorEntry(
-          error: _platformExceptionFromCode('playback_failed'),
-          platformEpoch: _platformEpoch,
-          accountEpoch: _accountEpoch,
-          initSeq: _latestInitSeq,
-        ).playerId;
+        return _failCreate('playback_failed');
       }
 
       if (_latestInitSeq != startInitSeq ||
@@ -808,24 +716,15 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
           }),
         );
         final changedAccount = _accountEpoch != startAccountEpoch;
-        return _registerSyntheticErrorEntry(
-          error: _platformExceptionFromCode(
-            changedAccount ? 'account_changed' : 'playback_failed',
-            message: changedAccount ? '账号已切换，请重新加载' : '播放器已重置，请重新加载',
-          ),
-          platformEpoch: _platformEpoch,
-          accountEpoch: _accountEpoch,
-          initSeq: _latestInitSeq,
-        ).playerId;
+        return _failCreate(
+          changedAccount ? 'account_changed' : 'playback_failed',
+          message: changedAccount ? '账号已切换，请重新加载' : '播放器已重置，请重新加载',
+        );
       }
 
       final existing = _players.remove(playerId);
       if (existing != null) {
-        existing.isDisposed = true;
-        existing.bufferedEvents.clear();
-        if (!existing.controller.isClosed) {
-          unawaited(existing.controller.close());
-        }
+        _closeEntry(existing);
       }
 
       final entry = _PlayerEntry(
@@ -885,13 +784,8 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
     int playerId,
     bool preventsDisplaySleepDuringVideoPlayback,
   ) async {
-    final entry = _players[playerId];
-    if (entry == null ||
-        entry.isDisposed ||
-        entry.isSyntheticErrorOnly ||
-        !_isPlatformSupported()) {
-      return;
-    }
+    final entry = _activeEntry(playerId);
+    if (entry == null) return;
     await _invokeSafely<void>(
       'setPreventsDisplaySleepDuringVideoPlayback',
       <String, dynamic>{
@@ -903,34 +797,10 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> play(int playerId) async {
-    final entry = _players[playerId];
-    if (entry == null ||
-        entry.isDisposed ||
-        entry.isSyntheticErrorOnly ||
-        !_isPlatformSupported()) {
-      return;
-    }
-    await _methodChannel.invokeMethod<void>('play', <String, dynamic>{
-      'playerId': entry.playerId,
-      'generation': entry.generation,
-    });
-  }
+  Future<void> play(int playerId) => _invokePlayerMethod(playerId, 'play');
 
   @override
-  Future<void> pause(int playerId) async {
-    final entry = _players[playerId];
-    if (entry == null ||
-        entry.isDisposed ||
-        entry.isSyntheticErrorOnly ||
-        !_isPlatformSupported()) {
-      return;
-    }
-    await _methodChannel.invokeMethod<void>('pause', <String, dynamic>{
-      'playerId': entry.playerId,
-      'generation': entry.generation,
-    });
-  }
+  Future<void> pause(int playerId) => _invokePlayerMethod(playerId, 'pause');
 
   @override
   Future<void> dispose(int playerId) async {
@@ -938,11 +808,7 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
     if (entry == null || entry.isDisposed) {
       return;
     }
-    entry.isDisposed = true;
-    entry.bufferedEvents.clear();
-    if (!entry.controller.isClosed) {
-      unawaited(entry.controller.close());
-    }
+    _closeEntry(entry);
     if (entry.isSyntheticErrorOnly || !_isPlatformSupported()) {
       return;
     }
@@ -953,33 +819,15 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> seekTo(int playerId, Duration position) async {
-    final entry = _players[playerId];
-    if (entry == null ||
-        entry.isDisposed ||
-        entry.isSyntheticErrorOnly ||
-        !_isPlatformSupported()) {
-      return;
-    }
-    final positionMs = position.inMilliseconds < 0
-        ? 0
-        : position.inMilliseconds;
-    await _methodChannel.invokeMethod<void>('seekTo', <String, dynamic>{
-      'playerId': entry.playerId,
-      'generation': entry.generation,
-      'positionMs': positionMs,
-    });
-  }
+  Future<void> seekTo(int playerId, Duration position) =>
+      _invokePlayerMethod(playerId, 'seekTo', <String, Object?>{
+        'positionMs': position.inMilliseconds < 0 ? 0 : position.inMilliseconds,
+      });
 
   @override
   Future<Duration> getPosition(int playerId) async {
-    final entry = _players[playerId];
-    if (entry == null ||
-        entry.isDisposed ||
-        entry.isSyntheticErrorOnly ||
-        !_isPlatformSupported()) {
-      return Duration.zero;
-    }
+    final entry = _activeEntry(playerId);
+    if (entry == null) return Duration.zero;
     final rawMs = await _invokeSafely<num>('getPosition', <String, dynamic>{
       'playerId': entry.playerId,
       'generation': entry.generation,
@@ -992,57 +840,24 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> setVolume(int playerId, double volume) async {
-    final entry = _players[playerId];
-    if (entry == null ||
-        entry.isDisposed ||
-        entry.isSyntheticErrorOnly ||
-        !_isPlatformSupported()) {
-      return;
-    }
-    final safeVolume = volume.isNaN ? 0.0 : volume.clamp(0.0, 1.0).toDouble();
-    await _methodChannel.invokeMethod<void>('setVolume', <String, dynamic>{
-      'playerId': entry.playerId,
-      'generation': entry.generation,
-      'volume': safeVolume,
-    });
-  }
+  Future<void> setVolume(int playerId, double volume) =>
+      _invokePlayerMethod(playerId, 'setVolume', <String, Object?>{
+        'volume': volume.isNaN ? 0.0 : volume.clamp(0.0, 1.0).toDouble(),
+      });
 
   @override
-  Future<void> setLooping(int playerId, bool looping) async {
-    final entry = _players[playerId];
-    if (entry == null ||
-        entry.isDisposed ||
-        entry.isSyntheticErrorOnly ||
-        !_isPlatformSupported()) {
-      return;
-    }
-    await _methodChannel.invokeMethod<void>('setLooping', <String, dynamic>{
-      'playerId': entry.playerId,
-      'generation': entry.generation,
-      'looping': looping,
-    });
-  }
+  Future<void> setLooping(int playerId, bool looping) => _invokePlayerMethod(
+    playerId,
+    'setLooping',
+    <String, Object?>{'looping': looping},
+  );
 
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {
-    final entry = _players[playerId];
-    if (entry == null ||
-        entry.isDisposed ||
-        entry.isSyntheticErrorOnly ||
-        !_isPlatformSupported() ||
-        !speed.isFinite ||
-        speed <= 0) {
-      return;
-    }
-    await _methodChannel.invokeMethod<void>(
-      'setPlaybackSpeed',
-      <String, dynamic>{
-        'playerId': entry.playerId,
-        'generation': entry.generation,
-        'speed': speed,
-      },
-    );
+    if (!speed.isFinite || speed <= 0) return;
+    await _invokePlayerMethod(playerId, 'setPlaybackSpeed', <String, Object?>{
+      'speed': speed,
+    });
   }
 
   /// 账号切换或登出时递增账号代数并作废旧账号下的活跃实例与在途请求。
@@ -1070,11 +885,7 @@ class NgaNativeVideoPlayerPlatform extends VideoPlayerPlatform {
           entry.controller.addError(error);
         }
         _players.remove(entry.playerId);
-        entry.isDisposed = true;
-        entry.bufferedEvents.clear();
-        if (!entry.controller.isClosed) {
-          unawaited(entry.controller.close());
-        }
+        _closeEntry(entry);
       } else {
         entry.pendingError ??= error;
         entry.isSyntheticErrorOnly = true;

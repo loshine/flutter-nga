@@ -40,7 +40,6 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
   private var nextPlayerId: Int = 1
   private var nextGeneration: Int64 = 1
   private var activityOrderSeq: Int = 0
-  private var platformEpoch: Int = 0
 
   #if os(iOS)
     private var memoryObserver: NSObjectProtocol?
@@ -168,7 +167,6 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
     let args = call.arguments as? [String: Any]
     switch call.method {
     case "init":
-      platformEpoch += 1
       disposeAllPlayers()
       pendingEventsBeforeListen.removeAll()
       result(nil)
@@ -186,7 +184,6 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
 
     case "dispose":
       if let player = matchPlayer(args: args) {
-        onPlayerWillDispose?(player.playerId)
         player.dispose()
       }
       result(nil)
@@ -392,6 +389,9 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
       eventEmitter: { [weak self] payload in
         self?.emitVideoEvent(payload)
       },
+      onWillDispose: { [weak self] disposingId in
+        self?.onPlayerWillDispose?(disposingId)
+      },
       onDisposed: { [weak self] disposedId in
         self?.players.removeValue(forKey: disposedId)
       }
@@ -423,7 +423,6 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
         .sorted { $0.lastActiveOrder < $1.lastActiveOrder }
       for candidate in remaining {
         if players.count < maxActiveInstances { break }
-        onPlayerWillDispose?(candidate.playerId)
         candidate.dispose()
       }
     }
@@ -451,7 +450,6 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
       targets = Array(players.values)
     }
     for instance in targets {
-      onPlayerWillDispose?(instance.playerId)
       instance.dispose()
     }
   }
@@ -460,7 +458,6 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
     let all = Array(players.values)
     players.removeAll()
     for instance in all {
-      onPlayerWillDispose?(instance.playerId)
       instance.dispose()
     }
   }

@@ -267,24 +267,19 @@ internal object RedirectSecurityPolicy {
     fun sanitizeUrl(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return "<invalid>"
-        val endpoint = parseEndpoint(trimmed) ?: return sanitizeFallback(trimmed)
         val uri = try {
             URI(trimmed)
         } catch (_: Exception) {
             return sanitizeFallback(trimmed)
         }
-        val path = uri.rawPath.orEmpty()
-        val defaultPort = when (endpoint.scheme) {
-            "https" -> 443
-            "http" -> 80
-            else -> -1
-        }
-        val portSuffix = if (endpoint.port > 0 && endpoint.port != defaultPort) {
-            ":${endpoint.port}"
-        } else {
-            ""
-        }
-        return "${endpoint.scheme}://${endpoint.host}$portSuffix$path"
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            ?: return sanitizeFallback(trimmed)
+        val host = uri.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            ?: return sanitizeFallback(trimmed)
+        val port = normalizePort(scheme, uri.port)
+        val defaultPort = normalizePort(scheme, -1)
+        val portSuffix = if (port > 0 && port != defaultPort) ":$port" else ""
+        return "$scheme://$host$portSuffix${uri.rawPath.orEmpty()}"
     }
 
     private fun sanitizeFallback(trimmed: String): String {

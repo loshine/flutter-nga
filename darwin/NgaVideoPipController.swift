@@ -401,11 +401,10 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
 
     cancelPendingStart(success: false)
 
-    #if os(iOS)
-      AudioSessionCoordinator.shared.activateForPictureInPicture(playerId: playerId)
-    #endif
+    player.prepareForPictureInPicture(width: width, height: height)
 
     guard let driver = ensureBoundDriver(for: playerId, width: width, height: height) else {
+      player.setInPictureInPicture(false)
       result(false)
       return
     }
@@ -579,9 +578,13 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
   }
 
   private func cancelPendingStart(success: Bool) {
+    let previousPendingId = pendingStartPlayerId
     pendingStartTimeoutWorkItem?.cancel()
     pendingStartTimeoutWorkItem = nil
     pendingStartPlayerId = nil
+    if !success, let previousPendingId, !isInPipMode {
+      videoPlugin?.player(for: previousPendingId)?.setInPictureInPicture(false)
+    }
     if let pending = pendingStartResult {
       pendingStartResult = nil
       pending(success)

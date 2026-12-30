@@ -1048,8 +1048,6 @@ class PlayerCacheAndHttpTest {
         override fun isFullyCached(cacheKey: String, policy: PlayerCachePolicy): Boolean =
             policy.useMemoryCache && memoryStore.containsKey(cacheKey)
 
-        override fun hasAnySpans(cacheKey: String): Boolean = false
-
         override fun getAdmission(cacheKey: String, generation: Long): AdmissionDecision? =
             registry.getAdmission(cacheKey, generation)
 

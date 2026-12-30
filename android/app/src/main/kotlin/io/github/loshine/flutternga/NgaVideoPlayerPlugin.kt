@@ -33,7 +33,7 @@ internal class NgaVideoPlayerPlugin @VisibleForTesting internal constructor(
         RealNgaExoPlayerAdapter(ExoPlayer.Builder(ctx).build())
     },
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
-    private val assetLookup: (String, String?) -> String = ::defaultLookupAssetKey,
+    private val assetLookup: (String, String?) -> String = VideoPlayerSupport::defaultLookupAssetKey,
     private val instanceFactory: ((
         appContext: Context,
         playerId: Int,
@@ -426,21 +426,9 @@ internal class NgaVideoPlayerPlugin @VisibleForTesting internal constructor(
         val mixWithOthers = call.argument<Boolean>("mixWithOthers") ?: false
         val accountEpoch = call.argument<Number>("accountEpoch")?.toLong() ?: 0L
 
-        val headers = LinkedHashMap<String, String>()
-        val rawHeaders = call.argument<Map<*, *>>("headers")
-        if (rawHeaders != null) {
-            for ((k, v) in rawHeaders) {
-                if (k is String && v is String) {
-                    headers[k] = v
-                }
-            }
-        }
-        val allowedCredentialDomains = call.argument<List<*>>("allowedCredentialDomains")
-            ?.mapNotNull { (it as? String)?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }
-            .orEmpty()
-        val allowedCredentialExactHosts = call.argument<List<*>>("allowedCredentialExactHosts")
-            ?.mapNotNull { (it as? String)?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }
-            .orEmpty()
+        val headers = call.parseStringHeaders()
+        val allowedCredentialDomains = call.parseNormalizedHostList("allowedCredentialDomains")
+        val allowedCredentialExactHosts = call.parseNormalizedHostList("allowedCredentialExactHosts")
 
         return VideoCreateRequest(
             sourceType = sourceType,
@@ -462,14 +450,5 @@ internal class NgaVideoPlayerPlugin @VisibleForTesting internal constructor(
         internal const val METHOD_CHANNEL = "io.github.loshine.flutternga/video_player"
         internal const val EVENT_CHANNEL = "io.github.loshine.flutternga/video_player/events"
         internal const val DEFAULT_MAX_ACTIVE_INSTANCES = 6
-
-        private fun defaultLookupAssetKey(asset: String, packageName: String?): String {
-            val loader = FlutterInjector.instance().flutterLoader()
-            return if (packageName.isNullOrBlank()) {
-                loader.getLookupKeyForAsset(asset)
-            } else {
-                loader.getLookupKeyForAsset(asset, packageName)
-            }
-        }
     }
 }

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'package:flutter_nga/utils/native_player_service.dart';
+
 const MethodChannel _defaultVideoPipMethodChannel = MethodChannel(
   'io.github.loshine.flutternga/video_pip',
 );
@@ -123,12 +125,7 @@ class NativeVideoPipBackend implements VideoPipBackend {
   static bool isSupportedForPlatform({
     required bool isWeb,
     required TargetPlatform platform,
-  }) {
-    if (isWeb) return false;
-    return platform == TargetPlatform.android ||
-        platform == TargetPlatform.iOS ||
-        platform == TargetPlatform.macOS;
-  }
+  }) => isNativeMediaPlatformSupported(isWeb: isWeb, platform: platform);
 
   static bool get isSupportedPlatform =>
       isSupportedForPlatform(isWeb: kIsWeb, platform: defaultTargetPlatform);

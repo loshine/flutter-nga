@@ -17,6 +17,8 @@ import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/native_video_pip_service.dart';
 import 'package:flutter_nga/utils/native_video_player_platform.dart';
 
+import '../../test_utils/fake_inline_audio_backend.dart';
+
 class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   int _nextId = 1;
   final Map<int, StreamController<VideoEvent>> _events = {};
@@ -213,45 +215,6 @@ class _FakeVideoPipBackend implements VideoPipBackend {
   }
 }
 
-class _FakeAudioBackend implements InlineAudioBackend {
-  final _progress = StreamController<InlineAudioProgress>.broadcast();
-  final _state = StreamController<InlineAudioBackendState>.broadcast();
-  final _error = StreamController<Object>.broadcast();
-
-  @override
-  Stream<InlineAudioProgress> get onProgressChanged => _progress.stream;
-
-  @override
-  Stream<InlineAudioBackendState> get onStateChanged => _state.stream;
-
-  @override
-  Stream<Object> get onError => _error.stream;
-
-  void emitPlaying() => _state.add(InlineAudioBackendState.playing);
-
-  @override
-  Future<void> playUrl(String url) async {}
-
-  @override
-  Future<void> pause() async {}
-
-  @override
-  Future<void> resume() async {}
-
-  @override
-  Future<void> seek(Duration position) async {}
-
-  @override
-  Future<void> stop() async {}
-
-  @override
-  Future<void> dispose() async {
-    await _progress.close();
-    await _state.close();
-    await _error.close();
-  }
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -273,7 +236,7 @@ void main() {
       'enters PiP, handles remote actions, and pauses on user close',
       () async {
         final pipBackend = _FakeVideoPipBackend();
-        final audioBackend = _FakeAudioBackend();
+        final audioBackend = FakeInlineAudioBackend();
         final container = ProviderContainer(
           overrides: [
             videoPipBackendProvider.overrideWithValue(pipBackend),
@@ -482,15 +445,18 @@ void main() {
       await video.initialize();
       await video.play();
 
-      notifier.syncAutoEnterCandidate(
-        VideoPipCandidate(
-          ownerToken: 'auto_token',
-          url: 'https://img.nga.cn/attachments/auto.mp4',
-          title: 'auto.mp4',
-          controller: video,
-          aspectRatio: 16 / 9,
-        ),
+      final candidate = VideoPipCandidate(
+        ownerToken: 'auto_token',
+        url: 'https://img.nga.cn/attachments/auto.mp4',
+        title: 'auto.mp4',
+        controller: video,
+        aspectRatio: 16 / 9,
       );
+      notifier.syncAutoEnterCandidate(candidate);
+      final callsAfterFirst = pipBackend.autoEnterCalls.length;
+      // 连续同步相同参数（如播放进度 tick）必须去重，避免高频跨平台 IPC 风暴
+      notifier.syncAutoEnterCandidate(candidate);
+      expect(pipBackend.autoEnterCalls.length, callsAfterFirst);
       expect(pipBackend.autoEnterCalls.last['enabled'], isTrue);
       expect(notifier.isTokenAutoEnterCandidate('auto_token'), isTrue);
 

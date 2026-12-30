@@ -327,7 +327,7 @@ internal class PlayerPlugin(
             cancelProgressTicker()
             wantPlaying = false
             hasErrorInSession = true
-            val mapped = mapPlaybackException(error)
+            val mapped = mapPlayerPlaybackException(error)
             PlayerLogger.d {
                 "playerError session=$activeSessionId code=${mapped.code} " +
                     "http=${mapped.httpStatus} exoCode=${error.errorCode}"
@@ -456,21 +456,9 @@ internal class PlayerPlugin(
         val mimeType = call.argument<String>("mimeType")?.trim()?.takeIf { it.isNotEmpty() }
         val title = call.argument<String>("title")?.trim()?.takeIf { it.isNotEmpty() } ?: "音频"
         val subtitle = call.argument<String>("subtitle")?.trim()?.takeIf { it.isNotEmpty() } ?: "FNGA"
-        val rawHeaders = call.argument<Map<*, *>>("headers")
-        val headers = LinkedHashMap<String, String>()
-        if (rawHeaders != null) {
-            for ((k, v) in rawHeaders) {
-                if (k is String && v is String) {
-                    headers[k] = v
-                }
-            }
-        }
-        val allowedCredentialDomains = call.argument<List<*>>("allowedCredentialDomains")
-            ?.mapNotNull { (it as? String)?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }
-            .orEmpty()
-        val allowedCredentialExactHosts = call.argument<List<*>>("allowedCredentialExactHosts")
-            ?.mapNotNull { (it as? String)?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }
-            .orEmpty()
+        val headers = call.parseStringHeaders()
+        val allowedCredentialDomains = call.parseNormalizedHostList("allowedCredentialDomains")
+        val allowedCredentialExactHosts = call.parseNormalizedHostList("allowedCredentialExactHosts")
 
         if (sessionId <= 0 || url.isEmpty() || cacheKey.isEmpty()) {
             result.error("INVALID_ARGS", "缺少播放会话、链接或缓存键", null)
@@ -740,46 +728,64 @@ internal class PlayerPlugin(
         cacheExecutor.shutdown()
     }
 
-    private data class MappedError(
-        val code: String,
-        val httpStatus: Int? = null,
-    )
-
-    private fun mapPlaybackException(error: PlaybackException): MappedError {
-        var current: Throwable? = error
-        while (current != null) {
-            when (current) {
-                is InvalidPlayerContentException -> return MappedError("invalid_content")
-                is HttpDataSource.InvalidResponseCodeException -> {
-                    val status = current.responseCode
-                    return when (status) {
-                        401, 403 -> MappedError("forbidden", status)
-                        404, 410 -> MappedError("not_found", status)
-                        else -> MappedError("network", status)
-                    }
-                }
-                is HttpDataSource.HttpDataSourceException -> return MappedError("network")
-            }
-            current = current.cause
-        }
-
-        val code = when (error.errorCode) {
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-            PlaybackException.ERROR_CODE_TIMEOUT -> "network"
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "unsupported_format"
-            else -> "playback_failed"
-        }
-        return MappedError(code)
-    }
-
     companion object {
         private const val METHOD_CHANNEL = "io.github.loshine.flutternga/player"
         private const val EVENT_CHANNEL = "io.github.loshine.flutternga/player/events"
         private const val PROGRESS_INTERVAL_MS = 200L
     }
 }
+
+internal data class PlayerMappedError(
+    val code: String,
+    val httpStatus: Int? = null,
+)
+
+@OptIn(UnstableApi::class)
+internal fun mapPlayerPlaybackException(error: PlaybackException): PlayerMappedError {
+    var current: Throwable? = error
+    while (current != null) {
+        when (current) {
+            is InvalidPlayerContentException -> return PlayerMappedError("invalid_content")
+            is HttpDataSource.InvalidResponseCodeException -> {
+                val status = current.responseCode
+                return when (status) {
+                    401, 403 -> PlayerMappedError("forbidden", status)
+                    404, 410 -> PlayerMappedError("not_found", status)
+                    else -> PlayerMappedError("network", status)
+                }
+            }
+            is HttpDataSource.HttpDataSourceException -> return PlayerMappedError("network")
+        }
+        current = current.cause
+    }
+
+    val code = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        PlaybackException.ERROR_CODE_TIMEOUT -> "network"
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "unsupported_format"
+        else -> "playback_failed"
+    }
+    return PlayerMappedError(code)
+}
+
+internal fun MethodCall.parseStringHeaders(key: String = "headers"): Map<String, String> {
+    val rawHeaders = argument<Map<*, *>>(key) ?: return emptyMap()
+    val headers = LinkedHashMap<String, String>(rawHeaders.size)
+    for ((k, v) in rawHeaders) {
+        if (k is String && v is String) {
+            headers[k] = v
+        }
+    }
+    return headers
+}
+
+internal fun MethodCall.parseNormalizedHostList(key: String): List<String> =
+    argument<List<*>>(key)
+        ?.mapNotNull { (it as? String)?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }
+        .orEmpty()

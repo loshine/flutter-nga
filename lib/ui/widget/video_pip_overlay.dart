@@ -8,12 +8,10 @@ import 'package:video_player/video_player.dart';
 
 import 'package:flutter_nga/providers/media/video_pip_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
-import 'package:flutter_nga/ui/widget/adaptive/app_icons.dart';
-import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
 import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
-import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
+import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 
 /// 挂载在 `MyApp` 根部的系统级画中画宿主组件：
 /// 1. Android 进入 Activity 级 PiP 时，在最顶层渲染无控件纯视频画面（复用同一 `Texture` 零闪烁）；
@@ -33,71 +31,78 @@ class VideoPipRootHost extends ConsumerStatefulWidget {
 }
 
 class _VideoPipRootHostState extends ConsumerState<VideoPipRootHost> {
-  int _lastHandledRestoreEpoch = 0;
-
   @override
   Widget build(BuildContext context) {
-    final pipState = ref.watch(videoPipProvider);
-
-    if (pipState.restoreRequestEpoch != _lastHandledRestoreEpoch &&
-        pipState.pendingDetachedRestore != null) {
-      _lastHandledRestoreEpoch = pipState.restoreRequestEpoch;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final session = ref
-            .read(videoPipProvider.notifier)
-            .consumePendingDetachedRestore();
-        if (session == null || session.controller.isDisposed) return;
-        final navigator = widget.navigatorKey.currentState;
-        if (navigator == null || !navigator.mounted) {
-          unawaited(session.controller.dispose());
-          return;
-        }
-        unawaited(
-          navigator.push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => _DetachedPipRestorePage(session: session),
+    ref.listen<VideoPipSession?>(
+      videoPipProvider.select((s) => s.pendingDetachedRestore),
+      (previous, next) {
+        if (next == null || identical(previous, next)) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final session = ref
+              .read(videoPipProvider.notifier)
+              .consumePendingDetachedRestore();
+          if (session == null || session.controller.isDisposed) return;
+          final navigator = widget.navigatorKey.currentState;
+          if (navigator == null || !navigator.mounted) {
+            unawaited(session.controller.dispose());
+            return;
+          }
+          unawaited(
+            navigator.push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => _DetachedPipRestorePage(session: session),
+              ),
             ),
-          ),
-        );
-      });
+          );
+        });
+      },
+    );
+
+    if (!usesAndroidFullscreenPipOverlay()) {
+      return widget.child;
     }
 
-    final session = pipState.session;
+    final overlay = ref.watch(
+      videoPipProvider.select(
+        (s) => (active: s.isAndroidOverlayActive, session: s.session),
+      ),
+    );
+    final session = overlay.session;
     final showAndroidOverlay =
-        pipState.isAndroidOverlayActive &&
+        overlay.active &&
         session != null &&
         !session.controller.isDisposed &&
         session.controller.value.isInitialized;
 
-    if (!showAndroidOverlay) {
-      return widget.child;
-    }
-
-    final ratio =
-        session.controller.value.size.width > 0 &&
-            session.controller.value.size.height > 0
-        ? session.controller.value.aspectRatio
-        : (session.aspectRatio.isFinite && session.aspectRatio > 0
-              ? session.aspectRatio
-              : 16 / 9);
+    final ratio = showAndroidOverlay
+        ? (session.controller.value.size.width > 0 &&
+                  session.controller.value.size.height > 0
+              ? session.controller.value.aspectRatio
+              : (session.aspectRatio.isFinite && session.aspectRatio > 0
+                    ? session.aspectRatio
+                    : 16 / 9))
+        : (16 / 9);
 
     return Stack(
       fit: StackFit.expand,
       children: [
         widget.child,
-        Positioned.fill(
-          key: const Key('android_video_pip_fullscreen_overlay'),
-          child: ColoredBox(
-            color: Colors.black,
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: ratio,
-                child: DarkMediaDimmer(child: VideoPlayer(session.controller)),
+        if (showAndroidOverlay)
+          Positioned.fill(
+            key: const Key('android_video_pip_fullscreen_overlay'),
+            child: ColoredBox(
+              color: Colors.black,
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: ratio,
+                  child: DarkMediaDimmer(
+                    child: VideoPlayer(session.controller),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -140,21 +145,15 @@ class _DetachedPipRestorePageState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.hidden) {
-      final pip = _pipNotifier;
-      if (pip?.isTokenInPipOrEntering(_restoreToken) == true) return;
-      if (pip?.isTokenAutoEnterCandidate(_restoreToken) == true) {
-        if (!usesAndroidFullscreenPipOverlay() ||
-            state == AppLifecycleState.inactive) {
-          return;
-        }
-      }
-      if (!_controller.isDisposed &&
-          (_controller.wantsPlay || _controller.value.isPlaying)) {
-        unawaited(_controller.pause());
-      }
+    final shouldPause =
+        _pipNotifier?.shouldPauseOnAppLifecycle(_restoreToken, state) ??
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.hidden);
+    if (shouldPause &&
+        !_controller.isDisposed &&
+        (_controller.wantsPlay || _controller.value.isPlaying)) {
+      unawaited(_controller.pause());
     }
   }
 
@@ -230,57 +229,23 @@ class _DetachedPipRestorePageState
         ? _controller.value.aspectRatio
         : widget.session.aspectRatio;
     final supportsPip = ref.read(videoPipProvider).isSupported;
-    final onEnterPip = supportsPip ? _handleReenterPip : null;
-    return ChewieController(
-      videoPlayerController: _controller,
+    return buildNgaChewieController(
+      controller: _controller,
       aspectRatio: ratio,
-      autoPlay: false,
+      isApple: isApple,
       looping: _controller.value.isLooping,
-      showControls: true,
-      showControlsOnInitialize: true,
-      customControls: isApple
-          ? AppleVideoControls(onEnterPip: onEnterPip)
-          : MaterialExpressiveVideoControls(onEnterPip: onEnterPip),
-      overlay: const DarkMediaDimOverlay(),
       allowFullScreen: false,
-      allowMuting: true,
-      allowPlaybackSpeedChanging: true,
-      allowedScreenSleep: false,
-      optionsTranslation: OptionsTranslation(
-        playbackSpeedButtonText: '倍速播放',
-        subtitlesButtonText: '字幕',
-        cancelButtonText: '取消',
+      onEnterPip: supportsPip ? _handleReenterPip : null,
+      onDownload: () => downloadAttachmentWithToast(
+        url: widget.session.url,
+        fileName: widget.session.title,
+        onDownload: widget.session.onDownload,
+        isMounted: () => mounted,
       ),
-      additionalOptions: (context) => [
-        OptionItem(
-          onTap: (optionContext) {
-            Navigator.of(optionContext).pop();
-            unawaited(
-              downloadAttachmentWithToast(
-                url: widget.session.url,
-                fileName: widget.session.title,
-                onDownload: widget.session.onDownload,
-                isMounted: () => mounted,
-              ),
-            );
-          },
-          iconData: AppIcons.download(context),
-          title: '下载视频',
-        ),
-        OptionItem(
-          onTap: (optionContext) {
-            Navigator.of(optionContext).pop();
-            unawaited(
-              openExternalAttachmentUrl(
-                url: widget.session.url,
-                onOpenExternal: widget.session.onOpenExternal,
-              ),
-            );
-          },
-          iconData: AppIcons.openInNew(context),
-          title: '使用外部浏览器打开',
-        ),
-      ],
+      onOpenExternal: () => openExternalAttachmentUrl(
+        url: widget.session.url,
+        onOpenExternal: widget.session.onOpenExternal,
+      ),
     );
   }
 

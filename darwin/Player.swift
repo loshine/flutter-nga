@@ -479,7 +479,10 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
             self.emitState(self.wantPlaying ? "playing" : "paused")
             self.updateNowPlayingInfo(isPlaying: self.wantPlaying)
           case .failed:
-            self.reportFatalErrorOnce(self.mapAVError(observedItem.error), sessionId: sessionId)
+            self.reportFatalErrorOnce(
+              PlayerStructuredError.fromAVError(observedItem.error),
+              sessionId: sessionId
+            )
           case .unknown:
             break
           @unknown default:
@@ -547,7 +550,7 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
       ) { [weak self] notification in
         guard let self, self.activeSessionId == sessionId else { return }
         let nsError = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-        self.reportFatalErrorOnce(self.mapAVError(nsError), sessionId: sessionId)
+        self.reportFatalErrorOnce(PlayerStructuredError.fromAVError(nsError), sessionId: sessionId)
       },
     ]
 
@@ -601,7 +604,11 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     streamingLoader?.cancel()
     streamingLoader = nil
     inMemoryLoader = nil
-    previousLease?.releaseOnce()
+    if let previousLease {
+      ioQueue.async {
+        previousLease.releaseOnce()
+      }
+    }
 
     if clearSystemControls {
       #if os(iOS)
@@ -906,27 +913,6 @@ final class PlayerPlugin: NSObject, FlutterStreamHandler {
     guard time.isValid && !time.isIndefinite else { return 0 }
     let sec = CMTimeGetSeconds(time)
     return sec.isFinite && sec > 0 ? sec : 0
-  }
-
-  private func mapAVError(_ error: Error?) -> PlayerStructuredError {
-    guard let nsError = error as NSError? else {
-      return PlayerStructuredError(code: "playback_failed", httpStatus: nil)
-    }
-    if nsError.domain == NSURLErrorDomain {
-      return PlayerStructuredError(code: "network", httpStatus: nil)
-    }
-    if nsError.domain == AVFoundationErrorDomain {
-      switch nsError.code {
-      case AVError.fileFormatNotRecognized.rawValue,
-        AVError.failedToParse.rawValue,
-        AVError.decoderNotFound.rawValue,
-        AVError.decodeFailed.rawValue:
-        return PlayerStructuredError(code: "unsupported_format", httpStatus: nil)
-      default:
-        break
-      }
-    }
-    return PlayerStructuredError(code: "playback_failed", httpStatus: nil)
   }
 
   #if os(iOS)

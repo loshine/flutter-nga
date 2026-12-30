@@ -68,11 +68,6 @@ internal data class VideoDimensionsAndRotation(
     val rotationCorrection: Int,
 )
 
-internal data class VideoMappedError(
-    val code: String,
-    val httpStatus: Int? = null,
-)
-
 /**
  * [ExoPlayer] 抽象适配器，保证视频核心状态机与音频焦点治理可在纯 JVM 单测下完整验证，
  * 避免触发 `ExoPlayer.<clinit>` 对 Android `Build` 静态字段的依赖。
@@ -374,37 +369,16 @@ internal object VideoPlayerSupport {
         return payload
     }
 
-    fun mapPlaybackException(error: PlaybackException): VideoMappedError {
-        var current: Throwable? = error
-        while (current != null) {
-            when (current) {
-                is InvalidPlayerContentException -> return VideoMappedError("invalid_content")
-                is HttpDataSource.InvalidResponseCodeException -> {
-                    val status = current.responseCode
-                    return when (status) {
-                        401, 403 -> VideoMappedError("forbidden", status)
-                        404, 410 -> VideoMappedError("not_found", status)
-                        else -> VideoMappedError("network", status)
-                    }
-                }
-                is HttpDataSource.HttpDataSourceException -> return VideoMappedError("network")
-            }
-            current = current.cause
-        }
+    fun mapPlaybackException(error: PlaybackException): PlayerMappedError =
+        mapPlayerPlaybackException(error)
 
-        val code = when (error.errorCode) {
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-            PlaybackException.ERROR_CODE_TIMEOUT -> "network"
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "unsupported_format"
-            else -> "playback_failed"
+    fun defaultLookupAssetKey(asset: String, packageName: String?): String {
+        val loader = FlutterInjector.instance().flutterLoader()
+        return if (packageName.isNullOrBlank()) {
+            loader.getLookupKeyForAsset(asset)
+        } else {
+            loader.getLookupKeyForAsset(asset, packageName)
         }
-        return VideoMappedError(code)
     }
 }
 
@@ -431,7 +405,7 @@ internal class NgaVideoPlayerInstance(
     private val onDecoderInitFailure: (Int) -> Boolean,
     private val onUsageUpdated: (Int) -> Unit,
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
-    private val assetLookup: (String, String?) -> String = ::defaultLookupAssetKey,
+    private val assetLookup: (String, String?) -> String = VideoPlayerSupport::defaultLookupAssetKey,
     private val mediaSourceBuilder: (Context, VideoCreateRequest, () -> Unit) -> MediaSource =
         ::defaultBuildMediaSource,
 ) : SurfaceProducer.Callback {
@@ -444,17 +418,14 @@ internal class NgaVideoPlayerInstance(
 
     private var hasEmittedInitialized = false
     private var isWaitingForValidDuration = false
-    private var isLooping = false
     private var isBuffering = false
     private var wantsPlay = false
     private var volume = 1.0f
     private var preventsDisplaySleep = false
     private var hasRetriedDecoderInit = false
+    private var isFullyCachedSession = false
     private var lastEmittedBufferedMs: Long = -1L
     private var bufferingTickerScheduled = false
-
-    val textureId: Long
-        get() = surfaceProducer.id()
 
     val isPausedOrIdle: Boolean
         get() = !isDisposed && !wantsPlay && !exoPlayer.isPlaying
@@ -473,13 +444,26 @@ internal class NgaVideoPlayerInstance(
             val state = exoPlayer.playbackState
             val durationMs = VideoPlayerSupport.sanitizeDurationMs(exoPlayer.duration)
             val bufferedMs = VideoPlayerSupport.sanitizeBufferedMs(exoPlayer.bufferedPosition, durationMs)
-            val fullyBuffered = durationMs > 0L && bufferedMs >= durationMs
+            val fullyBuffered = durationMs > 0L && (isFullyCachedSession || bufferedMs >= durationMs)
+            val isLiveOrDynamic = exoPlayer.isCurrentMediaItemLive || exoPlayer.isCurrentMediaItemDynamic
             if ((state == Player.STATE_READY || state == Player.STATE_BUFFERING) &&
-                (exoPlayer.isPlaying || isBuffering || !fullyBuffered)
+                (isBuffering || !fullyBuffered || isLiveOrDynamic)
             ) {
                 scheduleBufferingTicker()
             }
         }
+    }
+
+    private fun endBufferingIfNeeded() {
+        if (!isBuffering) return
+        isBuffering = false
+        emitEvent(
+            VideoPlayerSupport.buildSimpleEvent(
+                playerId,
+                generation,
+                "bufferingEnd",
+            ),
+        )
     }
 
     private val playerListener = object : Player.Listener {
@@ -501,34 +485,16 @@ internal class NgaVideoPlayerInstance(
                     scheduleBufferingTicker()
                 }
                 Player.STATE_READY -> {
-                    if (isBuffering) {
-                        isBuffering = false
-                        emitEvent(
-                            VideoPlayerSupport.buildSimpleEvent(
-                                playerId,
-                                generation,
-                                "bufferingEnd",
-                            ),
-                        )
-                    }
+                    endBufferingIfNeeded()
                     maybeSendInitialized()
                     emitBufferingUpdateIfChanged()
                     scheduleBufferingTicker()
                 }
                 Player.STATE_ENDED -> {
                     cancelBufferingTicker()
-                    if (isBuffering) {
-                        isBuffering = false
-                        emitEvent(
-                            VideoPlayerSupport.buildSimpleEvent(
-                                playerId,
-                                generation,
-                                "bufferingEnd",
-                            ),
-                        )
-                    }
+                    endBufferingIfNeeded()
                     emitBufferingUpdateIfChanged()
-                    if (!isLooping && exoPlayer.repeatMode == Player.REPEAT_MODE_OFF) {
+                    if (exoPlayer.repeatMode == Player.REPEAT_MODE_OFF) {
                         wantsPlay = false
                         emitEvent(
                             VideoPlayerSupport.buildSimpleEvent(
@@ -541,16 +507,7 @@ internal class NgaVideoPlayerInstance(
                 }
                 Player.STATE_IDLE -> {
                     cancelBufferingTicker()
-                    if (isBuffering) {
-                        isBuffering = false
-                        emitEvent(
-                            VideoPlayerSupport.buildSimpleEvent(
-                                playerId,
-                                generation,
-                                "bufferingEnd",
-                            ),
-                        )
-                    }
+                    endBufferingIfNeeded()
                 }
             }
         }
@@ -601,16 +558,7 @@ internal class NgaVideoPlayerInstance(
             cancelBufferingTicker()
             cancelInitializationFallback()
             wantsPlay = false
-            if (isBuffering) {
-                isBuffering = false
-                emitEvent(
-                    VideoPlayerSupport.buildSimpleEvent(
-                        playerId,
-                        generation,
-                        "bufferingEnd",
-                    ),
-                )
-            }
+            endBufferingIfNeeded()
             val mapped = VideoPlayerSupport.mapPlaybackException(error)
             PlayerLogger.d {
                 "video error playerId=$playerId gen=$generation code=${mapped.code} " +
@@ -719,6 +667,9 @@ internal class NgaVideoPlayerInstance(
         if (isDisposed) return
         onUsageUpdated(playerId)
         exoPlayer.seekTo(max(0L, positionMs))
+        if (!isFullyCachedSession) {
+            scheduleBufferingTicker()
+        }
     }
 
     fun getPositionMs(): Long {
@@ -728,7 +679,6 @@ internal class NgaVideoPlayerInstance(
 
     fun setLooping(looping: Boolean) {
         if (isDisposed) return
-        isLooping = looping
         exoPlayer.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
@@ -864,10 +814,16 @@ internal class NgaVideoPlayerInstance(
         )
         if (request.sourceType == VideoSourceType.NETWORK &&
             durationMs > 0L &&
-            !request.cacheKey.isNullOrBlank() &&
-            PlayerCacheStore.isFullyCached(request.cacheKey, PlayerCachePolicy.VIDEO)
+            !request.cacheKey.isNullOrBlank()
         ) {
-            bufferedMs = durationMs
+            if (!isFullyCachedSession &&
+                PlayerCacheStore.isFullyCached(request.cacheKey, PlayerCachePolicy.VIDEO)
+            ) {
+                isFullyCachedSession = true
+            }
+            if (isFullyCachedSession) {
+                bufferedMs = durationMs
+            }
         }
         if (bufferedMs == lastEmittedBufferedMs) return
         lastEmittedBufferedMs = bufferedMs
@@ -905,15 +861,6 @@ internal class NgaVideoPlayerInstance(
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
-
-        private fun defaultLookupAssetKey(asset: String, packageName: String?): String {
-            val loader = FlutterInjector.instance().flutterLoader()
-            return if (packageName.isNullOrBlank()) {
-                loader.getLookupKeyForAsset(asset)
-            } else {
-                loader.getLookupKeyForAsset(asset, packageName)
-            }
-        }
 
         @OptIn(UnstableApi::class)
         private fun defaultBuildMediaSource(

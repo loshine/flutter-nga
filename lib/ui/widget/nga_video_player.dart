@@ -37,6 +37,62 @@ const double _enterViewportThreshold = 0.4;
 const double _exitViewportThreshold = 0.15;
 const Duration _loopPauseButtonAutoHideDelay = Duration(milliseconds: 2500);
 
+/// 构建内联视频与独立画中画还原页共用的 [ChewieController]。
+ChewieController buildNgaChewieController({
+  required VideoPlayerController controller,
+  required double aspectRatio,
+  required bool isApple,
+  required bool looping,
+  required bool allowFullScreen,
+  required Future<void> Function() onDownload,
+  required Future<void> Function() onOpenExternal,
+  Future<void> Function()? onEnterPip,
+  ChewieRoutePageBuilder? routePageBuilder,
+  Widget Function(BuildContext context, String errorMessage)? errorBuilder,
+}) {
+  return ChewieController(
+    videoPlayerController: controller,
+    aspectRatio: aspectRatio,
+    autoPlay: false,
+    looping: looping,
+    showControls: true,
+    showControlsOnInitialize: true,
+    customControls: isApple
+        ? AppleVideoControls(onEnterPip: onEnterPip)
+        : MaterialExpressiveVideoControls(onEnterPip: onEnterPip),
+    overlay: const DarkMediaDimOverlay(),
+    allowFullScreen: allowFullScreen,
+    allowMuting: true,
+    allowPlaybackSpeedChanging: true,
+    allowedScreenSleep: false,
+    routePageBuilder: routePageBuilder,
+    optionsTranslation: OptionsTranslation(
+      playbackSpeedButtonText: '倍速播放',
+      subtitlesButtonText: '字幕',
+      cancelButtonText: '取消',
+    ),
+    additionalOptions: (context) => [
+      OptionItem(
+        onTap: (optionContext) {
+          Navigator.of(optionContext).pop();
+          unawaited(onDownload());
+        },
+        iconData: AppIcons.download(context),
+        title: '下载视频',
+      ),
+      OptionItem(
+        onTap: (optionContext) {
+          Navigator.of(optionContext).pop();
+          unawaited(onOpenExternal());
+        },
+        iconData: AppIcons.openInNew(context),
+        title: '使用外部浏览器打开',
+      ),
+    ],
+    errorBuilder: errorBuilder,
+  );
+}
+
 /// 根据父容器可用宽度与视频原始比例计算受限后的有限尺寸，避免：
 /// 1. 竖屏长视频占满整个阅读视口；
 /// 2. `Chewie` 在无限高度的列表容器中因无界约束抛出布局异常。
@@ -238,20 +294,12 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.hidden) {
-      if (_isInPipOrEntering) return;
-      final isAutoEnterCandidate =
-          _pipNotifier?.isTokenAutoEnterCandidate(_token) == true;
-      if (isAutoEnterCandidate) {
-        // Android 进 PiP 时 Activity 保持可见仅触发 inactive，锁屏或禁权才到 paused；
-        // iOS/macOS 需保留播放直至 AVKit 完成自动切窗回调。
-        if (!usesAndroidFullscreenPipOverlay() ||
-            state == AppLifecycleState.inactive) {
-          return;
-        }
-      }
+    final shouldPause =
+        _pipNotifier?.shouldPauseOnAppLifecycle(_token, state) ??
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.hidden);
+    if (shouldPause) {
       _pauseSilently();
     }
   }
@@ -495,21 +543,54 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _ensureChewieController(video);
   }
 
+  void _resetPlaybackFields({
+    bool resetViewport = false,
+    bool resetUserPause = false,
+    bool resetAutoPlayedOnce = false,
+  }) {
+    _loadState = _VideoLoadState.idle;
+    _errorMessage = null;
+    if (resetViewport) _inViewport = false;
+    if (resetAutoPlayedOnce) _hasAutoPlayedOnce = false;
+    _pausedByViewport = false;
+    if (resetUserPause) _pausedByUser = false;
+    _showLoopPauseButton = false;
+    _showChewieControls = false;
+    _pauseRequestedDuringInit = false;
+    _overlayMode.value = _ChromelessOverlayMode.none;
+  }
+
+  ({ChewieController? chewie, NgaVideoController? video})
+  _detachPlayingControllers() {
+    final chewie = _chewieController;
+    final video = _videoController;
+    _chewieController = null;
+    _fullScreenRoute = null;
+    _videoController = null;
+    if (_wasAudiblePlaying) {
+      _wasAudiblePlaying = false;
+      // dispose / didUpdateWidget 不能同步写 Provider，且不能清掉新播放的标记。
+      final coordinator = _coordinator;
+      scheduleMicrotask(() {
+        if (!_wasAudiblePlaying) coordinator?.releaseAudibleVideo(_token);
+      });
+    }
+    unawaited(_initializingController?.dispose());
+    _initializingController = null;
+    video?.removeListener(_onVideoValueChanged);
+    return (chewie: chewie, video: video);
+  }
+
   void _resetPlaybackState() {
     _initEpoch++;
     _loopPauseHideTimer?.cancel();
     _coordinator?.unregisterVideo(_token);
     _disposeControllers();
-    _loadState = _VideoLoadState.idle;
-    _errorMessage = null;
-    _inViewport = false;
-    _hasAutoPlayedOnce = false;
-    _pausedByViewport = false;
-    _pausedByUser = false;
-    _showLoopPauseButton = false;
-    _showChewieControls = false;
-    _pauseRequestedDuringInit = false;
-    _overlayMode.value = _ChromelessOverlayMode.none;
+    _resetPlaybackFields(
+      resetViewport: true,
+      resetUserPause: true,
+      resetAutoPlayedOnce: true,
+    );
   }
 
   void _scheduleSafeSetState() {
@@ -552,13 +633,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _loopPauseHideTimer?.cancel();
     _disposeControllers();
     _coordinator?.unregisterVideo(_token);
-    _loadState = _VideoLoadState.idle;
-    _errorMessage = null;
-    _pausedByViewport = false;
-    _showLoopPauseButton = false;
-    _showChewieControls = false;
-    _pauseRequestedDuringInit = false;
-    _overlayMode.value = _ChromelessOverlayMode.none;
+    _resetPlaybackFields();
     _attachScrollPosition();
     _scheduleSafeSetState();
   }
@@ -569,21 +644,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _loopPauseHideTimer?.cancel();
     final fullScreenRoute = _fullScreenRoute;
     if (fullScreenRoute != null && fullScreenRoute.isActive) {
-      final chewie = _chewieController;
-      final video = _videoController;
-      _chewieController = null;
-      _fullScreenRoute = null;
-      _videoController = null;
-      if (_wasAudiblePlaying) {
-        _wasAudiblePlaying = false;
-        final coordinator = _coordinator;
-        scheduleMicrotask(() {
-          if (!_wasAudiblePlaying) coordinator?.releaseAudibleVideo(_token);
-        });
-      }
-      unawaited(_initializingController?.dispose());
-      _initializingController = null;
-      video?.removeListener(_onVideoValueChanged);
+      final detached = _detachPlayingControllers();
+      final chewie = detached.chewie;
+      final video = detached.video;
       if (video != null && video.value.isInitialized) {
         if (video.wantsPlay ||
             video.value.isPlaying ||
@@ -608,15 +671,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     } else {
       _disposeControllers();
     }
-    _loadState = _VideoLoadState.idle;
-    _errorMessage = null;
-    _inViewport = false;
-    _pausedByViewport = false;
-    _pausedByUser = false;
-    _showLoopPauseButton = false;
-    _showChewieControls = false;
-    _pauseRequestedDuringInit = false;
-    _overlayMode.value = _ChromelessOverlayMode.none;
+    _resetPlaybackFields(resetViewport: true, resetUserPause: true);
     _attachScrollPosition();
     _scheduleSafeSetState();
   }
@@ -634,24 +689,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   }
 
   void _disposeControllers() {
-    final chewie = _chewieController;
-    final video = _videoController;
-    _chewieController = null;
-    _fullScreenRoute = null;
-    _videoController = null;
-    if (_wasAudiblePlaying) {
-      _wasAudiblePlaying = false;
-      // dispose / didUpdateWidget 不能同步写 Provider，且不能清掉新播放的标记。
-      final coordinator = _coordinator;
-      scheduleMicrotask(() {
-        if (!_wasAudiblePlaying) coordinator?.releaseAudibleVideo(_token);
-      });
-    }
-    unawaited(_initializingController?.dispose());
-    _initializingController = null;
-    video?.removeListener(_onVideoValueChanged);
-    chewie?.dispose();
+    final detached = _detachPlayingControllers();
+    detached.chewie?.dispose();
     final transferredToPip = _pipNotifier?.detachOwner(_token) == true;
+    final video = detached.video;
     if (video != null && !transferredToPip) {
       unawaited(video.dispose());
     }
@@ -1060,16 +1101,6 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
   }
 
-  Widget _buildChewieControls(BuildContext context) {
-    final onEnterPip = (_pipSupported && _pipNotifier != null)
-        ? _handleEnterPip
-        : null;
-    if (context.isAppleStyle) {
-      return AppleVideoControls(onEnterPip: onEnterPip);
-    }
-    return MaterialExpressiveVideoControls(onEnterPip: onEnterPip);
-  }
-
   ChewieController _ensureChewieController(VideoPlayerController controller) {
     final existing = _chewieController;
     if (existing != null) return existing;
@@ -1080,19 +1111,17 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         : (_aspectRatio ?? _defaultVideoAspectRatio);
 
     late final ChewieController chewie;
-    chewie = ChewieController(
-      videoPlayerController: controller,
+    chewie = buildNgaChewieController(
+      controller: controller,
       aspectRatio: ratio,
-      autoPlay: false,
+      isApple: context.isAppleStyle,
       looping: widget.mode.isLooping,
-      showControls: true,
-      showControlsOnInitialize: true,
-      customControls: _buildChewieControls(context),
-      overlay: const DarkMediaDimOverlay(),
       allowFullScreen: true,
-      allowMuting: true,
-      allowPlaybackSpeedChanging: true,
-      allowedScreenSleep: false,
+      onEnterPip: (_pipSupported && _pipNotifier != null)
+          ? _handleEnterPip
+          : null,
+      onDownload: _handleDownload,
+      onOpenExternal: _handleOpenExternal,
       routePageBuilder:
           (routeContext, animation, secondaryAnimation, controllerProvider) {
             final route = ModalRoute.of(routeContext);
@@ -1127,29 +1156,6 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               ),
             );
           },
-      optionsTranslation: OptionsTranslation(
-        playbackSpeedButtonText: '倍速播放',
-        subtitlesButtonText: '字幕',
-        cancelButtonText: '取消',
-      ),
-      additionalOptions: (context) => [
-        OptionItem(
-          onTap: (optionContext) {
-            Navigator.of(optionContext).pop();
-            unawaited(_handleDownload());
-          },
-          iconData: AppIcons.download(context),
-          title: '下载视频',
-        ),
-        OptionItem(
-          onTap: (optionContext) {
-            Navigator.of(optionContext).pop();
-            unawaited(_handleOpenExternal());
-          },
-          iconData: AppIcons.openInNew(context),
-          title: '使用外部浏览器打开',
-        ),
-      ],
       errorBuilder: (context, errorMessage) => _buildErrorSurface(
         context,
         message: errorMessage.trim().isNotEmpty

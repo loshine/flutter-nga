@@ -232,6 +232,17 @@ internal class CacheLeaseRegistry(
         var partialNeedsCleanupOnRelease: Boolean = false
         var pendingClearStaleResource: Boolean = false
         var currentSessionStartedPartial: Boolean = false
+
+        fun resetMetadata(pendingClearStaleResource: Boolean = false) {
+            admission = null
+            knownETag = null
+            knownHasStrongETag = false
+            knownContentLength = null
+            acceptRanges = true
+            partialNeedsCleanupOnRelease = false
+            this.pendingClearStaleResource = pendingClearStaleResource
+            currentSessionStartedPartial = false
+        }
     }
 
     private val storeLock = Any()
@@ -265,30 +276,16 @@ internal class CacheLeaseRegistry(
     }
 
     fun releaseLease(lease: CacheLease) {
-        var shouldCleanup = false
         synchronized(storeLock) {
             val state = keyStates[lease.cacheKey] ?: return
             state.activeLeaseIds.remove(lease.leaseId)
             refreshSnapshotLocked()
             if (state.activeLeaseIds.isEmpty()) {
                 val complete = isFullyCachedProvider(lease.cacheKey)
-                shouldCleanup = state.pendingClearStaleResource ||
+                val shouldCleanup = state.pendingClearStaleResource ||
                     (state.partialNeedsCleanupOnRelease && !complete)
                 if (shouldCleanup) {
-                    state.admission = null
-                    state.knownETag = null
-                    state.knownHasStrongETag = false
-                    state.knownContentLength = null
-                    state.acceptRanges = true
-                    state.partialNeedsCleanupOnRelease = false
-                    state.pendingClearStaleResource = false
-                    state.currentSessionStartedPartial = false
-                }
-            }
-        }
-        if (shouldCleanup) {
-            synchronized(storeLock) {
-                if (activeLeaseCountLocked(lease.cacheKey) == 0) {
+                    state.resetMetadata()
                     onCleanupKey(lease.cacheKey)
                 }
             }
@@ -370,14 +367,7 @@ internal class CacheLeaseRegistry(
 
         if (etagChanged || lengthChanged) {
             state.generation += 1L
-            state.admission = null
-            state.knownETag = null
-            state.knownHasStrongETag = false
-            state.knownContentLength = null
-            state.acceptRanges = true
-            state.partialNeedsCleanupOnRelease = false
-            state.pendingClearStaleResource = true
-            state.currentSessionStartedPartial = false
+            state.resetMetadata(pendingClearStaleResource = true)
             return@synchronized ObservationHandleResult(
                 observationResult = ObservationResult(
                     versionChanged = true,
@@ -468,9 +458,6 @@ internal class CacheLeaseRegistry(
         block(activeLeaseKeysSnapshot.get())
     }
 
-    private fun activeLeaseCountLocked(cacheKey: String): Int =
-        keyStates[cacheKey]?.activeLeaseIds?.size ?: 0
-
     private fun refreshSnapshotLocked() {
         val active = HashSet<String>()
         for ((key, state) in keyStates) {
@@ -545,7 +532,6 @@ internal interface PlayerCacheCoordinator {
     fun getMemoryBytes(cacheKey: String): ByteArray?
     fun warmMemoryIfComplete(cacheKey: String, policy: PlayerCachePolicy)
     fun isFullyCached(cacheKey: String, policy: PlayerCachePolicy): Boolean
-    fun hasAnySpans(cacheKey: String): Boolean
     fun getAdmission(cacheKey: String, generation: Long): AdmissionDecision?
     fun shouldWriteToDisk(cacheKey: String, generation: Long): Boolean
     fun hasEvictableBudget(cacheKey: String, incomingBytes: Long): Boolean
@@ -910,15 +896,6 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
         return isDiskFullyCached(simpleCache, cacheKey)
     }
 
-    override fun hasAnySpans(cacheKey: String): Boolean {
-        val cache = simpleCache ?: return false
-        return try {
-            cache.getCachedSpans(cacheKey).isNotEmpty()
-        } catch (_: Exception) {
-            false
-        }
-    }
-
     override fun getAdmission(cacheKey: String, generation: Long): AdmissionDecision? =
         registry.getAdmission(cacheKey, generation)
 
@@ -1061,10 +1038,12 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
         allowedCredentialExactHosts: List<String>,
         onSourceClosed: ((String) -> Unit)? = null,
     ): DataSource.Factory {
-        val cache = getOrCreateCache(context)
+        val appContext = context.applicationContext
         return DataSource.Factory {
+            // 推迟到 ExoPlayer 后台加载线程初始化 SimpleCache，避免首次视频起播阻塞主线程。
+            val cache = getOrCreateCache(appContext)
             lateinit var admissionSource: AdmissionPlayerDataSource
-            val cacheUpstreamFactory = DataSource.Factory {
+            fun createHttpDataSource(): RedirectSafePlayerHttpDataSource =
                 RedirectSafePlayerHttpDataSource(
                     initialHeaders = headers,
                     allowedCredentialDomains = allowedCredentialDomains,
@@ -1078,7 +1057,6 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
                         }
                     },
                 )
-            }
             val sinkFactory = DataSink.Factory {
                 AdmissionCacheDataSink(
                     cache = cache,
@@ -1088,28 +1066,15 @@ internal object PlayerCacheStore : PlayerCacheCoordinator {
             }
             val cacheDataSource = CacheDataSource.Factory()
                 .setCache(cache)
-                .setUpstreamDataSourceFactory(cacheUpstreamFactory)
+                .setUpstreamDataSourceFactory(DataSource.Factory { createHttpDataSource() })
                 .setCacheWriteDataSinkFactory(sinkFactory)
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                 .createDataSource()
-            val directDataSource = RedirectSafePlayerHttpDataSource(
-                initialHeaders = headers,
-                allowedCredentialDomains = allowedCredentialDomains,
-                allowedCredentialExactHosts = allowedCredentialExactHosts,
-                onResponseObserved = { observation ->
-                    val (key, generation) = admissionSource.activeContext()
-                    if (key.isNullOrBlank()) {
-                        ObservationResult(versionChanged = false, newGeneration = generation)
-                    } else {
-                        onUpstreamResponse(key, generation, policy, observation)
-                    }
-                },
-            )
             admissionSource = AdmissionPlayerDataSource(
                 policy = policy,
                 coordinator = this,
                 cacheDataSource = cacheDataSource,
-                directDataSource = directDataSource,
+                directDataSource = createHttpDataSource(),
                 onSourceClosed = onSourceClosed,
             )
             admissionSource

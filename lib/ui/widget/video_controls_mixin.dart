@@ -73,10 +73,7 @@ double computeBufferedFraction({
   }
 
   for (final segment in merged) {
-    if (segment.startMs <= clampedPosMs && clampedPosMs <= segment.endMs) {
-      return (segment.endMs / durationMs).clamp(0.0, 1.0);
-    }
-    if (segment.startMs > clampedPosMs) {
+    if (segment.endMs >= clampedPosMs) {
       return (segment.endMs / durationMs).clamp(0.0, 1.0);
     }
   }

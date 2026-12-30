@@ -370,8 +370,6 @@ final class PlayerCacheStore: @unchecked Sendable {
   let maxMemoryEntryBytes: Int
   let maxActiveChunkBytes: Int
 
-  var maxSingleFileBytes: Int64 { maxAudioSingleFileBytes }
-
   private let queue = DispatchQueue(label: "io.github.loshine.flutternga.player.cache")
   private let fileManager = FileManager.default
   private let jsonEncoder = JSONEncoder()
@@ -381,6 +379,7 @@ final class PlayerCacheStore: @unchecked Sendable {
   private var activeChunkCache: ByteBoundedLRU<ChunkKey, ActiveChunk>
   private var contextsByKey: [String: StreamingCacheContext] = [:]
   private var uncompactedDiskWriteBytes: Int64 = 0
+  private var trackedDiskBytes: Int64?
 
   init(
     directory: URL? = nil,
@@ -540,16 +539,24 @@ final class PlayerCacheStore: @unchecked Sendable {
       closeWriteHandleLocked(in: context)
       activeChunkCache.removeAll { $0.cacheKey == key }
 
+      var needsEvictionCheck = false
       if context.meta.complete {
-        try? fileManager.removeItem(at: partFileURL(for: key))
+        let partURL = partFileURL(for: key)
+        if fileManager.fileExists(atPath: partURL.path) {
+          try? fileManager.removeItem(at: partURL)
+          trackedDiskBytes = nil
+        }
       } else {
         if context.diskWriteIncomplete || !context.meta.hasStrongETag || context.meta.ranges.isEmpty {
           removeKeyFilesLocked(key: key)
         } else {
           writeMetaAtomicallyLocked(context.meta, for: key)
+          needsEvictionCheck = true
         }
       }
-      evictDiskIfNeededLocked()
+      if needsEvictionCheck {
+        evictDiskIfNeededLocked()
+      }
     }
   }
 
@@ -725,19 +732,7 @@ final class PlayerCacheStore: @unchecked Sendable {
       }
 
       if shouldBumpGeneration {
-        context.generation += 1
-        closeWriteHandleLocked(in: context)
-        activeChunkCache.removeAll { $0.cacheKey == key }
-        context.diskWriteIncomplete = false
-        context.hasServerRangeDecision = false
-        context.maxReceivedEnd = 0
-        context.lastMetaFlushMs = 0
-        try? fileManager.removeItem(at: partFileURL(for: key))
-        meta.ranges = []
-        meta.complete = false
-        meta.contentLength = -1
-        meta.etag = nil
-        meta.acceptRanges = false
+        resetContextForNewGenerationLocked(for: key, context: context, meta: &meta)
       }
 
       if let incomingLength = contentLength, incomingLength > 0 {
@@ -800,30 +795,52 @@ final class PlayerCacheStore: @unchecked Sendable {
     }
   }
 
-  /// 外部检测到世代冲突（如 416 `bytes */N` 与已知总长矛盾）时显式递增世代并清理旧分片。
+  /// 外部检测到世代冲突（如 416 `bytes */N` 与已知总长矛盾）时显式递增世代并清理旧分片，
+  /// 原子返回重置后的完整会话状态以避免调用方多轮回读。
   @discardableResult
-  func bumpGeneration(for key: String, expectedGeneration: Int64) -> Int64? {
+  func bumpGeneration(
+    for key: String,
+    expectedGeneration: Int64
+  ) -> PlayerCacheSessionUpdateResult? {
     queue.sync {
       guard let context = contextsByKey[key], context.generation == expectedGeneration else {
         return nil
       }
-      context.generation += 1
-      closeWriteHandleLocked(in: context)
-      activeChunkCache.removeAll { $0.cacheKey == key }
-      context.diskWriteIncomplete = false
-      context.hasServerRangeDecision = false
-      context.maxReceivedEnd = 0
-      context.lastMetaFlushMs = 0
-      try? fileManager.removeItem(at: partFileURL(for: key))
-      context.meta.ranges = []
-      context.meta.complete = false
-      context.meta.contentLength = -1
-      context.meta.etag = nil
-      context.meta.acceptRanges = false
+      var meta = context.meta
+      resetContextForNewGenerationLocked(for: key, context: context, meta: &meta)
+      context.meta = meta
       context.mode = .persistentChunkCache
-      writeMetaAtomicallyLocked(context.meta, for: key)
-      return context.generation
+      writeMetaAtomicallyLocked(meta, for: key)
+      return PlayerCacheSessionUpdateResult(
+        meta: meta,
+        generation: context.generation,
+        mode: context.mode,
+        didBumpGeneration: true
+      )
     }
+  }
+
+  private func resetContextForNewGenerationLocked(
+    for key: String,
+    context: StreamingCacheContext,
+    meta: inout PlayerCacheMeta
+  ) {
+    context.generation += 1
+    closeWriteHandleLocked(in: context)
+    activeChunkCache.removeAll { $0.cacheKey == key }
+    context.diskWriteIncomplete = false
+    context.hasServerRangeDecision = false
+    context.maxReceivedEnd = 0
+    context.lastMetaFlushMs = 0
+    if fileManager.fileExists(atPath: partFileURL(for: key).path) {
+      try? fileManager.removeItem(at: partFileURL(for: key))
+      trackedDiskBytes = nil
+    }
+    meta.ranges = []
+    meta.complete = false
+    meta.contentLength = -1
+    meta.etag = nil
+    meta.acceptRanges = false
   }
 
   func maxReceivedEnd(for key: String, lease: CacheLease) -> Int64 {
@@ -893,6 +910,9 @@ final class PlayerCacheStore: @unchecked Sendable {
               }
             }
             uncompactedDiskWriteBytes += Int64(data.count)
+            if let tracked = trackedDiskBytes {
+              trackedDiskBytes = tracked + Int64(data.count)
+            }
             let evictionStep = min(Int64(1024 * 1024), max(Int64(1), maxDiskBytes / 4))
             if uncompactedDiskWriteBytes >= evictionStep {
               evictDiskIfNeededLocked()
@@ -915,6 +935,30 @@ final class PlayerCacheStore: @unchecked Sendable {
       )
       context.meta = meta
       return PlayerCacheWriteResult(meta: meta, mode: context.mode)
+    }
+  }
+
+  /// 轻量检测指定偏移是否存在已缓存字节（仅查内存/元数据区间，不做字节拷贝或文件读取）。
+  func hasAvailableData(
+    for key: String,
+    policy: PlayerCachePolicy = .audio,
+    at offset: Int64
+  ) -> Bool {
+    guard offset >= 0 else { return false }
+    return queue.sync {
+      if policy.allowsMemoryCache, let mem = memoryCache[key], offset < Int64(mem.data.count) {
+        return true
+      }
+      let blockIndex = offset / chunkBlockSize
+      let inBlockOffset = Int(offset % chunkBlockSize)
+      if let chunk = activeChunkCache[ChunkKey(cacheKey: key, blockIndex: blockIndex)],
+        inBlockOffset >= chunk.startOffsetInBlock,
+        inBlockOffset < chunk.endOffsetInBlock
+      {
+        return true
+      }
+      guard let context = contextsByKey[key] else { return false }
+      return PlayerByteRange.firstCoveredLength(in: context.meta.ranges, from: offset) > 0
     }
   }
 
@@ -1081,7 +1125,7 @@ final class PlayerCacheStore: @unchecked Sendable {
 
       let finalURL = completeFileURL(for: key, ext: meta.fileExtension)
       do {
-        try replaceItemLocked(at: finalURL, with: partURL)
+        try Self.atomicReplaceItem(at: finalURL, with: partURL, fileManager: fileManager)
       } catch {
         return nil
       }
@@ -1169,6 +1213,7 @@ final class PlayerCacheStore: @unchecked Sendable {
         if !baseKey.isEmpty && keepKeys.contains(baseKey) { continue }
         try? fileManager.removeItem(at: url)
       }
+      trackedDiskBytes = keepKeys.isEmpty ? 0 : nil
     }
   }
 
@@ -1221,39 +1266,59 @@ final class PlayerCacheStore: @unchecked Sendable {
 
     switch plan {
     case let .memory(data, expectedLength, lease):
-      defer { lease.releaseOnce() }
-      do {
+      return exportAtomically(
+        key: key,
+        tier: "L1_MEMORY",
+        destURL: destURL,
+        tmpURL: tmpURL,
+        expectedLength: expectedLength,
+        lease: lease,
+        fileManager: fm
+      ) {
         try data.write(to: tmpURL, options: .atomic)
-        guard Self.verifyFileLength(at: tmpURL, expectedLength: expectedLength, fileManager: fm) else {
-          try? fm.removeItem(at: tmpURL)
-          return false
-        }
-        try Self.atomicReplaceItem(at: destURL, with: tmpURL, fileManager: fm)
-        fngaPlayerLog("exportCachedFile HIT L1_MEMORY key=\(fngaPlayerShortKey(key)) bytes=\(expectedLength)")
-        return true
-      } catch {
-        try? fm.removeItem(at: tmpURL)
-        return false
       }
 
     case let .disk(sourceURL, expectedLength, lease):
-      defer { lease.releaseOnce() }
-      do {
+      return exportAtomically(
+        key: key,
+        tier: "L2_DISK",
+        destURL: destURL,
+        tmpURL: tmpURL,
+        expectedLength: expectedLength,
+        lease: lease,
+        fileManager: fm
+      ) {
         if fm.fileExists(atPath: tmpURL.path) {
           try fm.removeItem(at: tmpURL)
         }
         try fm.copyItem(at: sourceURL, to: tmpURL)
-        guard Self.verifyFileLength(at: tmpURL, expectedLength: expectedLength, fileManager: fm) else {
-          try? fm.removeItem(at: tmpURL)
-          return false
-        }
-        try Self.atomicReplaceItem(at: destURL, with: tmpURL, fileManager: fm)
-        fngaPlayerLog("exportCachedFile HIT L2_DISK key=\(fngaPlayerShortKey(key)) bytes=\(expectedLength)")
-        return true
-      } catch {
+      }
+    }
+  }
+
+  private func exportAtomically(
+    key: String,
+    tier: String,
+    destURL: URL,
+    tmpURL: URL,
+    expectedLength: Int64,
+    lease: CacheLease,
+    fileManager fm: FileManager,
+    writeTemp: () throws -> Void
+  ) -> Bool {
+    defer { lease.releaseOnce() }
+    do {
+      try writeTemp()
+      guard Self.verifyFileLength(at: tmpURL, expectedLength: expectedLength, fileManager: fm) else {
         try? fm.removeItem(at: tmpURL)
         return false
       }
+      try Self.atomicReplaceItem(at: destURL, with: tmpURL, fileManager: fm)
+      fngaPlayerLog("exportCachedFile HIT \(tier) key=\(fngaPlayerShortKey(key)) bytes=\(expectedLength)")
+      return true
+    } catch {
+      try? fm.removeItem(at: tmpURL)
+      return false
     }
   }
 
@@ -1328,10 +1393,6 @@ final class PlayerCacheStore: @unchecked Sendable {
     }
   }
 
-  private func replaceItemLocked(at destURL: URL, with sourceURL: URL) throws {
-    try Self.atomicReplaceItem(at: destURL, with: sourceURL, fileManager: fileManager)
-  }
-
   private static func atomicReplaceItem(
     at destURL: URL,
     with sourceURL: URL,
@@ -1380,32 +1441,14 @@ final class PlayerCacheStore: @unchecked Sendable {
     for url: URL,
     metaByKey: inout [String: PlayerCacheMeta]
   ) -> Int64 {
-    if let values = try? url.resourceValues(
+    let values = try? url.resourceValues(
       forKeys: [.isRegularFileKey, .fileAllocatedSizeKey, .totalFileAllocatedSizeKey, .fileSizeKey]
-    ) {
-      if values.isRegularFile == false { return 0 }
-      if url.pathExtension == "part" {
-        if let allocated = values.totalFileAllocatedSize ?? values.fileAllocatedSize, allocated > 0 {
-          return Int64(allocated)
-        }
-        var st = Darwin.stat()
-        if Darwin.lstat(url.path, &st) == 0, st.st_blocks > 0 {
-          return Int64(st.st_blocks) * 512
-        }
-        let key = Self.cacheKey(from: url)
-        if !key.isEmpty {
-          let meta = metaByKey[key] ?? contextsByKey[key]?.meta ?? readMetaLocked(for: key)
-          if let meta {
-            metaByKey[key] = meta
-            return PlayerByteRange.totalCoveredBytes(in: meta.ranges)
-          }
-        }
-        return 0
-      }
-      return Int64(values.fileSize ?? 0)
-    }
-
+    )
+    if values?.isRegularFile == false { return 0 }
     if url.pathExtension == "part" {
+      if let allocated = values?.totalFileAllocatedSize ?? values?.fileAllocatedSize, allocated > 0 {
+        return Int64(allocated)
+      }
       var st = Darwin.stat()
       if Darwin.lstat(url.path, &st) == 0, st.st_blocks > 0 {
         return Int64(st.st_blocks) * 512
@@ -1419,6 +1462,9 @@ final class PlayerCacheStore: @unchecked Sendable {
         }
       }
       return 0
+    }
+    if let fileSize = values?.fileSize {
+      return Int64(fileSize)
     }
     return regularFileSizeLocked(at: url) ?? 0
   }
@@ -1451,6 +1497,9 @@ final class PlayerCacheStore: @unchecked Sendable {
     ensureDirectoryLocked()
     guard let data = try? jsonEncoder.encode(meta) else { return }
     try? data.write(to: metaURL(for: key), options: .atomic)
+    if let tracked = trackedDiskBytes {
+      trackedDiskBytes = tracked + Int64(data.count)
+    }
   }
 
   private func openWriteHandleLocked(for key: String, context: StreamingCacheContext) -> FileHandle? {
@@ -1561,10 +1610,14 @@ final class PlayerCacheStore: @unchecked Sendable {
     for url in urls where url.lastPathComponent.hasPrefix("\(key).") {
       try? fileManager.removeItem(at: url)
     }
+    trackedDiskBytes = nil
   }
 
   private func evictDiskIfNeededLocked() {
     uncompactedDiskWriteBytes = 0
+    if let tracked = trackedDiskBytes, tracked <= maxDiskBytes {
+      return
+    }
     guard let urls = try? fileManager.contentsOfDirectory(
       at: rootDirectory,
       includingPropertiesForKeys: [
@@ -1591,7 +1644,10 @@ final class PlayerCacheStore: @unchecked Sendable {
         filesByKey[key, default: []].append(url)
       }
     }
-    guard totalBytes > maxDiskBytes else { return }
+    guard totalBytes > maxDiskBytes else {
+      trackedDiskBytes = totalBytes
+      return
+    }
 
     let protectedKeys = activeLeaseKeysLocked()
     let candidates: [(key: String, lastAccess: Int64, size: Int64)] = sizeByKey.compactMap {
@@ -1611,6 +1667,7 @@ final class PlayerCacheStore: @unchecked Sendable {
       }
       totalBytes -= item.size
     }
+    trackedDiskBytes = max(0, totalBytes)
   }
 
   private static func nowMs() -> Int64 {

@@ -5,6 +5,27 @@ import Foundation
 struct PlayerStructuredError: Error, Equatable {
   let code: String
   let httpStatus: Int?
+
+  static func fromAVError(_ error: Error?) -> PlayerStructuredError {
+    guard let nsError = error as NSError? else {
+      return PlayerStructuredError(code: "playback_failed", httpStatus: nil)
+    }
+    if nsError.domain == NSURLErrorDomain {
+      return PlayerStructuredError(code: "network", httpStatus: nil)
+    }
+    if nsError.domain == AVFoundationErrorDomain {
+      switch nsError.code {
+      case AVError.fileFormatNotRecognized.rawValue,
+        AVError.failedToParse.rawValue,
+        AVError.decoderNotFound.rawValue,
+        AVError.decodeFailed.rawValue:
+        return PlayerStructuredError(code: "unsupported_format", httpStatus: nil)
+      default:
+        break
+      }
+    }
+    return PlayerStructuredError(code: "playback_failed", httpStatus: nil)
+  }
 }
 
 /// 严格校验后的 RFC 9110 `206 Partial Content` 区间。
@@ -70,14 +91,10 @@ final class StreamingCacheCoordinator: NSObject,
   }
 
   private final class ConsumerEntry {
-    let id: UUID
-    let policy: PlayerCachePolicy
     var demands: [ConsumerDemandRange] = []
     let callbacks: ConsumerCallbacks
 
-    init(id: UUID, policy: PlayerCachePolicy, callbacks: ConsumerCallbacks) {
-      self.id = id
-      self.policy = policy
+    init(callbacks: ConsumerCallbacks) {
       self.callbacks = callbacks
     }
   }
@@ -288,11 +305,7 @@ final class StreamingCacheCoordinator: NSObject,
       )
       context.zeroDemandWorkItem?.cancel()
       context.zeroDemandWorkItem = nil
-      context.consumers[consumerId] = ConsumerEntry(
-        id: consumerId,
-        policy: policy,
-        callbacks: callbacks
-      )
+      context.consumers[consumerId] = ConsumerEntry(callbacks: callbacks)
     }
   }
 
@@ -499,17 +512,16 @@ final class StreamingCacheCoordinator: NSObject,
         {
           continue
         }
-        if !demand.isValidation
-          && cache.readAvailableData(
-            for: context.cacheKey,
-            policy: context.policy,
-            from: demand.start,
-            maxLength: 1
-          ) != nil
-        {
+        if isDemandCoveredLocked(demand, in: context) {
           continue
         }
-        if isDemandCoveredLocked(demand, in: context) {
+        if !demand.isValidation
+          && cache.hasAvailableData(
+            for: context.cacheKey,
+            policy: context.policy,
+            at: demand.start
+          )
+        {
           continue
         }
         candidates.append(PendingCandidate(context: context, demand: demand))
@@ -933,18 +945,16 @@ final class StreamingCacheCoordinator: NSObject,
 
     if let totalN = rangeTotal, totalN > 0 {
       if context.meta.contentLength > 0 && context.meta.contentLength != totalN {
-        if let newGen = cache.bumpGeneration(
+        if let reset = cache.bumpGeneration(
           for: context.cacheKey,
           expectedGeneration: context.generation
         ) {
-          context.generation = newGen
+          context.generation = reset.generation
+          context.meta = reset.meta
+          context.mode = reset.mode
           context.lease = cache.renewLease(context.lease)
-          if let latestMeta = cache.currentMeta(for: context.cacheKey) {
-            context.meta = latestMeta
-          }
-          context.mode = cache.currentMode(for: context.cacheKey) ?? .persistentChunkCache
           cancelAllTasksLocked(for: context.cacheKey)
-          notifyConsumersGenerationChangedLocked(for: context, newGeneration: newGen)
+          notifyConsumersGenerationChangedLocked(for: context, newGeneration: reset.generation)
         }
         return
       }
@@ -1092,7 +1102,6 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
   let loaderQueue = DispatchQueue(label: "io.github.loshine.flutternga.player.loader")
 
   private let consumerId = UUID()
-  private let originalURL: URL
   private let cacheKey: String
   private let policy: PlayerCachePolicy
   private let cache: PlayerCacheStore
@@ -1138,7 +1147,6 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
     onBufferedUpdated: @escaping (Double?, Bool) -> Void,
     onFatalError: @escaping (PlayerStructuredError) -> Void
   ) {
-    self.originalURL = originalURL
     self.cacheKey = cacheKey
     self.policy = policy
     self.cache = cache
@@ -1177,7 +1185,7 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
         self.mode = latestMode
         self.needsCrossSessionValidation = false
         self.notifyBufferedProgress(force: false)
-        self.processPendingRequests()
+        self.processPendingRequests(refreshFromStore: false)
       },
       onGenerationChanged: { [weak self] _ in
         guard let self, !self.isCancelled else { return }
@@ -1283,14 +1291,16 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
 
   // MARK: - 请求调度与预算化回喂
 
-  private func processPendingRequests() {
+  private func processPendingRequests(refreshFromStore: Bool = true) {
     guard !isCancelled else { return }
 
-    if let latestMeta = cache.currentMeta(for: cacheKey) {
-      meta = latestMeta
-    }
-    if let latestMode = cache.currentMode(for: cacheKey) {
-      mode = latestMode
+    if refreshFromStore {
+      if let latestMeta = cache.currentMeta(for: cacheKey) {
+        meta = latestMeta
+      }
+      if let latestMode = cache.currentMode(for: cacheKey) {
+        mode = latestMode
+      }
     }
 
     if needsCrossSessionValidation {
@@ -1373,15 +1383,18 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
       if outcome.finished {
         request.finishLoading()
       } else {
-        let storeMaxReceivedEnd = cache.maxReceivedEnd(for: cacheKey, lease: lease)
-        if Self.shouldRejectUnsatisfiableNonRangeSeek(
-          mode: mode,
-          acceptRanges: meta.acceptRanges,
-          currentOffset: dataRequest.currentOffset,
-          ranges: meta.ranges,
-          maxReceivedEnd: storeMaxReceivedEnd,
-          hasMoreCachedData: outcome.hasMoreCachedData
-        ) {
+        if mode == .nonRangeSequentialStreaming
+          && !meta.acceptRanges
+          && !outcome.hasMoreCachedData
+          && Self.shouldRejectUnsatisfiableNonRangeSeek(
+            mode: mode,
+            acceptRanges: meta.acceptRanges,
+            currentOffset: dataRequest.currentOffset,
+            ranges: meta.ranges,
+            maxReceivedEnd: cache.maxReceivedEnd(for: cacheKey, lease: lease),
+            hasMoreCachedData: outcome.hasMoreCachedData
+          )
+        {
           // 无 Range 顺序流中已淘汰的历史偏移无法倒退补拉，及时拒绝避免无限从 0 重拉
           request.finishLoading(
             with: NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotLoadFromNetwork)

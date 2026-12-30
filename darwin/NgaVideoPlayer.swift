@@ -245,6 +245,7 @@ final class NgaVideoPlayer {
   private let cache: PlayerCacheStore
   private let streamingCoordinator: StreamingCacheCoordinator
   private let eventEmitter: EventEmitter
+  private let onWillDisposeCallback: ((Int) -> Void)?
   private let onDisposedCallback: (Int) -> Void
 
   private(set) var player: AVPlayer?
@@ -264,7 +265,7 @@ final class NgaVideoPlayer {
   private var itemReadyToPlay = false
   private var tracksReady = false
   private var videoOutputAttached = false
-  private var preferredTransform: CGAffineTransform = .identity
+  private var isPreparingPictureInPicture = false
   private var fallbackTrackSize: CGSize = .zero
   private var loadedAssetDurationMs: Int64?
   private var lastEmittedIsPlaying: Bool?
@@ -298,6 +299,7 @@ final class NgaVideoPlayer {
     streamingCoordinator: StreamingCacheCoordinator,
     initialOrder: Int,
     eventEmitter: @escaping EventEmitter,
+    onWillDispose: ((Int) -> Void)? = nil,
     onDisposed: @escaping (Int) -> Void
   ) {
     self.playerId = playerId
@@ -314,6 +316,7 @@ final class NgaVideoPlayer {
     self.streamingCoordinator = streamingCoordinator
     self.lastActiveOrder = initialOrder
     self.eventEmitter = eventEmitter
+    self.onWillDisposeCallback = onWillDispose
     self.onDisposedCallback = onDisposed
 
     #if os(iOS)
@@ -347,11 +350,6 @@ final class NgaVideoPlayer {
   func prepare(customPixelBufferSource: NgaPixelBufferSource? = nil) {
     guard !disposed, !isPrepared else { return }
     isPrepared = true
-
-    if source.sourceType == .contentUri {
-      emitErrorOnce(code: "unsupported_format", httpStatus: nil)
-      return
-    }
 
     let preparedAsset: AVURLAsset
     switch source.sourceType {
@@ -577,6 +575,14 @@ final class NgaVideoPlayer {
     }
   }
 
+  /// 进入系统画中画前准备底层 `AVPlayerLayer` 并激活音频会话（经由所属音频协调器收口）。
+  func prepareForPictureInPicture(width: Int, height: Int) {
+    guard !disposed else { return }
+    isPreparingPictureInPicture = true
+    preparePlayerLayerForPip(width: width, height: height)
+    syncAudioSessionState()
+  }
+
   /// 为系统画中画更新底层 `AVPlayerLayer` 的非零比例区域，确保挂在有效视图树上。
   func preparePlayerLayerForPip(width: Int, height: Int) {
     guard !disposed, let avPlayer = player else { return }
@@ -589,19 +595,24 @@ final class NgaVideoPlayer {
       layer.videoGravity = .resizeAspect
       playerLayer = layer
     }
-    if layer.superlayer == nil, let hostLayer = viewProvider.flutterLayer {
+    let hostLayer = viewProvider.flutterLayer
+    if layer.superlayer == nil, let hostLayer {
       hostLayer.insertSublayer(layer, at: 0)
     }
     let ratio: CGFloat = (width > 0 && height > 0) ? CGFloat(width) / CGFloat(height) : (16.0 / 9.0)
     let clampedRatio = min(max(ratio, 0.35), 3.0)
     let targetWidth: CGFloat = 240.0
     let targetHeight: CGFloat = max(80.0, targetWidth / clampedRatio)
-    let hostBounds = viewProvider.flutterLayer?.bounds ?? CGRect(x: 0, y: 0, width: 320, height: 480)
+    let hostBounds = hostLayer?.bounds ?? CGRect(x: 0, y: 0, width: 320, height: 480)
     let originX = max(0, (hostBounds.width - targetWidth) * 0.5)
     let originY = max(0, (hostBounds.height - targetHeight) * 0.5)
+    let targetFrame = CGRect(x: originX, y: originY, width: targetWidth, height: targetHeight)
+    if layer.frame == targetFrame && layer.opacity == 0.01 && !layer.isHidden {
+      return
+    }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    layer.frame = CGRect(x: originX, y: originY, width: targetWidth, height: targetHeight)
+    layer.frame = targetFrame
     layer.opacity = 0.01
     layer.isHidden = false
     CATransaction.commit()
@@ -610,7 +621,14 @@ final class NgaVideoPlayer {
   /// 切换系统画中画状态：进入时暂停纹理 DisplayLink 省电，退出时立即恢复并抓最新帧。
   func setInPictureInPicture(_ active: Bool) {
     guard !disposed else { return }
-    if isInPictureInPicture == active { return }
+    let wasPreparing = isPreparingPictureInPicture
+    isPreparingPictureInPicture = false
+    if isInPictureInPicture == active {
+      if wasPreparing {
+        syncAudioSessionState()
+      }
+      return
+    }
     isInPictureInPicture = active
     if active {
       waitingForFrame = false
@@ -630,7 +648,9 @@ final class NgaVideoPlayer {
 
   func dispose() {
     guard !disposed else { return }
+    onWillDisposeCallback?(playerId)
     disposed = true
+    isPreparingPictureInPicture = false
     wantsPlay = false
     isPlaying = false
     waitingForFrame = false
@@ -654,8 +674,12 @@ final class NgaVideoPlayer {
 
     streamingLoader?.cancel()
     streamingLoader = nil
-    activeLease?.releaseOnce()
-    activeLease = nil
+    if let lease = activeLease {
+      activeLease = nil
+      DispatchQueue.global(qos: .utility).async {
+        lease.releaseOnce()
+      }
+    }
 
     playerLayer?.removeFromSuperlayer()
     playerLayer = nil
@@ -730,7 +754,7 @@ final class NgaVideoPlayer {
         isPlaying: isPlaying,
         wantsPlay: wantsPlay,
         isAudible: isAudible,
-        isInPictureInPicture: isInPictureInPicture,
+        isInPictureInPicture: isInPictureInPicture || isPreparingPictureInPicture,
         pauseForInterruption: { [weak self] in
           guard let self, !self.disposed else { return }
           self.isPlaying = false
@@ -806,7 +830,7 @@ final class NgaVideoPlayer {
         MainActor.assumeIsolated {
           guard let self, !self.disposed else { return }
           let nsError = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-          let structured = self.mapAVError(nsError)
+          let structured = PlayerStructuredError.fromAVError(nsError)
           self.emitErrorOnce(code: structured.code, httpStatus: structured.httpStatus)
         }
       },
@@ -831,15 +855,16 @@ final class NgaVideoPlayer {
         self.loadedAssetDurationMs = Self.cmTimeToNonNegativeMillis(assetDuration)
         let videoTracks = tracks.filter { $0.mediaType == .video }
         if let videoTrack = videoTracks.first {
-          let rawTransform = try await videoTrack.load(.preferredTransform)
-          let naturalSize = try await videoTrack.load(.naturalSize)
+          let (rawTransform, naturalSize) = try await videoTrack.load(
+            .preferredTransform,
+            .naturalSize
+          )
           if self.disposed { return }
 
           let standardized = ngaStandardizedTrackTransform(
             transform: rawTransform,
             size: naturalSize
           )
-          self.preferredTransform = standardized
           let swapped = Self.isQuarterTurn(standardized)
           self.fallbackTrackSize = swapped
             ? CGSize(width: abs(naturalSize.height), height: abs(naturalSize.width))
@@ -887,8 +912,10 @@ final class NgaVideoPlayer {
     composition.renderSize = CGSize(width: renderWidth, height: renderHeight)
     composition.sourceTrackIDForFrameTiming = videoTrack.trackID
 
-    let minFrameDuration = try await videoTrack.load(.minFrameDuration)
-    let nominalFrameRate = try await videoTrack.load(.nominalFrameRate)
+    let (minFrameDuration, nominalFrameRate) = try await videoTrack.load(
+      .minFrameDuration,
+      .nominalFrameRate
+    )
     if ngaVideoFrameDurationIsValid(minFrameDuration) && nominalFrameRate > 0 {
       composition.frameDuration = minFrameDuration
     } else {
@@ -915,7 +942,7 @@ final class NgaVideoPlayer {
       itemReadyToPlay = true
       tryEmitInitializedIfReady()
     case .failed:
-      let structured = mapAVError(item.error)
+      let structured = PlayerStructuredError.fromAVError(item.error)
       emitErrorOnce(code: structured.code, httpStatus: structured.httpStatus)
     case .unknown:
       break
@@ -1048,27 +1075,6 @@ final class NgaVideoPlayer {
 
   private func emitEvent(_ payload: [String: Any]) {
     eventEmitter(payload)
-  }
-
-  private func mapAVError(_ error: Error?) -> PlayerStructuredError {
-    guard let nsError = error as NSError? else {
-      return PlayerStructuredError(code: "playback_failed", httpStatus: nil)
-    }
-    if nsError.domain == NSURLErrorDomain {
-      return PlayerStructuredError(code: "network", httpStatus: nil)
-    }
-    if nsError.domain == AVFoundationErrorDomain {
-      switch nsError.code {
-      case AVError.fileFormatNotRecognized.rawValue,
-        AVError.failedToParse.rawValue,
-        AVError.decoderNotFound.rawValue,
-        AVError.decodeFailed.rawValue:
-        return PlayerStructuredError(code: "unsupported_format", httpStatus: nil)
-      default:
-        break
-      }
-    }
-    return PlayerStructuredError(code: "playback_failed", httpStatus: nil)
   }
 
   static func cmTimeToNonNegativeMillis(_ time: CMTime) -> Int64 {

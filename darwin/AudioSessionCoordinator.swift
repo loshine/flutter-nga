@@ -159,19 +159,6 @@
       }
     }
 
-    /// 进入系统画中画前显式激活 `.playback` 会话（iOS 要求非空 `.playback` 会话方能启动 PiP）。
-    func activateForPictureInPicture(playerId: Int) {
-      if audioIsActive {
-        audioIsActive = false
-        audioPauseHandler?()
-      }
-      if var reg = videos[playerId] {
-        reg.isInPictureInPicture = true
-        videos[playerId] = reg
-      }
-      activatePlaybackSessionIfNeeded()
-    }
-
     func unregisterVideo(playerId: Int) {
       videos.removeValue(forKey: playerId)
       interruptedVideoIds.remove(playerId)

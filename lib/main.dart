@@ -25,10 +25,7 @@ void main() async {
     ], await rootBundle.loadString('licenses/enough_convert.txt'));
   });
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
-  if (!kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.macOS)) {
+  if (NgaNativeVideoPlayerPlatform.isSupportedPlatform) {
     VideoPlayerPlatform.instance = NgaNativeVideoPlayerPlatform.instance;
   }
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

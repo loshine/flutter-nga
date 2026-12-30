@@ -121,16 +121,11 @@ internal class NgaVideoPipStateMachine {
             if (autoEnterEnabled) {
                 candidatePlayerId = playerId
             }
-            this.isPlaying = isPlaying
-            if (width != null && height != null && width > 0 && height > 0) {
-                this.width = width
-                this.height = height
-            }
-            return true
+        } else {
+            val matchesActive = activePlayerId == playerId
+            val matchesCandidate = !inPipMode && autoEnterEnabled && candidatePlayerId == playerId
+            if (!matchesActive && !matchesCandidate) return false
         }
-        val matchesActive = activePlayerId == playerId
-        val matchesCandidate = !inPipMode && autoEnterEnabled && candidatePlayerId == playerId
-        if (!matchesActive && !matchesCandidate) return false
         this.isPlaying = isPlaying
         if (width != null && height != null && width > 0 && height > 0) {
             this.width = width
@@ -233,9 +228,24 @@ internal class NgaVideoPipController(
     private val eventChannel = EventChannel(messenger, EVENT_CHANNEL)
     private val stateMachine = NgaVideoPipStateMachine()
 
+    private data class AppliedPipParams(
+        val ratioW: Int,
+        val ratioH: Int,
+        val isPlaying: Boolean,
+        val autoEnterEnabled: Boolean,
+    )
+
+    private val pipSupported: Boolean by lazy {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            appContext.packageManager.hasSystemFeature(
+                PackageManager.FEATURE_PICTURE_IN_PICTURE,
+            )
+    }
+
     private var eventSink: EventChannel.EventSink? = null
     private var receiverRegistered = false
     private var disposed = false
+    private var lastAppliedParams: AppliedPipParams? = null
 
     private val actionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -414,10 +424,15 @@ internal class NgaVideoPipController(
         }
     }
 
-    private fun isPipSupported(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        return appContext.packageManager.hasSystemFeature(
-            PackageManager.FEATURE_PICTURE_IN_PICTURE,
+    private fun isPipSupported(): Boolean = pipSupported
+
+    private fun currentParamsSignature(): AppliedPipParams {
+        val (w, h) = NgaVideoPipMath.clampAspectRatio(stateMachine.width, stateMachine.height)
+        return AppliedPipParams(
+            ratioW = w,
+            ratioH = h,
+            isPlaying = stateMachine.isPlaying,
+            autoEnterEnabled = stateMachine.autoEnterEnabled,
         )
     }
 
@@ -436,8 +451,13 @@ internal class NgaVideoPipController(
     private fun enterPipInternal(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.isFinishing) return false
         return try {
-            val params = buildParams()
-            Api26.enterPictureInPictureMode(activity, params)
+            val signature = currentParamsSignature()
+            val params = buildParams(signature)
+            val entered = Api26.enterPictureInPictureMode(activity, params)
+            if (entered) {
+                lastAppliedParams = signature
+            }
+            entered
         } catch (e: Exception) {
             PlayerLogger.d { "enterPip failed: ${e.javaClass.simpleName}: ${e.message}" }
             false
@@ -447,27 +467,29 @@ internal class NgaVideoPipController(
     private fun syncPictureInPictureParamsIfSupported() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.isFinishing) return
         if (!isPipSupported()) return
+        val signature = currentParamsSignature()
+        if (lastAppliedParams == signature) return
         try {
-            val params = buildParams()
+            val params = buildParams(signature)
             Api26.setPictureInPictureParams(activity, params)
+            lastAppliedParams = signature
         } catch (e: Exception) {
             PlayerLogger.d { "setPipParams skipped: ${e.javaClass.simpleName}" }
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun buildParams(): PictureInPictureParams {
-        val (w, h) = NgaVideoPipMath.clampAspectRatio(stateMachine.width, stateMachine.height)
-        val actions = buildRemoteActions(isPlaying = stateMachine.isPlaying)
+    private fun buildParams(signature: AppliedPipParams): PictureInPictureParams {
+        val actions = buildRemoteActions(isPlaying = signature.isPlaying)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Api31.buildParams(
-                aspectRatio = Rational(w, h),
+                aspectRatio = Rational(signature.ratioW, signature.ratioH),
                 actions = actions,
-                autoEnterEnabled = stateMachine.autoEnterEnabled,
+                autoEnterEnabled = signature.autoEnterEnabled,
             )
         } else {
             Api26.buildParams(
-                aspectRatio = Rational(w, h),
+                aspectRatio = Rational(signature.ratioW, signature.ratioH),
                 actions = actions,
             )
         }
