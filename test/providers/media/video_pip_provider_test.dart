@@ -140,6 +140,11 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
     );
   }
 
+  void emitError(int playerId, {String code = 'evicted'}) {
+    playingById[playerId] = false;
+    _events[playerId]?.addError(PlatformException(code: code, message: code));
+  }
+
   @override
   Future<void> dispose(int playerId) async {
     disposedIds.add(playerId);
@@ -153,6 +158,7 @@ class _FakeVideoPipBackend implements VideoPipBackend {
 
   bool supported;
   bool enterResult;
+  Completer<void>? exitGate;
   final StreamController<VideoPipNativeEvent> _controller =
       StreamController<VideoPipNativeEvent>.broadcast();
 
@@ -193,6 +199,11 @@ class _FakeVideoPipBackend implements VideoPipBackend {
   @override
   Future<void> exitPip() async {
     exitCalls++;
+    final gate = exitGate;
+    exitGate = null;
+    if (gate != null) {
+      await gate.future;
+    }
   }
 
   @override
@@ -1777,6 +1788,478 @@ void main() {
 
         expect(find.byKey(const Key('m3_video_pip_button')), findsNothing);
         expect(find.byKey(const Key('apple_video_pip_button')), findsNothing);
+      },
+    );
+
+    test('P1-7: macOS floating -> system PiP -> floating preserves mounted owner callbacks', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final pipBackend = _FakeVideoPipBackend(supported: true);
+      final container = ProviderContainer(
+        overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+      );
+      addTearDown(() {
+        container.dispose();
+        pipBackend.dispose();
+      });
+
+      final notifier = container.read(videoPipProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      final video = NgaVideoController(
+        videoUri: Uri.parse('https://img.nga.cn/attachments/mac_owner.mp4'),
+        muted: false,
+      );
+      await video.initialize();
+      await video.play();
+      addTearDown(() async {
+        if (!video.isDisposed) await video.dispose();
+      });
+
+      var ownerVisible = true;
+      var relinquished = false;
+      await notifier.enterInAppFloating(
+        VideoPipCandidate(
+          ownerToken: 'mac_floor',
+          url: 'https://img.nga.cn/attachments/mac_owner.mp4',
+          title: 'mac_owner.mp4',
+          controller: video,
+          aspectRatio: 16 / 9,
+          isOwnerVisible: () => ownerVisible,
+          onRelinquishOwnership: () => relinquished = true,
+        ),
+      );
+
+      // 隐藏窗口进入系统 PiP，再恢复前台回到应用内浮窗
+      notifier.handleAppLifecycleState(AppLifecycleState.hidden);
+      await Future<void>.delayed(Duration.zero);
+      pipBackend.emit(
+        VideoPipModeChangedEvent(
+          active: true,
+          reason: VideoPipModeReason.entered,
+          playerId: video.nativePlayerId,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      pipBackend.emit(
+        VideoPipModeChangedEvent(
+          active: false,
+          reason: VideoPipModeReason.restored,
+          playerId: video.nativePlayerId,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      // 原楼层滚出视口后点击展开，必须仍识别为不可见并推出独立全屏恢复页
+      ownerVisible = false;
+      notifier.expandInAppFloating();
+
+      expect(relinquished, isTrue);
+      expect(
+        container.read(videoPipProvider).pendingDetachedRestore?.ownerToken,
+        'mac_floor',
+      );
+    });
+
+    test('P1-8: resuming playback in floating after pausing inside system PiP re-syncs autoEnter enabled=true', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final pipBackend = _FakeVideoPipBackend(supported: true);
+      final container = ProviderContainer(
+        overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+      );
+      addTearDown(() {
+        container.dispose();
+        pipBackend.dispose();
+      });
+
+      final notifier = container.read(videoPipProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      final video = NgaVideoController(
+        videoUri: Uri.parse('https://img.nga.cn/attachments/auto_sync.mp4'),
+        muted: false,
+      );
+      await video.initialize();
+      await video.play();
+      addTearDown(() async {
+        if (!video.isDisposed) await video.dispose();
+      });
+
+      await notifier.enterInAppFloating(
+        VideoPipCandidate(
+          ownerToken: 'float_sync',
+          url: 'https://img.nga.cn/attachments/auto_sync.mp4',
+          title: 'auto_sync.mp4',
+          controller: video,
+          aspectRatio: 16 / 9,
+        ),
+      );
+      expect(notifier.detachOwner('float_sync', controller: video), isTrue);
+
+      // 进入系统 PiP，在系统 PiP 内暂停，再退回应用内浮窗
+      pipBackend.emit(
+        VideoPipModeChangedEvent(
+          active: true,
+          reason: VideoPipModeReason.entered,
+          playerId: video.nativePlayerId,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      await video.pause();
+      await Future<void>.delayed(Duration.zero);
+
+      pipBackend.emit(
+        VideoPipModeChangedEvent(
+          active: false,
+          reason: VideoPipModeReason.restored,
+          playerId: video.nativePlayerId,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(pipBackend.autoEnterCalls.last['enabled'], isFalse);
+
+      // 浮窗内重新点击播放，必须重新同步 enabled=true
+      await video.play();
+      await Future<void>.delayed(Duration.zero);
+      expect(pipBackend.autoEnterCalls.last['enabled'], isTrue);
+      expect(pipBackend.autoEnterCalls.last['playerId'], video.nativePlayerId);
+    });
+
+    test('P1-5: late PiP mode events and slow stopPipIfActive do not clobber a newer session', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final pipBackend = _FakeVideoPipBackend(supported: true);
+      final container = ProviderContainer(
+        overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+      );
+      addTearDown(() {
+        container.dispose();
+        pipBackend.dispose();
+      });
+
+      final notifier = container.read(videoPipProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      final videoA = NgaVideoController(
+        videoUri: Uri.parse('https://img.nga.cn/attachments/session_a.mp4'),
+        muted: false,
+      );
+      final videoB = NgaVideoController(
+        videoUri: Uri.parse('https://img.nga.cn/attachments/session_b.mp4'),
+        muted: false,
+      );
+      await videoA.initialize();
+      await videoA.play();
+      await videoB.initialize();
+      await videoB.play();
+      addTearDown(() async {
+        if (!videoA.isDisposed) await videoA.dispose();
+        if (!videoB.isDisposed) await videoB.dispose();
+      });
+
+      await notifier.enterPip(
+        VideoPipCandidate(
+          ownerToken: 'owner_a',
+          url: 'https://img.nga.cn/attachments/session_a.mp4',
+          title: 'a.mp4',
+          controller: videoA,
+          aspectRatio: 16 / 9,
+        ),
+      );
+      pipBackend.emit(
+        VideoPipModeChangedEvent(
+          active: true,
+          reason: VideoPipModeReason.entered,
+          playerId: videoA.nativePlayerId,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      // 挂起 A 的 exitPip，期间切换到 B 的应用内浮窗
+      final exitGate = Completer<void>();
+      pipBackend.exitGate = exitGate;
+      final stopAFuture = notifier.stopPipIfActive(pauseVideo: true);
+      await Future<void>.delayed(Duration.zero);
+
+      await notifier.enterInAppFloating(
+        VideoPipCandidate(
+          ownerToken: 'owner_b',
+          url: 'https://img.nga.cn/attachments/session_b.mp4',
+          title: 'b.mp4',
+          controller: videoB,
+          aspectRatio: 16 / 9,
+        ),
+      );
+
+      // 放行旧 A 的 exitPip，并补发 A 的迟到 closed 事件
+      exitGate.complete();
+      await stopAFuture;
+      pipBackend.emit(
+        VideoPipModeChangedEvent(
+          active: false,
+          reason: VideoPipModeReason.closed,
+          playerId: videoA.nativePlayerId,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      final state = container.read(videoPipProvider);
+      expect(state.isInAppFloating, isTrue);
+      expect(state.session?.ownerToken, 'owner_b');
+      expect(fakeVideoPlatform.playingById[videoB.nativePlayerId], isTrue);
+    });
+
+    test('P1-6: macOS resume cancels system PiP even while state.isEntering is true', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final pipBackend = _FakeVideoPipBackend(supported: true);
+      final container = ProviderContainer(
+        overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+      );
+      addTearDown(() {
+        container.dispose();
+        pipBackend.dispose();
+      });
+
+      final notifier = container.read(videoPipProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      final video = NgaVideoController(
+        videoUri: Uri.parse('https://img.nga.cn/attachments/mac_enter.mp4'),
+        muted: false,
+      );
+      await video.initialize();
+      await video.play();
+      addTearDown(() async {
+        if (!video.isDisposed) await video.dispose();
+      });
+
+      notifier.syncAutoEnterCandidate(
+        VideoPipCandidate(
+          ownerToken: 'mac_entering',
+          url: 'https://img.nga.cn/attachments/mac_enter.mp4',
+          title: 'mac_enter.mp4',
+          controller: video,
+          aspectRatio: 16 / 9,
+        ),
+      );
+
+      notifier.handleAppLifecycleState(AppLifecycleState.hidden);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(videoPipProvider).isEntering, isTrue);
+      expect(pipBackend.exitCalls, 0);
+
+      notifier.handleAppLifecycleState(AppLifecycleState.resumed);
+      await Future<void>.delayed(Duration.zero);
+      expect(pipBackend.exitCalls, 1);
+    });
+
+    test('P1-4 lite: controller fatal error closes floating session and disposes detached controller', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final pipBackend = _FakeVideoPipBackend(supported: true);
+      final container = ProviderContainer(
+        overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+      );
+      addTearDown(() {
+        container.dispose();
+        pipBackend.dispose();
+      });
+
+      final notifier = container.read(videoPipProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      final video = NgaVideoController(
+        videoUri: Uri.parse('https://img.nga.cn/attachments/evict_err.mp4'),
+        muted: false,
+      );
+      await video.initialize();
+      await video.play();
+      final id = video.nativePlayerId;
+
+      await notifier.enterInAppFloating(
+        VideoPipCandidate(
+          ownerToken: 'evict_owner',
+          url: 'https://img.nga.cn/attachments/evict_err.mp4',
+          title: 'evict_err.mp4',
+          controller: video,
+          aspectRatio: 16 / 9,
+        ),
+      );
+      expect(notifier.detachOwner('evict_owner', controller: video), isTrue);
+
+      fakeVideoPlatform.emitError(id, code: 'evicted');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(container.read(videoPipProvider).isInFloatingOrPip, isFalse);
+      expect(container.read(videoPipProvider).session, isNull);
+      expect(fakeVideoPlatform.disposedIds, contains(id));
+    });
+
+    test('P2-2: detachOwner checks controller identity and clears autoEnterCandidate while floating', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final pipBackend = _FakeVideoPipBackend(supported: true);
+      final container = ProviderContainer(
+        overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+      );
+      addTearDown(() {
+        container.dispose();
+        pipBackend.dispose();
+      });
+
+      final notifier = container.read(videoPipProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      final video = NgaVideoController(
+        videoUri: Uri.parse(
+          'https://img.nga.cn/attachments/detach_identity.mp4',
+        ),
+        muted: false,
+      );
+      final otherVideo = NgaVideoController(
+        videoUri: Uri.parse('https://img.nga.cn/attachments/other.mp4'),
+        muted: false,
+      );
+      await video.initialize();
+      await video.play();
+      await otherVideo.initialize();
+      addTearDown(() async {
+        if (!video.isDisposed) await video.dispose();
+        if (!otherVideo.isDisposed) await otherVideo.dispose();
+      });
+
+      await notifier.enterInAppFloating(
+        VideoPipCandidate(
+          ownerToken: 'detach_floor',
+          url: 'https://img.nga.cn/attachments/detach_identity.mp4',
+          title: 'detach_identity.mp4',
+          controller: video,
+          aspectRatio: 16 / 9,
+        ),
+      );
+
+      expect(
+        notifier.detachOwner('detach_floor', controller: otherVideo),
+        isFalse,
+      );
+      expect(notifier.detachOwner('detach_floor', controller: video), isTrue);
+      // 脱离后浮窗本身仍可作为退后台自动进 PiP 候选，关闭后自动同步关闭配置
+      expect(notifier.isTokenAutoEnterCandidate('detach_floor'), isTrue);
+      await notifier.closeInAppFloating();
+      expect(pipBackend.autoEnterCalls.last['enabled'], isFalse);
+    });
+
+    testWidgets(
+      'P1-9: re-floating during detached restore Android EOS reload invalidates reload and keeps handed-off controller',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        final pipBackend = _FakeVideoPipBackend(supported: true);
+        final navKey = GlobalKey<NavigatorState>();
+        final showInline = ValueNotifier<bool>(true);
+        addTearDown(() {
+          showInline.dispose();
+          pipBackend.dispose();
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+            child: MaterialApp(
+              navigatorKey: navKey,
+              builder: (context, child) => VideoPipRootHost(
+                navigatorKey: navKey,
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: Scaffold(
+                body: ValueListenableBuilder<bool>(
+                  valueListenable: showInline,
+                  builder: (context, visible, _) => visible
+                      ? const NgaVideoPlayer(
+                          url:
+                              'https://img.nga.cn/attachments/restore_race.mp4',
+                          mode: NgaVideoPlayMode.standardPlayer,
+                          platformSupportedOverride: true,
+                        )
+                      : const Text('other topic'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 起播 -> 进应用内浮窗 -> 卸载原楼层 -> 展开进独立全屏恢复页
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.byKey(const Key('m3_video_pip_button')));
+        await tester.pump();
+        await tester.pump();
+
+        final originalId = fakeVideoPlatform.playingById.keys.single;
+        showInline.value = false;
+        await tester.pump();
+
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_expand_button')),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.byKey(const Key('detached_video_pip_restore_page')),
+          findsOneWidget,
+        );
+
+        // 播完后点击重播，卡住新控制器初始化
+        fakeVideoPlatform.emitCompleted(originalId);
+        await tester.pump();
+        await tester.pump();
+        final reloadGate = Completer<void>();
+        fakeVideoPlatform.nextInitGate = reloadGate;
+
+        await tester.tap(find.byKey(const Key('m3_video_play_pause_button')));
+        await tester.pump();
+
+        // 重建尚未完成时重新缩入应用内浮窗
+        await tester.tap(find.byKey(const Key('m3_video_pip_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+
+        // 放行在途重建：新控制器应被自动释放，浮窗仍持有未销毁的原控制器
+        reloadGate.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+        expect(fakeVideoPlatform.disposedIds, isNot(contains(originalId)));
+        expect(fakeVideoPlatform.disposedIds.length, greaterThanOrEqualTo(1));
+
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_close_button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 21));
       },
     );
   });

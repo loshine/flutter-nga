@@ -579,6 +579,7 @@ class _DetachedPipRestorePageState
   ChewieController? _chewieController;
   bool? _lastIsApple;
   bool _reloadingAndroid = false;
+  int _reloadGeneration = 0;
 
   @override
   void initState() {
@@ -614,6 +615,7 @@ class _DetachedPipRestorePageState
     final uri = Uri.tryParse(widget.session.url);
     if (uri == null) return;
     _reloadingAndroid = true;
+    final reloadGeneration = ++_reloadGeneration;
     final initialPauseEpoch = source.pauseEpoch;
     try {
       final fresh = await createReloadedAndroidVideoController(
@@ -626,7 +628,10 @@ class _DetachedPipRestorePageState
               initialPosition: initialPosition,
               autoPlay: autoPlay,
             ),
-        isStillValid: () => mounted && identical(_controller, source),
+        isStillValid: () =>
+            mounted &&
+            reloadGeneration == _reloadGeneration &&
+            identical(_controller, source),
       );
       if (fresh == null || !mounted) return;
 
@@ -681,7 +686,9 @@ class _DetachedPipRestorePageState
     _controller.removeListener(_onControllerChanged);
     final pipNotifier = _pipNotifier;
     pipNotifier?.clearAutoEnterCandidate(_restoreToken);
-    final transferredToPip = pipNotifier?.detachOwner(_restoreToken) == true;
+    final transferredToPip =
+        pipNotifier?.detachOwner(_restoreToken, controller: _controller) ==
+        true;
     _chewieController?.dispose();
     _chewieController = null;
     if (!transferredToPip && !_controller.isDisposed) {
@@ -721,6 +728,8 @@ class _DetachedPipRestorePageState
 
   Future<void> _handleReenterFloating() async {
     if (_controller.isDisposed || !_controller.value.isInitialized) return;
+    // 交接控制器所有权前立即作废进行中的 Android EOS 重建，避免完成后错换已移交控制器。
+    ++_reloadGeneration;
     final entered = await ref
         .read(videoPipProvider.notifier)
         .enterInAppFloating(_buildCandidate());

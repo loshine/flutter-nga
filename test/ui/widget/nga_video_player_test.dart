@@ -288,7 +288,9 @@ void main() {
       t,
     ) async {
       var current = await start(t);
-      expect(fakePlatform.mixWithOthers, isTrue);
+      // autoplayOnce 允许用户展开后解除静音，因此不设置永久 mixWithOthers，
+      // 静音起播靠原生按 volume > 0 动态门控音频焦点。
+      expect(fakePlatform.mixWithOthers, isFalse);
       for (final button in [replay, play]) {
         current.controller.add(end);
         await pump(t);
@@ -2581,6 +2583,82 @@ void main() {
         expect(second.wantsPlay, isFalse);
         fakePlatform.playError = null;
         await second.dispose();
+      },
+    );
+
+    testWidgets(
+      'P1-10: only autoplayLoop sets permanent mixWithOthers; autoplayOnce keeps false',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                navigatorObservers: [appRouteObserver],
+                home: const Scaffold(
+                  body: NgaVideoPlayer(
+                    url: 'https://example.com/loop.mp4',
+                    mode: NgaVideoPlayMode.autoplayLoop,
+                    platformSupportedOverride: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+        expect(fakePlatform.mixWithOthers, isTrue);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppDesignStyleScope(
+              style: AppDesignStyle.material,
+              nativeLiquidGlassSupported: false,
+              macTitlebarInset: 0,
+              child: MaterialApp(
+                navigatorObservers: [appRouteObserver],
+                home: const Scaffold(
+                  body: NgaVideoPlayer(
+                    url: 'https://example.com/once.mp4',
+                    mode: NgaVideoPlayMode.autoplayOnce,
+                    platformSupportedOverride: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+        expect(fakePlatform.mixWithOthers, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    test(
+      'P1-10: muted non-looping Android reload keeps mixWithOthers false',
+      () async {
+        final source = NgaVideoController(
+          videoUri: Uri.parse('https://example.com/muted_reload.mp4'),
+          muted: true,
+          mixWithOthers: false,
+        );
+        await source.initialize();
+        await source.setVolume(0.0);
+        fakePlatform.mixWithOthers = true;
+        final reloaded = await createReloadedAndroidVideoController(
+          videoUri: Uri.parse('https://example.com/muted_reload.mp4'),
+          source: source,
+          bindReload: (_) => ({initialPosition, required autoPlay}) async {},
+          isStillValid: () => true,
+        );
+        expect(reloaded, isNotNull);
+        expect(fakePlatform.mixWithOthers, isFalse);
+        await reloaded!.dispose();
+        await source.dispose();
       },
     );
   });

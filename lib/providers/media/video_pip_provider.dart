@@ -233,9 +233,9 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
   VideoPipSession? _trackedPendingDetachedRestore;
   NgaVideoController? _observedController;
   bool? _lastSyncedPlaying;
-  bool? _lastAutoEnterEligible;
   int _lastSyncedWidth = 0;
   int _lastSyncedHeight = 0;
+  int _sessionEpoch = 0;
   ({bool enabled, int? playerId, int width, int height, bool isPlaying})?
   _lastAutoEnterConfig;
 
@@ -485,9 +485,9 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
 
     if (lifecycleState == AppLifecycleState.resumed) {
       _cancelDarwinBackgroundPipTimer();
-      // iOS / macOS 切回前台时自动退出系统级 PiP，无缝还原回应用内浮窗或原楼层，
-      // 确保系统 PiP 仅在应用位于后台时出现。
-      if (!_isAndroidOverlayPlatform && state.isActive && !state.isEntering) {
+      // iOS / macOS 切回前台时自动退出系统级 PiP（含尚在异步进入中的请求），
+      // 无缝还原回应用内浮窗或原楼层，确保系统 PiP 仅在应用位于后台时出现。
+      if (!_isAndroidOverlayPlatform && (state.isActive || state.isEntering)) {
         unawaited(exitPip());
       }
       return;
@@ -642,6 +642,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     final controller = candidate.controller;
     final wasAtEnd = isVideoPositionAtEnd(controller.value);
     final session = candidate.toSession();
+    _sessionEpoch++;
     _isActiveSessionDetached = false;
     _autoEnterCandidate = candidate;
     _setActiveOwnerCallbacks(candidate);
@@ -688,6 +689,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
       _activeOwnerRelinquish?.call();
     }
     _clearActiveOwnerCallbacks();
+    _sessionEpoch++;
     _isActiveSessionDetached = false;
     if (_autoEnterCandidate?.ownerToken == session.ownerToken) {
       _autoEnterCandidate = null;
@@ -739,14 +741,21 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
         wasAtEnd || controller.wantsPlay || controller.value.isPlaying;
     final session = candidate.toSession();
 
+    final sameOwner =
+        state.session != null &&
+        state.session!.ownerToken == candidate.ownerToken &&
+        identical(state.session!.controller, candidate.controller);
     final keepDetached =
         state.isInAppFloating &&
         state.session?.ownerToken == candidate.ownerToken &&
         _isActiveSessionDetached;
+    final entryEpoch = ++_sessionEpoch;
     _isActiveSessionDetached = keepDetached;
     if (keepDetached) {
       _clearActiveOwnerCallbacks();
-    } else {
+    } else if (!sameOwner ||
+        candidate.isOwnerVisible != null ||
+        candidate.onRelinquishOwnership != null) {
       _setActiveOwnerCallbacks(candidate);
     }
     _autoEnterCandidate = candidate;
@@ -771,6 +780,9 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
       isPlaying: isPlaying,
     );
     if (_disposed || !ref.mounted) return false;
+    if (_sessionEpoch != entryEpoch || !identical(state.session, session)) {
+      return false;
+    }
 
     if (!ok) {
       _cancelDarwinBackgroundPipTimer();
@@ -779,28 +791,18 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
           (controller.wantsPlay || controller.value.isPlaying)) {
         unawaited(controller.pause());
       }
-      if (state.session?.ownerToken == session.ownerToken && !state.isActive) {
+      if (!state.isActive) {
         if (state.isInAppFloating) {
-          _clearSystemPipFlags();
+          _returnToInAppFloating(session);
         } else {
-          _detachControllerObserver();
-          _clearActiveOwnerCallbacks();
-          _setState(
-            state.copyWith(
-              isEntering: false,
-              isActive: false,
-              isAndroidOverlayActive: false,
-              clearSession: true,
-            ),
-          );
+          _finalizeSession(disposeIfDetached: true);
         }
       }
       return false;
     }
 
     // Android 在 enterPictureInPictureMode 返回 true 时立刻激活纯视频覆盖层，避免过渡闪烁。
-    if (_isAndroidOverlayPlatform &&
-        state.session?.ownerToken == session.ownerToken) {
+    if (_isAndroidOverlayPlatform) {
       _setState(
         state.copyWith(
           isEntering: false,
@@ -871,16 +873,23 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
   /// 停止并清理当前应用内浮窗或系统画中画会话（供音视频互斥、切新视频、点击关闭调用）。
   Future<void> stopPipIfActive({required bool pauseVideo}) async {
     if (_disposed) return;
-    final session = state.session;
-    if (session == null && !state.isInFloatingOrPip) return;
+    final targetSession = state.session;
+    final targetEpoch = _sessionEpoch;
+    if (targetSession == null && !state.isInFloatingOrPip) return;
 
-    if (pauseVideo && session != null && !session.controller.isDisposed) {
-      unawaited(session.controller.pause());
+    if (pauseVideo &&
+        targetSession != null &&
+        !targetSession.controller.isDisposed) {
+      unawaited(targetSession.controller.pause());
     }
     if (state.isActive || state.isEntering) {
       await _backend.exitPip();
     }
     if (_disposed || !ref.mounted) return;
+    if (_sessionEpoch != targetEpoch ||
+        !identical(state.session, targetSession)) {
+      return;
+    }
     _finalizeSession(disposeIfDetached: true);
   }
 
@@ -903,7 +912,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
   /// 原楼层 `NgaVideoPlayer`（或全屏恢复页）销毁时调用：若正处于浮窗或画中画中，接管控制器所有权返回 `true`。
   ///
   /// 仅写内部标记，避免在 Widget `dispose()` 锁定树期间同步触发 Riverpod 监听者重建。
-  bool detachOwner(String ownerToken) {
+  bool detachOwner(String ownerToken, {NgaVideoController? controller}) {
     if (_disposed) return false;
     final session = state.session;
     if (session == null ||
@@ -911,8 +920,10 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
         !state.isInFloatingOrPip) {
       return false;
     }
-    if (!state.isInAppFloating &&
-        _autoEnterCandidate?.ownerToken == ownerToken) {
+    if (controller != null && !identical(session.controller, controller)) {
+      return false;
+    }
+    if (_autoEnterCandidate?.ownerToken == ownerToken) {
       _autoEnterCandidate = null;
     }
     _isActiveSessionDetached = true;
@@ -1001,7 +1012,6 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     _detachControllerObserver();
     _observedController = controller;
     _lastSyncedPlaying = null;
-    _lastAutoEnterEligible = null;
     _lastSyncedWidth = 0;
     _lastSyncedHeight = 0;
     controller.addListener(_onObservedControllerChanged);
@@ -1011,7 +1021,6 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     _observedController?.removeListener(_onObservedControllerChanged);
     _observedController = null;
     _lastSyncedPlaying = null;
-    _lastAutoEnterEligible = null;
     _lastSyncedWidth = 0;
     _lastSyncedHeight = 0;
   }
@@ -1028,6 +1037,13 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     }
 
     final val = controller.value;
+    if (val.hasError && state.isInFloatingOrPip) {
+      if (!identical(_reloadingDetachedSource, controller)) {
+        unawaited(stopPipIfActive(pauseVideo: false));
+      }
+      return;
+    }
+
     final isPlaying = val.isPlaying;
     final width = val.size.width > 0 ? val.size.width.round() : 0;
     final height = val.size.height > 0 ? val.size.height.round() : 0;
@@ -1058,12 +1074,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
       }
     }
 
-    final autoEnterEligible = isControllerEligibleForAutoEnterPip(controller);
-    if (state.isInAppFloating &&
-        !state.isActive &&
-        !state.isEntering &&
-        (_lastAutoEnterEligible != autoEnterEligible || dimensionsChanged)) {
-      _lastAutoEnterEligible = autoEnterEligible;
+    if (state.isInAppFloating && !state.isActive && !state.isEntering) {
       _syncSessionAutoEnterConfig(currentSession);
     }
   }
@@ -1081,15 +1092,23 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
   }
 
   void _handleModeChanged(VideoPipModeChangedEvent event) {
+    final existingSession = state.session;
+    if (existingSession != null &&
+        event.playerId != null &&
+        event.playerId != existingSession.playerId) {
+      // 忽略来自旧会话或其他播放器的迟到原生事件，防止误停或误取消当前会话。
+      return;
+    }
+
     if (event.active) {
-      _cancelDarwinBackgroundPipTimer();
       // 可能是退后台自动进入画中画：如果尚无 session，从自动进入候选提升为活跃会话。
-      var session = state.session;
+      var session = existingSession;
       if (session == null) {
         final candidate = _autoEnterCandidate;
         if (candidate != null &&
             !candidate.controller.isDisposed &&
             (event.playerId == null || candidate.playerId == event.playerId)) {
+          _sessionEpoch++;
           _isActiveSessionDetached = false;
           _setActiveOwnerCallbacks(candidate);
           session = candidate.toSession();
@@ -1097,6 +1116,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
         }
       }
       if (session == null) return;
+      _cancelDarwinBackgroundPipTimer();
       _setState(
         state.copyWith(
           isActive: true,
@@ -1109,12 +1129,17 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     }
 
     // 退出或启动失败
-    _cancelDarwinBackgroundPipTimer();
-    final session = state.session;
+    final session = existingSession;
     if (session == null) {
+      final candidate = _autoEnterCandidate;
+      if (event.playerId != null &&
+          candidate != null &&
+          candidate.playerId != event.playerId) {
+        return;
+      }
+      _cancelDarwinBackgroundPipTimer();
       if (event.reason == VideoPipModeReason.closed ||
           (event.reason == VideoPipModeReason.failed && _isAppInBackground)) {
-        final candidate = _autoEnterCandidate;
         if (candidate != null &&
             !candidate.controller.isDisposed &&
             (event.playerId == null || candidate.playerId == event.playerId)) {
@@ -1130,6 +1155,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
       );
       return;
     }
+    _cancelDarwinBackgroundPipTimer();
 
     if (event.reason == VideoPipModeReason.closed) {
       // 用户主动关闭小窗：暂停视频；若原楼层已销毁，由全局状态机释放控制器。
@@ -1243,6 +1269,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
 
   void _finalizeSession({required bool disposeIfDetached}) {
     _cancelDarwinBackgroundPipTimer();
+    _sessionEpoch++;
     final session = state.session;
     final wasDetached = _isActiveSessionDetached;
     _isActiveSessionDetached = false;

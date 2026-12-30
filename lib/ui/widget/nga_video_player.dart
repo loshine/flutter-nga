@@ -700,7 +700,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void _disposeControllers() {
     final detached = _detachPlayingControllers();
     detached.chewie?.dispose();
-    final transferredToPip = _pipNotifier?.detachOwner(_token) == true;
+    final transferredToPip =
+        _pipNotifier?.detachOwner(_token, controller: detached.video) == true;
     final video = detached.video;
     if (video != null && !transferredToPip) {
       unawaited(video.dispose());
@@ -1018,6 +1019,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     controller = NgaVideoController(
       videoUri: uri,
       muted: muted,
+      mixWithOthers: widget.mode.isLooping,
       onAndroidReload: ({initialPosition, required autoPlay}) =>
           _reloadCompletedOnAndroid(
             controller,

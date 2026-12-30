@@ -15,13 +15,16 @@ class NgaVideoController extends VideoPlayerController {
   NgaVideoController({
     required Uri videoUri,
     required bool muted,
+    bool? mixWithOthers,
     this.onAndroidReload,
   }) : super.networkUrl(
          videoUri,
          // 禁用 video_player 内置的无条件退后台暂停观察者，统一由 NgaVideoPlayer 与
          // PiP 状态机按是否处于画中画 / 自动进入候选精细控制前后台播放生命周期。
+         // 仅永久静音循环视频传 mixWithOthers: true；可开声视频传 false，
+         // 由双端原生在 volume > 0 时动态申请音频焦点与拔耳机暂停保护。
          videoPlayerOptions: VideoPlayerOptions(
-           mixWithOthers: muted,
+           mixWithOthers: mixWithOthers ?? muted,
            allowBackgroundPlayback: true,
          ),
        );
@@ -221,6 +224,7 @@ Future<NgaVideoController?> createReloadedAndroidVideoController({
   fresh = NgaVideoController(
     videoUri: videoUri,
     muted: volume <= 0,
+    mixWithOthers: looping,
     onAndroidReload: ({initialPosition, required autoPlay}) =>
         bindReload(fresh)(initialPosition: initialPosition, autoPlay: autoPlay),
   );
