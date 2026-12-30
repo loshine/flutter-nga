@@ -6,12 +6,14 @@ import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toastification/toastification.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'package:flutter_nga/data/core/app_preferences.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/providers/settings/theme_provider.dart';
 import 'package:flutter_nga/utils/app_toast.dart';
 import 'package:flutter_nga/utils/native_theme_service.dart';
+import 'package:flutter_nga/utils/native_video_player_platform.dart';
 
 import 'my_app.dart';
 
@@ -23,6 +25,12 @@ void main() async {
     ], await rootBundle.loadString('licenses/enough_convert.txt'));
   });
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS)) {
+    VideoPlayerPlatform.instance = NgaNativeVideoPlayerPlatform.instance;
+  }
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
   // 必须在读取任何设置（含 adaptive_theme 的亮/暗模式）之前完成旧数据迁移。

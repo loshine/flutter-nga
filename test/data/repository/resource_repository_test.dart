@@ -689,5 +689,129 @@ void main() {
       expect(result, '已保存：miss_bgm.mp3');
       expect(await File(destPath).readAsBytes(), networkBytes);
     }, skip: !(Platform.isMacOS || Platform.isWindows || Platform.isLinux));
+
+    test(
+      'reuses cached video file without network download when cache hits',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'fnga_video_export_test_',
+        );
+        addTearDown(() => tempDir.delete(recursive: true));
+        final destPath = '${tempDir.path}/cached_clip.mp4';
+
+        final originalSelector = FileSelectorPlatform.instance;
+        FileSelectorPlatform.instance = _FakeFileSelector(destPath);
+        addTearDown(() => FileSelectorPlatform.instance = originalSelector);
+
+        var networkRequests = 0;
+        final dio = Dio()
+          ..httpClientAdapter = _BytesAdapter(Uint8List.fromList([1, 2, 3]));
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              networkRequests++;
+              handler.next(options);
+            },
+          ),
+        );
+
+        final cachedVideoBytes = Uint8List.fromList([
+          0x00,
+          0x00,
+          0x00,
+          0x18,
+          0x66,
+          0x74,
+          0x79,
+          0x70,
+        ]);
+        final repository = ResourceDataRepository(
+          dio,
+          exportCachedMediaFile: (url, targetPath) async {
+            await File(targetPath).writeAsBytes(cachedVideoBytes, flush: true);
+            return true;
+          },
+        );
+
+        final result = await repository.downloadAttachment(
+          'https://img.nga.cn/attachments/mon_202612/18/cached_clip.mp4',
+        );
+        expect(result, '已保存：cached_clip.mp4');
+        expect(networkRequests, 0);
+        expect(await File(destPath).readAsBytes(), cachedVideoBytes);
+      },
+      skip: !(Platform.isMacOS || Platform.isWindows || Platform.isLinux),
+    );
+
+    test('reuses cached video file matched by preferred fileName when url lacks extension', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'fnga_video_name_export_test_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final destPath = '${tempDir.path}/clip.webm';
+
+      final originalSelector = FileSelectorPlatform.instance;
+      FileSelectorPlatform.instance = _FakeFileSelector(destPath);
+      addTearDown(() => FileSelectorPlatform.instance = originalSelector);
+
+      var networkRequests = 0;
+      final dio = Dio()
+        ..httpClientAdapter = _BytesAdapter(Uint8List.fromList([1, 2, 3]));
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            networkRequests++;
+            handler.next(options);
+          },
+        ),
+      );
+
+      final cachedVideoBytes = Uint8List.fromList([0x1A, 0x45, 0xDF, 0xA3]);
+      final repository = ResourceDataRepository(
+        dio,
+        exportCachedMediaFile: (url, targetPath) async {
+          await File(targetPath).writeAsBytes(cachedVideoBytes, flush: true);
+          return true;
+        },
+      );
+
+      final result = await repository.downloadAttachment(
+        'https://img.nga.cn/attach_download?id=42',
+        fileName: 'clip.webm',
+      );
+      expect(result, '已保存：clip.webm');
+      expect(networkRequests, 0);
+      expect(await File(destPath).readAsBytes(), cachedVideoBytes);
+    }, skip: !(Platform.isMacOS || Platform.isWindows || Platform.isLinux));
+
+    test('falls back to Dio download when video cache export misses', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'fnga_video_miss_test_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final destPath = '${tempDir.path}/miss_clip.mp4';
+
+      final originalSelector = FileSelectorPlatform.instance;
+      FileSelectorPlatform.instance = _FakeFileSelector(destPath);
+      addTearDown(() => FileSelectorPlatform.instance = originalSelector);
+
+      final networkBytes = Uint8List.fromList([0x00, 0x00, 0x00, 0x20]);
+      final dio = Dio()..httpClientAdapter = _BytesAdapter(networkBytes);
+      var exportAttempted = false;
+      final repository = ResourceDataRepository(
+        dio,
+        exportCachedMediaFile: (url, targetPath) async {
+          exportAttempted = true;
+          return false;
+        },
+      );
+
+      final result = await repository.downloadAttachment(
+        'https://img.nga.cn/attachments/mon_202612/18/miss_clip.mp4',
+      );
+      expect(exportAttempted, isTrue);
+      expect(result, '已保存：miss_clip.mp4');
+      expect(await File(destPath).readAsBytes(), networkBytes);
+    }, skip: !(Platform.isMacOS || Platform.isWindows || Platform.isLinux));
   });
 }

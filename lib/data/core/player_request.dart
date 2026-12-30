@@ -98,7 +98,15 @@ PlayerRequest buildPlayerRequest({
     final trimmedUid = userUid?.trim() ?? '';
     if (trimmedCookie.isNotEmpty) {
       headers['Cookie'] = trimmedCookie;
-      accountScope = trimmedUid.isNotEmpty ? 'account:$trimmedUid' : 'account';
+      if (trimmedUid.isNotEmpty) {
+        accountScope = 'account:$trimmedUid';
+      } else {
+        final cookieHash = sha256
+            .convert(utf8.encode(trimmedCookie))
+            .toString()
+            .substring(0, 16);
+        accountScope = 'account:$cookieHash';
+      }
     }
     if (baseUri != null && baseUri.hasScheme && baseUri.host.isNotEmpty) {
       headers['Referer'] = '${baseUri.origin}/';

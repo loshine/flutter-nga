@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import UniformTypeIdentifiers
 import os
@@ -27,6 +28,95 @@ func fngaPlayerSanitizeURL(_ url: URL) -> String {
   let scheme = url.scheme ?? "unknown"
   let host = url.host ?? "unknown"
   return "\(scheme)://\(host)\(url.path)"
+}
+
+/// 音视频共享缓存策略，严格隔离内存预算与单文件磁盘准入上限。
+enum PlayerCachePolicy: String, Codable, Sendable, Equatable, Hashable {
+  case audio
+  case video
+
+  static let sharedMaxDiskBytes: Int64 = 512 * 1024 * 1024
+  static let audioMaxSingleFileBytes: Int64 = 64 * 1024 * 1024
+  static let videoMaxSingleFileBytes: Int64 = 100 * 1024 * 1024
+  static let audioMaxMemoryBytes: Int = 16 * 1024 * 1024
+  static let audioMaxMemoryEntryBytes: Int = 4 * 1024 * 1024
+  static let sharedMaxActiveChunkBytes: Int = 4 * 1024 * 1024
+
+  var allowsMemoryCache: Bool {
+    switch self {
+    case .audio:
+      return true
+    case .video:
+      return false
+    }
+  }
+}
+
+/// Darwin 边下边播的显式三种流式运行模式。
+enum StreamingCacheMode: String, Equatable, Sendable {
+  /// 总长 <= 策略上限且磁盘可写：写入 `.part` + 4 MiB 热分片，转正后可读完整文件。
+  case persistentChunkCache
+  /// 资源 > 上限或磁盘写失败，且服务端支持 Range：不写 `.part`，由有界内存缓冲回喂并在淘汰后自动补拉。
+  case nonCachedRangeStreaming
+  /// 服务端不支持 Range（如 Range>0 返回 200）：顺序消费并在有界前瞻窗口内背压控制。
+  case nonRangeSequentialStreaming
+}
+
+/// 共享缓存消费租约：通过锁保护实现幂等 `releaseOnce()`，防止重复释放消耗其他实例计数。
+final class CacheLease: @unchecked Sendable {
+  let leaseId: UUID
+  let cacheKey: String
+  let generation: Int64
+  let policy: PlayerCachePolicy
+
+  private let lock = NSLock()
+  private var released = false
+  private weak var store: PlayerCacheStore?
+
+  init(
+    leaseId: UUID = UUID(),
+    cacheKey: String,
+    generation: Int64,
+    policy: PlayerCachePolicy,
+    store: PlayerCacheStore
+  ) {
+    self.leaseId = leaseId
+    self.cacheKey = cacheKey
+    self.generation = generation
+    self.policy = policy
+    self.store = store
+  }
+
+  var isReleased: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return released
+  }
+
+  func releaseOnce() {
+    lock.lock()
+    if released {
+      lock.unlock()
+      return
+    }
+    released = true
+    let targetStore = store
+    store = nil
+    lock.unlock()
+    targetStore?.releaseLease(self)
+  }
+
+  /// 在 `PlayerCacheStore.queue` 内部用于原子换发新世代租约，避免外层重复回调。
+  fileprivate func markReleasedForRenewal() {
+    lock.lock()
+    released = true
+    store = nil
+    lock.unlock()
+  }
+
+  deinit {
+    releaseOnce()
+  }
 }
 
 /// 半开字节区间 `[start, end)`，用于追踪磁盘 `.part` 的已落盘有效范围。
@@ -85,14 +175,18 @@ struct PlayerCacheMeta: Codable, Equatable {
   var lastAccessMs: Int64 = 0
 
   var hasStrongETag: Bool {
-    guard let value = etag?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
+    Self.isStrongETag(etag)
+  }
+
+  static func isStrongETag(_ raw: String?) -> Bool {
+    guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
       return false
     }
     return !value.hasPrefix("W/") && !value.hasPrefix("w/")
   }
 }
 
-/// 统一按字节上限淘汰的轻量内存 LRU 容器，供 L1 完整缓存与活跃流分片缓冲共用。
+/// 统一按字节上限淘汰的轻量内存 LRU 容器，供音频 L1 完整缓存与活跃流分片缓冲共用。
 private struct ByteBoundedLRU<Key: Hashable, Value> {
   private(set) var entries: [Key: Value] = [:]
   private var order: [Key] = []
@@ -204,17 +298,33 @@ struct PlayerCompleteCacheHit {
   let meta: PlayerCacheMeta
 }
 
-/// iOS / macOS 共用的两级媒体缓存存储（当前驱动音频并预留视频扩展）：
-/// - L1 内存 LRU：完整热媒体缓存（总上限 16 MiB，单条上限 4 MiB）+ 活跃流热分片缓冲（上限 4 MiB）；
-/// - L2 磁盘缓存：`Caches/player_cache/v1/`，APFS 稀疏 `.part` 区间落盘、完整后原子转正 + 200 MiB LRU 淘汰。
+struct PlayerCacheSessionUpdateResult {
+  let meta: PlayerCacheMeta
+  let generation: Int64
+  let mode: StreamingCacheMode
+  let didBumpGeneration: Bool
+}
+
+struct PlayerCacheWriteResult {
+  let meta: PlayerCacheMeta
+  let mode: StreamingCacheMode
+}
+
+/// iOS / macOS 音视频共享的分级缓存存储：
+/// - 共享磁盘目录 `Caches/player_cache/v1/`，总磁盘上限 512 MiB；
+/// - `.audio`：单文件上限 64 MiB，启用 L1 整文件内存缓存（16 MiB / 单条 4 MiB）；
+/// - `.video`：单文件上限 100 MiB，完全绕过 L1 整文件内存缓存（预算为 0）；
+/// - 活跃热分片池（4 MiB，64 KiB 块）仅作可丢弃加速层，由音视频共享；
+/// - 同一 `cacheKey` 共享单一 `StreamingCacheContext` 与 `CacheLease` 集合，并通过 `generation` 隔离世代写盘。
 final class PlayerCacheStore: @unchecked Sendable {
   static let shared = PlayerCacheStore()
 
-  static let defaultMaxDiskBytes: Int64 = 200 * 1024 * 1024
-  static let defaultMaxSingleFileBytes: Int64 = 64 * 1024 * 1024
-  static let defaultMaxMemoryBytes: Int = 16 * 1024 * 1024
-  static let defaultMaxMemoryEntryBytes: Int = 4 * 1024 * 1024
-  static let defaultMaxActiveChunkBytes: Int = 4 * 1024 * 1024
+  static let defaultMaxDiskBytes: Int64 = PlayerCachePolicy.sharedMaxDiskBytes
+  static let defaultMaxSingleFileBytes: Int64 = PlayerCachePolicy.audioMaxSingleFileBytes
+  static let defaultVideoMaxSingleFileBytes: Int64 = PlayerCachePolicy.videoMaxSingleFileBytes
+  static let defaultMaxMemoryBytes: Int = PlayerCachePolicy.audioMaxMemoryBytes
+  static let defaultMaxMemoryEntryBytes: Int = PlayerCachePolicy.audioMaxMemoryEntryBytes
+  static let defaultMaxActiveChunkBytes: Int = PlayerCachePolicy.sharedMaxActiveChunkBytes
 
   private struct MemoryEntry {
     let data: Data
@@ -226,14 +336,41 @@ final class PlayerCacheStore: @unchecked Sendable {
     let blockIndex: Int64
   }
 
+  private final class StreamingCacheContext {
+    var leases: [UUID: PlayerCachePolicy] = [:]
+    var generation: Int64 = 1
+    var meta: PlayerCacheMeta
+    var writeHandle: FileHandle?
+    var diskWriteIncomplete: Bool = false
+    var hasServerRangeDecision: Bool = false
+    var mode: StreamingCacheMode = .persistentChunkCache
+    var maxReceivedEnd: Int64 = 0
+    var lastMetaFlushMs: Int64 = 0
+    var sessionPrepared: Bool = false
+
+    init(meta: PlayerCacheMeta) {
+      self.meta = meta
+    }
+
+    var effectivePolicy: PlayerCachePolicy {
+      if leases.values.contains(.video) {
+        return .video
+      }
+      return .audio
+    }
+  }
+
   private let chunkBlockSize: Int64 = 64 * 1024
 
   let rootDirectory: URL
   let maxDiskBytes: Int64
-  let maxSingleFileBytes: Int64
+  let maxAudioSingleFileBytes: Int64
+  let maxVideoSingleFileBytes: Int64
   let maxMemoryBytes: Int
   let maxMemoryEntryBytes: Int
   let maxActiveChunkBytes: Int
+
+  var maxSingleFileBytes: Int64 { maxAudioSingleFileBytes }
 
   private let queue = DispatchQueue(label: "io.github.loshine.flutternga.player.cache")
   private let fileManager = FileManager.default
@@ -242,19 +379,14 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   private var memoryCache: ByteBoundedLRU<String, MemoryEntry>
   private var activeChunkCache: ByteBoundedLRU<ChunkKey, ActiveChunk>
-
-  private var activeMetaByKey: [String: PlayerCacheMeta] = [:]
-  private var writeHandles: [String: FileHandle] = [:]
-  private var lastMetaFlushMs: [String: Int64] = [:]
-  private var diskWriteIncompleteKeys: Set<String> = []
-  private var maxReceivedEndByKey: [String: Int64] = [:]
+  private var contextsByKey: [String: StreamingCacheContext] = [:]
   private var uncompactedDiskWriteBytes: Int64 = 0
-  private var pinnedKeys: Set<String> = []
 
   init(
     directory: URL? = nil,
     maxDiskBytes: Int64 = PlayerCacheStore.defaultMaxDiskBytes,
     maxSingleFileBytes: Int64 = PlayerCacheStore.defaultMaxSingleFileBytes,
+    maxVideoSingleFileBytes: Int64? = nil,
     maxMemoryBytes: Int = PlayerCacheStore.defaultMaxMemoryBytes,
     maxMemoryEntryBytes: Int = PlayerCacheStore.defaultMaxMemoryEntryBytes,
     maxActiveChunkBytes: Int = PlayerCacheStore.defaultMaxActiveChunkBytes
@@ -270,12 +402,22 @@ final class PlayerCacheStore: @unchecked Sendable {
         .appendingPathComponent("v1", isDirectory: true)
     }
     self.maxDiskBytes = maxDiskBytes
-    self.maxSingleFileBytes = maxSingleFileBytes
+    self.maxAudioSingleFileBytes = maxSingleFileBytes
+    self.maxVideoSingleFileBytes = maxVideoSingleFileBytes ?? PlayerCacheStore.defaultVideoMaxSingleFileBytes
     self.maxMemoryBytes = maxMemoryBytes
     self.maxMemoryEntryBytes = maxMemoryEntryBytes
     self.maxActiveChunkBytes = maxActiveChunkBytes
     self.memoryCache = ByteBoundedLRU(maxBytes: maxMemoryBytes) { $0.data.count }
     self.activeChunkCache = ByteBoundedLRU(maxBytes: maxActiveChunkBytes) { $0.data.count }
+  }
+
+  func maxSingleFileBytes(for policy: PlayerCachePolicy) -> Int64 {
+    switch policy {
+    case .audio:
+      return maxAudioSingleFileBytes
+    case .video:
+      return maxVideoSingleFileBytes
+    }
   }
 
   // MARK: - UTI 与安全扩展名推导
@@ -309,6 +451,8 @@ final class PlayerCacheStore: @unchecked Sendable {
         return UTType.mpeg4Audio.identifier
       case "video/mp4":
         return UTType.mpeg4Movie.identifier
+      case "video/quicktime":
+        return UTType.quickTimeMovie.identifier
       case "audio/wav", "audio/x-wav":
         return UTType.wav.identifier
       case "audio/aac", "audio/aacp":
@@ -327,59 +471,114 @@ final class PlayerCacheStore: @unchecked Sendable {
     return UTType.audiovisualContent.identifier
   }
 
-  // MARK: - Pin 管理
+  // MARK: - CacheLease 生命周期管理
 
-  func pin(key: String) {
+  func acquireLease(for key: String, policy: PlayerCachePolicy) -> CacheLease {
     queue.sync {
-      _ = pinnedKeys.insert(key)
+      acquireLeaseLocked(for: key, policy: policy)
     }
   }
 
-  func unpin(key: String) {
+  func renewLease(_ oldLease: CacheLease) -> CacheLease {
     queue.sync {
-      pinnedKeys.remove(key)
-      let activeMeta = activeMetaByKey.removeValue(forKey: key)
-      let hadIncompleteWrite = diskWriteIncompleteKeys.remove(key) != nil
-      maxReceivedEndByKey.removeValue(forKey: key)
-      lastMetaFlushMs.removeValue(forKey: key)
-      closeWriteHandleLocked(for: key)
+      let context = contextOrCreateLocked(
+        for: oldLease.cacheKey,
+        preferredExtension: nil,
+        preferredMimeType: nil
+      )
+      context.leases.removeValue(forKey: oldLease.leaseId)
+      oldLease.markReleasedForRenewal()
+      let newLease = CacheLease(
+        cacheKey: oldLease.cacheKey,
+        generation: context.generation,
+        policy: oldLease.policy,
+        store: self
+      )
+      context.leases[newLease.leaseId] = oldLease.policy
+      return newLease
+    }
+  }
+
+  func activeLeaseCount(for key: String) -> Int {
+    queue.sync {
+      contextsByKey[key]?.leases.count ?? 0
+    }
+  }
+
+  func currentGeneration(for key: String) -> Int64? {
+    queue.sync {
+      contextsByKey[key]?.generation
+    }
+  }
+
+  func currentMode(for key: String) -> StreamingCacheMode? {
+    queue.sync {
+      contextsByKey[key]?.mode
+    }
+  }
+
+  func activeMemoryCacheBytes() -> Int {
+    queue.sync {
+      memoryCache.totalBytes
+    }
+  }
+
+  func activeChunkCacheBytes() -> Int {
+    queue.sync {
+      activeChunkCache.totalBytes
+    }
+  }
+
+  fileprivate func releaseLease(_ lease: CacheLease) {
+    queue.sync {
+      let key = lease.cacheKey
+      guard let context = contextsByKey[key] else { return }
+      context.leases.removeValue(forKey: lease.leaseId)
+      guard context.leases.isEmpty else { return }
+
+      contextsByKey.removeValue(forKey: key)
+      closeWriteHandleLocked(in: context)
       activeChunkCache.removeAll { $0.cacheKey == key }
 
-      if let activeMeta, !activeMeta.complete {
-        if hadIncompleteWrite || !activeMeta.hasStrongETag || activeMeta.ranges.isEmpty {
+      if context.meta.complete {
+        try? fileManager.removeItem(at: partFileURL(for: key))
+      } else {
+        if context.diskWriteIncomplete || !context.meta.hasStrongETag || context.meta.ranges.isEmpty {
           removeKeyFilesLocked(key: key)
         } else {
-          writeMetaAtomicallyLocked(activeMeta, for: key)
+          writeMetaAtomicallyLocked(context.meta, for: key)
         }
-        evictDiskIfNeededLocked()
       }
+      evictDiskIfNeededLocked()
     }
   }
 
   // MARK: - L1 / L2 完整命中查询
 
-  /// 优先检查 L1 内存完整缓存，其次检查 L2 磁盘完整缓存。
-  func lookupComplete(for key: String) -> PlayerCompleteCacheHit? {
+  /// 优先按策略检查 L1 内存完整缓存（仅 `.audio`），其次检查 L2 磁盘完整缓存（`.video` 完全绕过 L1）。
+  func lookupComplete(
+    for key: String,
+    policy: PlayerCachePolicy = .audio
+  ) -> PlayerCompleteCacheHit? {
     queue.sync {
       let now = Self.nowMs()
-      if let mem = memoryCache[key] {
+      if policy.allowsMemoryCache, let mem = memoryCache[key] {
         memoryCache.touch(key)
         var updatedMeta = mem.meta
         updatedMeta.lastAccessMs = now
         let completeURL = completeFileURL(for: key, ext: updatedMeta.fileExtension)
         let existingURL = fileManager.fileExists(atPath: completeURL.path) ? completeURL : nil
-        fngaPlayerLog("lookupComplete HIT L1_MEMORY key=\(fngaPlayerShortKey(key)) bytes=\(mem.data.count)")
+        fngaPlayerLog(
+          "lookupComplete HIT L1_MEMORY policy=\(policy.rawValue) key=\(fngaPlayerShortKey(key)) bytes=\(mem.data.count)"
+        )
         return PlayerCompleteCacheHit(memoryData: mem.data, fileURL: existingURL, meta: updatedMeta)
       }
 
-      guard var meta = readMetaLocked(for: key), meta.complete else {
+      guard var meta = contextsByKey[key]?.meta ?? readMetaLocked(for: key), meta.complete else {
         return nil
       }
       let fileURL = completeFileURL(for: key, ext: meta.fileExtension)
-      guard let attrs = try? fileManager.attributesOfItem(atPath: fileURL.path),
-        let fileSize = (attrs[.size] as? NSNumber)?.int64Value,
-        fileSize > 0
-      else {
+      guard let fileSize = regularFileSizeLocked(at: fileURL), fileSize > 0 else {
         removeKeyFilesLocked(key: key)
         return nil
       }
@@ -391,37 +590,54 @@ final class PlayerCacheStore: @unchecked Sendable {
         meta.contentLength = fileSize
       }
       meta.lastAccessMs = now
+      contextsByKey[key]?.meta = meta
       writeMetaAtomicallyLocked(meta, for: key)
 
-      if fileSize <= Int64(maxMemoryEntryBytes) {
+      if policy.allowsMemoryCache && fileSize <= Int64(maxMemoryEntryBytes) {
         let warmMeta = meta
         DispatchQueue.global(qos: .utility).async { [weak self] in
-          guard let data = try? Data(contentsOf: fileURL), data.count == Int(fileSize) else {
+          guard let data = try? Data(contentsOf: fileURL), Int64(data.count) == fileSize else {
             return
           }
           self?.queue.async { [weak self] in
             guard let self, self.memoryCache[key] == nil else { return }
-            self.storeMemoryLocked(data, meta: warmMeta, for: key)
+            self.storeMemoryLocked(data, meta: warmMeta, for: key, policy: policy)
           }
         }
       }
 
-      fngaPlayerLog("lookupComplete HIT L2_DISK_FULL key=\(fngaPlayerShortKey(key)) bytes=\(fileSize)")
+      fngaPlayerLog(
+        "lookupComplete HIT L2_DISK_FULL policy=\(policy.rawValue) key=\(fngaPlayerShortKey(key)) bytes=\(fileSize)"
+      )
       return PlayerCompleteCacheHit(memoryData: nil, fileURL: fileURL, meta: meta)
     }
   }
 
-  // MARK: - 边下边播会话缓存读写
+  // MARK: - 边下边播共享上下文读写
 
+  @discardableResult
   func preparePartialSession(
     for key: String,
+    lease: CacheLease,
     preferredExtension: String?,
     preferredMimeType: String?
-  ) -> PlayerCacheMeta {
+  ) -> PlayerCacheMeta? {
     queue.sync {
+      guard !lease.isReleased, lease.cacheKey == key else { return nil }
       ensureDirectoryLocked()
-      diskWriteIncompleteKeys.remove(key)
-      maxReceivedEndByKey.removeValue(forKey: key)
+      let context = contextOrCreateLocked(
+        for: key,
+        preferredExtension: preferredExtension,
+        preferredMimeType: preferredMimeType
+      )
+      guard lease.generation == context.generation else { return nil }
+
+      // 第二个消费者接入共享上下文时，严禁重置已在写盘的 writeHandle 或删除已有 `.part`。
+      if context.sessionPrepared {
+        context.meta.lastAccessMs = Self.nowMs()
+        return context.meta
+      }
+
       let safeExt = Self.sanitizeExtension(preferredExtension)
       let defaultUTI = Self.resolveUTI(mimeType: preferredMimeType, fileExtension: safeExt)
 
@@ -432,12 +648,21 @@ final class PlayerCacheStore: @unchecked Sendable {
       {
         existing.ranges = PlayerByteRange.merge(existing.ranges)
         existing.lastAccessMs = Self.nowMs()
-        activeMetaByKey[key] = existing
-        maxReceivedEndByKey[key] = existing.ranges.map(\.end).max() ?? 0
+        context.meta = existing
+        context.diskWriteIncomplete = false
+        context.hasServerRangeDecision = existing.acceptRanges
+        context.maxReceivedEnd = existing.ranges.map(\.end).max() ?? 0
+        context.mode = resolveModeLocked(
+          meta: existing,
+          policy: context.effectivePolicy,
+          diskWriteIncomplete: false,
+          hasServerRangeDecision: context.hasServerRangeDecision
+        )
+        context.sessionPrepared = true
         return existing
       }
 
-      closeWriteHandleLocked(for: key)
+      closeWriteHandleLocked(in: context)
       try? fileManager.removeItem(at: partFileURL(for: key))
       let fresh = PlayerCacheMeta(
         contentLength: -1,
@@ -450,7 +675,12 @@ final class PlayerCacheStore: @unchecked Sendable {
         ranges: [],
         lastAccessMs: Self.nowMs()
       )
-      activeMetaByKey[key] = fresh
+      context.meta = fresh
+      context.diskWriteIncomplete = false
+      context.hasServerRangeDecision = false
+      context.maxReceivedEnd = 0
+      context.mode = .persistentChunkCache
+      context.sessionPrepared = true
       return fresh
     }
   }
@@ -458,45 +688,56 @@ final class PlayerCacheStore: @unchecked Sendable {
   @discardableResult
   func updateSessionMetadata(
     for key: String,
+    lease: CacheLease,
     contentLength: Int64?,
     mimeType: String?,
     fileExtension: String?,
     acceptRanges: Bool?,
     etag: String?,
     forceReset: Bool = false
-  ) -> PlayerCacheMeta {
+  ) -> PlayerCacheSessionUpdateResult? {
     queue.sync {
+      guard !lease.isReleased, lease.cacheKey == key else { return nil }
       ensureDirectoryLocked()
-      var meta = activeMetaByKey[key] ?? PlayerCacheMeta(
-        uti: Self.resolveUTI(mimeType: mimeType, fileExtension: fileExtension),
-        fileExtension: Self.sanitizeExtension(fileExtension),
-        lastAccessMs: Self.nowMs()
+      let context = contextOrCreateLocked(
+        for: key,
+        preferredExtension: fileExtension,
+        preferredMimeType: mimeType
       )
+      guard lease.generation == context.generation else { return nil }
 
-      var reset = forceReset
+      var meta = context.meta
+      var shouldBumpGeneration = forceReset
+
       if let incomingETag = etag?.trimmingCharacters(in: .whitespacesAndNewlines),
         !incomingETag.isEmpty,
-        let existingETag = meta.etag,
+        let existingETag = meta.etag?.trimmingCharacters(in: .whitespacesAndNewlines),
         !existingETag.isEmpty,
         existingETag != incomingETag
       {
-        reset = true
+        shouldBumpGeneration = true
       } else if let incomingLength = contentLength,
         incomingLength > 0,
         meta.contentLength > 0,
         meta.contentLength != incomingLength
       {
-        reset = true
+        shouldBumpGeneration = true
       }
 
-      if reset {
-        closeWriteHandleLocked(for: key)
+      if shouldBumpGeneration {
+        context.generation += 1
+        closeWriteHandleLocked(in: context)
         activeChunkCache.removeAll { $0.cacheKey == key }
-        diskWriteIncompleteKeys.remove(key)
-        maxReceivedEndByKey.removeValue(forKey: key)
+        context.diskWriteIncomplete = false
+        context.hasServerRangeDecision = false
+        context.maxReceivedEnd = 0
+        context.lastMetaFlushMs = 0
         try? fileManager.removeItem(at: partFileURL(for: key))
         meta.ranges = []
         meta.complete = false
+        meta.contentLength = -1
+        meta.etag = nil
+        meta.acceptRanges = false
       }
 
       if let incomingLength = contentLength, incomingLength > 0 {
@@ -513,35 +754,125 @@ final class PlayerCacheStore: @unchecked Sendable {
       }
       meta.uti = Self.resolveUTI(mimeType: meta.mimeType, fileExtension: meta.fileExtension)
       if let acceptRanges {
-        meta.acceptRanges = meta.acceptRanges || acceptRanges
+        context.hasServerRangeDecision = true
+        if shouldBumpGeneration {
+          meta.acceptRanges = acceptRanges
+        } else if acceptRanges == false {
+          meta.acceptRanges = false
+        } else {
+          meta.acceptRanges = meta.acceptRanges || acceptRanges
+        }
       }
-      if let etag, !etag.isEmpty {
-        meta.etag = etag
-      } else if reset {
+      if let trimmedETag = etag?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !trimmedETag.isEmpty
+      {
+        meta.etag = trimmedETag
+      } else if shouldBumpGeneration {
         meta.etag = nil
       }
+
+      let maxAllowedBytes = maxSingleFileBytes(for: context.effectivePolicy)
+      if meta.contentLength > maxAllowedBytes {
+        markDiskWriteIncompleteLocked(for: key, context: context, meta: &meta)
+      }
+
+      context.mode = resolveModeLocked(
+        meta: meta,
+        policy: context.effectivePolicy,
+        diskWriteIncomplete: context.diskWriteIncomplete,
+        hasServerRangeDecision: context.hasServerRangeDecision
+      )
+      if context.mode == .nonCachedRangeStreaming {
+        markDiskWriteIncompleteLocked(for: key, context: context, meta: &meta)
+      }
+
       meta.lastAccessMs = Self.nowMs()
-      activeMetaByKey[key] = meta
+      context.meta = meta
+      context.sessionPrepared = true
       writeMetaAtomicallyLocked(meta, for: key)
-      return meta
+
+      return PlayerCacheSessionUpdateResult(
+        meta: meta,
+        generation: context.generation,
+        mode: context.mode,
+        didBumpGeneration: shouldBumpGeneration
+      )
     }
   }
 
-  /// 写入边下边播到达的字节块到 L1 活跃分片缓冲 + L2 磁盘 `.part`。
-  func writePartialData(_ data: Data, at offset: Int64, for key: String) -> PlayerCacheMeta? {
+  /// 外部检测到世代冲突（如 416 `bytes */N` 与已知总长矛盾）时显式递增世代并清理旧分片。
+  @discardableResult
+  func bumpGeneration(for key: String, expectedGeneration: Int64) -> Int64? {
+    queue.sync {
+      guard let context = contextsByKey[key], context.generation == expectedGeneration else {
+        return nil
+      }
+      context.generation += 1
+      closeWriteHandleLocked(in: context)
+      activeChunkCache.removeAll { $0.cacheKey == key }
+      context.diskWriteIncomplete = false
+      context.hasServerRangeDecision = false
+      context.maxReceivedEnd = 0
+      context.lastMetaFlushMs = 0
+      try? fileManager.removeItem(at: partFileURL(for: key))
+      context.meta.ranges = []
+      context.meta.complete = false
+      context.meta.contentLength = -1
+      context.meta.etag = nil
+      context.meta.acceptRanges = false
+      context.mode = .persistentChunkCache
+      writeMetaAtomicallyLocked(context.meta, for: key)
+      return context.generation
+    }
+  }
+
+  func maxReceivedEnd(for key: String, lease: CacheLease) -> Int64 {
+    queue.sync {
+      guard !lease.isReleased,
+        lease.cacheKey == key,
+        let context = contextsByKey[key],
+        lease.generation == context.generation
+      else {
+        return 0
+      }
+      return context.maxReceivedEnd
+    }
+  }
+
+  /// 写入边下边播到达的字节块到 L1 活跃分片缓冲 + L2 磁盘 `.part`（校验 `lease.generation == context.generation`）。
+  func writePartialData(
+    _ data: Data,
+    at offset: Int64,
+    for key: String,
+    lease: CacheLease
+  ) -> PlayerCacheWriteResult? {
     guard !data.isEmpty, offset >= 0 else { return nil }
     return queue.sync {
-      guard var meta = activeMetaByKey[key] else { return nil }
-      let endOffset = offset + Int64(data.count)
-      maxReceivedEndByKey[key] = max(maxReceivedEndByKey[key] ?? 0, endOffset)
-      let allowDisk = !diskWriteIncompleteKeys.contains(key)
-        && (meta.contentLength <= 0 || meta.contentLength <= maxSingleFileBytes)
-        && endOffset <= maxSingleFileBytes
+      guard !lease.isReleased,
+        lease.cacheKey == key,
+        let context = contextsByKey[key],
+        lease.generation == context.generation,
+        !context.meta.complete
+      else {
+        return nil
+      }
+
+      var meta = context.meta
+      let (endOffset, overflow) = offset.addingReportingOverflow(Int64(data.count))
+      guard !overflow else { return nil }
+
+      context.maxReceivedEnd = max(context.maxReceivedEnd, endOffset)
+      let maxAllowedBytes = maxSingleFileBytes(for: context.effectivePolicy)
+      let allowDisk =
+        context.mode != .nonCachedRangeStreaming
+        && !context.diskWriteIncomplete
+        && (meta.contentLength <= 0 || meta.contentLength <= maxAllowedBytes)
+        && endOffset <= maxAllowedBytes
 
       storeActiveChunksLocked(data: data, at: offset, for: key)
 
       if allowDisk {
-        if let handle = openWriteHandleLocked(for: key) {
+        if let handle = openWriteHandleLocked(for: key, context: context) {
           do {
             try handle.seek(toOffset: UInt64(offset))
             try handle.write(contentsOf: data)
@@ -555,11 +886,10 @@ final class PlayerCacheStore: @unchecked Sendable {
             let now = Self.nowMs()
             meta.lastAccessMs = now
             if meta.hasStrongETag {
-              let lastFlush = lastMetaFlushMs[key] ?? 0
-              if now - lastFlush >= 1000 {
+              if now - context.lastMetaFlushMs >= 1000 {
                 try handle.synchronize()
                 writeMetaAtomicallyLocked(meta, for: key)
-                lastMetaFlushMs[key] = now
+                context.lastMetaFlushMs = now
               }
             }
             uncompactedDiskWriteBytes += Int64(data.count)
@@ -568,25 +898,36 @@ final class PlayerCacheStore: @unchecked Sendable {
               evictDiskIfNeededLocked()
             }
           } catch {
-            // 磁盘写失败时标记不完整并清理截断 .part，继续仅凭活跃内存播放
-            markDiskWriteIncompleteLocked(for: key, meta: &meta)
+            markDiskWriteIncompleteLocked(for: key, context: context, meta: &meta)
           }
         } else {
-          markDiskWriteIncompleteLocked(for: key, meta: &meta)
+          markDiskWriteIncompleteLocked(for: key, context: context, meta: &meta)
         }
       } else {
-        markDiskWriteIncompleteLocked(for: key, meta: &meta)
+        markDiskWriteIncompleteLocked(for: key, context: context, meta: &meta)
       }
-      activeMetaByKey[key] = meta
-      return meta
+
+      context.mode = resolveModeLocked(
+        meta: meta,
+        policy: context.effectivePolicy,
+        diskWriteIncomplete: context.diskWriteIncomplete,
+        hasServerRangeDecision: context.hasServerRangeDecision
+      )
+      context.meta = meta
+      return PlayerCacheWriteResult(meta: meta, mode: context.mode)
     }
   }
 
-  /// 从 L1 内存或 L2（未转正读 `.part`，转正后读完整文件）已落盘覆盖区间中读取自 [offset] 起的连续可用字节。
-  func readAvailableData(for key: String, from offset: Int64, maxLength: Int) -> Data? {
+  /// 从 L1 内存（仅 `.audio`）或活跃分片池或 L2（`.part` / 完整文件）读取自 `offset` 起的连续可用字节。
+  func readAvailableData(
+    for key: String,
+    policy: PlayerCachePolicy = .audio,
+    from offset: Int64,
+    maxLength: Int
+  ) -> Data? {
     guard offset >= 0, maxLength > 0 else { return nil }
     return queue.sync {
-      if let mem = memoryCache[key] {
+      if policy.allowsMemoryCache, let mem = memoryCache[key] {
         guard offset < Int64(mem.data.count) else { return nil }
         let start = Int(offset)
         let end = min(mem.data.count, start + maxLength)
@@ -597,12 +938,13 @@ final class PlayerCacheStore: @unchecked Sendable {
         return chunkData
       }
 
-      guard let meta = activeMetaByKey[key] else { return nil }
+      guard let context = contextsByKey[key] else { return nil }
+      let meta = context.meta
       let covered = PlayerByteRange.firstCoveredLength(in: meta.ranges, from: offset)
       guard covered > 0 else { return nil }
 
       let toRead = Int(min(covered, Int64(maxLength)))
-      if !meta.complete, let writeHandle = writeHandles[key] {
+      if !meta.complete, let writeHandle = context.writeHandle {
         var buffer = Data(count: toRead)
         let bytesRead = buffer.withUnsafeMutableBytes { rawBuffer -> Int in
           guard let baseAddress = rawBuffer.baseAddress else { return -1 }
@@ -632,14 +974,14 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   func currentMeta(for key: String) -> PlayerCacheMeta? {
     queue.sync {
-      activeMetaByKey[key] ?? memoryCache[key]?.meta ?? readMetaLocked(for: key)
+      contextsByKey[key]?.meta ?? memoryCache[key]?.meta ?? readMetaLocked(for: key)
     }
   }
 
-  func cachedRatio(for key: String) -> Double? {
+  func cachedRatio(for key: String, policy: PlayerCachePolicy = .audio) -> Double? {
     queue.sync {
-      if memoryCache[key] != nil { return 1.0 }
-      guard let meta = activeMetaByKey[key] ?? readMetaLocked(for: key) else { return nil }
+      if policy.allowsMemoryCache, memoryCache[key] != nil { return 1.0 }
+      guard let meta = contextsByKey[key]?.meta ?? readMetaLocked(for: key) else { return nil }
       return Self.cachedRatio(for: meta)
     }
   }
@@ -651,29 +993,41 @@ final class PlayerCacheStore: @unchecked Sendable {
     return min(1.0, max(0.0, Double(covered) / Double(meta.contentLength)))
   }
 
-  /// 检查当前 `.part` 是否已完整覆盖整文件，若是则原子发布为 L2 完整文件并按阈值预热 L1。
+  /// 严格校验 `.part` 覆盖区间与物理字节数；若完整则截断多余尾部并原子转正，仅音频策略预热 L1。
   @discardableResult
-  func promoteToCompleteIfReady(for key: String, eofReached: Bool) -> URL? {
+  func promoteToCompleteIfReady(
+    for key: String,
+    lease: CacheLease,
+    eofReached: Bool
+  ) -> URL? {
     queue.sync {
-      guard var meta = activeMetaByKey[key] else { return nil }
-      if meta.complete {
-        return completeFileURL(for: key, ext: meta.fileExtension)
-      }
-      if diskWriteIncompleteKeys.contains(key) {
-        removeKeyFilesLocked(key: key)
-        meta.ranges = []
-        activeMetaByKey[key] = meta
+      guard !lease.isReleased,
+        lease.cacheKey == key,
+        let context = contextsByKey[key],
+        lease.generation == context.generation
+      else {
         return nil
       }
 
+      var meta = context.meta
+      if meta.complete {
+        return completeFileURL(for: key, ext: meta.fileExtension)
+      }
+      if context.diskWriteIncomplete {
+        removeKeyFilesLocked(key: key)
+        meta.ranges = []
+        context.meta = meta
+        return nil
+      }
+
+      let maxAllowedBytes = maxSingleFileBytes(for: context.effectivePolicy)
       let merged = PlayerByteRange.merge(meta.ranges)
       meta.ranges = merged
-      let maxReceived = maxReceivedEndByKey[key] ?? 0
+      let maxReceived = context.maxReceivedEnd
+
       let isCompleteByLength =
         meta.contentLength > 0
-        && merged.count == 1
-        && merged[0].start == 0
-        && merged[0].end >= meta.contentLength
+        && merged == [PlayerByteRange(start: 0, end: meta.contentLength)]
       let isCompleteByEOF =
         meta.contentLength <= 0
         && eofReached
@@ -681,32 +1035,47 @@ final class PlayerCacheStore: @unchecked Sendable {
         && merged[0].start == 0
         && merged[0].end > 0
         && merged[0].end >= maxReceived
-        && merged[0].end <= maxSingleFileBytes
+        && merged[0].end <= maxAllowedBytes
 
       guard isCompleteByLength || isCompleteByEOF else {
-        if let handle = writeHandles[key] {
+        if let handle = context.writeHandle {
           try? handle.synchronize()
         }
         writeMetaAtomicallyLocked(meta, for: key)
-        activeMetaByKey[key] = meta
+        context.meta = meta
         return nil
       }
 
       let finalLength = meta.contentLength > 0 ? meta.contentLength : merged[0].end
-      if finalLength <= 0 || finalLength > maxSingleFileBytes {
+      guard finalLength > 0 && finalLength <= maxAllowedBytes else {
         return nil
       }
 
-      if let handle = writeHandles[key] {
+      if let handle = context.writeHandle {
         try? handle.synchronize()
       }
-      closeWriteHandleLocked(for: key)
+      closeWriteHandleLocked(in: context)
 
       let partURL = partFileURL(for: key)
-      guard let attrs = try? fileManager.attributesOfItem(atPath: partURL.path),
-        let partSize = (attrs[.size] as? NSNumber)?.int64Value,
-        partSize >= finalLength
-      else {
+      guard let partSize = regularFileSizeLocked(at: partURL), partSize >= finalLength else {
+        return nil
+      }
+
+      if partSize > finalLength {
+        guard let truncateHandle = try? FileHandle(forUpdating: partURL) else {
+          return nil
+        }
+        do {
+          try truncateHandle.truncate(atOffset: UInt64(finalLength))
+          try truncateHandle.synchronize()
+          try truncateHandle.close()
+        } catch {
+          try? truncateHandle.close()
+          return nil
+        }
+      }
+
+      guard let actualSize = regularFileSizeLocked(at: partURL), actualSize == finalLength else {
         return nil
       }
 
@@ -721,26 +1090,31 @@ final class PlayerCacheStore: @unchecked Sendable {
       meta.complete = true
       meta.ranges = [PlayerByteRange(start: 0, end: finalLength)]
       meta.lastAccessMs = Self.nowMs()
-      activeMetaByKey[key] = meta
+      context.meta = meta
       writeMetaAtomicallyLocked(meta, for: key)
 
-      if finalLength <= Int64(maxMemoryEntryBytes) {
+      if lease.policy.allowsMemoryCache
+        && context.effectivePolicy.allowsMemoryCache
+        && finalLength <= Int64(maxMemoryEntryBytes)
+      {
         if let assembled = assembleFromActiveChunksLocked(for: key, totalLength: Int(finalLength)) {
-          storeMemoryLocked(assembled, meta: meta, for: key)
+          storeMemoryLocked(assembled, meta: meta, for: key, policy: lease.policy)
         } else if let fullData = try? Data(contentsOf: finalURL),
           Int64(fullData.count) == finalLength
         {
-          storeMemoryLocked(fullData, meta: meta, for: key)
+          storeMemoryLocked(fullData, meta: meta, for: key, policy: lease.policy)
         }
       }
 
       evictDiskIfNeededLocked()
-      fngaPlayerLog("promoteToComplete key=\(fngaPlayerShortKey(key)) bytes=\(finalLength)")
+      fngaPlayerLog(
+        "promoteToComplete policy=\(lease.policy.rawValue) key=\(fngaPlayerShortKey(key)) bytes=\(finalLength)"
+      )
       return finalURL
     }
   }
 
-  // MARK: - 缓存治理与导出
+  // MARK: - 缓存治理与无锁阻塞原子导出
 
   func trimMemory() {
     queue.sync {
@@ -756,19 +1130,20 @@ final class PlayerCacheStore: @unchecked Sendable {
       guard fileManager.fileExists(atPath: rootDirectory.path) else { return 0 }
       guard let urls = try? fileManager.contentsOfDirectory(
         at: rootDirectory,
-        includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+        includingPropertiesForKeys: [
+          .fileSizeKey,
+          .fileAllocatedSizeKey,
+          .totalFileAllocatedSizeKey,
+          .isRegularFileKey,
+        ],
         options: [.skipsHiddenFiles]
       ) else {
         return 0
       }
+      var metaCache: [String: PlayerCacheMeta] = [:]
       var total: Int64 = 0
       for url in urls {
-        if let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-          values.isRegularFile == true,
-          let size = values.fileSize
-        {
-          total += Int64(size)
-        }
+        total += diskUsageBytesLocked(for: url, metaByKey: &metaCache)
       }
       return total
     }
@@ -776,8 +1151,9 @@ final class PlayerCacheStore: @unchecked Sendable {
 
   func clearCache() {
     queue.sync {
-      let keepKeys = pinnedKeys
+      let keepKeys = activeLeaseKeysLocked()
       memoryCache.removeAll { !keepKeys.contains($0) }
+      activeChunkCache.removeAll { !keepKeys.contains($0.cacheKey) }
 
       guard fileManager.fileExists(atPath: rootDirectory.path),
         let urls = try? fileManager.contentsOfDirectory(
@@ -796,48 +1172,155 @@ final class PlayerCacheStore: @unchecked Sendable {
     }
   }
 
-  /// 若 [key] 存在完整缓存（优先 L1 内存，其次 L2 磁盘），直接导出到 [destURL] 返回 true。
+  /// 锁外执行文件拷贝的原子导出：
+  /// 1. 仅在 `queue.sync` 内申请临时 `CacheLease` 并校验完整缓存长度；
+  /// 2. 释放全局锁后拷贝至唯一临时文件 `.<name>.<uuid>.export.tmp`；
+  /// 3. 校验写出字节数等于预期总长并使用 `replaceItemAt` 原子替换（失败保留原目标文件）；
+  /// 4. 最终幂等释放临时 `CacheLease`。
   func exportCachedFile(for key: String, to destURL: URL) -> Bool {
-    queue.sync {
-      let parentDir = destURL.deletingLastPathComponent()
-      try? fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
+    let parentDir = destURL.deletingLastPathComponent()
+    try? fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
 
+    enum ExportPlan {
+      case memory(Data, Int64, CacheLease)
+      case disk(URL, Int64, CacheLease)
+    }
+
+    let plan: ExportPlan? = queue.sync {
       if let mem = memoryCache[key], !mem.data.isEmpty {
-        do {
-          try mem.data.write(to: destURL, options: .atomic)
-          fngaPlayerLog("exportCachedFile HIT L1_MEMORY key=\(fngaPlayerShortKey(key)) bytes=\(mem.data.count)")
-          return true
-        } catch {
-          return false
-        }
+        let expected = mem.meta.contentLength > 0 ? mem.meta.contentLength : Int64(mem.data.count)
+        guard Int64(mem.data.count) == expected else { return nil }
+        let lease = acquireLeaseLocked(for: key, policy: .audio)
+        return .memory(mem.data, expected, lease)
       }
 
-      guard let meta = readMetaLocked(for: key), meta.complete else {
+      guard let meta = contextsByKey[key]?.meta ?? readMetaLocked(for: key), meta.complete else {
         fngaPlayerLog("exportCachedFile MISS key=\(fngaPlayerShortKey(key))")
-        return false
+        return nil
       }
       let sourceURL = completeFileURL(for: key, ext: meta.fileExtension)
-      guard fileManager.fileExists(atPath: sourceURL.path) else {
+      guard let actualSize = regularFileSizeLocked(at: sourceURL), actualSize > 0 else {
         fngaPlayerLog("exportCachedFile MISS (missing file) key=\(fngaPlayerShortKey(key))")
-        return false
+        return nil
       }
-      let tmpURL = parentDir.appendingPathComponent(".\(destURL.lastPathComponent).export.tmp")
+      if meta.contentLength > 0 && actualSize != meta.contentLength {
+        fngaPlayerLog("exportCachedFile MISS (size mismatch) key=\(fngaPlayerShortKey(key))")
+        return nil
+      }
+      let expectedLength = meta.contentLength > 0 ? meta.contentLength : actualSize
+      let lease = acquireLeaseLocked(for: key, policy: .video)
+      return .disk(sourceURL, expectedLength, lease)
+    }
+
+    guard let plan else { return false }
+
+    let tmpURL = parentDir.appendingPathComponent(
+      ".\(destURL.lastPathComponent).\(UUID().uuidString).export.tmp"
+    )
+    let fm = FileManager.default
+
+    switch plan {
+    case let .memory(data, expectedLength, lease):
+      defer { lease.releaseOnce() }
       do {
-        if fileManager.fileExists(atPath: tmpURL.path) {
-          try fileManager.removeItem(at: tmpURL)
+        try data.write(to: tmpURL, options: .atomic)
+        guard Self.verifyFileLength(at: tmpURL, expectedLength: expectedLength, fileManager: fm) else {
+          try? fm.removeItem(at: tmpURL)
+          return false
         }
-        try fileManager.copyItem(at: sourceURL, to: tmpURL)
-        try replaceItemLocked(at: destURL, with: tmpURL)
-        fngaPlayerLog("exportCachedFile HIT L2_DISK key=\(fngaPlayerShortKey(key))")
+        try Self.atomicReplaceItem(at: destURL, with: tmpURL, fileManager: fm)
+        fngaPlayerLog("exportCachedFile HIT L1_MEMORY key=\(fngaPlayerShortKey(key)) bytes=\(expectedLength)")
         return true
       } catch {
-        try? fileManager.removeItem(at: tmpURL)
+        try? fm.removeItem(at: tmpURL)
+        return false
+      }
+
+    case let .disk(sourceURL, expectedLength, lease):
+      defer { lease.releaseOnce() }
+      do {
+        if fm.fileExists(atPath: tmpURL.path) {
+          try fm.removeItem(at: tmpURL)
+        }
+        try fm.copyItem(at: sourceURL, to: tmpURL)
+        guard Self.verifyFileLength(at: tmpURL, expectedLength: expectedLength, fileManager: fm) else {
+          try? fm.removeItem(at: tmpURL)
+          return false
+        }
+        try Self.atomicReplaceItem(at: destURL, with: tmpURL, fileManager: fm)
+        fngaPlayerLog("exportCachedFile HIT L2_DISK key=\(fngaPlayerShortKey(key)) bytes=\(expectedLength)")
+        return true
+      } catch {
+        try? fm.removeItem(at: tmpURL)
         return false
       }
     }
   }
 
   // MARK: - 内部私有辅助（均在 queue 上执行）
+
+  private func acquireLeaseLocked(for key: String, policy: PlayerCachePolicy) -> CacheLease {
+    let context = contextOrCreateLocked(
+      for: key,
+      preferredExtension: nil,
+      preferredMimeType: nil
+    )
+    let lease = CacheLease(
+      cacheKey: key,
+      generation: context.generation,
+      policy: policy,
+      store: self
+    )
+    context.leases[lease.leaseId] = policy
+    return lease
+  }
+
+  private func contextOrCreateLocked(
+    for key: String,
+    preferredExtension: String?,
+    preferredMimeType: String?
+  ) -> StreamingCacheContext {
+    if let existing = contextsByKey[key] {
+      return existing
+    }
+    let meta: PlayerCacheMeta
+    if let onDisk = readMetaLocked(for: key) {
+      meta = onDisk
+    } else {
+      let safeExt = Self.sanitizeExtension(preferredExtension)
+      meta = PlayerCacheMeta(
+        uti: Self.resolveUTI(mimeType: preferredMimeType, fileExtension: safeExt),
+        fileExtension: safeExt,
+        lastAccessMs: Self.nowMs()
+      )
+    }
+    let created = StreamingCacheContext(meta: meta)
+    contextsByKey[key] = created
+    return created
+  }
+
+  private func activeLeaseKeysLocked() -> Set<String> {
+    var keys = Set<String>()
+    for (key, context) in contextsByKey where !context.leases.isEmpty {
+      keys.insert(key)
+    }
+    return keys
+  }
+
+  private func resolveModeLocked(
+    meta: PlayerCacheMeta,
+    policy: PlayerCachePolicy,
+    diskWriteIncomplete: Bool,
+    hasServerRangeDecision: Bool
+  ) -> StreamingCacheMode {
+    if hasServerRangeDecision && !meta.acceptRanges {
+      return .nonRangeSequentialStreaming
+    }
+    if meta.contentLength > maxSingleFileBytes(for: policy) || diskWriteIncomplete {
+      return meta.acceptRanges ? .nonCachedRangeStreaming : .nonRangeSequentialStreaming
+    }
+    return .persistentChunkCache
+  }
 
   private func ensureDirectoryLocked() {
     if !fileManager.fileExists(atPath: rootDirectory.path) {
@@ -846,10 +1329,98 @@ final class PlayerCacheStore: @unchecked Sendable {
   }
 
   private func replaceItemLocked(at destURL: URL, with sourceURL: URL) throws {
+    try Self.atomicReplaceItem(at: destURL, with: sourceURL, fileManager: fileManager)
+  }
+
+  private static func atomicReplaceItem(
+    at destURL: URL,
+    with sourceURL: URL,
+    fileManager: FileManager
+  ) throws {
     if fileManager.fileExists(atPath: destURL.path) {
-      try fileManager.removeItem(at: destURL)
+      _ = try fileManager.replaceItemAt(
+        destURL,
+        withItemAt: sourceURL,
+        backupItemName: nil,
+        options: .usingNewMetadataOnly
+      )
+    } else {
+      try fileManager.moveItem(at: sourceURL, to: destURL)
     }
-    try fileManager.moveItem(at: sourceURL, to: destURL)
+  }
+
+  private static func verifyFileLength(
+    at url: URL,
+    expectedLength: Int64,
+    fileManager: FileManager
+  ) -> Bool {
+    guard expectedLength > 0,
+      let attrs = try? fileManager.attributesOfItem(atPath: url.path),
+      let actual = (attrs[.size] as? NSNumber)?.int64Value
+    else {
+      return false
+    }
+    return actual == expectedLength
+  }
+
+  private func regularFileSizeLocked(at url: URL) -> Int64? {
+    guard let attrs = try? fileManager.attributesOfItem(atPath: url.path),
+      let fileType = attrs[.type] as? FileAttributeType,
+      fileType == .typeRegular,
+      let size = (attrs[.size] as? NSNumber)?.int64Value
+    else {
+      return nil
+    }
+    return size
+  }
+
+  /// 统计文件真实磁盘占用：对 `.part` 严禁仅依赖 `.fileSizeKey`（稀疏空洞会虚报逻辑大小），
+  /// 优先读取 `fileAllocatedSizeKey` / `stat.st_blocks * 512`，不可用时回退至已落盘区间总字节数。
+  private func diskUsageBytesLocked(
+    for url: URL,
+    metaByKey: inout [String: PlayerCacheMeta]
+  ) -> Int64 {
+    if let values = try? url.resourceValues(
+      forKeys: [.isRegularFileKey, .fileAllocatedSizeKey, .totalFileAllocatedSizeKey, .fileSizeKey]
+    ) {
+      if values.isRegularFile == false { return 0 }
+      if url.pathExtension == "part" {
+        if let allocated = values.totalFileAllocatedSize ?? values.fileAllocatedSize, allocated > 0 {
+          return Int64(allocated)
+        }
+        var st = Darwin.stat()
+        if Darwin.lstat(url.path, &st) == 0, st.st_blocks > 0 {
+          return Int64(st.st_blocks) * 512
+        }
+        let key = Self.cacheKey(from: url)
+        if !key.isEmpty {
+          let meta = metaByKey[key] ?? contextsByKey[key]?.meta ?? readMetaLocked(for: key)
+          if let meta {
+            metaByKey[key] = meta
+            return PlayerByteRange.totalCoveredBytes(in: meta.ranges)
+          }
+        }
+        return 0
+      }
+      return Int64(values.fileSize ?? 0)
+    }
+
+    if url.pathExtension == "part" {
+      var st = Darwin.stat()
+      if Darwin.lstat(url.path, &st) == 0, st.st_blocks > 0 {
+        return Int64(st.st_blocks) * 512
+      }
+      let key = Self.cacheKey(from: url)
+      if !key.isEmpty {
+        let meta = metaByKey[key] ?? contextsByKey[key]?.meta ?? readMetaLocked(for: key)
+        if let meta {
+          metaByKey[key] = meta
+          return PlayerByteRange.totalCoveredBytes(in: meta.ranges)
+        }
+      }
+      return 0
+    }
+    return regularFileSizeLocked(at: url) ?? 0
   }
 
   private static func cacheKey(from fileURL: URL) -> String {
@@ -882,32 +1453,43 @@ final class PlayerCacheStore: @unchecked Sendable {
     try? data.write(to: metaURL(for: key), options: .atomic)
   }
 
-  private func openWriteHandleLocked(for key: String) -> FileHandle? {
-    if let existing = writeHandles[key] { return existing }
+  private func openWriteHandleLocked(for key: String, context: StreamingCacheContext) -> FileHandle? {
+    if let existing = context.writeHandle { return existing }
     ensureDirectoryLocked()
     let url = partFileURL(for: key)
     if !fileManager.fileExists(atPath: url.path) {
       fileManager.createFile(atPath: url.path, contents: nil)
     }
     guard let handle = try? FileHandle(forUpdating: url) else { return nil }
-    writeHandles[key] = handle
+    context.writeHandle = handle
     return handle
   }
 
-  private func closeWriteHandleLocked(for key: String) {
-    if let handle = writeHandles.removeValue(forKey: key) {
+  private func closeWriteHandleLocked(in context: StreamingCacheContext) {
+    if let handle = context.writeHandle {
+      context.writeHandle = nil
       try? handle.close()
     }
   }
 
-  private func storeMemoryLocked(_ data: Data, meta: PlayerCacheMeta, for key: String) {
+  private func storeMemoryLocked(
+    _ data: Data,
+    meta: PlayerCacheMeta,
+    for key: String,
+    policy: PlayerCachePolicy
+  ) {
+    guard policy.allowsMemoryCache else { return }
     guard !data.isEmpty, data.count <= maxMemoryEntryBytes else { return }
     memoryCache.set(MemoryEntry(data: data, meta: meta), forKey: key, keepInserted: true)
   }
 
-  private func markDiskWriteIncompleteLocked(for key: String, meta: inout PlayerCacheMeta) {
-    diskWriteIncompleteKeys.insert(key)
-    closeWriteHandleLocked(for: key)
+  private func markDiskWriteIncompleteLocked(
+    for key: String,
+    context: StreamingCacheContext,
+    meta: inout PlayerCacheMeta
+  ) {
+    context.diskWriteIncomplete = true
+    closeWriteHandleLocked(in: context)
     if !meta.ranges.isEmpty || fileManager.fileExists(atPath: partFileURL(for: key).path) {
       try? fileManager.removeItem(at: partFileURL(for: key))
       meta.ranges = []
@@ -967,7 +1549,9 @@ final class PlayerCacheStore: @unchecked Sendable {
   }
 
   private func removeKeyFilesLocked(key: String) {
-    closeWriteHandleLocked(for: key)
+    if let context = contextsByKey[key] {
+      closeWriteHandleLocked(in: context)
+    }
     guard let urls = try? fileManager.contentsOfDirectory(
       at: rootDirectory,
       includingPropertiesForKeys: nil
@@ -983,16 +1567,23 @@ final class PlayerCacheStore: @unchecked Sendable {
     uncompactedDiskWriteBytes = 0
     guard let urls = try? fileManager.contentsOfDirectory(
       at: rootDirectory,
-      includingPropertiesForKeys: [.fileSizeKey]
+      includingPropertiesForKeys: [
+        .fileSizeKey,
+        .fileAllocatedSizeKey,
+        .totalFileAllocatedSizeKey,
+        .isRegularFileKey,
+      ],
+      options: [.skipsHiddenFiles]
     ) else {
       return
     }
 
+    var metaCache: [String: PlayerCacheMeta] = [:]
     var totalBytes: Int64 = 0
     var sizeByKey: [String: Int64] = [:]
     var filesByKey: [String: [URL]] = [:]
     for url in urls {
-      let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+      let size = diskUsageBytesLocked(for: url, metaByKey: &metaCache)
       totalBytes += size
       let key = Self.cacheKey(from: url)
       if !key.isEmpty {
@@ -1002,16 +1593,19 @@ final class PlayerCacheStore: @unchecked Sendable {
     }
     guard totalBytes > maxDiskBytes else { return }
 
+    let protectedKeys = activeLeaseKeysLocked()
     let candidates: [(key: String, lastAccess: Int64, size: Int64)] = sizeByKey.compactMap {
       key, size in
-      if pinnedKeys.contains(key) { return nil }
-      let access = readMetaLocked(for: key)?.lastAccessMs ?? 0
+      if protectedKeys.contains(key) { return nil }
+      let access = (metaCache[key] ?? readMetaLocked(for: key))?.lastAccessMs ?? 0
       return (key, access, size)
     }.sorted { $0.lastAccess < $1.lastAccess }
 
     for item in candidates {
       if totalBytes <= maxDiskBytes { break }
-      closeWriteHandleLocked(for: item.key)
+      if let context = contextsByKey[item.key] {
+        closeWriteHandleLocked(in: context)
+      }
       for fileURL in filesByKey[item.key] ?? [] {
         try? fileManager.removeItem(at: fileURL)
       }

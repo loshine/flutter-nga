@@ -3,12 +3,9 @@ package io.github.loshine.flutternga
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
-import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -17,17 +14,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.BaseDataSource
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSourceException
-import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.HttpUtil
-import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.ContentMetadata
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
-import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -37,839 +24,14 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.MalformedURLException
-import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 仅在 Debug 构建生效的播放器调试日志，避免 Release 产生额外字符串拼接与日志泄露。
- * 严禁打印 Cookie / Authorization / 完整 query 签名参数。
- */
-internal object PlayerLogger {
-    private const val TAG = "FngaPlayer"
-
-    @Volatile
-    private var initialized = false
-
-    @Volatile
-    private var debugEnabled = false
-
-    fun init(context: Context) {
-        if (initialized) return
-        debugEnabled = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        initialized = true
-    }
-
-    inline fun d(message: () -> String) {
-        if (debugEnabled) {
-            Log.d(TAG, message())
-        }
-    }
-
-    fun shortKey(cacheKey: String?): String =
-        if (cacheKey.isNullOrBlank()) "-" else cacheKey.take(8)
-
-    fun sanitizeUrl(raw: String): String {
-        val uri = Uri.parse(raw)
-        val scheme = uri.scheme ?: return "<invalid>"
-        val host = uri.host ?: return "<invalid>"
-        val path = uri.encodedPath.orEmpty()
-        return "$scheme://$host$path"
-    }
-}
-
-/**
- * 上游返回非媒体页面（如 NGA 登录/风控 HTML 页）时抛出的明确异常，防止投毒磁盘与内存缓存。
- */
-internal class InvalidPlayerContentException(
-    message: String,
-    dataSpec: DataSpec,
-) : HttpDataSource.HttpDataSourceException(
-    message,
-    dataSpec,
-    PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
-    TYPE_OPEN,
-)
-
-/**
- * 进程级共享的播放器两级缓存（L1 内存 LRU + L2 Media3 SimpleCache 磁盘分片缓存），
- * 同时服务当前音频与后续视频缓存扩展。
- *
- * Media3 禁止对同一目录同时打开多个 [SimpleCache] 实例，因此使用进程级单例持有。
- */
-@OptIn(UnstableApi::class)
-internal object PlayerCacheStore {
-    private const val CACHE_DIR_RELATIVE = "player_cache/v1"
-    private const val MAX_DISK_CACHE_BYTES = 200L * 1024L * 1024L
-    private const val MAX_MEMORY_CACHE_BYTES = 16 * 1024 * 1024
-    private const val MAX_MEMORY_ENTRY_BYTES = 4 * 1024 * 1024
-
-    private val lock = Any()
-
-    @Volatile
-    private var simpleCache: SimpleCache? = null
-
-    private val memoryCache = object : LruCache<String, ByteArray>(MAX_MEMORY_CACHE_BYTES) {
-        override fun sizeOf(key: String, value: ByteArray): Int = value.size
-    }
-
-    private val warmingKeys = HashSet<String>()
-    private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "fnga-player-cache-io").apply { isDaemon = true }
-    }
-
-    private fun cacheDir(context: Context): File =
-        File(context.applicationContext.cacheDir, CACHE_DIR_RELATIVE)
-
-    fun getOrCreateCache(context: Context): SimpleCache {
-        PlayerLogger.init(context)
-        simpleCache?.let { return it }
-        synchronized(lock) {
-            simpleCache?.let { return it }
-            val appContext = context.applicationContext
-            val dir = cacheDir(appContext)
-            if (!dir.exists()) {
-                dir.mkdirs()
-            }
-            val evictor = LeastRecentlyUsedCacheEvictor(MAX_DISK_CACHE_BYTES)
-            val databaseProvider = StandaloneDatabaseProvider(appContext)
-            return SimpleCache(dir, evictor, databaseProvider).also {
-                simpleCache = it
-                PlayerLogger.d { "SimpleCache ready dir=${dir.absolutePath} used=${it.cacheSpace}B" }
-            }
-        }
-    }
-
-    fun getMemoryBytes(cacheKey: String): ByteArray? = memoryCache.get(cacheKey)
-
-    fun putMemoryBytes(cacheKey: String, bytes: ByteArray) {
-        if (bytes.isEmpty() || bytes.size > MAX_MEMORY_ENTRY_BYTES) return
-        memoryCache.put(cacheKey, bytes)
-        PlayerLogger.d {
-            "L1_MEMORY store key=${PlayerLogger.shortKey(cacheKey)} bytes=${bytes.size} " +
-                "total=${memoryCache.size()}B"
-        }
-    }
-
-    fun trimMemory() {
-        val before = memoryCache.size()
-        memoryCache.evictAll()
-        PlayerLogger.d { "L1_MEMORY trim evicted=${before}B" }
-    }
-
-    fun describeCacheTier(cacheKey: String): String {
-        if (memoryCache.get(cacheKey) != null) return "L1_MEMORY"
-        val cache = simpleCache ?: return "NETWORK"
-        val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
-        if (contentLength > 0L && cache.isCached(cacheKey, 0L, contentLength)) {
-            return "L2_DISK_FULL"
-        }
-        val cachedBytes = if (contentLength > 0L) {
-            cache.getCachedBytes(cacheKey, 0L, contentLength)
-        } else {
-            0L
-        }
-        return if (cachedBytes > 0L) "L2_DISK_PARTIAL(${cachedBytes}B/$contentLength)" else "NETWORK"
-    }
-
-    /**
-     * 查询当前媒体缓存完整程度（`0.0..1.0`）；未知总长时返回 null。
-     */
-    fun getCachedRatio(cacheKey: String): Double? {
-        if (memoryCache.get(cacheKey) != null) return 1.0
-        val cache = simpleCache ?: return null
-        val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
-        if (contentLength <= 0L) return null
-        val cachedBytes = cache.getCachedBytes(cacheKey, 0L, contentLength)
-        if (cachedBytes <= 0L) return 0.0
-        return (cachedBytes.toDouble() / contentLength.toDouble()).coerceIn(0.0, 1.0)
-    }
-
-    fun isFullyCached(cacheKey: String): Boolean {
-        if (memoryCache.get(cacheKey) != null) return true
-        val cache = simpleCache ?: return false
-        val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
-        return contentLength > 0L && cache.isCached(cacheKey, 0L, contentLength)
-    }
-
-    /**
-     * 若磁盘已完成整文件缓存且体积不超过内存单条阈值，则异步预热进 L1 内存缓存。
-     */
-    fun warmMemoryIfComplete(cacheKey: String) {
-        if (cacheKey.isBlank() || memoryCache.get(cacheKey) != null) return
-        val cache = simpleCache ?: return
-
-        synchronized(warmingKeys) {
-            if (!warmingKeys.add(cacheKey)) return
-        }
-        ioExecutor.execute {
-            try {
-                if (memoryCache.get(cacheKey) != null) return@execute
-                val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
-                if (contentLength <= 0L || contentLength > MAX_MEMORY_ENTRY_BYTES) return@execute
-                if (!cache.isCached(cacheKey, 0L, contentLength)) return@execute
-                val bytes = readCompleteBytesFromCache(cache, cacheKey, contentLength.toInt())
-                if (bytes != null) {
-                    putMemoryBytes(cacheKey, bytes)
-                }
-            } catch (_: Exception) {
-                // 预热失败不影响正常播放
-            } finally {
-                synchronized(warmingKeys) {
-                    warmingKeys.remove(cacheKey)
-                }
-            }
-        }
-    }
-
-    fun getCacheSizeBytes(context: Context): Long {
-        PlayerLogger.init(context)
-        val activeCache = simpleCache
-        val size = if (activeCache != null) {
-            activeCache.cacheSpace
-        } else {
-            val dir = cacheDir(context)
-            if (!dir.exists()) 0L else computeDirectoryBytes(dir)
-        }
-        PlayerLogger.d { "getCacheSize bytes=$size" }
-        return size
-    }
-
-    fun clearCache(context: Context, excludeCacheKey: String?) {
-        PlayerLogger.init(context)
-        memoryCache.evictAll()
-        val activeCache = simpleCache
-        if (activeCache != null) {
-            val keys = activeCache.keys.toList()
-            var removed = 0
-            for (key in keys) {
-                if (excludeCacheKey != null && key == excludeCacheKey) continue
-                try {
-                    activeCache.removeResource(key)
-                    removed++
-                } catch (_: Exception) {
-                    // 忽略并发释放时的单条删除失败
-                }
-            }
-            PlayerLogger.d {
-                "clearCache removed=$removed excluded=${PlayerLogger.shortKey(excludeCacheKey)} " +
-                    "remaining=${activeCache.cacheSpace}B"
-            }
-            return
-        }
-        val dir = cacheDir(context)
-        if (dir.exists()) {
-            deleteChildren(dir)
-        }
-        PlayerLogger.d { "clearCache deleted dir contents" }
-    }
-
-    /**
-     * 若 [cacheKey] 已有完整缓存（优先 L1 内存，其次 L2 磁盘），直接导出到 [destPath] 返回 true。
-     */
-    fun exportCachedFile(context: Context, cacheKey: String, destPath: String): Boolean {
-        PlayerLogger.init(context)
-        if (cacheKey.isBlank() || destPath.isBlank()) return false
-        val destFile = File(destPath)
-        destFile.parentFile?.mkdirs()
-
-        val memBytes = memoryCache.get(cacheKey)
-        if (memBytes != null && memBytes.isNotEmpty()) {
-            val ok = writeFileAtomically(destFile) { out ->
-                out.write(memBytes)
-                true
-            }
-            PlayerLogger.d {
-                "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} tier=L1_MEMORY ok=$ok bytes=${memBytes.size}"
-            }
-            return ok
-        }
-
-        val dir = cacheDir(context)
-        if (simpleCache == null && !dir.exists()) {
-            PlayerLogger.d { "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} tier=MISS (no dir)" }
-            return false
-        }
-        val cache = getOrCreateCache(context)
-        val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
-        if (contentLength <= 0L || !cache.isCached(cacheKey, 0L, contentLength)) {
-            PlayerLogger.d { "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} tier=MISS" }
-            return false
-        }
-
-        return try {
-            var written = 0L
-            val ok = withReadOnlyCacheSource(
-                cache = cache,
-                cacheKey = cacheKey,
-                length = contentLength,
-                flags = CacheDataSource.FLAG_BLOCK_ON_CACHE,
-            ) { readSource ->
-                writeFileAtomically(destFile) { out ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = readSource.read(buffer, 0, buffer.size)
-                        if (read == C.RESULT_END_OF_INPUT) break
-                        if (read > 0) {
-                            out.write(buffer, 0, read)
-                            written += read
-                        }
-                    }
-                    written == contentLength
-                }
-            }
-            PlayerLogger.d {
-                "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} tier=L2_DISK ok=$ok bytes=$written"
-            }
-            ok
-        } catch (e: Exception) {
-            PlayerLogger.d {
-                "exportCachedFile key=${PlayerLogger.shortKey(cacheKey)} error=${e.javaClass.simpleName}"
-            }
-            false
-        }
-    }
-
-    private fun readCompleteBytesFromCache(
-        cache: SimpleCache,
-        cacheKey: String,
-        expectedLength: Int,
-    ): ByteArray? = withReadOnlyCacheSource(
-        cache = cache,
-        cacheKey = cacheKey,
-        length = expectedLength.toLong(),
-    ) { readSource ->
-        val result = ByteArray(expectedLength)
-        var offset = 0
-        while (offset < expectedLength) {
-            val read = readSource.read(result, offset, expectedLength - offset)
-            if (read == C.RESULT_END_OF_INPUT) break
-            if (read > 0) offset += read
-        }
-        if (offset == expectedLength) result else null
-    }
-
-    private inline fun <T> withReadOnlyCacheSource(
-        cache: SimpleCache,
-        cacheKey: String,
-        length: Long,
-        flags: Int = 0,
-        block: (CacheDataSource) -> T,
-    ): T {
-        val readSource = CacheDataSource.Factory()
-            .setCache(cache)
-            .setUpstreamDataSourceFactory(null)
-            .setCacheWriteDataSinkFactory(null)
-            .setFlags(flags)
-            .createDataSource()
-        return try {
-            val spec = DataSpec.Builder()
-                .setUri(Uri.parse("cache:///$cacheKey"))
-                .setKey(cacheKey)
-                .setPosition(0L)
-                .setLength(length)
-                .build()
-            readSource.open(spec)
-            block(readSource)
-        } finally {
-            try {
-                readSource.close()
-            } catch (_: Exception) {
-                // ignore
-            }
-        }
-    }
-
-    private inline fun writeFileAtomically(
-        destFile: File,
-        write: (FileOutputStream) -> Boolean,
-    ): Boolean {
-        val tmpFile = File(destFile.parentFile, ".${destFile.name}.export.tmp")
-        return try {
-            val ok = FileOutputStream(tmpFile).use { out ->
-                val result = write(out)
-                if (result) out.flush()
-                result
-            }
-            if (!ok) {
-                tmpFile.delete()
-                return false
-            }
-            if (destFile.exists()) destFile.delete()
-            if (!tmpFile.renameTo(destFile)) {
-                tmpFile.copyTo(destFile, overwrite = true)
-                tmpFile.delete()
-            }
-            true
-        } catch (_: Exception) {
-            tmpFile.delete()
-            false
-        }
-    }
-
-    private fun computeDirectoryBytes(dir: File): Long {
-        var total = 0L
-        val files = dir.listFiles() ?: return 0L
-        for (file in files) {
-            total += if (file.isDirectory) computeDirectoryBytes(file) else file.length()
-        }
-        return total
-    }
-
-    private fun deleteChildren(dir: File) {
-        val files = dir.listFiles() ?: return
-        for (file in files) {
-            if (file.isDirectory) {
-                file.deleteRecursively()
-            } else {
-                file.delete()
-            }
-        }
-    }
-}
-
-/**
- * 内存优先 -> Media3 SimpleCache 磁盘分片 -> 安全网络流的三级 [DataSource]。
- */
-@OptIn(UnstableApi::class)
-internal class MemoryFirstPlayerDataSource(
-    private val cacheDataSource: CacheDataSource,
-    private val onSourceClosed: (String) -> Unit,
-) : DataSource {
-    private var activeMemoryBytes: ByteArray? = null
-    private var memoryPosition = 0
-    private var memoryBytesRemaining = 0
-    private var currentUri: Uri? = null
-    private var currentCacheKey: String? = null
-    private var usingCacheDelegate = false
-
-    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
-        cacheDataSource.addTransferListener(transferListener)
-    }
-
-    override fun open(dataSpec: DataSpec): Long {
-        currentUri = dataSpec.uri
-        val key = dataSpec.key
-        currentCacheKey = key
-
-        if (!key.isNullOrBlank()) {
-            val cached = PlayerCacheStore.getMemoryBytes(key)
-            if (cached != null) {
-                if (dataSpec.position > cached.size.toLong()) {
-                    throw DataSourceException(
-                        PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
-                    )
-                }
-                val start = dataSpec.position.toInt()
-                val available = cached.size - start
-                val toRead = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
-                    min(dataSpec.length, available.toLong()).toInt()
-                } else {
-                    available
-                }
-                activeMemoryBytes = cached
-                memoryPosition = start
-                memoryBytesRemaining = toRead
-                usingCacheDelegate = false
-                PlayerLogger.d {
-                    "DataSource.open HIT L1_MEMORY key=${PlayerLogger.shortKey(key)} " +
-                        "pos=${dataSpec.position} len=$toRead"
-                }
-                return toRead.toLong()
-            }
-        }
-
-        activeMemoryBytes = null
-        usingCacheDelegate = true
-        PlayerLogger.d {
-            "DataSource.open -> L2_CACHE/UPSTREAM key=${PlayerLogger.shortKey(key)} " +
-                "pos=${dataSpec.position} len=${dataSpec.length}"
-        }
-        return cacheDataSource.open(dataSpec)
-    }
-
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        val bytes = activeMemoryBytes
-        if (bytes != null) {
-            if (length == 0) return 0
-            if (memoryBytesRemaining == 0) return C.RESULT_END_OF_INPUT
-            val readLen = min(length, memoryBytesRemaining)
-            System.arraycopy(bytes, memoryPosition, buffer, offset, readLen)
-            memoryPosition += readLen
-            memoryBytesRemaining -= readLen
-            return readLen
-        }
-        return cacheDataSource.read(buffer, offset, length)
-    }
-
-    override fun getUri(): Uri? =
-        if (usingCacheDelegate) cacheDataSource.uri else currentUri
-
-    override fun getResponseHeaders(): Map<String, List<String>> =
-        if (usingCacheDelegate) cacheDataSource.responseHeaders else emptyMap()
-
-    override fun close() {
-        val key = currentCacheKey
-        val wasCache = usingCacheDelegate
-        activeMemoryBytes = null
-        memoryPosition = 0
-        memoryBytesRemaining = 0
-        currentUri = null
-        currentCacheKey = null
-        usingCacheDelegate = false
-        if (wasCache) {
-            try {
-                cacheDataSource.close()
-            } finally {
-                if (!key.isNullOrBlank()) {
-                    PlayerCacheStore.warmMemoryIfComplete(key)
-                    onSourceClosed(key)
-                }
-            }
-        }
-    }
-}
-
-/**
- * 播放器专用 HTTP [DataSource]：
- * - 强制 `Accept-Encoding: identity` 避免压缩流破坏字节 Range 坐标；
- * - 手动跟随最多 5 跳重定向，跨域跳转自动剥离 `Cookie`/`Authorization`/`Referer`/`X-User-Agent`；
- * - 拒绝 `text/html` 登录/风控页面防止缓存投毒；
- * - 向上游错误抛出标准 [HttpDataSource.InvalidResponseCodeException] 以便精准透传 403/404。
- */
-@OptIn(UnstableApi::class)
-internal class RedirectSafePlayerHttpDataSource(
-    private val initialHeaders: Map<String, String>,
-    private val allowedCredentialDomains: List<String> = emptyList(),
-    private val allowedCredentialExactHosts: List<String> = emptyList(),
-    private val connectTimeoutMs: Int = 12_000,
-    private val readTimeoutMs: Int = 20_000,
-) : BaseDataSource(/* isNetwork = */ true) {
-
-    private var connection: HttpURLConnection? = null
-    private var inputStream: InputStream? = null
-    private var opened = false
-    private var finalUri: Uri? = null
-    private var bytesToRead = C.LENGTH_UNSET.toLong()
-    private var bytesRead = 0L
-
-    override fun getUri(): Uri? = finalUri
-
-    override fun getResponseHeaders(): Map<String, List<String>> {
-        val conn = connection ?: return emptyMap()
-        val filtered = LinkedHashMap<String, List<String>>()
-        for ((key, value) in conn.headerFields) {
-            if (key != null && value != null) {
-                filtered[key] = value
-            }
-        }
-        return filtered
-    }
-
-    override fun open(dataSpec: DataSpec): Long {
-        transferInitializing(dataSpec)
-        val initialHost = dataSpec.uri.host?.lowercase(Locale.ROOT).orEmpty()
-        var currentUrl = try {
-            URL(dataSpec.uri.toString())
-        } catch (e: MalformedURLException) {
-            throw HttpDataSource.HttpDataSourceException.createForIOException(
-                e,
-                dataSpec,
-                HttpDataSource.HttpDataSourceException.TYPE_OPEN,
-            )
-        }
-
-        var redirectCount = 0
-        var conn: HttpURLConnection
-        var responseCode: Int
-
-        while (true) {
-            conn = openConnection(currentUrl, dataSpec, initialHost)
-            responseCode = try {
-                conn.responseCode
-            } catch (e: IOException) {
-                conn.disconnect()
-                throw HttpDataSource.HttpDataSourceException.createForIOException(
-                    e,
-                    dataSpec,
-                    HttpDataSource.HttpDataSourceException.TYPE_OPEN,
-                )
-            }
-
-            if (isRedirectCode(responseCode)) {
-                val location = conn.getHeaderField("Location")
-                conn.disconnect()
-                if (location.isNullOrBlank() || redirectCount >= MAX_REDIRECTS) {
-                    throw HttpDataSource.InvalidResponseCodeException(
-                        responseCode,
-                        conn.responseMessage,
-                        null,
-                        emptyMap(),
-                        dataSpec,
-                        ByteArray(0),
-                    )
-                }
-                val resolved = resolveRedirectUrl(currentUrl, location, dataSpec)
-                PlayerLogger.d {
-                    "HTTP redirect #$redirectCount $responseCode -> ${PlayerLogger.sanitizeUrl(resolved.toString())}"
-                }
-                currentUrl = resolved
-                redirectCount++
-                continue
-            }
-            break
-        }
-
-        connection = conn
-        finalUri = Uri.parse(conn.url.toString())
-        val contentLength = HttpUtil.getContentLength(
-            conn.getHeaderField("Content-Length"),
-            conn.getHeaderField("Content-Range"),
-        )
-        PlayerLogger.d {
-            "HTTP upstream status=$responseCode pos=${dataSpec.position} len=$contentLength " +
-                "type=${conn.contentType} url=${PlayerLogger.sanitizeUrl(conn.url.toString())}"
-        }
-
-        if (responseCode == 416 && dataSpec.position > 0L) {
-            closeConnectionQuietly()
-            throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
-        }
-
-        if (responseCode < 200 || responseCode > 299) {
-            val headers = responseHeaders
-            val message = conn.responseMessage
-            closeConnectionQuietly()
-            throw HttpDataSource.InvalidResponseCodeException(
-                responseCode,
-                message,
-                null,
-                headers,
-                dataSpec,
-                ByteArray(0),
-            )
-        }
-
-        val contentType = conn.contentType?.lowercase(Locale.ROOT).orEmpty()
-        if (contentType.startsWith("text/html") || contentType.startsWith("application/xhtml")) {
-            closeConnectionQuietly()
-            throw InvalidPlayerContentException("源站返回了网页而非媒体流", dataSpec)
-        }
-
-        val bytesToSkip = if (responseCode == 200 && dataSpec.position > 0L) {
-            dataSpec.position
-        } else {
-            0L
-        }
-
-        bytesToRead = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
-            dataSpec.length
-        } else if (contentLength != C.LENGTH_UNSET.toLong()) {
-            max(0L, contentLength - bytesToSkip)
-        } else {
-            C.LENGTH_UNSET.toLong()
-        }
-        bytesRead = 0L
-
-        inputStream = try {
-            conn.inputStream
-        } catch (e: IOException) {
-            closeConnectionQuietly()
-            throw HttpDataSource.HttpDataSourceException.createForIOException(
-                e,
-                dataSpec,
-                HttpDataSource.HttpDataSourceException.TYPE_OPEN,
-            )
-        }
-
-        opened = true
-        transferStarted(dataSpec)
-
-        if (bytesToSkip > 0L) {
-            try {
-                skipFully(inputStream!!, bytesToSkip)
-            } catch (e: IOException) {
-                close()
-                if (e is DataSourceException) throw e
-                throw HttpDataSource.HttpDataSourceException.createForIOException(
-                    e,
-                    dataSpec,
-                    HttpDataSource.HttpDataSourceException.TYPE_OPEN,
-                )
-            }
-        }
-        return bytesToRead
-    }
-
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (length == 0) return 0
-        val remaining = if (bytesToRead != C.LENGTH_UNSET.toLong()) {
-            val left = bytesToRead - bytesRead
-            if (left <= 0L) return C.RESULT_END_OF_INPUT
-            min(length.toLong(), left).toInt()
-        } else {
-            length
-        }
-        val stream = inputStream ?: return C.RESULT_END_OF_INPUT
-        val read = try {
-            stream.read(buffer, offset, remaining)
-        } catch (e: IOException) {
-            throw HttpDataSource.HttpDataSourceException.createForIOException(
-                e,
-                DataSpec(finalUri ?: Uri.EMPTY),
-                HttpDataSource.HttpDataSourceException.TYPE_READ,
-            )
-        }
-        if (read == -1) {
-            return C.RESULT_END_OF_INPUT
-        }
-        bytesRead += read
-        bytesTransferred(read)
-        return read
-    }
-
-    override fun close() {
-        try {
-            inputStream?.close()
-        } catch (_: IOException) {
-            // ignore
-        } finally {
-            inputStream = null
-            closeConnectionQuietly()
-            if (opened) {
-                opened = false
-                transferEnded()
-            }
-        }
-    }
-
-    private fun openConnection(
-        url: URL,
-        dataSpec: DataSpec,
-        initialHost: String,
-    ): HttpURLConnection {
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            instanceFollowRedirects = false
-            useCaches = false
-            requestMethod = "GET"
-        }
-        val currentHost = url.host.orEmpty().lowercase(Locale.ROOT)
-        val allowSensitiveHeaders = shouldKeepSensitiveHeaders(
-            initialHost,
-            currentHost,
-            allowedCredentialDomains,
-            allowedCredentialExactHosts,
-        )
-
-        for ((key, value) in initialHeaders) {
-            if (!allowSensitiveHeaders && isSensitiveHeader(key)) continue
-            conn.setRequestProperty(key, value)
-        }
-        conn.setRequestProperty("Accept-Encoding", "identity")
-        HttpUtil.buildRangeRequestHeader(dataSpec.position, dataSpec.length)?.let { range ->
-            conn.setRequestProperty("Range", range)
-        }
-        return conn
-    }
-
-    private fun resolveRedirectUrl(
-        baseUrl: URL,
-        location: String,
-        dataSpec: DataSpec,
-    ): URL {
-        val target = try {
-            URL(baseUrl, location)
-        } catch (e: MalformedURLException) {
-            throw HttpDataSource.HttpDataSourceException.createForIOException(
-                e,
-                dataSpec,
-                HttpDataSource.HttpDataSourceException.TYPE_OPEN,
-            )
-        }
-        val protocol = target.protocol.lowercase(Locale.ROOT)
-        if (protocol != "http" && protocol != "https") {
-            throw HttpDataSource.HttpDataSourceException(
-                "不支持的重定向协议: $protocol",
-                dataSpec,
-                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                HttpDataSource.HttpDataSourceException.TYPE_OPEN,
-            )
-        }
-        return target
-    }
-
-    private fun skipFully(stream: InputStream, bytesToSkip: Long) {
-        var remaining = bytesToSkip
-        val skipBuffer = ByteArray(8192)
-        while (remaining > 0L) {
-            val toRead = min(remaining, skipBuffer.size.toLong()).toInt()
-            val read = stream.read(skipBuffer, 0, toRead)
-            if (read == -1) {
-                throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
-            }
-            remaining -= read
-            bytesTransferred(read)
-        }
-    }
-
-    private fun closeConnectionQuietly() {
-        connection?.disconnect()
-        connection = null
-    }
-
-    companion object {
-        private const val MAX_REDIRECTS = 5
-        private val SENSITIVE_HEADERS = setOf(
-            "cookie",
-            "authorization",
-            "referer",
-            "x-user-agent",
-        )
-
-        private fun isRedirectCode(code: Int): Boolean =
-            code == 300 || code == 301 || code == 302 || code == 303 || code == 307 || code == 308
-
-        internal fun isSensitiveHeader(name: String): Boolean =
-            SENSITIVE_HEADERS.contains(name.trim().lowercase(Locale.ROOT))
-
-        internal fun shouldKeepSensitiveHeaders(
-            initialHost: String,
-            targetHost: String,
-            allowedCredentialDomains: List<String>,
-            allowedCredentialExactHosts: List<String> = emptyList(),
-        ): Boolean {
-            if (initialHost.isEmpty() || targetHost.isEmpty()) return false
-            if (initialHost == targetHost) return true
-            if (allowedCredentialDomains.isEmpty() && allowedCredentialExactHosts.isEmpty()) {
-                return false
-            }
-            return matchesAllowedHost(initialHost, allowedCredentialDomains, allowedCredentialExactHosts) &&
-                matchesAllowedHost(targetHost, allowedCredentialDomains, allowedCredentialExactHosts)
-        }
-
-        private fun matchesAllowedHost(
-            host: String,
-            domainSuffixes: List<String>,
-            exactHosts: List<String>,
-        ): Boolean =
-            exactHosts.any { exact -> host == exact } ||
-                domainSuffixes.any { suffix -> host == suffix || host.endsWith(".$suffix") }
-    }
-}
-
-/**
- * 进程级共享的 [ExoPlayer] 持有者，使 [PlayerPlugin]（Flutter 侧）与
- * [PlayerPlaybackService]（Android 系统通知栏/锁屏/蓝牙线控）操作同一个播放器实例。
+ * 进程级共享的音频 [ExoPlayer] 持有者，使 [PlayerPlugin]（Flutter 侧）与
+ * [PlayerPlaybackService]（Android 系统通知栏/锁屏/蓝牙线控）操作同一个音频播放器实例。
  */
 @OptIn(UnstableApi::class)
 internal object PlayerEngine {
@@ -912,7 +74,7 @@ internal object PlayerEngine {
 }
 
 /**
- * Android 系统媒体播控与播放通知服务（Media3 [MediaSessionService]）：
+ * Android 系统音频播控与播放通知服务（Media3 [MediaSessionService]）：
  * - 自动托管 Android 13+ 系统媒体控制卡片、锁屏播控、拖动进度条与蓝牙耳机按键；
  * - 点击通知拉回 [MainActivity]；
  * - 停止播放或划掉任务时及时收起通知并释放会话。
@@ -1016,7 +178,8 @@ class PlayerPlaybackService : MediaSessionService() {
 }
 
 /**
- * Android 原生媒体播放器控制器（基于 Media3 [ExoPlayer] + 三级缓存 + [PlayerPlaybackService] 系统播控）。
+ * Android 原生音频播放器与共享缓存治理插件
+ * （基于 Media3 [ExoPlayer] + [PlayerCacheStore] 分级缓存 + [PlayerPlaybackService] 系统播控）。
  */
 @OptIn(UnstableApi::class)
 internal class PlayerPlugin(
@@ -1037,6 +200,7 @@ internal class PlayerPlugin(
     private var listenerAttachedPlayer: ExoPlayer? = null
     private var activeSessionId = 0
     private var activeCacheKey: String? = null
+    private var activeSessionLease: CacheLease? = null
     private var hasReportedReady = false
     private var isCompleted = false
     private var wantPlaying = false
@@ -1096,7 +260,9 @@ internal class PlayerPlugin(
                     if (player.playWhenReady || !isFullyCachedSession) {
                         scheduleProgressTicker()
                     }
-                    activeCacheKey?.let(PlayerCacheStore::warmMemoryIfComplete)
+                    activeCacheKey?.let {
+                        PlayerCacheStore.warmMemoryIfComplete(it, PlayerCachePolicy.AUDIO)
+                    }
                 }
                 Player.STATE_ENDED -> {
                     isCompleted = true
@@ -1104,7 +270,9 @@ internal class PlayerPlugin(
                     cancelProgressTicker()
                     emitCompletedProgress(player)
                     emitState("completed")
-                    activeCacheKey?.let(PlayerCacheStore::warmMemoryIfComplete)
+                    activeCacheKey?.let {
+                        PlayerCacheStore.warmMemoryIfComplete(it, PlayerCachePolicy.AUDIO)
+                    }
                 }
                 Player.STATE_IDLE -> {
                     cancelProgressTicker()
@@ -1310,6 +478,9 @@ internal class PlayerPlugin(
         }
 
         cancelProgressTicker()
+        activeSessionLease?.releaseOnce()
+        activeSessionLease = PlayerCacheStore.acquireLease(cacheKey, PlayerCachePolicy.AUDIO)
+
         activeSessionId = sessionId
         activeCacheKey = cacheKey
         hasReportedReady = false
@@ -1329,39 +500,30 @@ internal class PlayerPlugin(
         result.success(null)
 
         cacheExecutor.execute {
-            val cache = PlayerCacheStore.getOrCreateCache(appContext)
-            val alreadyFullyCached = PlayerCacheStore.isFullyCached(cacheKey)
+            PlayerCacheStore.getOrCreateCache(appContext)
+            val alreadyFullyCached = PlayerCacheStore.isFullyCached(cacheKey, PlayerCachePolicy.AUDIO)
             PlayerLogger.d {
-                "play session=$sessionId tier=${PlayerCacheStore.describeCacheTier(cacheKey)} " +
+                "play session=$sessionId tier=${PlayerCacheStore.describeCacheTier(cacheKey, PlayerCachePolicy.AUDIO)} " +
                     "key=${PlayerLogger.shortKey(cacheKey)} title=$title url=${PlayerLogger.sanitizeUrl(url)}"
             }
             mainHandler.post {
                 if (activeSessionId != sessionId) return@post
                 isFullyCachedSession = alreadyFullyCached
 
-                val upstreamFactory = DataSource.Factory {
-                    RedirectSafePlayerHttpDataSource(
-                        headers,
-                        allowedCredentialDomains,
-                        allowedCredentialExactHosts,
-                    )
-                }
-                val cacheDataSourceFactory = CacheDataSource.Factory()
-                    .setCache(cache)
-                    .setUpstreamDataSourceFactory(upstreamFactory)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                val dataSourceFactory = DataSource.Factory {
-                    MemoryFirstPlayerDataSource(
-                        cacheDataSource = cacheDataSourceFactory.createDataSource(),
-                        onSourceClosed = { key ->
-                            mainHandler.post {
-                                if (activeCacheKey == key && activeSessionId == sessionId) {
-                                    PlayerEngine.existingPlayer()?.let(::emitProgress)
-                                }
+                val dataSourceFactory = PlayerCacheStore.createDataSourceFactory(
+                    context = appContext,
+                    policy = PlayerCachePolicy.AUDIO,
+                    headers = headers,
+                    allowedCredentialDomains = allowedCredentialDomains,
+                    allowedCredentialExactHosts = allowedCredentialExactHosts,
+                    onSourceClosed = { key ->
+                        mainHandler.post {
+                            if (activeCacheKey == key && activeSessionId == sessionId) {
+                                PlayerEngine.existingPlayer()?.let(::emitProgress)
                             }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
 
                 val metadata = MediaMetadata.Builder()
                     .setTitle(title)
@@ -1427,6 +589,8 @@ internal class PlayerPlugin(
         PlayerLogger.d { "stop session=$stoppedSession" }
         activeSessionId = 0
         activeCacheKey = null
+        activeSessionLease?.releaseOnce()
+        activeSessionLease = null
         hasReportedReady = false
         isCompleted = false
         wantPlaying = false
@@ -1457,7 +621,10 @@ internal class PlayerPlugin(
         val positionMs = max(0L, player.currentPosition)
         val rawBuffered = max(0L, player.bufferedPosition)
         val key = activeCacheKey
-        if (!isFullyCachedSession && key != null && PlayerCacheStore.isFullyCached(key)) {
+        if (!isFullyCachedSession &&
+            key != null &&
+            PlayerCacheStore.isFullyCached(key, PlayerCachePolicy.AUDIO)
+        ) {
             isFullyCachedSession = true
         }
         val fullyCached = isFullyCachedSession
@@ -1469,7 +636,7 @@ internal class PlayerPlugin(
         val bufferedRatio = when {
             fullyCached -> 1.0
             durationMs > 0L -> (bufferedMs.toDouble() / durationMs.toDouble()).coerceIn(0.0, 1.0)
-            else -> key?.let(PlayerCacheStore::getCachedRatio)
+            else -> key?.let { PlayerCacheStore.getCachedRatio(it, PlayerCachePolicy.AUDIO) }
         }
         val canSeek = durationMs > 0L && (fullyCached || player.isCurrentMediaItemSeekable)
         val snapshot = ProgressSnapshot(
@@ -1559,6 +726,8 @@ internal class PlayerPlugin(
         eventSink = null
         activeSessionId = 0
         activeCacheKey = null
+        activeSessionLease?.releaseOnce()
+        activeSessionLease = null
         wantPlaying = false
         isFullyCachedSession = false
         lastEmittedProgress = null

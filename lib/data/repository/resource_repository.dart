@@ -406,11 +406,13 @@ class ResourceDataRepository implements ResourceRepository {
       return;
     }
     final exporter = _mediaCacheExporter;
-    final isAudioAttachment =
+    final isMediaAttachment =
         resolveNgaAttachmentKind(pathOrUrl: fileName) ==
             NgaAttachmentKind.audio ||
-        resolveNgaAttachmentKind(pathOrUrl: url) == NgaAttachmentKind.audio;
-    if (exporter != null && isAudioAttachment) {
+        resolveNgaAttachmentKind(pathOrUrl: url) == NgaAttachmentKind.audio ||
+        isDirectVideoUrl(fileName) ||
+        isDirectVideoUrl(url);
+    if (exporter != null && isMediaAttachment) {
       try {
         final exported = await exporter(url, targetFile.path);
         if (exported &&

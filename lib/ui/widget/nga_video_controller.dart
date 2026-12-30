@@ -20,6 +20,8 @@ class NgaVideoController extends VideoPlayerController {
   final AndroidVideoReloadHandler? onAndroidReload;
   int _pauseEpoch = 0;
   int get pauseEpoch => _pauseEpoch;
+  bool _wantsPlay = false;
+  bool get wantsPlay => _wantsPlay;
   bool _disposed = false;
 
   bool get _isAndroid =>
@@ -30,13 +32,23 @@ class NgaVideoController extends VideoPlayerController {
   bool get _needsFreshPlayerAfterEnd =>
       _isAndroid && onAndroidReload != null && isVideoPositionAtEnd(value);
 
+  @override
+  set value(VideoPlayerValue newValue) {
+    if (newValue.hasError || (newValue.isCompleted && !newValue.isLooping)) {
+      _wantsPlay = false;
+    }
+    super.value = newValue;
+  }
+
   /// 在已暂停状态下撤销尚未完成的重播或拖动恢复意图，避免多余的原生 pause IPC。
   void cancelPendingPlay() {
+    _wantsPlay = false;
     _pauseEpoch++;
   }
 
   @override
   Future<void> pause() {
+    _wantsPlay = false;
     _pauseEpoch++;
     return super.pause();
   }
@@ -44,16 +56,23 @@ class NgaVideoController extends VideoPlayerController {
   @override
   Future<void> play() async {
     if (_disposed || !value.isInitialized) return;
-    if (isVideoPositionAtEnd(value)) {
-      if (_needsFreshPlayerAfterEnd) {
-        await onAndroidReload!(autoPlay: true);
-        return;
+    final epoch = _pauseEpoch;
+    _wantsPlay = true;
+    try {
+      if (isVideoPositionAtEnd(value)) {
+        if (_needsFreshPlayerAfterEnd) {
+          await onAndroidReload!(autoPlay: true);
+          return;
+        }
+        await seekTo(Duration.zero);
+        if (_disposed || epoch != _pauseEpoch || !value.isInitialized) return;
       }
-      final epoch = _pauseEpoch;
-      await seekTo(Duration.zero);
       if (_disposed || epoch != _pauseEpoch || !value.isInitialized) return;
+      await super.play();
+    } catch (_) {
+      _wantsPlay = false;
+      rethrow;
     }
-    await super.play();
   }
 
   @override
@@ -98,6 +117,7 @@ class NgaVideoController extends VideoPlayerController {
 
   @override
   Future<void> dispose() {
+    _wantsPlay = false;
     _disposed = true;
     _pauseEpoch++;
     return super.dispose();

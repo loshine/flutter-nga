@@ -2,13 +2,15 @@ import 'dart:async';
 
 import 'package:chewie/chewie.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show PlatformException, StandardMessageCodec;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
@@ -16,7 +18,9 @@ import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
+import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
+import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
 
@@ -43,6 +47,8 @@ class _FakePlayerRecord {
 class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   int _nextId = 1;
   bool shouldFailCreate = false;
+  Object? createError;
+  Object? playError;
   Completer<void>? initGate;
   Completer<void>? pauseGate;
   Completer<void>? seekGate;
@@ -64,7 +70,7 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   @override
   Future<int?> create(DataSource dataSource) async {
     if (shouldFailCreate) {
-      throw Exception('mock create failure');
+      throw createError ?? Exception('mock create failure');
     }
     final id = _nextId++;
     final gate = initGate;
@@ -115,6 +121,9 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
 
   @override
   Future<void> play(int playerId) async {
+    if (playError != null) {
+      throw playError!;
+    }
     final record = players[playerId];
     if (record == null) return;
     record.isPlaying = true;
@@ -1741,6 +1750,837 @@ void main() {
         expect(tester.takeException(), isNull);
 
         await tearDownPlayer(tester);
+      },
+    );
+  });
+
+  group('M4 business UI, wantsPlay, budget & buffering track', () {
+    Future<void> pump(WidgetTester t) async {
+      for (int i = 0; i < 4; i++) {
+        await t.pump();
+      }
+    }
+
+    Future<void> flushDispose(WidgetTester t) async {
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await pump(t);
+    }
+
+    test(
+      'computeBufferedFraction locates contiguous range containing position',
+      () {
+        const duration = Duration(seconds: 100);
+        final ranges = [
+          DurationRange(Duration.zero, const Duration(seconds: 10)),
+          DurationRange(
+            const Duration(seconds: 80),
+            const Duration(seconds: 90),
+          ),
+        ];
+
+        expect(
+          computeBufferedFraction(
+            position: const Duration(seconds: 5),
+            duration: duration,
+            buffered: ranges,
+          ),
+          closeTo(0.1, 0.0001),
+        );
+        expect(
+          computeBufferedFraction(
+            position: const Duration(seconds: 82),
+            duration: duration,
+            buffered: ranges,
+          ),
+          closeTo(0.9, 0.0001),
+        );
+
+        // 合并首尾相邻区间 [0, 10s] + [10s, 25s]
+        expect(
+          computeBufferedFraction(
+            position: const Duration(seconds: 5),
+            duration: duration,
+            buffered: [
+              DurationRange(Duration.zero, const Duration(seconds: 10)),
+              DurationRange(
+                const Duration(seconds: 10),
+                const Duration(seconds: 25),
+              ),
+              DurationRange(
+                const Duration(seconds: 80),
+                const Duration(seconds: 90),
+              ),
+            ],
+          ),
+          closeTo(0.25, 0.0001),
+        );
+
+        // 位于两段之间时匹配最近的前向连续段 [30s, 45s]
+        expect(
+          computeBufferedFraction(
+            position: const Duration(seconds: 20),
+            duration: duration,
+            buffered: [
+              DurationRange(Duration.zero, const Duration(seconds: 10)),
+              DurationRange(
+                const Duration(seconds: 30),
+                const Duration(seconds: 45),
+              ),
+            ],
+          ),
+          closeTo(0.45, 0.0001),
+        );
+
+        // 当前位置之后无缓冲段时返回 0.0
+        expect(
+          computeBufferedFraction(
+            position: const Duration(seconds: 50),
+            duration: duration,
+            buffered: [
+              DurationRange(Duration.zero, const Duration(seconds: 10)),
+            ],
+          ),
+          0.0,
+        );
+      },
+    );
+
+    testWidgets(
+      'MaterialExpressiveProgressSlider uses discrete buffered segment',
+      (tester) async {
+        fakePlatform.videoDuration = const Duration(seconds: 100);
+        await tester.pumpWidget(
+          _wrapApp(
+            const SingleChildScrollView(
+              child: SizedBox(
+                width: 360,
+                child: NgaVideoPlayer(
+                  url: 'https://img.nga.cn/attachments/buffered_ranges.mp4',
+                  mode: NgaVideoPlayMode.standardPlayer,
+                  platformSupportedOverride: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await pump(tester);
+
+        final player = fakePlatform.players.values.single;
+        player.position = const Duration(seconds: 5);
+        await tester.pump(const Duration(milliseconds: 550));
+        player.controller.add(
+          VideoEvent(
+            eventType: VideoEventType.bufferingUpdate,
+            buffered: [
+              DurationRange(Duration.zero, const Duration(seconds: 10)),
+              DurationRange(
+                const Duration(seconds: 80),
+                const Duration(seconds: 90),
+              ),
+            ],
+          ),
+        );
+        await pump(tester);
+
+        final slider = tester.widget<MaterialExpressiveProgressSlider>(
+          find.byKey(const Key('m3_video_controls_progress_slider')),
+        );
+        expect(slider.buffered, closeTo(0.1, 0.001));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pump(tester);
+      },
+    );
+
+    testWidgets(
+      'displays real PlatformException error messages across L699, L794 and L807 paths',
+      (tester) async {
+        // 1) L699: _initializeAndPlay catch(err) 提取 PlatformException.message
+        fakePlatform.shouldFailCreate = true;
+        fakePlatform.createError = PlatformException(
+          code: 'forbidden',
+          message: '播放被拦截，可尝试外部打开',
+        );
+
+        await tester.pumpWidget(
+          _wrapApp(
+            const SizedBox(
+              width: 360,
+              child: NgaVideoPlayer(
+                url: 'https://img.nga.cn/attachments/err_l699.mp4',
+                mode: NgaVideoPlayMode.standardPlayer,
+                platformSupportedOverride: true,
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await pump(tester);
+        expect(find.text('播放被拦截，可尝试外部打开'), findsOneWidget);
+
+        // 2) L794: ChewieController.errorBuilder 透传非空 errorMessage
+        fakePlatform.shouldFailCreate = false;
+        fakePlatform.createError = null;
+        await tester.tap(find.text('重试'));
+        await pump(tester);
+        final standardPlayer = fakePlatform.players.values.last;
+        standardPlayer.controller.addError(
+          PlatformException(code: 'network', message: '网络异常（HTTP 404），加载失败'),
+        );
+        await pump(tester);
+        expect(find.text('网络异常（HTTP 404），加载失败'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+
+        // 3) L807: _onVideoValueChanged 无 Chewie 场景透传 errorDescription
+        await tester.pumpWidget(
+          _wrapApp(
+            const SingleChildScrollView(
+              child: SizedBox(
+                width: 360,
+                child: NgaVideoPlayer(
+                  url: 'https://img.nga.cn/attachments/err_l807.gif.mp4',
+                  mode: NgaVideoPlayMode.autoplayLoop,
+                  platformSupportedOverride: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+        final loopPlayer = fakePlatform.players.values.last;
+        loopPlayer.controller.addError(
+          PlatformException(
+            code: 'unsupported_format',
+            message: '不支持此媒体格式，可尝试外部打开',
+          ),
+        );
+        await pump(tester);
+        expect(find.text('不支持此媒体格式，可尝试外部打开'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    test('NgaVideoController tracks wantsPlay across play/pause/cancel/complete/dispose', () async {
+      final controller = NgaVideoController(
+        videoUri: Uri.parse('https://example.com/a.mp4'),
+        muted: true,
+      );
+      expect(controller.wantsPlay, isFalse);
+
+      await controller.initialize();
+      expect(controller.wantsPlay, isFalse);
+
+      await controller.play();
+      expect(controller.wantsPlay, isTrue);
+
+      await controller.pause();
+      expect(controller.wantsPlay, isFalse);
+
+      await controller.play();
+      expect(controller.wantsPlay, isTrue);
+
+      controller.cancelPendingPlay();
+      expect(controller.wantsPlay, isFalse);
+
+      await controller.play();
+      expect(controller.wantsPlay, isTrue);
+
+      final record = fakePlatform.players.values.single;
+      record.controller.add(VideoEvent(eventType: VideoEventType.completed));
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.wantsPlay, isFalse);
+
+      await controller.play();
+      expect(controller.wantsPlay, isTrue);
+
+      await controller.dispose();
+      expect(controller.wantsPlay, isFalse);
+    });
+
+    testWidgets(
+      'pauses buffering video when scrolled offscreen or covered by pushed route',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              navigatorObservers: [appRouteObserver],
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  controller: scrollController,
+                  child: const Column(
+                    children: [
+                      SizedBox(height: 1200),
+                      SizedBox(
+                        width: 360,
+                        child: NgaVideoPlayer(
+                          url: 'https://img.nga.cn/attachments/buffering.gif.mp4',
+                          mode: NgaVideoPlayMode.autoplayLoop,
+                          platformSupportedOverride: true,
+                        ),
+                      ),
+                      SizedBox(height: 1200),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+
+        scrollController.jumpTo(1100);
+        await pump(tester);
+        final player = fakePlatform.players.values.single;
+        expect(player.isPlaying, isTrue);
+
+        // 进入 buffering 状态（原生停止出帧并发送 isPlayingStateUpdate(false) + bufferingStart，但控制器仍持有 wantsPlay）
+        player.controller.add(
+          VideoEvent(
+            eventType: VideoEventType.isPlayingStateUpdate,
+            isPlaying: false,
+          ),
+        );
+        player.controller.add(
+          VideoEvent(eventType: VideoEventType.bufferingStart),
+        );
+        await pump(tester);
+        final videoWidget = tester.widget<VideoPlayer>(
+          find.byType(VideoPlayer),
+        );
+        final ngaController = videoWidget.controller as NgaVideoController;
+        expect(ngaController.value.isBuffering, isTrue);
+        expect(ngaController.value.isPlaying, isFalse);
+        expect(ngaController.wantsPlay, isTrue);
+
+        final pauseCallsBeforeScroll = player.pauseCalls;
+        scrollController.jumpTo(0);
+        await pump(tester);
+        expect(player.pauseCalls, greaterThan(pauseCallsBeforeScroll));
+        expect(ngaController.wantsPlay, isFalse);
+
+        // 滚回视口后恢复，再测页面覆盖时在 buffering 状态同样触发暂停
+        scrollController.jumpTo(1100);
+        await pump(tester);
+        player.controller.add(
+          VideoEvent(
+            eventType: VideoEventType.isPlayingStateUpdate,
+            isPlaying: false,
+          ),
+        );
+        player.controller.add(
+          VideoEvent(eventType: VideoEventType.bufferingStart),
+        );
+        await pump(tester);
+        expect(ngaController.value.isBuffering, isTrue);
+        expect(ngaController.wantsPlay, isTrue);
+
+        final pauseCallsBeforePush = player.pauseCalls;
+        Navigator.of(tester.element(find.byType(NgaVideoPlayer))).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('covered')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(player.pauseCalls, greaterThan(pauseCallsBeforePush));
+        expect(ngaController.wantsPlay, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    testWidgets(
+      'caps visible muted autoplay at 3 and starts 4th when a slot opens',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            SingleChildScrollView(
+              controller: scrollController,
+              child: const Column(
+                children: [
+                  SizedBox(
+                    width: 240,
+                    height: 120,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/v1.gif.mp4',
+                      mode: NgaVideoPlayMode.autoplayLoop,
+                      initialWidth: 240,
+                      initialHeight: 120,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    height: 120,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/v2.gif.mp4',
+                      mode: NgaVideoPlayMode.autoplayLoop,
+                      initialWidth: 240,
+                      initialHeight: 120,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    height: 120,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/v3.gif.mp4',
+                      mode: NgaVideoPlayMode.autoplayLoop,
+                      initialWidth: 240,
+                      initialHeight: 120,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 240,
+                    height: 120,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/v4.gif.mp4',
+                      mode: NgaVideoPlayMode.autoplayLoop,
+                      initialWidth: 240,
+                      initialHeight: 120,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                  SizedBox(height: 1200),
+                ],
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+
+        // 同时可见 4 个自动播视频：仅前 3 个初始化并播放，第 4 个保持 idle 封面占位
+        expect(fakePlatform.players.length, 3);
+        expect(
+          find.byKey(const Key('nga_video_poster_surface')),
+          findsOneWidget,
+        );
+
+        // 向下滚动使第 1 个滚出视口，释放 1 个名额，第 4 个自动开始初始化播放
+        scrollController.jumpTo(140);
+        await pump(tester);
+        await flushDispose(tester);
+
+        expect(fakePlatform.players.length, 4);
+        expect(fakePlatform.players[1]!.isPlaying, isFalse);
+        expect(fakePlatform.players[4]!.isPlaying, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    testWidgets(
+      'LRU-evicts excess offscreen paused instances beyond 2 while retaining 2 most recent',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            SingleChildScrollView(
+              controller: scrollController,
+              child: const Column(
+                children: [
+                  SizedBox(
+                    width: 320,
+                    height: 200,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/lru_1.gif.mp4',
+                      mode: NgaVideoPlayMode.autoplayLoop,
+                      initialWidth: 320,
+                      initialHeight: 200,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                  SizedBox(height: 700),
+                  SizedBox(
+                    width: 320,
+                    height: 200,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/lru_2.gif.mp4',
+                      mode: NgaVideoPlayMode.autoplayLoop,
+                      initialWidth: 320,
+                      initialHeight: 200,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                  SizedBox(height: 700),
+                  SizedBox(
+                    width: 320,
+                    height: 200,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/lru_3.gif.mp4',
+                      mode: NgaVideoPlayMode.autoplayLoop,
+                      initialWidth: 320,
+                      initialHeight: 200,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                  SizedBox(height: 900),
+                ],
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+
+        // 视频 1 进入视口
+        expect(fakePlatform.players.length, 1);
+        expect(fakePlatform.players[1]!.disposed, isFalse);
+
+        // 滚到视频 2（视频 1 离屏暂停 #1）
+        scrollController.jumpTo(750);
+        await pump(tester);
+        expect(fakePlatform.players.length, 2);
+        expect(fakePlatform.players[1]!.isPlaying, isFalse);
+        expect(fakePlatform.players[1]!.disposed, isFalse);
+
+        // 滚到视频 3（视频 2 离屏暂停 #2，共 2 个离屏保留）
+        scrollController.jumpTo(1650);
+        await pump(tester);
+        expect(fakePlatform.players.length, 3);
+        expect(fakePlatform.players[1]!.disposed, isFalse);
+        expect(fakePlatform.players[2]!.disposed, isFalse);
+
+        // 继续滚到末尾，使视频 3 也离屏暂停（总计 3 个离屏 -> 淘汰最旧的视频 1）
+        scrollController.jumpTo(2200);
+        await pump(tester);
+        await flushDispose(tester);
+        expect(fakePlatform.players[1]!.disposed, isTrue);
+        expect(fakePlatform.players[2]!.disposed, isFalse);
+        expect(fakePlatform.players[3]!.disposed, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    testWidgets(
+      'excludes fullscreen and initializing instances from offscreen LRU eviction',
+      (tester) async {
+        const wakelockChannel =
+            'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMessageHandler(
+              wakelockChannel,
+              (_) async =>
+                  const StandardMessageCodec().encodeMessage(<Object?>[null]),
+            );
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMessageHandler(wakelockChannel, null),
+        );
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        // 1) 全屏实例不受离屏淘汰影响
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: 360,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/fs_protected.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await pump(tester);
+        await tester.tap(find.byTooltip('全屏播放'));
+        await tester.pumpAndSettle();
+
+        final notifier = container.read(inlineVideoPlaybackProvider.notifier);
+        final fsPlayer = fakePlatform.players.values.single;
+        expect(fsPlayer.disposed, isFalse);
+
+        // 再推入 3 个离屏暂停项以触发淘汰，全屏实例不应被淘汰
+        notifier.markOffscreenPaused('other_1', onEvict: () {});
+        notifier.markOffscreenPaused('other_2', onEvict: () {});
+        notifier.markOffscreenPaused('other_3', onEvict: () {});
+        expect(fsPlayer.disposed, isFalse);
+        expect(find.byTooltip('退出全屏'), findsOneWidget);
+        expect(find.byType(Chewie, skipOffstage: false), findsOneWidget);
+
+        await tester.tap(find.byTooltip('退出全屏').last);
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+
+        // 2) 初始化中（initializing）的实例不参与离屏淘汰
+        fakePlatform.initGate = Completer<void>();
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 360,
+                  child: NgaVideoPlayer(
+                    url: 'https://img.nga.cn/attachments/init_protected.mp4',
+                    mode: NgaVideoPlayMode.standardPlayer,
+                    platformSupportedOverride: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await pump(tester);
+
+        final initPlayer = fakePlatform.players.values.last;
+        expect(initPlayer.disposed, isFalse);
+        notifier.markOffscreenPaused('extra_1', onEvict: () {});
+        notifier.markOffscreenPaused('extra_2', onEvict: () {});
+        notifier.markOffscreenPaused('extra_3', onEvict: () {});
+        expect(initPlayer.disposed, isFalse);
+
+        fakePlatform.initGate!.complete();
+        await pump(tester);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    testWidgets(
+      'account switch invalidates active NgaVideoPlayer and resets to idle poster',
+      (tester) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: 360,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/account_switch.gif.mp4',
+                      mode: NgaVideoPlayMode.autoplayLoop,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+
+        final player = fakePlatform.players.values.single;
+        expect(player.isPlaying, isTrue);
+        expect(player.disposed, isFalse);
+
+        container.read(accountSessionVersionProvider.notifier).bump();
+        await pump(tester);
+        await flushDispose(tester);
+
+        expect(player.disposed, isTrue);
+        expect(
+          find.byKey(const Key('nga_video_poster_surface')),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    testWidgets(
+      'account switch while in fullscreen exits cleanly without ChewieController disposed assertion',
+      (tester) async {
+        const wakelockChannel =
+            'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMessageHandler(
+              wakelockChannel,
+              (_) async =>
+                  const StandardMessageCodec().encodeMessage(<Object?>[null]),
+            );
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMessageHandler(wakelockChannel, null),
+        );
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: 360,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/fs_account_switch.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await pump(tester);
+        await tester.tap(find.byTooltip('全屏播放'));
+        await tester.pumpAndSettle();
+
+        final player = fakePlatform.players.values.single;
+        expect(player.isPlaying, isTrue);
+        expect(find.byTooltip('退出全屏'), findsOneWidget);
+
+        container.read(accountSessionVersionProvider.notifier).bump();
+        await tester.pumpAndSettle();
+        await flushDispose(tester);
+
+        expect(tester.takeException(), isNull);
+        expect(player.disposed, isTrue);
+        expect(find.byTooltip('退出全屏'), findsNothing);
+        expect(
+          find.byKey(const Key('nga_video_poster_surface')),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    testWidgets(
+      'user-paused video still buffering does not auto-resume after scrolling offscreen and back',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            SingleChildScrollView(
+              controller: scrollController,
+              child: const Column(
+                children: [
+                  SizedBox(
+                    width: 360,
+                    child: NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/user_paused_buffering.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    ),
+                  ),
+                  SizedBox(height: 1500),
+                ],
+              ),
+            ),
+          ),
+        );
+        await pump(tester);
+
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await pump(tester);
+        final player = fakePlatform.players.values.single;
+        expect(player.isPlaying, isTrue);
+
+        // 用户主动暂停后，底层仍处于 buffering 状态
+        await tester.tap(find.byKey(const Key('m3_video_play_pause_button')));
+        await pump(tester);
+        player.controller.add(
+          VideoEvent(eventType: VideoEventType.bufferingStart),
+        );
+        await pump(tester);
+
+        final chewie = tester.widget<Chewie>(find.byType(Chewie));
+        final ngaController =
+            chewie.controller.videoPlayerController as NgaVideoController;
+        expect(player.isPlaying, isFalse);
+        expect(ngaController.wantsPlay, isFalse);
+        expect(ngaController.value.isBuffering, isTrue);
+
+        // 滚出视口再滚回视口：不得自动恢复播放
+        scrollController.jumpTo(800);
+        await pump(tester);
+        expect(player.isPlaying, isFalse);
+
+        scrollController.jumpTo(0);
+        await pump(tester);
+        expect(player.isPlaying, isFalse);
+        expect(ngaController.wantsPlay, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await flushDispose(tester);
+      },
+    );
+
+    test(
+      'NgaVideoController resets wantsPlay on error event and failed play()',
+      () async {
+        final first = NgaVideoController(
+          videoUri: Uri.parse('https://example.com/err_event.mp4'),
+          muted: false,
+        );
+        await first.initialize();
+        await first.play();
+        expect(first.wantsPlay, isTrue);
+
+        final firstRecord = fakePlatform.players.values.last;
+        firstRecord.controller.addError(
+          PlatformException(code: 'network', message: '网络错误'),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(first.value.hasError, isTrue);
+        expect(first.wantsPlay, isFalse);
+        await first.dispose();
+
+        final second = NgaVideoController(
+          videoUri: Uri.parse('https://example.com/play_throw.mp4'),
+          muted: false,
+        );
+        await second.initialize();
+        fakePlatform.playError = PlatformException(
+          code: 'playback_failed',
+          message: '起播失败',
+        );
+        await expectLater(second.play(), throwsA(isA<PlatformException>()));
+        expect(second.wantsPlay, isFalse);
+        fakePlatform.playError = null;
+        await second.dispose();
       },
     );
   });

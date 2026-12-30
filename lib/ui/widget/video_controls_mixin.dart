@@ -34,6 +34,55 @@ ProviderContainer? maybeProviderContainerOf(BuildContext context) {
   }
 }
 
+/// 根据当前播放位置从离散缓冲区间列表计算当前所在（或最近前向）连续缓冲段的末尾比例。
+@visibleForTesting
+double computeBufferedFraction({
+  required Duration position,
+  required Duration duration,
+  required List<DurationRange> buffered,
+}) {
+  if (duration <= Duration.zero || buffered.isEmpty) return 0.0;
+  final durationMs = duration.inMilliseconds;
+  final clampedPosMs = position.inMilliseconds.clamp(0, durationMs);
+
+  final sorted = <({int startMs, int endMs})>[];
+  for (final range in buffered) {
+    final startMs = range.start.inMilliseconds;
+    final endMs = range.end.inMilliseconds;
+    if (startMs < 0 || endMs < startMs) continue;
+    sorted.add((startMs: startMs, endMs: endMs));
+  }
+  if (sorted.isEmpty) return 0.0;
+  sorted.sort((a, b) {
+    final cmp = a.startMs.compareTo(b.startMs);
+    return cmp != 0 ? cmp : a.endMs.compareTo(b.endMs);
+  });
+
+  // 合并重叠或首尾相连的连续缓冲段，再定位包含当前位置或最近前向段的末尾。
+  final merged = <({int startMs, int endMs})>[sorted.first];
+  for (var i = 1; i < sorted.length; i++) {
+    final next = sorted[i];
+    final last = merged.last;
+    if (next.startMs <= last.endMs) {
+      if (next.endMs > last.endMs) {
+        merged[merged.length - 1] = (startMs: last.startMs, endMs: next.endMs);
+      }
+    } else {
+      merged.add(next);
+    }
+  }
+
+  for (final segment in merged) {
+    if (segment.startMs <= clampedPosMs && clampedPosMs <= segment.endMs) {
+      return (segment.endMs / durationMs).clamp(0.0, 1.0);
+    }
+    if (segment.startMs > clampedPosMs) {
+      return (segment.endMs / durationMs).clamp(0.0, 1.0);
+    }
+  }
+  return 0.0;
+}
+
 /// 视频深色遮罩上的 Material 中心操作按钮配色：
 /// 亮色主题取 `primaryContainer`（tone 90），暗色主题取 `primary`（tone 80），
 /// 保证在深色视频底图上均有清晰的高亮底色与深色图标对比度。
@@ -99,12 +148,11 @@ mixin VideoControlsStateMixin<T extends StatefulWidget> on State<T> {
         );
   }
 
-  double get bufferedFraction {
-    final duration = _latestValue.duration;
-    if (duration <= Duration.zero || _latestValue.buffered.isEmpty) return 0.0;
-    final endMs = _latestValue.buffered.last.end.inMilliseconds;
-    return (endMs / duration.inMilliseconds).clamp(0.0, 1.0);
-  }
+  double get bufferedFraction => computeBufferedFraction(
+    position: displayedPosition,
+    duration: _latestValue.duration,
+    buffered: _latestValue.buffered,
+  );
 
   @override
   void didChangeDependencies() {

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chewie/chewie.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
@@ -238,6 +240,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _initEpoch++;
     _loopPauseHideTimer?.cancel();
     _detachScrollPosition();
+    _coordinator?.unregisterVideo(_token);
     _coordinatorSub?.close();
     _coordinatorSub = null;
     WidgetsBinding.instance.removeObserver(this);
@@ -357,6 +360,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void _resetPlaybackState() {
     _initEpoch++;
     _loopPauseHideTimer?.cancel();
+    _coordinator?.unregisterVideo(_token);
     _disposeControllers();
     _loadState = _VideoLoadState.idle;
     _errorMessage = null;
@@ -368,6 +372,126 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _showChewieControls = false;
     _pauseRequestedDuringInit = false;
     _overlayMode.value = _ChromelessOverlayMode.none;
+  }
+
+  void _scheduleSafeSetState() {
+    if (!mounted) return;
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
+  }
+
+  bool _canEvictToIdle() =>
+      mounted &&
+      !_inViewport &&
+      _loadState == _VideoLoadState.ready &&
+      _videoController != null &&
+      _chewieController?.isFullScreen != true;
+
+  void _registerOffscreenPausedIfEligible() {
+    if (!_canEvictToIdle()) return;
+    _coordinator?.markOffscreenPaused(
+      _token,
+      canEvict: _canEvictToIdle,
+      onEvict: _evictToIdle,
+    );
+  }
+
+  void _evictToIdle() {
+    if (!mounted ||
+        _chewieController?.isFullScreen == true ||
+        _loadState == _VideoLoadState.initializing ||
+        _loadState == _VideoLoadState.idle) {
+      return;
+    }
+    _initEpoch++;
+    _loopPauseHideTimer?.cancel();
+    _disposeControllers();
+    _coordinator?.unregisterVideo(_token);
+    _loadState = _VideoLoadState.idle;
+    _errorMessage = null;
+    _pausedByViewport = false;
+    _showLoopPauseButton = false;
+    _showChewieControls = false;
+    _pauseRequestedDuringInit = false;
+    _overlayMode.value = _ChromelessOverlayMode.none;
+    _attachScrollPosition();
+    _scheduleSafeSetState();
+  }
+
+  void _handleAccountInvalidated() {
+    if (!mounted) return;
+    _initEpoch++;
+    _loopPauseHideTimer?.cancel();
+    final fullScreenRoute = _fullScreenRoute;
+    if (fullScreenRoute != null && fullScreenRoute.isActive) {
+      final chewie = _chewieController;
+      final video = _videoController;
+      _chewieController = null;
+      _fullScreenRoute = null;
+      _videoController = null;
+      if (_wasAudiblePlaying) {
+        _wasAudiblePlaying = false;
+        final coordinator = _coordinator;
+        scheduleMicrotask(() {
+          if (!_wasAudiblePlaying) coordinator?.releaseAudibleVideo(_token);
+        });
+      }
+      unawaited(_initializingController?.dispose());
+      _initializingController = null;
+      video?.removeListener(_onVideoValueChanged);
+      if (video != null && video.value.isInitialized) {
+        if (video.wantsPlay ||
+            video.value.isPlaying ||
+            video.value.isBuffering) {
+          unawaited(video.pause());
+        } else {
+          video.cancelPendingPlay();
+        }
+      }
+      fullScreenRoute.navigator?.removeRoute(fullScreenRoute);
+      // 等待 ChewieState._pushFullScreenWidget 完成 exitFullScreen() 再释放控制器。
+      unawaited(
+        fullScreenRoute.completed.whenComplete(() {
+          scheduleMicrotask(() {
+            chewie?.dispose();
+            if (video != null) {
+              unawaited(video.dispose());
+            }
+          });
+        }),
+      );
+    } else {
+      _disposeControllers();
+    }
+    _loadState = _VideoLoadState.idle;
+    _errorMessage = null;
+    _inViewport = false;
+    _pausedByViewport = false;
+    _pausedByUser = false;
+    _showLoopPauseButton = false;
+    _showChewieControls = false;
+    _pauseRequestedDuringInit = false;
+    _overlayMode.value = _ChromelessOverlayMode.none;
+    _attachScrollPosition();
+    _scheduleSafeSetState();
+  }
+
+  void _onAutoplaySlotAvailable() {
+    if (!mounted || !_inViewport || !_isPageVisible || !_isAutoplayMode) {
+      return;
+    }
+    if (_loadState == _VideoLoadState.idle ||
+        (_loadState == _VideoLoadState.ready &&
+            _pausedByViewport &&
+            !_pausedByUser)) {
+      _onEnterViewport();
+    }
   }
 
   void _disposeControllers() {
@@ -455,7 +579,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       _inViewport = true;
       _onEnterViewport();
     } else if (visibleFraction < _exitViewportThreshold &&
-        (_inViewport || _videoController?.value.isPlaying == true)) {
+        (_inViewport ||
+            _videoController?.wantsPlay == true ||
+            _videoController?.value.isPlaying == true ||
+            _videoController?.value.isBuffering == true)) {
       _inViewport = false;
       _onExitViewport();
     }
@@ -463,11 +590,26 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   void _onEnterViewport() {
     if (!mounted) return;
+    _coordinator?.markInViewport(_token);
     if (_loadState == _VideoLoadState.idle) {
       if (!_isAutoplayMode) return;
       if (widget.mode == NgaVideoPlayMode.autoplayLoop) {
+        if (_coordinator != null &&
+            !_coordinator!.tryAcquireVisibleAutoplay(
+              _token,
+              onSlotAvailable: _onAutoplaySlotAvailable,
+            )) {
+          return;
+        }
         unawaited(_initializeAndPlay(volume: 0.0, showControls: false));
       } else if (!_hasAutoPlayedOnce) {
+        if (_coordinator != null &&
+            !_coordinator!.tryAcquireVisibleAutoplay(
+              _token,
+              onSlotAvailable: _onAutoplaySlotAvailable,
+            )) {
+          return;
+        }
         _hasAutoPlayedOnce = true;
         unawaited(_initializeAndPlay(volume: 0.0, showControls: false));
       }
@@ -479,27 +621,46 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         _pausedByViewport &&
         !_pausedByUser &&
         !controller.value.isPlaying) {
-      _pausedByViewport = false;
       if (widget.mode == NgaVideoPlayMode.autoplayLoop ||
           !isVideoPositionAtEnd(controller.value)) {
+        if (_isAutoplayMode &&
+            controller.value.volume <= 0 &&
+            !_showChewieControls &&
+            _coordinator != null &&
+            !_coordinator!.tryAcquireVisibleAutoplay(
+              _token,
+              onSlotAvailable: _onAutoplaySlotAvailable,
+            )) {
+          return;
+        }
+        _pausedByViewport = false;
         unawaited(controller.play());
       }
     }
   }
 
   void _onExitViewport() {
+    _coordinator?.releaseVisibleAutoplay(_token);
     final controller = _videoController;
-    if (controller?.value.isPlaying == true) {
-      _pausedByViewport = true;
-      unawaited(controller!.pause());
+    if (controller != null) {
+      final wantedPlayback = controller.wantsPlay || controller.value.isPlaying;
+      if (wantedPlayback || controller.value.isBuffering) {
+        if (wantedPlayback) {
+          _pausedByViewport = true;
+        }
+        unawaited(controller.pause());
+      }
     }
+    _registerOffscreenPausedIfEligible();
   }
 
   void _pauseForPageHidden() {
     final resumeLoopOnReturn =
         widget.mode == NgaVideoPlayMode.autoplayLoop &&
         !_pausedByUser &&
-        (_pausedByViewport || _videoController?.value.isPlaying == true);
+        (_pausedByViewport ||
+            _videoController?.wantsPlay == true ||
+            _videoController?.value.isPlaying == true);
     _inViewport = false;
     _pauseSilently();
     if (resumeLoopOnReturn) {
@@ -509,13 +670,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   void _pauseSilently() {
     _pausedByViewport = false;
+    _coordinator?.releaseVisibleAutoplay(_token);
     if (_loadState == _VideoLoadState.initializing) {
       _pauseRequestedDuringInit = true;
     }
     // 即使当前处于拖拽暂停或等待重播 seek，也要撤销后续的播放意图。
     final controller = _videoController;
     if (controller != null && controller.value.isInitialized) {
-      if (controller.value.isPlaying) {
+      if (controller.wantsPlay ||
+          controller.value.isPlaying ||
+          controller.value.isBuffering) {
         unawaited(controller.pause());
       } else {
         controller.cancelPendingPlay();
@@ -617,6 +781,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final epoch = ++_initEpoch;
     _disposeControllers();
     _pauseRequestedDuringInit = false;
+    _coordinator?.markInViewport(_token);
+    _coordinator?.registerActiveVideo(
+      _token,
+      onAccountInvalidated: _handleAccountInvalidated,
+    );
     setState(() {
       _loadState = _VideoLoadState.initializing;
       _errorMessage = null;
@@ -688,6 +857,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       if (shouldPlayNow) {
         await controller.play();
       } else {
+        _coordinator?.releaseVisibleAutoplay(_token);
         if (autoPlay && !pausedDuringInit) {
           _pausedByViewport = true;
         }
@@ -695,13 +865,21 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           _wasAudiblePlaying = false;
           _coordinator?.releaseAudibleVideo(_token);
         }
+        if (!_inViewport) {
+          _registerOffscreenPausedIfEligible();
+        }
       }
     } catch (err) {
       if (!mounted || epoch != _initEpoch) return;
+      _coordinator?.unregisterVideo(_token);
       _disposeControllers();
+      final message =
+          err is PlatformException && err.message?.trim().isNotEmpty == true
+          ? err.message!.trim()
+          : '视频加载失败，可重试或使用外部浏览器打开';
       setState(() {
         _loadState = _VideoLoadState.error;
-        _errorMessage = '视频加载失败，可重试或使用外部浏览器打开';
+        _errorMessage = message;
       });
       _attachScrollPosition();
     }
@@ -742,11 +920,14 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
             final route = ModalRoute.of(routeContext);
             if (!identical(_fullScreenRoute, route)) {
               _fullScreenRoute = route;
+              _coordinator?.markInViewport(_token);
+              _coordinator?.releaseVisibleAutoplay(_token);
               if (route != null) {
                 unawaited(
                   route.completed.whenComplete(() {
                     if (identical(_fullScreenRoute, route)) {
                       _fullScreenRoute = null;
+                      if (mounted) _scheduleVisibilityCheck();
                     }
                   }),
                 );
@@ -791,8 +972,12 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           title: '使用外部浏览器打开',
         ),
       ],
-      errorBuilder: (context, errorMessage) =>
-          _buildErrorSurface(context, message: '视频播放失败'),
+      errorBuilder: (context, errorMessage) => _buildErrorSurface(
+        context,
+        message: errorMessage.trim().isNotEmpty
+            ? errorMessage.trim()
+            : '视频播放失败',
+      ),
     );
     _chewieController = chewie;
     return chewie;
@@ -805,6 +990,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     final value = controller.value;
 
     if (value.hasError) {
+      _coordinator?.releaseVisibleAutoplay(_token);
       if (_wasAudiblePlaying) {
         _wasAudiblePlaying = false;
         _coordinator?.releaseAudibleVideo(_token);
@@ -813,12 +999,24 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       if (_chewieController != null || _loadState == _VideoLoadState.error) {
         return;
       }
+      _coordinator?.unregisterVideo(_token);
+      final message = value.errorDescription?.trim().isNotEmpty == true
+          ? value.errorDescription!.trim()
+          : '视频播放出错，请重试或外部打开';
       setState(() {
         _loadState = _VideoLoadState.error;
-        _errorMessage = '视频播放出错，请重试或外部打开';
+        _errorMessage = message;
       });
       _attachScrollPosition();
       return;
+    }
+
+    if (widget.mode.isAutoplay &&
+        !_showChewieControls &&
+        !value.isPlaying &&
+        !value.isBuffering &&
+        !controller.wantsPlay) {
+      _coordinator?.releaseVisibleAutoplay(_token);
     }
 
     final isAudiblePlaying =
@@ -854,11 +1052,15 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     if (controller.value.isPlaying) {
       _pausedByUser = true;
       _pausedByViewport = false;
+      _coordinator?.releaseVisibleAutoplay(_token);
       _setShowLoopPauseButton(false);
       unawaited(controller.pause());
     } else {
       _pausedByUser = false;
       _pausedByViewport = false;
+      if (_inViewport) {
+        _coordinator?.tryAcquireVisibleAutoplay(_token);
+      }
       _setShowLoopPauseButton(false);
       unawaited(controller.play());
     }
@@ -890,6 +1092,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       unawaited(_initializeAndPlay(volume: 0.0, showControls: true));
       return;
     }
+    _coordinator?.releaseVisibleAutoplay(_token);
     setState(() {
       _showChewieControls = true;
     });

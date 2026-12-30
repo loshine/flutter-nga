@@ -1,0 +1,770 @@
+import AVFoundation
+import CoreMedia
+import CoreVideo
+import Flutter
+import Foundation
+import Testing
+import UIKit
+
+@testable import Runner
+
+@MainActor
+private final class StubTextureRegistry: NSObject, FlutterTextureRegistry {
+  private var nextId: Int64 = 1
+  private(set) var registeredTextures: [Int64: any FlutterTexture] = [:]
+  private(set) var unregisteredIds: [Int64] = []
+  private(set) var frameAvailableIds: [Int64] = []
+
+  func register(_ texture: any FlutterTexture) -> Int64 {
+    let id = nextId
+    nextId += 1
+    registeredTextures[id] = texture
+    return id
+  }
+
+  func textureFrameAvailable(_ textureId: Int64) {
+    frameAvailableIds.append(textureId)
+  }
+
+  func unregisterTexture(_ textureId: Int64) {
+    unregisteredIds.append(textureId)
+    registeredTextures.removeValue(forKey: textureId)
+  }
+}
+
+@MainActor
+private final class StubDisplayLink: NgaVideoDisplayLink {
+  var running = false
+  var duration: CFTimeInterval = 1.0 / 60.0
+  private(set) var invalidated = false
+  private let callback: @MainActor () -> Void
+
+  init(callback: @escaping @MainActor () -> Void) {
+    self.callback = callback
+  }
+
+  func invalidate() {
+    invalidated = true
+    running = false
+  }
+
+  func fire() {
+    guard running, !invalidated else { return }
+    callback()
+  }
+}
+
+@MainActor
+private final class StubDisplayLinkFactory: NgaVideoDisplayLinkFactory {
+  private(set) var createdLinks: [StubDisplayLink] = []
+
+  var lastLink: StubDisplayLink? { createdLinks.last }
+
+  func makeDisplayLink(
+    viewProvider: NgaVideoViewProvider,
+    callback: @escaping @MainActor () -> Void
+  ) -> NgaVideoDisplayLink {
+    let link = StubDisplayLink(callback: callback)
+    createdLinks.append(link)
+    return link
+  }
+}
+
+@MainActor
+private final class StubViewProvider: NgaVideoViewProvider {
+  let flutterViewController: UIViewController?
+  var flutterLayer: CALayer? { flutterViewController?.view.layer }
+
+  init(viewController: UIViewController? = nil) {
+    self.flutterViewController = viewController
+  }
+}
+
+private final class StubAssetProvider: NgaVideoAssetProvider {
+  var mapping: [String: URL] = [:]
+
+  func url(forAsset asset: String, fromPackage package: String?) -> URL? {
+    let key = package.map { "\($0)::\(asset)" } ?? asset
+    return mapping[key]
+  }
+}
+
+@MainActor
+private final class StubPixelBufferSource: NgaPixelBufferSource {
+  var rawVideoOutput: AVPlayerItemVideoOutput? { nil }
+  var hasNewFrame = false
+  var nextPixelBuffer: CVPixelBuffer?
+
+  func itemTime(forHostTime hostTimeInSeconds: CFTimeInterval) -> CMTime {
+    CMTime(seconds: hostTimeInSeconds, preferredTimescale: 600)
+  }
+
+  func hasNewPixelBuffer(forItemTime itemTime: CMTime) -> Bool {
+    hasNewFrame
+  }
+
+  func copyPixelBuffer(
+    forItemTime itemTime: CMTime,
+    itemTimeForDisplay outItemTimeForDisplay: UnsafeMutablePointer<CMTime>?
+  ) -> CVPixelBuffer? {
+    nextPixelBuffer
+  }
+}
+
+private final class FakeAudioSessionController: NgaAudioSessionControlling {
+  var category: AVAudioSession.Category = .soloAmbient
+  var categoryOptions: AVAudioSession.CategoryOptions = []
+  var setCategoryCalls: [(AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)] = []
+  var setActiveCalls: [(Bool, AVAudioSession.SetActiveOptions)] = []
+
+  func setCategory(
+    _ category: AVAudioSession.Category,
+    mode: AVAudioSession.Mode,
+    options: AVAudioSession.CategoryOptions
+  ) throws {
+    self.category = category
+    self.categoryOptions = options
+    setCategoryCalls.append((category, mode, options))
+  }
+
+  func setActive(_ active: Bool, options: AVAudioSession.SetActiveOptions) throws {
+    setActiveCalls.append((active, options))
+  }
+}
+
+private final class StubBinaryMessenger: NSObject, FlutterBinaryMessenger {
+  func send(onChannel channel: String, message: Data?) {}
+  func send(onChannel channel: String, message: Data?, binaryReply callback: FlutterBinaryReply? = nil) {}
+  func setMessageHandlerOnChannel(_ channel: String, binaryMessageHandler handler: FlutterBinaryMessageHandler? = nil) -> FlutterBinaryMessengerConnection { 0 }
+  func cleanUpConnection(_ connection: FlutterBinaryMessengerConnection) {}
+}
+
+private func makePixelBuffer() -> CVPixelBuffer? {
+  var buffer: CVPixelBuffer?
+  CVPixelBufferCreate(nil, 2, 2, kCVPixelFormatType_32BGRA, nil, &buffer)
+  return buffer
+}
+
+private func createTempTinyMP4(
+  transform: CGAffineTransform = .identity,
+  width: Int = 16,
+  height: Int = 16
+) async throws -> URL {
+  let dir = FileManager.default.temporaryDirectory
+    .appendingPathComponent("fnga_video_test_\(UUID().uuidString)", isDirectory: true)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  let outputURL = dir.appendingPathComponent("sample.mp4")
+
+  let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
+  let settings: [String: Any] = [
+    AVVideoCodecKey: AVVideoCodecType.h264,
+    AVVideoWidthKey: width,
+    AVVideoHeightKey: height,
+  ]
+  let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+  input.transform = transform
+  input.expectsMediaDataInRealTime = false
+  let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+    assetWriterInput: input,
+    sourcePixelBufferAttributes: [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+      kCVPixelBufferWidthKey as String: width,
+      kCVPixelBufferHeightKey as String: height,
+    ]
+  )
+  writer.add(input)
+  writer.startWriting()
+  writer.startSession(atSourceTime: .zero)
+
+  var pb: CVPixelBuffer?
+  CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &pb)
+  if let pb {
+    while !input.isReadyForMoreMediaData {
+      try await Task.sleep(nanoseconds: 5_000_000)
+    }
+    adaptor.append(pb, withPresentationTime: .zero)
+    while !input.isReadyForMoreMediaData {
+      try await Task.sleep(nanoseconds: 5_000_000)
+    }
+    adaptor.append(pb, withPresentationTime: CMTime(value: 1, timescale: 10))
+  }
+  input.markAsFinished()
+  await writer.finishWriting()
+  return outputURL
+}
+
+@MainActor
+@Suite(.serialized)
+struct NgaVideoPlayerTests {
+
+  private func makePlugin(
+    maxActiveInstances: Int = 6,
+    viewController: UIViewController? = nil
+  ) -> (
+    plugin: NgaVideoPlayerPlugin,
+    registry: StubTextureRegistry,
+    displayLinkFactory: StubDisplayLinkFactory,
+    assetProvider: StubAssetProvider,
+    events: BoxedEvents
+  ) {
+    let registry = StubTextureRegistry()
+    let displayLinkFactory = StubDisplayLinkFactory()
+    let assetProvider = StubAssetProvider()
+    let viewProvider = StubViewProvider(viewController: viewController)
+    let events = BoxedEvents()
+
+    let plugin = NgaVideoPlayerPlugin(
+      messenger: StubBinaryMessenger(),
+      textureRegistry: registry,
+      viewProvider: viewProvider,
+      assetProvider: assetProvider,
+      displayLinkFactory: displayLinkFactory,
+      cache: PlayerCacheStore.shared,
+      streamingCoordinator: StreamingCacheCoordinator.shared,
+      maxActiveInstances: maxActiveInstances
+    )
+    _ = plugin.onListen(withArguments: nil) { raw in
+      if let dict = raw as? [String: Any] {
+        events.items.append(dict)
+      }
+    }
+    return (plugin, registry, displayLinkFactory, assetProvider, events)
+  }
+
+  private final class BoxedEvents {
+    var items: [[String: Any]] = []
+  }
+
+  @Test func textureThreadSafetyAndUnregisterBehavior() async throws {
+    nonisolated(unsafe) var unregisteredCalledOnMain = false
+    let texture = NgaVideoTexture()
+    let expectation = AsyncFlag()
+
+    texture.setOnUnregistered {
+      unregisteredCalledOnMain = Thread.isMainThread
+      expectation.mark()
+    }
+
+    #expect(texture.copyPixelBuffer() == nil)
+    let pb1 = try #require(makePixelBuffer())
+    #expect(texture.updatePixelBuffer(pb1))
+
+    // 模拟 Raster 线程读取与主线程写入并发执行
+    await withTaskGroup(of: Void.self) { group in
+      group.addTask {
+        for _ in 0..<200 {
+          if let retained = texture.copyPixelBuffer() {
+            let _ = retained.takeRetainedValue()
+          }
+        }
+      }
+      group.addTask { @MainActor in
+        for _ in 0..<200 {
+          if let next = makePixelBuffer() {
+            _ = texture.updatePixelBuffer(next)
+          }
+        }
+      }
+    }
+
+    // 模拟 Raster 线程触发 onTextureUnregistered
+    await Task.detached {
+      texture.onTextureUnregistered(texture)
+    }.value
+
+    #expect(texture.unregistered)
+    #expect(!texture.hasPixelBuffer)
+    #expect(texture.copyPixelBuffer() == nil)
+    #expect(!texture.updatePixelBuffer(pb1))
+
+    try await expectation.wait(timeoutSeconds: 2.0)
+    #expect(unregisteredCalledOnMain)
+  }
+
+  @Test func standardizedTrackTransformAll8Orientations() {
+    let size = CGSize(width: 800, height: 600)
+    let tUp = ngaStandardizedTrackTransform(transform: .identity, size: size)
+    #expect(tUp.tx == 0 && tUp.ty == 0)
+
+    let tDown = ngaStandardizedTrackTransform(
+      transform: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0),
+      size: size
+    )
+    #expect(tDown.tx == 800 && tDown.ty == 600)
+
+    let tLeft = ngaStandardizedTrackTransform(
+      transform: CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0),
+      size: size
+    )
+    #expect(tLeft.tx == 0 && tLeft.ty == 800)
+
+    let tRight = ngaStandardizedTrackTransform(
+      transform: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0),
+      size: size
+    )
+    #expect(tRight.tx == 600 && tRight.ty == 0)
+
+    let tUpMirrored = ngaStandardizedTrackTransform(
+      transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0),
+      size: size
+    )
+    #expect(tUpMirrored.tx == 800 && tUpMirrored.ty == 0)
+
+    let tDownMirrored = ngaStandardizedTrackTransform(
+      transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 0),
+      size: size
+    )
+    #expect(tDownMirrored.tx == 0 && tDownMirrored.ty == 600)
+
+    let tLeftMirrored = ngaStandardizedTrackTransform(
+      transform: CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: 0, ty: 0),
+      size: size
+    )
+    #expect(tLeftMirrored.tx == 600 && tLeftMirrored.ty == 800)
+
+    let tRightMirrored = ngaStandardizedTrackTransform(
+      transform: CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0),
+      size: size
+    )
+    #expect(tRightMirrored.tx == 0 && tRightMirrored.ty == 0)
+
+    #expect(!ngaVideoFrameDurationIsValid(.zero))
+    #expect(!ngaVideoFrameDurationIsValid(.indefinite))
+    #expect(ngaVideoFrameDurationIsValid(CMTime(value: 1, timescale: 30)))
+  }
+
+  @Test func waitingForFrameInitialAndPausedSeekBehavior() async throws {
+    let env = makePlugin()
+    defer { env.plugin.dispose() }
+
+    let source = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/nonexistent.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: false,
+      accountEpoch: 0
+    )
+    let player = try #require(env.plugin.createPlayerInstance(source: source))
+    let link = try #require(env.displayLinkFactory.lastLink)
+    let pixelSource = StubPixelBufferSource()
+
+    player.attachTestPlayer(player: AVPlayer(), pixelBufferSource: pixelSource, startWaitingForFrame: true)
+    #expect(player.waitingForFrame)
+    #expect(link.running)
+
+    // 没有新帧时保留原有状态与缓冲，不停止 DisplayLink
+    link.fire()
+    #expect(player.waitingForFrame)
+    #expect(link.running)
+
+    // 首帧到达后在暂停状态下自动停止 DisplayLink 并通知纹理更新
+    let firstFrame = try #require(makePixelBuffer())
+    pixelSource.hasNewFrame = true
+    pixelSource.nextPixelBuffer = firstFrame
+    link.fire()
+
+    #expect(!player.waitingForFrame)
+    #expect(!link.running)
+    #expect(env.registry.frameAvailableIds == [player.textureId])
+    let retained1 = try #require(player.texture.copyPixelBuffer())
+    retained1.release()
+
+    // 暂停 Seek 后重新进入 waitingForFrame，同时保留上一帧避免黑屏闪烁
+    pixelSource.hasNewFrame = false
+    player.enableWaitingForFrame()
+    #expect(player.waitingForFrame)
+    #expect(link.running)
+    let preserved = try #require(player.texture.copyPixelBuffer())
+    preserved.release()
+
+    // 新帧到达后收敛
+    pixelSource.hasNewFrame = true
+    pixelSource.nextPixelBuffer = try #require(makePixelBuffer())
+    link.fire()
+    #expect(!player.waitingForFrame)
+    #expect(!link.running)
+  }
+
+  @Test func twoPhaseCreatePrepareEmitsInitializedOnceAndHandlesLoopingAndLayer() async throws {
+    let mp4URL = try await createTempTinyMP4(
+      transform: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0),
+      width: 32,
+      height: 16
+    )
+    defer { try? FileManager.default.removeItem(at: mp4URL.deletingLastPathComponent()) }
+
+    let vc = UIViewController()
+    vc.view.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let env = makePlugin(viewController: vc)
+    defer { env.plugin.dispose() }
+
+    var createResult: Any?
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "create",
+        arguments: [
+          "sourceType": "file",
+          "uri": mp4URL.absoluteString,
+          "mixWithOthers": true,
+          "accountEpoch": 1,
+        ]
+      )
+    ) { res in
+      createResult = res
+    }
+    let createdMap = try #require(createResult as? [String: Any])
+    let playerId = try #require(createdMap["playerId"] as? Int)
+    let generation = try #require(createdMap["generation"] as? Int64)
+
+    // 两阶段 create 阶段绝不发射任何事件
+    #expect(env.events.items.isEmpty)
+
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "prepare",
+        arguments: ["playerId": playerId, "generation": generation]
+      )
+    ) { _ in }
+
+    // 等待 AVPlayerItem readyToPlay + track composition 加载
+    let deadline = Date().addingTimeInterval(5.0)
+    while Date() < deadline {
+      if env.events.items.contains(where: { ($0["type"] as? String) == "initialized" }) {
+        break
+      }
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+
+    let initializedEvents = env.events.items.filter { ($0["type"] as? String) == "initialized" }
+    #expect(initializedEvents.count == 1)
+    let initPayload = try #require(initializedEvents.first)
+    #expect((initPayload["playerId"] as? Int) == playerId)
+    #expect((initPayload["generation"] as? Int64) == generation)
+    #expect((initPayload["rotationCorrection"] as? Int) == 0)
+    #expect(((initPayload["width"] as? Double) ?? 0) == 16)
+    #expect(((initPayload["height"] as? Double) ?? 0) == 32)
+
+    let instance = try #require(env.plugin.players[playerId])
+    #expect(instance.playerLayer?.superlayer === vc.view.layer)
+    #expect(instance.player?.currentItem?.videoComposition != nil)
+
+    // 循环模式下触发播放结束通知时，item.seek 完成回调必须安全切回主线程且不发射 completed
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "setLooping",
+        arguments: ["playerId": playerId, "generation": generation, "looping": true]
+      )
+    ) { _ in }
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "play",
+        arguments: ["playerId": playerId, "generation": generation]
+      )
+    ) { _ in }
+    let item = try #require(instance.player?.currentItem)
+    NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: item)
+    try await Task.sleep(nanoseconds: 100_000_000)
+    #expect(!env.events.items.contains(where: { ($0["type"] as? String) == "completed" }))
+
+    // 非循环模式下触发播放结束通知时发射 completed 且停止播放意图
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "setLooping",
+        arguments: ["playerId": playerId, "generation": generation, "looping": false]
+      )
+    ) { _ in }
+    NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: item)
+    #expect(env.events.items.contains(where: { ($0["type"] as? String) == "completed" }))
+    #expect(!instance.wantsPlay)
+
+    // dispose 后移除隐藏 AVPlayerLayer 并注销纹理
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "dispose",
+        arguments: ["playerId": playerId, "generation": generation]
+      )
+    ) { _ in }
+    #expect(instance.playerLayer == nil)
+    #expect(env.registry.unregisteredIds.contains(instance.textureId))
+  }
+
+  @Test func contentUriEmitsStructuredUnsupportedFormatInPrepare() throws {
+    let env = makePlugin()
+    defer { env.plugin.dispose() }
+
+    var createResult: Any?
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "create",
+        arguments: [
+          "sourceType": "contentUri",
+          "uri": "content://media/external/video/media/42",
+          "mixWithOthers": false,
+          "accountEpoch": 0,
+        ]
+      )
+    ) { res in
+      createResult = res
+    }
+    let createdMap = try #require(createResult as? [String: Any])
+    let playerId = try #require(createdMap["playerId"] as? Int)
+    let generation = try #require(createdMap["generation"] as? Int64)
+    #expect(env.events.items.isEmpty)
+
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "prepare",
+        arguments: ["playerId": playerId, "generation": generation]
+      )
+    ) { _ in }
+
+    let errEvent = try #require(env.events.items.last)
+    #expect((errEvent["type"] as? String) == "error")
+    #expect((errEvent["playerId"] as? Int) == playerId)
+    #expect((errEvent["generation"] as? Int64) == generation)
+    #expect((errEvent["code"] as? String) == "unsupported_format")
+  }
+
+  @Test func instanceCapEvictsOldestPausedAndPreservesPlaying() throws {
+    let env = makePlugin(maxActiveInstances: 6)
+    defer { env.plugin.dispose() }
+
+    func makeSource(epoch: Int = 0) -> NgaVideoCreationSource {
+      NgaVideoCreationSource(
+        sourceType: .file,
+        uri: "/tmp/test.mp4",
+        asset: nil,
+        package: nil,
+        cacheKey: nil,
+        headers: [:],
+        allowedCredentialDomains: [],
+        allowedCredentialExactHosts: [],
+        mimeType: nil,
+        fileExtension: nil,
+        formatHint: nil,
+        mixWithOthers: true,
+        accountEpoch: epoch
+      )
+    }
+
+    let p1 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    let p2 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    let p3 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    let p4 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    let p5 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    let p6 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+
+    // 让最早的 p1 处于播放意图状态，p2 是最久未播放的暂停实例
+    p1.play()
+
+    let p7 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    #expect(env.plugin.players.count == 6)
+    #expect(env.plugin.players[p1.playerId] != nil)
+    #expect(env.plugin.players[p2.playerId] == nil)
+    #expect(p2.disposed)
+    #expect(env.plugin.players[p3.playerId] != nil)
+    #expect(env.plugin.players[p4.playerId] != nil)
+    #expect(env.plugin.players[p5.playerId] != nil)
+    #expect(env.plugin.players[p6.playerId] != nil)
+    #expect(env.plugin.players[p7.playerId] != nil)
+
+    // trimMemory 仅淘汰暂停实例
+    env.plugin.trimMemory()
+    #expect(env.plugin.players.count == 1)
+    #expect(env.plugin.players[p1.playerId] != nil)
+  }
+
+  @Test func invalidateAccountDisposesOlderEpochsOnly() throws {
+    let env = makePlugin()
+    defer { env.plugin.dispose() }
+
+    func makeSource(epoch: Int) -> NgaVideoCreationSource {
+      NgaVideoCreationSource(
+        sourceType: .file,
+        uri: "/tmp/test.mp4",
+        asset: nil,
+        package: nil,
+        cacheKey: nil,
+        headers: [:],
+        allowedCredentialDomains: [],
+        allowedCredentialExactHosts: [],
+        mimeType: nil,
+        fileExtension: nil,
+        formatHint: nil,
+        mixWithOthers: true,
+        accountEpoch: epoch
+      )
+    }
+
+    let oldPlayer = try #require(env.plugin.createPlayerInstance(source: makeSource(epoch: 1)))
+    let newPlayer = try #require(env.plugin.createPlayerInstance(source: makeSource(epoch: 2)))
+
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(methodName: "invalidateAccount", arguments: ["accountEpoch": 2])
+    ) { _ in }
+
+    #expect(oldPlayer.disposed)
+    #expect(env.plugin.players[oldPlayer.playerId] == nil)
+    #expect(!newPlayer.disposed)
+    #expect(env.plugin.players[newPlayer.playerId] != nil)
+  }
+
+  @Test func audioSessionCoordinatorRespectsMutedVideosAndInterruptions() {
+    let fakeSession = FakeAudioSessionController()
+    let center = NotificationCenter()
+    let coordinator = AudioSessionCoordinator(
+      sessionController: fakeSession,
+      notificationCenter: center
+    )
+
+    var audioPauseCount = 0
+    coordinator.audioPlayerDidStart {
+      audioPauseCount += 1
+    }
+    #expect(fakeSession.category == .playback)
+    #expect(fakeSession.setActiveCalls.count == 1)
+    #expect(fakeSession.setActiveCalls.last?.0 == true)
+
+    // 静音/混音视频起播不打断 NGA 音频
+    var mutedInterruptionPaused = 0
+    var mutedRoutePaused = 0
+    var mutedResumed = 0
+    coordinator.updateVideoState(
+      playerId: 101,
+      isPlaying: true,
+      wantsPlay: true,
+      isAudible: false,
+      pauseForInterruption: { mutedInterruptionPaused += 1 },
+      pauseForRouteChange: { mutedRoutePaused += 1 },
+      resumeAfterInterruption: { mutedResumed += 1 }
+    )
+    #expect(audioPauseCount == 0)
+
+    // 有声视频起播暂停 NGA 音频并保持 .playback 激活
+    var audibleWantsPlay = true
+    var audibleInterruptionPaused = 0
+    var audibleRoutePaused = 0
+    var audibleResumed = 0
+    coordinator.updateVideoState(
+      playerId: 102,
+      isPlaying: true,
+      wantsPlay: audibleWantsPlay,
+      isAudible: true,
+      pauseForInterruption: { audibleInterruptionPaused += 1 },
+      pauseForRouteChange: {
+        audibleWantsPlay = false
+        audibleRoutePaused += 1
+      },
+      resumeAfterInterruption: { audibleResumed += 1 }
+    )
+    #expect(audioPauseCount == 1)
+    #expect(coordinator.isPlaybackSessionActive)
+
+    // 中断开始 -> 记录 wantsPlay=true 的视频并暂停；若期间某视频失去 wantsPlay，则结束时不恢复
+    center.post(
+      name: AVAudioSession.interruptionNotification,
+      object: nil,
+      userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
+    )
+    #expect(audibleInterruptionPaused == 1)
+    #expect(mutedInterruptionPaused == 1)
+
+    // 模拟 101 在中断期间被用户手动暂停（wantsPlay = false）
+    coordinator.updateVideoState(
+      playerId: 101,
+      isPlaying: false,
+      wantsPlay: false,
+      isAudible: false,
+      pauseForInterruption: { mutedInterruptionPaused += 1 },
+      pauseForRouteChange: { mutedRoutePaused += 1 },
+      resumeAfterInterruption: { mutedResumed += 1 }
+    )
+
+    center.post(
+      name: AVAudioSession.interruptionNotification,
+      object: nil,
+      userInfo: [
+        AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue,
+        AVAudioSessionInterruptionOptionKey: AVAudioSession.InterruptionOptions.shouldResume.rawValue,
+      ]
+    )
+    #expect(audibleResumed == 1)
+    #expect(mutedResumed == 0)
+
+    // 耳机拔出（.oldDeviceUnavailable）仅暂停有声视频，不暂停静音视频
+    coordinator.updateVideoState(
+      playerId: 101,
+      isPlaying: true,
+      wantsPlay: true,
+      isAudible: false,
+      pauseForInterruption: { mutedInterruptionPaused += 1 },
+      pauseForRouteChange: { mutedRoutePaused += 1 },
+      resumeAfterInterruption: { mutedResumed += 1 }
+    )
+    center.post(
+      name: AVAudioSession.routeChangeNotification,
+      object: nil,
+      userInfo: [
+        AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+      ]
+    )
+    #expect(audibleRoutePaused == 1)
+    #expect(mutedRoutePaused == 0)
+
+    // 全部有声实例注销后，以 notifyOthersOnDeactivation 释放会话
+    coordinator.unregisterVideo(playerId: 102)
+    #expect(!coordinator.isPlaybackSessionActive)
+    let lastActive = fakeSession.setActiveCalls.last
+    #expect(lastActive?.0 == false)
+    #expect(lastActive?.1 == [.notifyOthersOnDeactivation])
+  }
+}
+
+private final class AsyncFlag: @unchecked Sendable {
+  private let lock = NSLock()
+  private var completed = false
+  private var continuation: CheckedContinuation<Void, Never>?
+
+  func mark() {
+    lock.lock()
+    completed = true
+    let cont = continuation
+    continuation = nil
+    lock.unlock()
+    cont?.resume()
+  }
+
+  func wait(timeoutSeconds: TimeInterval) async throws {
+    let alreadyCompleted: Bool = lock.withLock { completed }
+    if alreadyCompleted { return }
+
+    try await withThrowingTaskGroup(of: Void.self) { group in
+      group.addTask {
+        await withCheckedContinuation { cont in
+          self.lock.lock()
+          if self.completed {
+            self.lock.unlock()
+            cont.resume()
+          } else {
+            self.continuation = cont
+            self.lock.unlock()
+          }
+        }
+      }
+      group.addTask {
+        try await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+        throw NSError(domain: "NgaVideoPlayerTests", code: 1)
+      }
+      try await group.next()
+      group.cancelAll()
+    }
+  }
+}

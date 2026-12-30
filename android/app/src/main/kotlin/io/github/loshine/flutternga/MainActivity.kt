@@ -35,6 +35,7 @@ class MainActivity : FlutterActivity() {
     private var downloadChannel: MethodChannel? = null
     private var unreadNotificationChannel: MethodChannel? = null
     private var playerPlugin: PlayerPlugin? = null
+    private var videoPlayerPlugin: NgaVideoPlayerPlugin? = null
     private var pendingInitialLink: String? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -143,6 +144,12 @@ class MainActivity : FlutterActivity() {
             applicationContext,
             flutterEngine.dartExecutor.binaryMessenger,
         )
+        videoPlayerPlugin?.dispose()
+        videoPlayerPlugin = NgaVideoPlayerPlugin(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+            flutterEngine.renderer,
+        )
         textUndoChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             TEXT_UNDO_CHANNEL,
@@ -193,6 +200,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        videoPlayerPlugin?.dispose()
+        videoPlayerPlugin = null
         playerPlugin?.dispose()
         playerPlugin = null
         unreadNotificationChannel?.setMethodCallHandler(null)
@@ -208,11 +217,16 @@ class MainActivity : FlutterActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            if (level != TRIM_MEMORY_UI_HIDDEN) {
+                videoPlayerPlugin?.trimMemory()
+            }
             PlayerCacheStore.trimMemory()
         }
     }
 
     override fun onDestroy() {
+        videoPlayerPlugin?.dispose()
+        videoPlayerPlugin = null
         playerPlugin?.dispose()
         playerPlugin = null
         downloadExecutor.shutdown()
