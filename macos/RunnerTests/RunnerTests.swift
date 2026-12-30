@@ -11,17 +11,20 @@ private final class MockMacHTTPProtocol: URLProtocol, @unchecked Sendable {
     let statusCode: Int
     let headers: [String: String]
     let body: Data
+    let redirectLocation: String?
     let delaySeconds: TimeInterval
 
     init(
       statusCode: Int,
       headers: [String: String] = [:],
       body: Data = Data(),
+      redirectLocation: String? = nil,
       delaySeconds: TimeInterval = 0
     ) {
       self.statusCode = statusCode
       self.headers = headers
       self.body = body
+      self.redirectLocation = redirectLocation
       self.delaySeconds = delaySeconds
     }
   }
@@ -72,6 +75,22 @@ private final class MockMacHTTPProtocol: URLProtocol, @unchecked Sendable {
 
     let send = { [weak self] in
       guard let self, !self.cancelled, let url = req.url else { return }
+      if let location = plan.redirectLocation, let redirectURL = URL(string: location) {
+        let redirectResponse = HTTPURLResponse(
+          url: url,
+          statusCode: plan.statusCode,
+          httpVersion: "HTTP/1.1",
+          headerFields: plan.headers.merging(["Location": location]) { _, new in new }
+        )!
+        var redirectReq = URLRequest(url: redirectURL)
+        redirectReq.allHTTPHeaderFields = req.allHTTPHeaderFields
+        self.client?.urlProtocol(
+          self,
+          wasRedirectedTo: redirectReq,
+          redirectResponse: redirectResponse
+        )
+        return
+      }
       let response = HTTPURLResponse(
         url: url,
         statusCode: plan.statusCode,
@@ -359,6 +378,20 @@ class RunnerTests: XCTestCase {
 
     XCTAssertNil(StreamingPlayerResourceLoader.validate206ContentRange("bytes 5-9/100", expectedStart: 0))
     XCTAssertNil(StreamingPlayerResourceLoader.validate206ContentRange("bytes 0-100/100", expectedStart: 0))
+    XCTAssertNil(StreamingPlayerResourceLoader.parseContentRange("bytes 10-9223372036854775807/*"))
+    XCTAssertNil(
+      StreamingPlayerResourceLoader.validate206ContentRange(
+        "bytes 10-9223372036854775807/*",
+        expectedStart: 10
+      )
+    )
+    XCTAssertEqual(
+      StreamingPlayerResourceLoader.validate206ContentRange(
+        "bytes 10-9223372036854775806/*",
+        expectedStart: 10
+      ),
+      Validated206Range(start: 10, end: Int64.max - 1, total: nil)
+    )
     XCTAssertEqual(
       StreamingPlayerResourceLoader.validate206ContentRange("bytes 0-99/500", expectedStart: 0),
       Validated206Range(start: 0, end: 99, total: 500)
@@ -824,5 +857,272 @@ class RunnerTests: XCTestCase {
     )
     coord.unregisterConsumer(consumerId: cid, cacheKey: key)
     lease.releaseOnce()
+  }
+
+  func testMalformed206Int64MaxEndEmitsNetwork206WithoutTrapping() throws {
+    let dir = try makeTempDir()
+    let store = PlayerCacheStore(directory: dir, maxDiskBytes: 4096)
+    let coord = StreamingCacheCoordinator(
+      cache: store,
+      zeroDemandGraceInterval: 0,
+      protocolClasses: [MockMacHTTPProtocol.self]
+    )
+    defer { coord.invalidate() }
+
+    MockMacHTTPProtocol.reset { _ in
+      MockMacHTTPProtocol.ResponsePlan(
+        statusCode: 206,
+        headers: ["Content-Range": "bytes 10-9223372036854775807/*"],
+        body: Data(repeating: 0x22, count: 16)
+      )
+    }
+
+    let key = "mac_overflow_206_int64max"
+    let lease = store.acquireLease(for: key, policy: .video)
+    _ = store.preparePartialSession(
+      for: key,
+      lease: lease,
+      preferredExtension: "mp4",
+      preferredMimeType: "video/mp4"
+    )
+    let errExp = expectation(description: "int64 max 206 rejected")
+    let cid = UUID()
+    var capturedErr: PlayerStructuredError?
+    coord.registerConsumer(
+      consumerId: cid,
+      cacheKey: key,
+      policy: .video,
+      originalURL: URL(string: "https://media.nga.cn/mac_int64max.mp4")!,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      preferredExtension: "mp4",
+      preferredMimeType: "video/mp4",
+      meta: store.currentMeta(for: key)!,
+      needsCrossSessionValidation: false,
+      callbacks: StreamingCacheCoordinator.ConsumerCallbacks(
+        loaderQueue: .main,
+        onDataOrStateUpdated: { _, _ in },
+        onGenerationChanged: { _ in },
+        onFullStreamEOF: {},
+        onFatalError: { err in
+          capturedErr = err
+          coord.unregisterConsumer(consumerId: cid, cacheKey: key)
+          errExp.fulfill()
+        }
+      )
+    )
+    coord.updateConsumerDemand(
+      consumerId: cid,
+      cacheKey: key,
+      generation: lease.generation,
+      demands: [ConsumerDemandRange(start: 10, end: 131082, priority: .high, isValidation: false)],
+      needsCrossSessionValidation: false
+    )
+    wait(for: [errExp], timeout: 2.0)
+    XCTAssertEqual(capturedErr, PlayerStructuredError(code: "network", httpStatus: 206))
+    lease.releaseOnce()
+  }
+
+  func testCrossOriginRedirectUsesAllowlistAndStickyStripping() throws {
+    let filtered = StreamingPlayerResourceLoader.filterSafeRedirectHeaders([
+      "Cookie": "ngaPassportUid=1",
+      "Authorization": "Bearer secret",
+      "X-Custom-Token": "custom-secret",
+      "X-Api-Key": "api-key",
+      "Accept": "*/*",
+      "Accept-Language": "zh-CN",
+      "User-Agent": "FNGA-Mac/1.0",
+      "Range": "bytes=0-63",
+    ])
+    XCTAssertNil(filtered["Cookie"])
+    XCTAssertNil(filtered["Authorization"])
+    XCTAssertNil(filtered["X-Custom-Token"])
+    XCTAssertNil(filtered["X-Api-Key"])
+    XCTAssertEqual(filtered["Accept"], "*/*")
+    XCTAssertEqual(filtered["Accept-Language"], "zh-CN")
+    XCTAssertEqual(filtered["User-Agent"], "FNGA-Mac/1.0")
+    XCTAssertEqual(filtered["Range"], "bytes=0-63")
+
+    let dir = try makeTempDir()
+    let store = PlayerCacheStore(directory: dir, maxDiskBytes: 8192)
+    let coord = StreamingCacheCoordinator(
+      cache: store,
+      zeroDemandGraceInterval: 0,
+      protocolClasses: [MockMacHTTPProtocol.self]
+    )
+    defer { coord.invalidate() }
+
+    let payload = Data(repeating: 0x6C, count: 64)
+    MockMacHTTPProtocol.reset { req in
+      switch req.url?.host?.lowercased() {
+      case "bbs.nga.cn":
+        return MockMacHTTPProtocol.ResponsePlan(
+          statusCode: 302,
+          redirectLocation: "https://attachments.nga.cn/mac_trusted_hop.mp4"
+        )
+      case "attachments.nga.cn":
+        return MockMacHTTPProtocol.ResponsePlan(
+          statusCode: 302,
+          redirectLocation: "https://evil.example.com/mac_hop1.mp4"
+        )
+      case "evil.example.com":
+        return MockMacHTTPProtocol.ResponsePlan(
+          statusCode: 302,
+          redirectLocation: "https://img.nga.cn/mac_final.mp4"
+        )
+      case "img.nga.cn":
+        return MockMacHTTPProtocol.ResponsePlan(
+          statusCode: 206,
+          headers: ["Content-Range": "bytes 0-63/64", "Accept-Ranges": "bytes"],
+          body: payload
+        )
+      default:
+        return MockMacHTTPProtocol.ResponsePlan(statusCode: 404)
+      }
+    }
+
+    let key = "mac_sticky_redirect"
+    let lease = store.acquireLease(for: key, policy: .video)
+    _ = store.preparePartialSession(
+      for: key,
+      lease: lease,
+      preferredExtension: "mp4",
+      preferredMimeType: "video/mp4"
+    )
+    let cid = UUID()
+    let doneExp = expectation(description: "sticky redirect completed")
+    var fulfilled = false
+    coord.registerConsumer(
+      consumerId: cid,
+      cacheKey: key,
+      policy: .video,
+      originalURL: URL(string: "https://bbs.nga.cn/mac_start.mp4")!,
+      headers: [
+        "Cookie": "ngaPassportUid=99",
+        "Authorization": "Bearer mac-secret",
+        "Referer": "https://bbs.nga.cn/read.php?tid=200",
+        "X-Custom-Token": "mac-custom-token",
+        "X-Api-Key": "mac-api-key",
+        "User-Agent": "FNGA-Mac/1.0",
+        "Accept-Language": "zh-CN",
+      ],
+      allowedCredentialDomains: ["nga.cn"],
+      allowedCredentialExactHosts: [],
+      preferredExtension: "mp4",
+      preferredMimeType: "video/mp4",
+      meta: store.currentMeta(for: key)!,
+      needsCrossSessionValidation: false,
+      callbacks: StreamingCacheCoordinator.ConsumerCallbacks(
+        loaderQueue: .main,
+        onDataOrStateUpdated: { _, _ in
+          if !fulfilled, store.readAvailableData(for: key, policy: .video, from: 0, maxLength: 64) == payload {
+            fulfilled = true
+            doneExp.fulfill()
+          }
+        },
+        onGenerationChanged: { _ in },
+        onFullStreamEOF: {},
+        onFatalError: { _ in
+          if !fulfilled {
+            fulfilled = true
+            doneExp.fulfill()
+          }
+        }
+      )
+    )
+    coord.updateConsumerDemand(
+      consumerId: cid,
+      cacheKey: key,
+      generation: lease.generation,
+      demands: [ConsumerDemandRange(start: 0, end: 64, priority: .high, isValidation: false)],
+      needsCrossSessionValidation: false
+    )
+    wait(for: [doneExp], timeout: 3.0)
+
+    let requests = MockMacHTTPProtocol.snapshotRequests()
+    let trustedHopReq = try XCTUnwrap(requests.first { $0.url?.host == "attachments.nga.cn" })
+    let untrustedReq = try XCTUnwrap(requests.first { $0.url?.host == "evil.example.com" })
+    let backToTrustedReq = try XCTUnwrap(requests.first { $0.url?.host == "img.nga.cn" })
+
+    XCTAssertEqual(trustedHopReq.value(forHTTPHeaderField: "Cookie"), "ngaPassportUid=99")
+    XCTAssertEqual(trustedHopReq.value(forHTTPHeaderField: "X-Custom-Token"), "mac-custom-token")
+    XCTAssertEqual(trustedHopReq.value(forHTTPHeaderField: "X-Api-Key"), "mac-api-key")
+
+    for stripped in ["Cookie", "Authorization", "Referer", "X-Custom-Token", "X-Api-Key"] {
+      XCTAssertNil(untrustedReq.value(forHTTPHeaderField: stripped))
+      XCTAssertNil(backToTrustedReq.value(forHTTPHeaderField: stripped))
+    }
+    XCTAssertEqual(untrustedReq.value(forHTTPHeaderField: "User-Agent"), "FNGA-Mac/1.0")
+    XCTAssertEqual(untrustedReq.value(forHTTPHeaderField: "Accept-Language"), "zh-CN")
+    XCTAssertEqual(untrustedReq.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+    XCTAssertEqual(backToTrustedReq.value(forHTTPHeaderField: "User-Agent"), "FNGA-Mac/1.0")
+    XCTAssertEqual(backToTrustedReq.value(forHTTPHeaderField: "Accept-Encoding"), "identity")
+
+    coord.unregisterConsumer(consumerId: cid, cacheKey: key)
+    lease.releaseOnce()
+  }
+
+  func testPostLeaseReleaseEvictsOverCapAndAccountsForInFlightReservations() throws {
+    let dir = try makeTempDir()
+    let store = PlayerCacheStore(
+      directory: dir,
+      maxDiskBytes: 800,
+      maxSingleFileBytes: 512,
+      maxVideoSingleFileBytes: 512,
+      maxMemoryBytes: 512,
+      maxMemoryEntryBytes: 256,
+      maxActiveChunkBytes: 1024
+    )
+
+    let leaseA = store.acquireLease(for: "mac_conc_a", policy: .video)
+    _ = store.preparePartialSession(for: "mac_conc_a", lease: leaseA, preferredExtension: "mp4", preferredMimeType: "video/mp4")
+    _ = store.updateSessionMetadata(
+      for: "mac_conc_a",
+      lease: leaseA,
+      contentLength: 400,
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      acceptRanges: true,
+      etag: "\"ma\""
+    )
+    _ = store.writePartialData(Data(repeating: 0x1A, count: 400), at: 0, for: "mac_conc_a", lease: leaseA)
+    XCTAssertNotNil(store.promoteToCompleteIfReady(for: "mac_conc_a", lease: leaseA, eofReached: false))
+
+    let leaseB = store.acquireLease(for: "mac_conc_b", policy: .video)
+    _ = store.preparePartialSession(for: "mac_conc_b", lease: leaseB, preferredExtension: "mp4", preferredMimeType: "video/mp4")
+    _ = store.updateSessionMetadata(
+      for: "mac_conc_b",
+      lease: leaseB,
+      contentLength: 400,
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      acceptRanges: true,
+      etag: "\"mb\""
+    )
+    _ = store.writePartialData(Data(repeating: 0x2B, count: 400), at: 0, for: "mac_conc_b", lease: leaseB)
+    XCTAssertNotNil(store.promoteToCompleteIfReady(for: "mac_conc_b", lease: leaseB, eofReached: false))
+
+    XCTAssertGreaterThan(store.cacheSizeBytes(), 800)
+
+    leaseA.releaseOnce()
+    XCTAssertLessThanOrEqual(store.cacheSizeBytes(), 800)
+    XCTAssertNil(store.lookupComplete(for: "mac_conc_a", policy: .video))
+    XCTAssertNotNil(store.lookupComplete(for: "mac_conc_b", policy: .video))
+
+    leaseB.releaseOnce()
+    let leaseC = store.acquireLease(for: "mac_conc_c", policy: .video)
+    _ = store.preparePartialSession(for: "mac_conc_c", lease: leaseC, preferredExtension: "mp4", preferredMimeType: "video/mp4")
+    _ = store.updateSessionMetadata(
+      for: "mac_conc_c",
+      lease: leaseC,
+      contentLength: 400,
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      acceptRanges: true,
+      etag: "\"mc\""
+    )
+    XCTAssertNil(store.lookupComplete(for: "mac_conc_b", policy: .video))
+    leaseC.releaseOnce()
   }
 }

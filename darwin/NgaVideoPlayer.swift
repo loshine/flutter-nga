@@ -107,8 +107,9 @@ final class NgaVideoFrameUpdater {
     self.textureId = textureId
   }
 
-  func displayLinkFired() {
-    guard let pixelBufferSource else { return }
+  @discardableResult
+  func displayLinkFired() -> Bool {
+    guard let pixelBufferSource else { return false }
 
     let currentTime = CACurrentMediaTime()
     let linkDuration = displayLink?.duration ?? .zero
@@ -126,14 +127,15 @@ final class NgaVideoFrameUpdater {
         itemTimeForDisplay: nil
       )
     else {
-      return
+      return false
     }
 
     guard texture.updatePixelBuffer(buffer) else {
-      return
+      return false
     }
     onFrameCopied?()
     textureRegistry?.textureFrameAvailable(textureId)
+    return true
   }
 }
 
@@ -209,6 +211,8 @@ struct NgaVideoCreationSource {
 final class NgaVideoPlayer {
   typealias EventEmitter = ([String: Any]) -> Void
 
+  nonisolated static let defaultWaitingForFrameTimeoutSeconds: TimeInterval = 2.0
+
   static let bt709OutputSettings: [String: Any] = [
     AVVideoColorPropertiesKey: [
       AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
@@ -256,9 +260,11 @@ final class NgaVideoPlayer {
 
   private var streamingLoader: StreamingPlayerResourceLoader?
   private var activeLease: CacheLease?
+  private var pendingCustomPixelBufferSource: NgaPixelBufferSource?
   private var keyValueObservations: [NSKeyValueObservation] = []
   private var itemNotificationObservers: [NSObjectProtocol] = []
   private var trackLoadTask: Task<Void, Never>?
+  private let prepareCancelledFlag = NgaAtomicFlag()
 
   private var targetPlaybackSpeed: Double?
   private var preventsDisplaySleep = true
@@ -266,6 +272,10 @@ final class NgaVideoPlayer {
   private var tracksReady = false
   private var videoOutputAttached = false
   private var isPreparingPictureInPicture = false
+  private var waitingForFrameTimeoutSeconds: TimeInterval =
+    NgaVideoPlayer.defaultWaitingForFrameTimeoutSeconds
+  private var waitingForFrameElapsed: CFTimeInterval = 0
+  private var waitingForFrameDeadline: CFTimeInterval = 0
   private var fallbackTrackSize: CGSize = .zero
   private var loadedAssetDurationMs: Int64?
   private var lastEmittedIsPlaying: Bool?
@@ -273,7 +283,7 @@ final class NgaVideoPlayer {
   private var lastEmittedRanges: [[Int64]]?
 
   #if os(iOS)
-    private weak var audioSessionCoordinator: AudioSessionCoordinator?
+    weak var audioSessionCoordinator: AudioSessionCoordinator?
   #endif
 
   var isAudible: Bool {
@@ -328,26 +338,31 @@ final class NgaVideoPlayer {
       texture: texture,
       textureId: textureId
     )
-    let link = displayLinkFactory.makeDisplayLink(viewProvider: viewProvider) { [weak updater] in
-      updater?.displayLinkFired()
+    self.frameUpdater = updater
+
+    let link = displayLinkFactory.makeDisplayLink(viewProvider: viewProvider) { [weak self] in
+      self?.handleDisplayLinkTick()
     }
     updater.displayLink = link
     updater.onFrameCopied = { [weak self] in
       self?.handleNewFrameCopied()
     }
-    self.frameUpdater = updater
     self.displayLink = link
 
     // 纹理注册后即开启等待首帧标记（待 prepare 建立输出后由 DisplayLink 驱动提取）。
     self.waitingForFrame = true
+    resetWaitingForFrameDeadline()
   }
 
   func touch(order: Int) {
     lastActiveOrder = order
   }
 
-  /// 第二阶段 `prepare`：加载资产、构建 `AVPlayer` + `AVPlayerItemVideoOutput` + 隐藏 `AVPlayerLayer`。
-  func prepare(customPixelBufferSource: NgaPixelBufferSource? = nil) {
+  /// 第二阶段 `prepare`：网络缓存查询异步移至后台队列，主线程装配 `AVPlayer` + `AVPlayerItemVideoOutput` + 隐藏 `AVPlayerLayer`。
+  func prepare(
+    customPixelBufferSource: NgaPixelBufferSource? = nil,
+    prepareQueue: DispatchQueue = DispatchQueue.global(qos: .userInitiated)
+  ) {
     guard !disposed, !isPrepared else { return }
     isPrepared = true
 
@@ -365,42 +380,80 @@ final class NgaVideoPlayer {
       }
       let cacheKey = (source.cacheKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       if !cacheKey.isEmpty {
-        let lookupLease = cache.acquireLease(for: cacheKey, policy: .video)
-        if let hit = cache.lookupComplete(for: cacheKey, policy: .video),
-          let localURL = hit.fileURL
-        {
-          // 完整缓存命中：持有 CacheLease 直读本地文件，绝不走 L1 内存缓存
-          self.activeLease = lookupLease
-          preparedAsset = AVURLAsset(url: localURL)
-        } else if let customURL = StreamingPlayerResourceLoader.customSchemeURL(for: remoteURL) {
-          let loader = StreamingPlayerResourceLoader(
-            originalURL: remoteURL,
-            cacheKey: cacheKey,
-            policy: .video,
-            headers: source.headers,
-            allowedCredentialDomains: source.allowedCredentialDomains,
-            allowedCredentialExactHosts: source.allowedCredentialExactHosts,
-            preferredExtension: source.fileExtension,
-            preferredMimeType: source.mimeType,
-            cache: cache,
-            coordinator: streamingCoordinator,
-            onBufferedUpdated: { _, _ in },
-            onFatalError: { [weak self] structured in
-              Task { @MainActor in
-                self?.emitErrorOnce(code: structured.code, httpStatus: structured.httpStatus)
+        pendingCustomPixelBufferSource = customPixelBufferSource
+        let expectedGeneration = generation
+        let cache = self.cache
+        let streamingCoordinator = self.streamingCoordinator
+        let source = self.source
+        let cancelledFlag = self.prepareCancelledFlag
+
+        prepareQueue.async { [weak self] in
+          guard self != nil, !cancelledFlag.isSet else { return }
+
+          let lookupLease = cache.acquireLease(for: cacheKey, policy: .video)
+          let resolvedAsset: AVURLAsset
+          var retainedLease: CacheLease?
+          var createdLoader: StreamingPlayerResourceLoader?
+
+          if let hit = cache.lookupComplete(for: cacheKey, policy: .video),
+            let localURL = hit.fileURL
+          {
+            // 完整缓存命中：持有 CacheLease 直读本地文件，绝不走 L1 内存缓存
+            retainedLease = lookupLease
+            resolvedAsset = AVURLAsset(url: localURL)
+          } else if let customURL = StreamingPlayerResourceLoader.customSchemeURL(for: remoteURL) {
+            let loader = StreamingPlayerResourceLoader(
+              originalURL: remoteURL,
+              cacheKey: cacheKey,
+              policy: .video,
+              headers: source.headers,
+              allowedCredentialDomains: source.allowedCredentialDomains,
+              allowedCredentialExactHosts: source.allowedCredentialExactHosts,
+              preferredExtension: source.fileExtension,
+              preferredMimeType: source.mimeType,
+              cache: cache,
+              coordinator: streamingCoordinator,
+              onBufferedUpdated: { _, _ in },
+              onFatalError: { [weak self] structured in
+                Task { @MainActor in
+                  self?.emitErrorOnce(code: structured.code, httpStatus: structured.httpStatus)
+                }
               }
+            )
+            // StreamingPlayerResourceLoader 自身已持有共享上下文 CacheLease，此时释放探测期租约即可
+            lookupLease.releaseOnce()
+            createdLoader = loader
+            let asset = AVURLAsset(url: customURL)
+            asset.resourceLoader.setDelegate(loader, queue: loader.loaderQueue)
+            resolvedAsset = asset
+          } else {
+            lookupLease.releaseOnce()
+            resolvedAsset = AVURLAsset(url: remoteURL)
+          }
+
+          DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+              guard let self, !self.disposed, self.generation == expectedGeneration else {
+                createdLoader?.cancel()
+                if let leaseToRelease = retainedLease {
+                  DispatchQueue.global(qos: .utility).async {
+                    leaseToRelease.releaseOnce()
+                  }
+                }
+                return
+              }
+              let savedCustomSource = self.pendingCustomPixelBufferSource
+              self.pendingCustomPixelBufferSource = nil
+              self.activeLease = retainedLease
+              self.streamingLoader = createdLoader
+              self.finishPrepare(
+                with: resolvedAsset,
+                customPixelBufferSource: savedCustomSource
+              )
             }
-          )
-          // StreamingPlayerResourceLoader 自身已持有共享上下文 CacheLease，此时释放探测期租约即可
-          lookupLease.releaseOnce()
-          self.streamingLoader = loader
-          let asset = AVURLAsset(url: customURL)
-          asset.resourceLoader.setDelegate(loader, queue: loader.loaderQueue)
-          preparedAsset = asset
-        } else {
-          lookupLease.releaseOnce()
-          preparedAsset = AVURLAsset(url: remoteURL)
+          }
         }
+        return
       } else {
         let options = source.headers.isEmpty
           ? nil
@@ -440,6 +493,15 @@ final class NgaVideoPlayer {
       return
     }
 
+    finishPrepare(with: preparedAsset, customPixelBufferSource: customPixelBufferSource)
+  }
+
+  private func finishPrepare(
+    with preparedAsset: AVURLAsset,
+    customPixelBufferSource: NgaPixelBufferSource?
+  ) {
+    guard !disposed else { return }
+
     let item = AVPlayerItem(asset: preparedAsset)
     let avPlayer = AVPlayer(playerItem: item)
     avPlayer.actionAtItemEnd = .none
@@ -478,14 +540,19 @@ final class NgaVideoPlayer {
   func attachTestPlayer(
     player avPlayer: AVPlayer,
     pixelBufferSource: NgaPixelBufferSource,
-    startWaitingForFrame: Bool = true
+    startWaitingForFrame: Bool = true,
+    waitingForFrameTimeoutSeconds: TimeInterval = NgaVideoPlayer.defaultWaitingForFrameTimeoutSeconds
   ) {
     isPrepared = true
     hasEmittedInitialized = true
+    self.waitingForFrameTimeoutSeconds = waitingForFrameTimeoutSeconds
     self.player = avPlayer
     self.pixelBufferSource = pixelBufferSource
     self.frameUpdater?.pixelBufferSource = pixelBufferSource
     self.waitingForFrame = startWaitingForFrame
+    if startWaitingForFrame {
+      resetWaitingForFrameDeadline()
+    }
     updateDisplayLinkRunningState()
   }
 
@@ -494,6 +561,7 @@ final class NgaVideoPlayer {
   func play() {
     guard !disposed else { return }
     wantsPlay = true
+    // 起播前先激活音频会话，确保 AVPlayer 输出音频前会话已就绪。
     syncAudioSessionState()
     updatePlayingState()
   }
@@ -501,7 +569,7 @@ final class NgaVideoPlayer {
   func pause() {
     guard !disposed else { return }
     wantsPlay = false
-    syncAudioSessionState()
+    // 必须先更新 isPlaying=false 并暂停底层 AVPlayer，再同步 AudioSessionCoordinator 触发空闲反激活。
     updatePlayingState()
   }
 
@@ -651,9 +719,12 @@ final class NgaVideoPlayer {
     isInPictureInPicture = active
     if active {
       waitingForFrame = false
+      waitingForFrameElapsed = 0
+      waitingForFrameDeadline = 0
       displayLink?.running = false
     } else {
       waitingForFrame = true
+      resetWaitingForFrameDeadline()
       updateDisplayLinkRunningState()
     }
     syncAudioSessionState()
@@ -662,17 +733,35 @@ final class NgaVideoPlayer {
   func enableWaitingForFrame() {
     guard !disposed else { return }
     waitingForFrame = true
+    resetWaitingForFrameDeadline()
     updateDisplayLinkRunningState()
   }
 
-  func dispose() {
+  func dispose(emitErrorCode: String? = nil, errorMessage: String? = nil) {
     guard !disposed else { return }
+    if let emitErrorCode, !hasEmittedTerminalError {
+      hasEmittedTerminalError = true
+      var payload: [String: Any] = [
+        "playerId": playerId,
+        "generation": generation,
+        "type": "error",
+        "code": emitErrorCode,
+      ]
+      if let errorMessage, !errorMessage.isEmpty {
+        payload["message"] = errorMessage
+      }
+      emitEvent(payload)
+    }
     onWillDisposeCallback?(playerId)
     disposed = true
+    prepareCancelledFlag.set()
+    pendingCustomPixelBufferSource = nil
     isPreparingPictureInPicture = false
     wantsPlay = false
     isPlaying = false
     waitingForFrame = false
+    waitingForFrameElapsed = 0
+    waitingForFrameDeadline = 0
 
     trackLoadTask?.cancel()
     trackLoadTask = nil
@@ -723,10 +812,38 @@ final class NgaVideoPlayer {
 
   // MARK: - Internal State & Observers
 
+  private func handleDisplayLinkTick() {
+    guard !disposed else { return }
+    let didCopy = frameUpdater?.displayLinkFired() ?? false
+    if didCopy {
+      return
+    }
+    guard waitingForFrame, !isPlaying else { return }
+    let linkDuration = displayLink?.duration ?? .zero
+    let frameDuration = linkDuration > 0 ? linkDuration : (1.0 / 60.0)
+    waitingForFrameElapsed += frameDuration
+    let now = CACurrentMediaTime()
+    if waitingForFrameElapsed + 1e-6 >= waitingForFrameTimeoutSeconds
+      || (waitingForFrameDeadline > 0 && now >= waitingForFrameDeadline)
+    {
+      waitingForFrame = false
+      waitingForFrameElapsed = 0
+      waitingForFrameDeadline = 0
+      displayLink?.running = false
+    }
+  }
+
+  private func resetWaitingForFrameDeadline() {
+    waitingForFrameElapsed = 0
+    waitingForFrameDeadline = CACurrentMediaTime() + waitingForFrameTimeoutSeconds
+  }
+
   private func handleNewFrameCopied() {
     guard !disposed else { return }
     if waitingForFrame {
       waitingForFrame = false
+      waitingForFrameElapsed = 0
+      waitingForFrameDeadline = 0
       if !isPlaying {
         displayLink?.running = false
       }
@@ -735,12 +852,14 @@ final class NgaVideoPlayer {
 
   private func updateDisplayLinkRunningState() {
     guard !disposed else { return }
-    let shouldRun = isPrepared && !isInPictureInPicture && (isPlaying || waitingForFrame)
+    let canRenderFrames = isPrepared && player != nil && (hasEmittedInitialized || videoOutputAttached)
+    let shouldRun = canRenderFrames && !isInPictureInPicture && (isPlaying || waitingForFrame)
     displayLink?.running = shouldRun
   }
 
   private func updatePlayingState() {
     guard !disposed else { return }
+    let wasPlaying = isPlaying
     isPlaying = wantsPlay
     if hasEmittedInitialized, let player {
       if wantsPlay {
@@ -749,7 +868,11 @@ final class NgaVideoPlayer {
         player.pause()
       }
     }
+    if wasPlaying && !isPlaying && waitingForFrame {
+      resetWaitingForFrameDeadline()
+    }
     updateDisplayLinkRunningState()
+    syncAudioSessionState()
   }
 
   private func applyPlaybackRate(on player: AVPlayer) {
@@ -820,13 +943,12 @@ final class NgaVideoPlayer {
       },
       player.observe(\.rate, options: [.new]) { [weak self] observedPlayer, _ in
         Task { @MainActor [weak self] in
-          guard let self, !self.disposed else { return }
-          let nowPlaying = observedPlayer.rate > 0
-          if self.isInPictureInPicture {
-            self.isPlaying = nowPlaying
-            self.wantsPlay = nowPlaying
-          }
-          self.emitIsPlayingIfChanged(nowPlaying)
+          self?.handlePlayerPlaybackStatusChanged(observedPlayer)
+        }
+      },
+      player.observe(\.timeControlStatus, options: [.new]) { [weak self] observedPlayer, _ in
+        Task { @MainActor [weak self] in
+          self?.handlePlayerPlaybackStatusChanged(observedPlayer)
         }
       },
     ]
@@ -854,6 +976,24 @@ final class NgaVideoPlayer {
         }
       },
     ]
+  }
+
+  private func handlePlayerPlaybackStatusChanged(_ observedPlayer: AVPlayer) {
+    guard !disposed else { return }
+    let nowPlaying = observedPlayer.rate > 0 && observedPlayer.timeControlStatus != .paused
+    if isInPictureInPicture {
+      let stateChanged = (isPlaying != nowPlaying) || (wantsPlay != nowPlaying)
+      isPlaying = nowPlaying
+      wantsPlay = nowPlaying
+      if stateChanged {
+        syncAudioSessionState()
+      }
+    } else if !nowPlaying && !wantsPlay && isPlaying {
+      isPlaying = false
+      updateDisplayLinkRunningState()
+      syncAudioSessionState()
+    }
+    emitIsPlayingIfChanged(nowPlaying)
   }
 
   private func loadTracksAndDuration(asset: AVURLAsset, item: AVPlayerItem) {
@@ -957,6 +1097,10 @@ final class NgaVideoPlayer {
       if !videoOutputAttached, let rawOutput = pixelBufferSource?.rawVideoOutput {
         item.add(rawOutput)
         videoOutputAttached = true
+        if waitingForFrame {
+          resetWaitingForFrameDeadline()
+        }
+        updateDisplayLinkRunningState()
       }
       itemReadyToPlay = true
       tryEmitInitializedIfReady()
@@ -1103,5 +1247,22 @@ final class NgaVideoPlayer {
     let ms = seconds * 1000.0
     guard ms.isFinite, ms < Double(Int64.max) else { return 0 }
     return max(Int64(0), Int64(ms))
+  }
+}
+
+private final class NgaAtomicFlag: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = false
+
+  var isSet: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return value
+  }
+
+  func set() {
+    lock.lock()
+    value = true
+    lock.unlock()
   }
 }

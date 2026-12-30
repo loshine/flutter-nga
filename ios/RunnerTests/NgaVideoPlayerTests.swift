@@ -942,6 +942,321 @@ struct NgaVideoPlayerTests {
     #expect(fakeFactory.lastPlayerLayer === playerC.playerLayer)
     #expect(fakeFactory.lastDriver?.autoStartEnabled == true)
   }
+
+  @Test func evictionEmitsErrorEventAndProtectsActiveFloatingOrPipInstance() throws {
+    let vc = UIViewController()
+    vc.loadViewIfNeeded()
+    let env = makePlugin(maxActiveInstances: 2, viewController: vc)
+    defer { env.plugin.dispose() }
+
+    let fakeFactory = FakeIOSSystemPipDriverFactory()
+    let pipController = NgaVideoPipController(
+      messenger: nil,
+      videoPlugin: env.plugin,
+      driverFactory: fakeFactory
+    )
+    defer { pipController.dispose() }
+
+    func makeSource() -> NgaVideoCreationSource {
+      NgaVideoCreationSource(
+        sourceType: .file,
+        uri: "/tmp/evict_test.mp4",
+        asset: nil,
+        package: nil,
+        cacheKey: nil,
+        headers: [:],
+        allowedCredentialDomains: [],
+        allowedCredentialExactHosts: [],
+        mimeType: nil,
+        fileExtension: nil,
+        formatHint: nil,
+        mixWithOthers: true,
+        accountEpoch: 1
+      )
+    }
+
+    // 1. p1 注册为应用内浮窗/自动进入目标且最老（播放中），p2 较新（播放中）
+    let p1 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    p1.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+    p1.play()
+    pipController.handleSetAutoEnterConfig(
+      enabled: true,
+      playerId: p1.playerId,
+      width: 1280,
+      height: 720
+    )
+
+    let p2 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    p2.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+    p2.play()
+
+    // 创建第 3 个实例触发 Round 2 淘汰：必须跳过受保护的 p1，淘汰 p2 并在销毁前发射结构化 error 事件
+    let p3 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    #expect(!p1.disposed)
+    #expect(env.plugin.player(for: p1.playerId) != nil)
+    #expect(p2.disposed)
+    #expect(env.plugin.player(for: p2.playerId) == nil)
+    #expect(!p3.disposed)
+
+    let p2Error = try #require(
+      env.events.items.first {
+        ($0["type"] as? String) == "error" && ($0["playerId"] as? Int) == p2.playerId
+      }
+    )
+    #expect((p2Error["generation"] as? Int64) == p2.generation)
+    #expect((p2Error["code"] as? String) == "playback_failed")
+    #expect((p2Error["message"] as? String) == "视频实例因资源回收已释放，请重试")
+
+    // 2. trimMemory 仅淘汰未受保护的暂停实例 p3 并发射 error，保留受保护实例 p1（即使暂停）
+    p1.pause()
+    p3.pause()
+    env.plugin.trimMemory()
+    #expect(!p1.disposed)
+    #expect(p3.disposed)
+    let p3Error = try #require(
+      env.events.items.first {
+        ($0["type"] as? String) == "error" && ($0["playerId"] as? Int) == p3.playerId
+      }
+    )
+    #expect((p3Error["generation"] as? Int64) == p3.generation)
+    #expect((p3Error["code"] as? String) == "playback_failed")
+
+    // 3. 当容量被受保护实例占满（系统 PiP + 应用内浮窗，无任何可淘汰候选）时，create 拒绝新实例而非杀掉受保护播放器
+    let p4 = try #require(env.plugin.createPlayerInstance(source: makeSource()))
+    p4.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+    p4.setInPictureInPicture(true)
+
+    var createResult: Any?
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "create",
+        arguments: ["sourceType": "file", "uri": "/tmp/overflow.mp4", "mixWithOthers": true]
+      )
+    ) { res in
+      createResult = res
+    }
+    let flutterErr = try #require(createResult as? FlutterError)
+    #expect(flutterErr.code == "playback_failed")
+    #expect(!p1.disposed)
+    #expect(!p4.disposed)
+    #expect(env.plugin.players.count == 2)
+  }
+
+  @Test func audibleVideoPauseDeactivatesAudioSessionCoordinatorWhenIdle() throws {
+    let fakeSession = FakeAudioSessionController()
+    let center = NotificationCenter()
+    let coordinator = AudioSessionCoordinator(
+      sessionController: fakeSession,
+      notificationCenter: center
+    )
+
+    let env = makePlugin()
+    env.plugin.audioSessionCoordinator = coordinator
+    defer { env.plugin.dispose() }
+
+    let audibleSource = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/audible.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: false,
+      accountEpoch: 1
+    )
+    let p1 = try #require(env.plugin.createPlayerInstance(source: audibleSource))
+    p1.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+
+    // 有声视频起播 -> 激活 .playback 音频会话
+    p1.play()
+    #expect(p1.isPlaying)
+    #expect(p1.wantsPlay)
+    #expect(coordinator.isPlaybackSessionActive)
+    #expect(fakeSession.setActiveCalls.last?.0 == true)
+
+    // 暂停唯一有声视频 -> 必须先置 isPlaying=false 再同步协调器，立即触发空闲反激活
+    p1.pause()
+    #expect(!p1.isPlaying)
+    #expect(!p1.wantsPlay)
+    #expect(!coordinator.isPlaybackSessionActive)
+    #expect(fakeSession.setActiveCalls.last?.0 == false)
+    #expect(fakeSession.setActiveCalls.last?.1 == [.notifyOthersOnDeactivation])
+
+    // 双有声实例：暂停其一保持激活，全部暂停后反激活
+    let p2 = try #require(env.plugin.createPlayerInstance(source: audibleSource))
+    p2.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+    p1.play()
+    p2.play()
+    #expect(coordinator.isPlaybackSessionActive)
+
+    p1.pause()
+    #expect(coordinator.isPlaybackSessionActive)
+
+    p2.pause()
+    #expect(!coordinator.isPlaybackSessionActive)
+    #expect(fakeSession.setActiveCalls.last?.0 == false)
+  }
+
+  @Test func waitingForFrameTimeoutStopsDisplayLinkAndAsyncPrepareCancelsOnDispose() async throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("fnga_ios_async_prepare_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let cache = PlayerCacheStore(directory: dir, maxDiskBytes: 1024 * 1024)
+    let coordinator = StreamingCacheCoordinator(cache: cache, zeroDemandGraceInterval: 0)
+    defer { coordinator.invalidate() }
+
+    let registry = StubTextureRegistry()
+    let displayLinkFactory = StubDisplayLinkFactory()
+    let plugin = NgaVideoPlayerPlugin(
+      messenger: StubBinaryMessenger(),
+      textureRegistry: registry,
+      viewProvider: StubViewProvider(),
+      assetProvider: StubAssetProvider(),
+      displayLinkFactory: displayLinkFactory,
+      cache: cache,
+      streamingCoordinator: coordinator,
+      maxActiveInstances: 4
+    )
+    defer { plugin.dispose() }
+
+    // 1. waitingForFrame 超时（120 帧 @60Hz = 2.0s）且未播放时自动停止 DisplayLink，避免音频轨/解码卡死空转
+    let fileSource = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/audio_only.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: true,
+      accountEpoch: 1
+    )
+    let player = try #require(plugin.createPlayerInstance(source: fileSource))
+    let link = try #require(displayLinkFactory.lastLink)
+    let pixelSource = StubPixelBufferSource()
+    pixelSource.hasNewFrame = false
+
+    player.attachTestPlayer(player: AVPlayer(), pixelBufferSource: pixelSource, startWaitingForFrame: true)
+    #expect(player.waitingForFrame)
+    #expect(link.running)
+
+    for _ in 0..<119 {
+      link.fire()
+    }
+    #expect(player.waitingForFrame)
+    #expect(link.running)
+
+    // 第 120 帧到达 2.0s 截止阈值，自动停止 DisplayLink
+    link.fire()
+    #expect(!player.waitingForFrame)
+    #expect(!link.running)
+
+    // 播放状态下不因 waitingForFrame 超时误停 DisplayLink
+    player.enableWaitingForFrame()
+    player.play()
+    for _ in 0..<150 {
+      link.fire()
+    }
+    #expect(link.running)
+    player.dispose()
+
+    // 2. 异步 prepare 期间若实例被 dispose，主线程回跳必须校验 !disposed 并释放已获取租约、绝不装配 AVPlayer
+    let cacheKey = "cached_video_cancel_mid_prepare"
+    let mp4URL = try await createTempTinyMP4(width: 16, height: 16)
+    defer { try? FileManager.default.removeItem(at: mp4URL.deletingLastPathComponent()) }
+    let mp4Data = try Data(contentsOf: mp4URL)
+    let seedLease = cache.acquireLease(for: cacheKey, policy: .video)
+    _ = cache.preparePartialSession(for: cacheKey, lease: seedLease, preferredExtension: "mp4", preferredMimeType: "video/mp4")
+    _ = cache.updateSessionMetadata(
+      for: cacheKey,
+      lease: seedLease,
+      contentLength: Int64(mp4Data.count),
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      acceptRanges: true,
+      etag: "\"seed\""
+    )
+    _ = cache.writePartialData(mp4Data, at: 0, for: cacheKey, lease: seedLease)
+    #expect(cache.promoteToCompleteIfReady(for: cacheKey, lease: seedLease, eofReached: false) != nil)
+    seedLease.releaseOnce()
+
+    let netSource = NgaVideoCreationSource(
+      sourceType: .network,
+      uri: "https://media.nga.cn/cached_cancel.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: cacheKey,
+      headers: [:],
+      allowedCredentialDomains: ["nga.cn"],
+      allowedCredentialExactHosts: [],
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      formatHint: nil,
+      mixWithOthers: true,
+      accountEpoch: 1
+    )
+
+    // 2a. 在后台队列查询执行前被 dispose：不创建 AVPlayer，不泄漏 CacheLease
+    let serialPrepareQueue = DispatchQueue(label: "test.ios.prepare.cancel")
+    let gate = DispatchSemaphore(value: 0)
+    serialPrepareQueue.async {
+      gate.wait()
+    }
+    let cancelledPlayer = try #require(plugin.createPlayerInstance(source: netSource))
+    cancelledPlayer.prepare(prepareQueue: serialPrepareQueue)
+    #expect(cancelledPlayer.player == nil)
+    cancelledPlayer.dispose()
+    gate.signal()
+
+    try await Task.sleep(nanoseconds: 80_000_000)
+    #expect(cancelledPlayer.player == nil)
+    #expect(cancelledPlayer.playerLayer == nil)
+    #expect(cache.activeLeaseCount(for: cacheKey) == 0)
+
+    // 2b. 后台缓存命中并已持有租约、已入队主线程回跳但尚未执行时被 dispose：主线程回跳必须校验 !disposed 并释放租约
+    let cancelledMidHop = try #require(plugin.createPlayerInstance(source: netSource))
+    cancelledMidHop.prepare(prepareQueue: serialPrepareQueue)
+    // 在主线程同步等待后台队列跑完 lookupComplete + DispatchQueue.main.async 入队（主线程尚未让出，回跳块必在队列中）
+    serialPrepareQueue.sync {}
+    #expect(cancelledMidHop.player == nil)
+    #expect(cache.activeLeaseCount(for: cacheKey) == 1)
+    cancelledMidHop.dispose()
+
+    let midHopReleaseDeadline = Date().addingTimeInterval(2.0)
+    while Date() < midHopReleaseDeadline && cache.activeLeaseCount(for: cacheKey) > 0 {
+      try await Task.sleep(nanoseconds: 15_000_000)
+    }
+    #expect(cancelledMidHop.player == nil)
+    #expect(cancelledMidHop.playerLayer == nil)
+    #expect(cache.activeLeaseCount(for: cacheKey) == 0)
+
+    // 2c. 正常异步 prepare 命中完整缓存：主线程回跳后成功装配 AVPlayer 并持有租约，dispose 后释放租约
+    let normalPlayer = try #require(plugin.createPlayerInstance(source: netSource))
+    normalPlayer.prepare(prepareQueue: serialPrepareQueue)
+    let deadline = Date().addingTimeInterval(3.0)
+    while Date() < deadline && normalPlayer.player == nil {
+      try await Task.sleep(nanoseconds: 15_000_000)
+    }
+    #expect(normalPlayer.player != nil)
+    #expect(cache.activeLeaseCount(for: cacheKey) == 1)
+    normalPlayer.dispose()
+    let releaseDeadline = Date().addingTimeInterval(2.0)
+    while Date() < releaseDeadline && cache.activeLeaseCount(for: cacheKey) > 0 {
+      try await Task.sleep(nanoseconds: 15_000_000)
+    }
+    #expect(cache.activeLeaseCount(for: cacheKey) == 0)
+  }
 }
 
 @MainActor

@@ -35,7 +35,10 @@ struct Validated206Range: Equatable {
   let total: Int64?
 
   var expectedLength: Int64 {
-    end - start + 1
+    let (span, overflow1) = end.subtractingReportingOverflow(start)
+    guard !overflow1 else { return Int64.max }
+    let (length, overflow2) = span.addingReportingOverflow(1)
+    return overflow2 ? Int64.max : length
   }
 }
 
@@ -74,13 +77,6 @@ final class StreamingCacheCoordinator: NSObject,
   static let taskReuseWindowBytes: Int64 = 256 * 1024
   static let maxSequentialLookaheadBytes: Int64 = 2 * 1024 * 1024
   static let maxRedirects = 5
-
-  private static let sensitiveHeaders: Set<String> = [
-    "cookie",
-    "authorization",
-    "referer",
-    "x-user-agent",
-  ]
 
   struct ConsumerCallbacks {
     let loaderQueue: DispatchQueue
@@ -164,6 +160,7 @@ final class StreamingCacheCoordinator: NSObject,
     var validated206EndExclusive: Int64?
     var headerParsed: Bool = false
     var redirectCount: Int = 0
+    var credentialsStripped: Bool = false
     var isSuspendedForBackpressure: Bool = false
     var didEmitTerminalError: Bool = false
 
@@ -474,7 +471,7 @@ final class StreamingCacheCoordinator: NSObject,
       let stillNeeded = demands.contains { demand in
         demand.start >= upstream.requestedStart
           && demand.start < upstream.requestedEnd
-          && demand.start <= max(upstream.writeOffset, upstream.requestedStart) + Self.taskReuseWindowBytes
+          && demand.start <= max(upstream.writeOffset, upstream.requestedStart).saturatingAdd(Self.taskReuseWindowBytes)
       }
       if !stillNeeded {
         upstream.task.cancel()
@@ -576,7 +573,7 @@ final class StreamingCacheCoordinator: NSObject,
       }
       if upstream.requestedStart <= demand.start
         && demand.start < upstream.requestedEnd
-        && demand.start <= max(upstream.writeOffset, upstream.requestedStart) + Self.taskReuseWindowBytes
+        && demand.start <= max(upstream.writeOffset, upstream.requestedStart).saturatingAdd(Self.taskReuseWindowBytes)
       {
         return true
       }
@@ -623,7 +620,7 @@ final class StreamingCacheCoordinator: NSObject,
       generation: context.generation,
       lease: context.lease,
       originalURL: context.originalURL,
-      headers: context.headers,
+      headers: request.allHTTPHeaderFields ?? context.headers,
       allowedCredentialDomains: context.allowedCredentialDomains,
       allowedCredentialExactHosts: context.allowedCredentialExactHosts,
       requestedStart: demand.start,
@@ -738,25 +735,49 @@ final class StreamingCacheCoordinator: NSObject,
       return
     }
 
-    var sanitized = request
-    sanitized.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-    if !StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
+    let targetIsTrusted = StreamingPlayerResourceLoader.shouldKeepSensitiveHeaders(
       initialURL: upstream.originalURL,
       targetURL: targetURL,
       allowedCredentialDomains: upstream.allowedCredentialDomains,
       allowedCredentialExactHosts: upstream.allowedCredentialExactHosts
-    ) {
-      for key in (sanitized.allHTTPHeaderFields ?? [:]).keys {
-        if Self.sensitiveHeaders.contains(key.lowercased()) {
-          sanitized.setValue(nil, forHTTPHeaderField: key)
+    )
+    if !targetIsTrusted {
+      // 单调（粘滞）剥离：一旦重定向链命中非受信源，立即永久收敛为安全头白名单，后续即使跳回受信域也不得恢复。
+      upstream.credentialsStripped = true
+      upstream.headers = StreamingPlayerResourceLoader.filterSafeRedirectHeaders(upstream.headers)
+    }
+
+    var sanitized: URLRequest
+    if upstream.credentialsStripped {
+      // Foundation 的 `URLRequest.allHTTPHeaderFields = ...` 为合并语义而非清空替换；
+      // 命中非受信源后必须重建干净的 URLRequest，仅写入白名单头与 Accept-Encoding: identity，彻底杜绝任何凭据/自定义头残留。
+      var clean = URLRequest(
+        url: targetURL,
+        cachePolicy: .reloadIgnoringLocalCacheData,
+        timeoutInterval: request.timeoutInterval
+      )
+      clean.httpMethod = request.httpMethod ?? "GET"
+      let filteredFromRequest = StreamingPlayerResourceLoader.filterSafeRedirectHeaders(
+        request.allHTTPHeaderFields ?? [:]
+      )
+      for (key, value) in filteredFromRequest {
+        clean.setValue(value, forHTTPHeaderField: key)
+      }
+      for (key, value) in upstream.headers {
+        if clean.value(forHTTPHeaderField: key) == nil {
+          clean.setValue(value, forHTTPHeaderField: key)
         }
       }
-      for key in upstream.headers.keys {
-        if Self.sensitiveHeaders.contains(key.lowercased()) {
-          upstream.headers.removeValue(forKey: key)
+      sanitized = clean
+    } else {
+      sanitized = request
+      for (key, value) in upstream.headers {
+        if sanitized.value(forHTTPHeaderField: key) == nil {
+          sanitized.setValue(value, forHTTPHeaderField: key)
         }
       }
     }
+    sanitized.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
     completionHandler(sanitized)
   }
 
@@ -843,8 +864,19 @@ final class StreamingCacheCoordinator: NSObject,
         scheduleNextTasksLocked()
         return
       }
+      let (endExclusive, endOverflow) = validated.end.addingReportingOverflow(1)
+      guard !endOverflow else {
+        fngaPlayerLog(
+          "Reject overflowing 206 Content-Range end for key=\(fngaPlayerShortKey(context.cacheKey))"
+        )
+        completionHandler(.cancel)
+        activeTasks.removeValue(forKey: dataTask.taskIdentifier)
+        failContextLocked(context, with: PlayerStructuredError(code: "network", httpStatus: 206))
+        scheduleNextTasksLocked()
+        return
+      }
       upstream.writeOffset = validated.start
-      upstream.validated206EndExclusive = validated.end + 1
+      upstream.validated206EndExclusive = endExclusive
       totalLength = validated.total
       acceptRanges = true
     } else {
@@ -990,11 +1022,27 @@ final class StreamingCacheCoordinator: NSObject,
       return
     }
 
+    let (nextWriteOffset, writeOverflow) = upstream.writeOffset.addingReportingOverflow(
+      Int64(data.count)
+    )
+    if writeOverflow {
+      fngaPlayerLog(
+        "Stream writeOffset overflow key=\(fngaPlayerShortKey(context.cacheKey)) offset=\(upstream.writeOffset) count=\(data.count)"
+      )
+      dataTask.cancel()
+      activeTasks.removeValue(forKey: dataTask.taskIdentifier)
+      failContextLocked(
+        context,
+        with: PlayerStructuredError(code: "network", httpStatus: upstream.statusCode > 0 ? upstream.statusCode : nil)
+      )
+      scheduleNextTasksLocked()
+      return
+    }
+
     if upstream.statusCode == 206, let maxEnd = upstream.validated206EndExclusive {
-      let (nextOffset, overflow) = upstream.writeOffset.addingReportingOverflow(Int64(data.count))
-      if overflow || nextOffset > maxEnd {
+      if nextWriteOffset > maxEnd {
         fngaPlayerLog(
-          "206 payload overflow key=\(fngaPlayerShortKey(context.cacheKey)) offset=\(nextOffset) maxEnd=\(maxEnd)"
+          "206 payload overflow key=\(fngaPlayerShortKey(context.cacheKey)) offset=\(nextWriteOffset) maxEnd=\(maxEnd)"
         )
         dataTask.cancel()
         activeTasks.removeValue(forKey: dataTask.taskIdentifier)
@@ -1013,7 +1061,7 @@ final class StreamingCacheCoordinator: NSObject,
       context.meta = writeResult.meta
       context.mode = writeResult.mode
     }
-    upstream.writeOffset += Int64(data.count)
+    upstream.writeOffset = nextWriteOffset
 
     if context.mode == .nonRangeSequentialStreaming {
       let minDemand = context.consumers.values.flatMap(\.demands).map(\.start).min()
@@ -1309,13 +1357,15 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
         if meta.contentLength > 0,
           let first = meta.ranges.first,
           first.start == 0,
+          first.end >= 0,
           first.end < meta.contentLength
         {
           validationOffset = first.end
         } else {
           validationOffset = 0
         }
-        let end = validationOffset + Self.initialProbeBytes
+        let end = validationOffset.saturatingAdd(Self.initialProbeBytes)
+        guard end > validationOffset else { return }
         coordinator.updateConsumerDemand(
           consumerId: consumerId,
           cacheKey: cacheKey,
@@ -1491,13 +1541,18 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
     if dataRequest.requestsAllDataToEndOfResource {
       requestedEnd = total > 0 ? total : Int64.max
     } else {
-      let nominalEnd = dataRequest.requestedOffset + Int64(dataRequest.requestedLength)
+      let safeOffset = max(Int64(0), dataRequest.requestedOffset)
+      let safeLength = max(Int64(0), Int64(dataRequest.requestedLength))
+      let nominalEnd = safeOffset.saturatingAdd(safeLength)
       requestedEnd = total > 0 ? min(total, nominalEnd) : nominalEnd
     }
 
     var fedTotal = 0
     while fedTotal < maxBudget {
       let currentOffset = dataRequest.currentOffset
+      guard currentOffset >= 0 else {
+        return (false, fedTotal, false)
+      }
       if total > 0 && currentOffset >= total {
         return (true, fedTotal, false)
       }
@@ -1508,7 +1563,7 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
       let bytesLeftInRequest =
         requestedEnd == Int64.max
         ? Int64(Self.responseChunkBytes)
-        : (requestedEnd - currentOffset)
+        : max(Int64(0), requestedEnd - currentOffset)
       let remainingBudget = maxBudget - fedTotal
       let maxRead = Int(
         min(
@@ -1613,7 +1668,7 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
       knownContentLength > 0
       && currentOffset >= max(0, knownContentLength - tailProbeThresholdBytes)
       && !requestsAllToEnd
-    let nominalEnd = requestedOffset.saturatingAdd(max(0, requestedLength))
+    let nominalEnd = max(Int64(0), requestedOffset).saturatingAdd(max(0, requestedLength))
     let remainingInRequest = max(0, nominalEnd - currentOffset)
     let isSmallProbe = !requestsAllToEnd && remainingInRequest <= initialProbeBytes
 
@@ -1682,6 +1737,30 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
       let lower = key.lowercased()
       return lower == "cookie" || lower == "authorization"
     }
+  }
+
+  /// 跨非受信源重定向时仅允许透传的安全 HTTP 请求头白名单（小写）。
+  static let safeCrossOriginRedirectHeaders: Set<String> = [
+    "accept",
+    "accept-language",
+    "user-agent",
+    "range",
+    "if-range",
+    "if-match",
+    "if-none-match",
+    "cache-control",
+    "pragma",
+  ]
+
+  /// 按跨源重定向安全白名单过滤请求头，剥离包括 Cookie/Authorization/Referer 及任意自定义鉴权头在内的一切非白名单字段。
+  static func filterSafeRedirectHeaders(_ headers: [String: String]) -> [String: String] {
+    var filtered: [String: String] = [:]
+    for (key, value) in headers {
+      if safeCrossOriginRedirectHeaders.contains(key.lowercased()) {
+        filtered[key] = value
+      }
+    }
+    return filtered
   }
 
   static func shouldKeepSensitiveHeaders(
@@ -1826,6 +1905,8 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
       total = parsedTotal
     }
 
+    let (_, endExclusiveOverflow) = end.addingReportingOverflow(1)
+    guard !endExclusiveOverflow else { return nil }
     let (span, overflow1) = end.subtractingReportingOverflow(start)
     guard !overflow1 else { return nil }
     let (length, overflow2) = span.addingReportingOverflow(1)
@@ -1843,6 +1924,10 @@ final class StreamingPlayerResourceLoader: NSObject, AVAssetResourceLoaderDelega
       return nil
     }
     guard parsed.start == expectedStart else {
+      return nil
+    }
+    let (_, endExclusiveOverflow) = parsed.end.addingReportingOverflow(1)
+    guard !endExclusiveOverflow else {
       return nil
     }
     return Validated206Range(start: parsed.start, end: parsed.end, total: parsed.total)

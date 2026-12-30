@@ -80,9 +80,11 @@ private final class MockHTTPProtocol: URLProtocol, @unchecked Sendable {
           httpVersion: "HTTP/1.1",
           headerFields: plan.headers.merging(["Location": location]) { _, new in new }
         )!
+        var redirectReq = URLRequest(url: redirectURL)
+        redirectReq.allHTTPHeaderFields = req.allHTTPHeaderFields
         self.client?.urlProtocol(
           self,
-          wasRedirectedTo: URLRequest(url: redirectURL),
+          wasRedirectedTo: redirectReq,
           redirectResponse: redirectResponse
         )
         return
@@ -373,6 +375,19 @@ struct RunnerTests {
     #expect(StreamingPlayerResourceLoader.validate206ContentRange("bytes 0-500/500", expectedStart: 0) == nil)
     #expect(StreamingPlayerResourceLoader.validate206ContentRange("bytes 0-10/0", expectedStart: 0) == nil)
     #expect(StreamingPlayerResourceLoader.validate206ContentRange("bytes 0-9223372036854775807/*", expectedStart: 0) == nil)
+    #expect(StreamingPlayerResourceLoader.parseContentRange("bytes 10-9223372036854775807/*") == nil)
+    #expect(StreamingPlayerResourceLoader.validate206ContentRange("bytes 10-9223372036854775807/*", expectedStart: 10) == nil)
+    #expect(
+      StreamingPlayerResourceLoader.validate206ContentRange(
+        "bytes 9223372036854775807-9223372036854775807/*",
+        expectedStart: Int64.max
+      ) == nil
+    )
+    let nearMax = StreamingPlayerResourceLoader.validate206ContentRange(
+      "bytes 10-9223372036854775806/*",
+      expectedStart: 10
+    )
+    #expect(nearMax == Validated206Range(start: 10, end: Int64.max - 1, total: nil))
 
     // 416 解析
     #expect(StreamingPlayerResourceLoader.parse416ContentRange("bytes */500") == 500)
@@ -1020,5 +1035,317 @@ struct RunnerTests {
     #expect(backseekRequests.isEmpty)
     coordinator.unregisterConsumer(consumerId: cid, cacheKey: key)
     lease.releaseOnce()
+  }
+
+  @Test func malformed206Int64MaxEndEmitsNetwork206WithoutTrapping() async throws {
+    let dir = try makeTempDir("fnga_ios_206_int64max")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let store = PlayerCacheStore(directory: dir, maxDiskBytes: 4096)
+    let coordinator = StreamingCacheCoordinator(
+      cache: store,
+      zeroDemandGraceInterval: 0,
+      protocolClasses: [MockHTTPProtocol.self]
+    )
+    defer { coordinator.invalidate() }
+
+    MockHTTPProtocol.reset { _ in
+      MockHTTPProtocol.ResponsePlan(
+        statusCode: 206,
+        headers: ["Content-Range": "bytes 10-9223372036854775807/*"],
+        body: Data(repeating: 0x11, count: 16)
+      )
+    }
+
+    let key = "overflow_206_int64max"
+    let lease = store.acquireLease(for: key, policy: .video)
+    _ = store.preparePartialSession(
+      for: key,
+      lease: lease,
+      preferredExtension: "mp4",
+      preferredMimeType: "video/mp4"
+    )
+    let error = await withCheckedContinuation { continuation in
+      let cid = UUID()
+      coordinator.registerConsumer(
+        consumerId: cid,
+        cacheKey: key,
+        policy: .video,
+        originalURL: URL(string: "https://media.nga.cn/int64max.mp4")!,
+        headers: [:],
+        allowedCredentialDomains: [],
+        allowedCredentialExactHosts: [],
+        preferredExtension: "mp4",
+        preferredMimeType: "video/mp4",
+        meta: store.currentMeta(for: key)!,
+        needsCrossSessionValidation: false,
+        callbacks: StreamingCacheCoordinator.ConsumerCallbacks(
+          loaderQueue: .main,
+          onDataOrStateUpdated: { _, _ in },
+          onGenerationChanged: { _ in },
+          onFullStreamEOF: {},
+          onFatalError: { err in
+            coordinator.unregisterConsumer(consumerId: cid, cacheKey: key)
+            continuation.resume(returning: err)
+          }
+        )
+      )
+      coordinator.updateConsumerDemand(
+        consumerId: cid,
+        cacheKey: key,
+        generation: lease.generation,
+        demands: [ConsumerDemandRange(start: 10, end: 131082, priority: .high, isValidation: false)],
+        needsCrossSessionValidation: false
+      )
+    }
+    #expect(error == PlayerStructuredError(code: "network", httpStatus: 206))
+    lease.releaseOnce()
+  }
+
+  @Test func crossOriginRedirectUsesAllowlistAndStickyStripping() async throws {
+    // 1. 静态白名单过滤验证：剥离任意自定义鉴权头并仅保留安全头
+    let filtered = StreamingPlayerResourceLoader.filterSafeRedirectHeaders([
+      "Cookie": "ngaPassportUid=1",
+      "Authorization": "Bearer secret",
+      "Referer": "https://bbs.nga.cn/read.php?tid=1",
+      "X-User-Agent": "Nga_Official",
+      "X-Custom-Token": "top-secret-token",
+      "X-Api-Key": "api-key-999",
+      "Accept": "*/*",
+      "Accept-Language": "zh-CN",
+      "User-Agent": "FNGA/1.0",
+      "Range": "bytes=0-1023",
+      "If-Range": "\"v1\"",
+      "If-Match": "\"m1\"",
+      "If-None-Match": "\"nm1\"",
+      "Cache-Control": "no-cache",
+      "Pragma": "no-cache",
+    ])
+    #expect(filtered["Cookie"] == nil)
+    #expect(filtered["Authorization"] == nil)
+    #expect(filtered["Referer"] == nil)
+    #expect(filtered["X-User-Agent"] == nil)
+    #expect(filtered["X-Custom-Token"] == nil)
+    #expect(filtered["X-Api-Key"] == nil)
+    #expect(filtered["Accept"] == "*/*")
+    #expect(filtered["Accept-Language"] == "zh-CN")
+    #expect(filtered["User-Agent"] == "FNGA/1.0")
+    #expect(filtered["Range"] == "bytes=0-1023")
+    #expect(filtered["If-Range"] == "\"v1\"")
+    #expect(filtered["If-Match"] == "\"m1\"")
+    #expect(filtered["If-None-Match"] == "\"nm1\"")
+    #expect(filtered["Cache-Control"] == "no-cache")
+    #expect(filtered["Pragma"] == "no-cache")
+
+    // 2. 端到端链路：trusted (bbs.nga.cn) -> trusted (attachments.nga.cn) -> untrusted (evil.example.com) -> trusted (img.nga.cn)
+    // 验证：受信域之间重定向正常保留凭据；首次跳出受信源即剥离 Cookie / Authorization / X-Custom-Token / X-Api-Key 等非白名单头；
+    // 随后即使重定向回受信域 img.nga.cn，粘滞标记 credentialsStripped 确保敏感头与自定义头永不恢复。
+    let dir = try makeTempDir("fnga_ios_redirect_sticky")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let store = PlayerCacheStore(directory: dir, maxDiskBytes: 8192)
+    let coordinator = StreamingCacheCoordinator(
+      cache: store,
+      zeroDemandGraceInterval: 0,
+      protocolClasses: [MockHTTPProtocol.self]
+    )
+    defer { coordinator.invalidate() }
+
+    let payload = Data(repeating: 0x7A, count: 64)
+    MockHTTPProtocol.reset { req in
+      switch req.url?.host?.lowercased() {
+      case "bbs.nga.cn":
+        return MockHTTPProtocol.ResponsePlan(
+          statusCode: 302,
+          redirectLocation: "https://attachments.nga.cn/trusted_hop.mp4"
+        )
+      case "attachments.nga.cn":
+        return MockHTTPProtocol.ResponsePlan(
+          statusCode: 302,
+          redirectLocation: "https://evil.example.com/hop1.mp4"
+        )
+      case "evil.example.com":
+        return MockHTTPProtocol.ResponsePlan(
+          statusCode: 302,
+          redirectLocation: "https://img.nga.cn/final.mp4"
+        )
+      case "img.nga.cn":
+        return MockHTTPProtocol.ResponsePlan(
+          statusCode: 206,
+          headers: [
+            "Content-Range": "bytes 0-63/64",
+            "Accept-Ranges": "bytes",
+          ],
+          body: payload
+        )
+      default:
+        return MockHTTPProtocol.ResponsePlan(statusCode: 404)
+      }
+    }
+
+    let key = "sticky_redirect_key"
+    let lease = store.acquireLease(for: key, policy: .video)
+    _ = store.preparePartialSession(
+      for: key,
+      lease: lease,
+      preferredExtension: "mp4",
+      preferredMimeType: "video/mp4"
+    )
+    let cid = UUID()
+    let done = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+      var resumed = false
+      coordinator.registerConsumer(
+        consumerId: cid,
+        cacheKey: key,
+        policy: .video,
+        originalURL: URL(string: "https://bbs.nga.cn/start.mp4")!,
+        headers: [
+          "Cookie": "ngaPassportUid=42",
+          "Authorization": "Bearer secret-jwt",
+          "Referer": "https://bbs.nga.cn/read.php?tid=100",
+          "X-Custom-Token": "custom-secret-1",
+          "X-Api-Key": "api-secret-2",
+          "User-Agent": "FNGA-Test/1.0",
+          "Accept-Language": "zh-CN",
+          "Cache-Control": "no-store",
+        ],
+        allowedCredentialDomains: ["nga.cn"],
+        allowedCredentialExactHosts: [],
+        preferredExtension: "mp4",
+        preferredMimeType: "video/mp4",
+        meta: store.currentMeta(for: key)!,
+        needsCrossSessionValidation: false,
+        callbacks: StreamingCacheCoordinator.ConsumerCallbacks(
+          loaderQueue: .main,
+          onDataOrStateUpdated: { _, _ in
+            if !resumed, store.readAvailableData(for: key, policy: .video, from: 0, maxLength: 64) == payload {
+              resumed = true
+              continuation.resume(returning: true)
+            }
+          },
+          onGenerationChanged: { _ in },
+          onFullStreamEOF: {},
+          onFatalError: { _ in
+            if !resumed {
+              resumed = true
+              continuation.resume(returning: false)
+            }
+          }
+        )
+      )
+      coordinator.updateConsumerDemand(
+        consumerId: cid,
+        cacheKey: key,
+        generation: lease.generation,
+        demands: [ConsumerDemandRange(start: 0, end: 64, priority: .high, isValidation: false)],
+        needsCrossSessionValidation: false
+      )
+    }
+    #expect(done)
+
+    let requests = MockHTTPProtocol.snapshotRequests()
+    let initialReq = try #require(requests.first { $0.url?.host == "bbs.nga.cn" })
+    let trustedHopReq = try #require(requests.first { $0.url?.host == "attachments.nga.cn" })
+    let untrustedReq = try #require(requests.first { $0.url?.host == "evil.example.com" })
+    let backToTrustedReq = try #require(requests.first { $0.url?.host == "img.nga.cn" })
+
+    // 初始请求及同受信域重定向保留所有认证与自定义头
+    for req in [initialReq, trustedHopReq] {
+      #expect(req.value(forHTTPHeaderField: "Cookie") == "ngaPassportUid=42")
+      #expect(req.value(forHTTPHeaderField: "X-Custom-Token") == "custom-secret-1")
+      #expect(req.value(forHTTPHeaderField: "X-Api-Key") == "api-secret-2")
+    }
+
+    // 非受信跳：所有非白名单头均被剥离，安全白名单头保留
+    for stripped in ["Cookie", "Authorization", "Referer", "X-Custom-Token", "X-Api-Key"] {
+      #expect(untrustedReq.value(forHTTPHeaderField: stripped) == nil)
+      #expect(backToTrustedReq.value(forHTTPHeaderField: stripped) == nil)
+    }
+    #expect(untrustedReq.value(forHTTPHeaderField: "User-Agent") == "FNGA-Test/1.0")
+    #expect(untrustedReq.value(forHTTPHeaderField: "Accept-Language") == "zh-CN")
+    #expect(untrustedReq.value(forHTTPHeaderField: "Cache-Control") == "no-store")
+    #expect(untrustedReq.value(forHTTPHeaderField: "Accept-Encoding") == "identity")
+    #expect(untrustedReq.value(forHTTPHeaderField: "Range") == "bytes=0-63")
+
+    // 跳回受信域：粘滞剥离持续生效，安全头仍正常透传
+    #expect(backToTrustedReq.value(forHTTPHeaderField: "User-Agent") == "FNGA-Test/1.0")
+    #expect(backToTrustedReq.value(forHTTPHeaderField: "Accept-Language") == "zh-CN")
+    #expect(backToTrustedReq.value(forHTTPHeaderField: "Accept-Encoding") == "identity")
+    #expect(backToTrustedReq.value(forHTTPHeaderField: "Range") == "bytes=0-63")
+
+    coordinator.unregisterConsumer(consumerId: cid, cacheKey: key)
+    lease.releaseOnce()
+  }
+
+  @Test func postLeaseReleaseEvictsOverCapAndAccountsForInFlightReservations() throws {
+    let dir = try makeTempDir("fnga_ios_lease_evict")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    // 每个 key 写入 400B 数据 + ~180B .meta ≈ 580B；maxDiskBytes=800 仅容得下 1 个 key
+    let store = PlayerCacheStore(
+      directory: dir,
+      maxDiskBytes: 800,
+      maxSingleFileBytes: 512,
+      maxVideoSingleFileBytes: 512,
+      maxMemoryBytes: 512,
+      maxMemoryEntryBytes: 256,
+      maxActiveChunkBytes: 1024
+    )
+
+    let payloadA = Data(repeating: 0x1A, count: 400)
+    let payloadB = Data(repeating: 0x2B, count: 400)
+
+    let leaseA = store.acquireLease(for: "concurrent_a", policy: .video)
+    _ = store.preparePartialSession(for: "concurrent_a", lease: leaseA, preferredExtension: "mp4", preferredMimeType: "video/mp4")
+    _ = store.updateSessionMetadata(
+      for: "concurrent_a",
+      lease: leaseA,
+      contentLength: 400,
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      acceptRanges: true,
+      etag: "\"a\""
+    )
+    _ = store.writePartialData(payloadA, at: 0, for: "concurrent_a", lease: leaseA)
+    #expect(store.promoteToCompleteIfReady(for: "concurrent_a", lease: leaseA, eofReached: false) != nil)
+
+    let leaseB = store.acquireLease(for: "concurrent_b", policy: .video)
+    _ = store.preparePartialSession(for: "concurrent_b", lease: leaseB, preferredExtension: "mp4", preferredMimeType: "video/mp4")
+    _ = store.updateSessionMetadata(
+      for: "concurrent_b",
+      lease: leaseB,
+      contentLength: 400,
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      acceptRanges: true,
+      etag: "\"b\""
+    )
+    _ = store.writePartialData(payloadB, at: 0, for: "concurrent_b", lease: leaseB)
+    #expect(store.promoteToCompleteIfReady(for: "concurrent_b", lease: leaseB, eofReached: false) != nil)
+
+    // 并发播放期间两份租约均活跃受保护，磁盘总量暂时超出上限 800B
+    #expect(store.cacheSizeBytes() > 800)
+
+    // 释放 leaseA 后，异步淘汰任务在串行队列上立即回收超出上限的 unprotected key（concurrent_a）
+    leaseA.releaseOnce()
+    #expect(store.cacheSizeBytes() <= 800)
+    #expect(store.lookupComplete(for: "concurrent_a", policy: .video) == nil)
+    #expect(store.lookupComplete(for: "concurrent_b", policy: .video) != nil)
+
+    // 释放 leaseB 后开启新流 concurrent_c，仅声明在途写盘长度 400B（尚未落盘）即触发预留预算淘汰 concurrent_b
+    leaseB.releaseOnce()
+    let leaseC = store.acquireLease(for: "concurrent_c", policy: .video)
+    _ = store.preparePartialSession(for: "concurrent_c", lease: leaseC, preferredExtension: "mp4", preferredMimeType: "video/mp4")
+    _ = store.updateSessionMetadata(
+      for: "concurrent_c",
+      lease: leaseC,
+      contentLength: 400,
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      acceptRanges: true,
+      etag: "\"c\""
+    )
+    #expect(store.lookupComplete(for: "concurrent_b", policy: .video) == nil)
+    leaseC.releaseOnce()
   }
 }

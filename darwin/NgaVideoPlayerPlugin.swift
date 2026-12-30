@@ -19,6 +19,7 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
   nonisolated static let methodChannelName = "io.github.loshine.flutternga/video_player"
   nonisolated static let eventChannelName = "io.github.loshine.flutternga/video_player/events"
   nonisolated static let defaultMaxActiveInstances = 6
+  private static let evictionErrorMessage = "视频实例因资源回收已释放，请重试"
 
   let maxActiveInstances: Int
 
@@ -37,11 +38,16 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
 
   private(set) var players: [Int: NgaVideoPlayer] = [:]
   var onPlayerWillDispose: ((Int) -> Void)?
+  /// 受保护的系统画中画 / 应用内浮窗 / 自动进入目标播放器 ID（由 `NgaVideoPipController` 同步更新，淘汰时豁免）。
+  var protectedFloatingOrAutoEnterPlayerId: Int?
+  /// 可选受保护播放器 ID 集合回调（同时覆盖系统 PiP 活跃实例与待补绑的应用内浮窗/自动进入目标）。
+  var protectedPlayerIdsProvider: (() -> Set<Int>)?
   private var nextPlayerId: Int = 1
   private var nextGeneration: Int64 = 1
   private var activityOrderSeq: Int = 0
 
   #if os(iOS)
+    var audioSessionCoordinator: AudioSessionCoordinator = .shared
     private var memoryObserver: NSObjectProtocol?
   #elseif os(macOS)
     private var memoryPressureSource: DispatchSourceMemoryPressure?
@@ -336,10 +342,14 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
     )
 
     guard let created = createPlayerInstance(source: source) else {
+      let message =
+        players.count >= maxActiveInstances
+        ? "同时播放的视频过多，请关闭画中画或暂停其他视频后重试"
+        : "无法创建视频纹理实例"
       result(
         FlutterError(
           code: "playback_failed",
-          message: "无法创建视频纹理实例",
+          message: message,
           details: nil
         )
       )
@@ -357,7 +367,9 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
   func createPlayerInstance(source: NgaVideoCreationSource) -> NgaVideoPlayer? {
     guard let registry = textureRegistry else { return nil }
 
-    evictOverflowInstancesIfNeeded()
+    guard evictOverflowInstancesIfNeeded() else {
+      return nil
+    }
 
     let playerId = nextPlayerId
     nextPlayerId += 1
@@ -396,6 +408,9 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
         self?.players.removeValue(forKey: disposedId)
       }
     )
+    #if os(iOS)
+      instance.audioSessionCoordinator = audioSessionCoordinator
+    #endif
 
     texture.setOnUnregistered { [weak instance] in
       instance?.dispose()
@@ -405,27 +420,49 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
     return instance
   }
 
-  func evictOverflowInstancesIfNeeded() {
-    guard players.count >= maxActiveInstances else { return }
+  private func isProtectedFromEviction(_ player: NgaVideoPlayer) -> Bool {
+    if player.isInPictureInPicture { return true }
+    if let protectedId = protectedFloatingOrAutoEnterPlayerId, player.playerId == protectedId {
+      return true
+    }
+    if let extraProtected = protectedPlayerIdsProvider?(),
+      extraProtected.contains(player.playerId)
+    {
+      return true
+    }
+    return false
+  }
+
+  @discardableResult
+  func evictOverflowInstancesIfNeeded() -> Bool {
+    guard players.count >= maxActiveInstances else { return true }
 
     let pausedCandidates = players.values
-      .filter { $0.isPausedForEviction }
+      .filter { $0.isPausedForEviction && !isProtectedFromEviction($0) }
       .sorted { $0.lastActiveOrder < $1.lastActiveOrder }
 
     for candidate in pausedCandidates {
       if players.count < maxActiveInstances { break }
-      candidate.dispose()
+      candidate.dispose(
+        emitErrorCode: "playback_failed",
+        errorMessage: Self.evictionErrorMessage
+      )
     }
 
     if players.count >= maxActiveInstances {
       let remaining = players.values
-        .filter { !$0.isInPictureInPicture }
+        .filter { !isProtectedFromEviction($0) }
         .sorted { $0.lastActiveOrder < $1.lastActiveOrder }
       for candidate in remaining {
         if players.count < maxActiveInstances { break }
-        candidate.dispose()
+        candidate.dispose(
+          emitErrorCode: "playback_failed",
+          errorMessage: Self.evictionErrorMessage
+        )
       }
     }
+
+    return players.count < maxActiveInstances
   }
 
   func player(for playerId: Int) -> NgaVideoPlayer? {
@@ -435,10 +472,13 @@ final class NgaVideoPlayerPlugin: NSObject, FlutterStreamHandler {
 
   func trimMemory() {
     let paused = players.values
-      .filter { $0.isPausedForEviction }
+      .filter { $0.isPausedForEviction && !isProtectedFromEviction($0) }
       .sorted { $0.lastActiveOrder < $1.lastActiveOrder }
     for instance in paused {
-      instance.dispose()
+      instance.dispose(
+        emitErrorCode: "playback_failed",
+        errorMessage: Self.evictionErrorMessage
+      )
     }
   }
 

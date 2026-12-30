@@ -602,6 +602,254 @@ final class NgaVideoPlayerTests: XCTestCase {
     XCTAssertFalse(player.isInPictureInPicture)
     XCTAssertEqual(emittedEvents.last?["reason"] as? String, "closed")
   }
+
+  @MainActor
+  func testEvictionEmitsErrorEventAndProtectsActiveFloatingOrPipInstance() throws {
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    view.wantsLayer = true
+    let env = makePlugin(maxActiveInstances: 2, view: view)
+    defer { env.plugin.dispose() }
+
+    let fakeFactory = FakeMacSystemPipDriverFactory()
+    let pipController = NgaVideoPipController(
+      messenger: nil,
+      videoPlugin: env.plugin,
+      driverFactory: fakeFactory
+    )
+    defer { pipController.dispose() }
+
+    func makeSource() -> NgaVideoCreationSource {
+      NgaVideoCreationSource(
+        sourceType: .file,
+        uri: "/tmp/mac_evict_test.mp4",
+        asset: nil,
+        package: nil,
+        cacheKey: nil,
+        headers: [:],
+        allowedCredentialDomains: [],
+        allowedCredentialExactHosts: [],
+        mimeType: nil,
+        fileExtension: nil,
+        formatHint: nil,
+        mixWithOthers: true,
+        accountEpoch: 1
+      )
+    }
+
+    let p1 = try XCTUnwrap(env.plugin.createPlayerInstance(source: makeSource()))
+    p1.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubMacPixelBufferSource())
+    p1.play()
+    pipController.handleSetAutoEnterConfig(
+      enabled: true,
+      playerId: p1.playerId,
+      width: 1280,
+      height: 720
+    )
+
+    let p2 = try XCTUnwrap(env.plugin.createPlayerInstance(source: makeSource()))
+    p2.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubMacPixelBufferSource())
+    p2.play()
+
+    let p3 = try XCTUnwrap(env.plugin.createPlayerInstance(source: makeSource()))
+    XCTAssertFalse(p1.disposed)
+    XCTAssertNotNil(env.plugin.player(for: p1.playerId))
+    XCTAssertTrue(p2.disposed)
+    XCTAssertNil(env.plugin.player(for: p2.playerId))
+    XCTAssertFalse(p3.disposed)
+
+    let p2Error = try XCTUnwrap(
+      env.events.items.first {
+        ($0["type"] as? String) == "error" && ($0["playerId"] as? Int) == p2.playerId
+      }
+    )
+    XCTAssertEqual(p2Error["generation"] as? Int64, p2.generation)
+    XCTAssertEqual(p2Error["code"] as? String, "playback_failed")
+    XCTAssertEqual(p2Error["message"] as? String, "视频实例因资源回收已释放，请重试")
+
+    // trimMemory 保护受保护实例 p1 并向被淘汰实例 p3 发射 error
+    p1.pause()
+    p3.pause()
+    env.plugin.trimMemory()
+    XCTAssertFalse(p1.disposed)
+    XCTAssertTrue(p3.disposed)
+    let p3Error = try XCTUnwrap(
+      env.events.items.first {
+        ($0["type"] as? String) == "error" && ($0["playerId"] as? Int) == p3.playerId
+      }
+    )
+    XCTAssertEqual(p3Error["generation"] as? Int64, p3.generation)
+    XCTAssertEqual(p3Error["code"] as? String, "playback_failed")
+
+    // 容量全部被受保护实例占用时拒绝创建新实例
+    let p4 = try XCTUnwrap(env.plugin.createPlayerInstance(source: makeSource()))
+    p4.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubMacPixelBufferSource())
+    p4.setInPictureInPicture(true)
+
+    var createResult: Any?
+    env.plugin.handleMethodCall(
+      FlutterMethodCall(
+        methodName: "create",
+        arguments: ["sourceType": "file", "uri": "/tmp/mac_overflow.mp4", "mixWithOthers": true]
+      )
+    ) { res in
+      createResult = res
+    }
+    let flutterErr = try XCTUnwrap(createResult as? FlutterError)
+    XCTAssertEqual(flutterErr.code, "playback_failed")
+    XCTAssertFalse(p1.disposed)
+    XCTAssertFalse(p4.disposed)
+    XCTAssertEqual(env.plugin.players.count, 2)
+  }
+
+  @MainActor
+  func testWaitingForFrameTimeoutStopsDisplayLinkAndAsyncPrepareCancelsOnDispose() async throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("fnga_mac_async_prepare_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let cache = PlayerCacheStore(directory: dir, maxDiskBytes: 1024 * 1024)
+    let coordinator = StreamingCacheCoordinator(cache: cache, zeroDemandGraceInterval: 0)
+    defer { coordinator.invalidate() }
+
+    let registry = StubMacTextureRegistry()
+    let displayLinkFactory = StubMacDisplayLinkFactory()
+    let plugin = NgaVideoPlayerPlugin(
+      messenger: StubMacBinaryMessenger(),
+      textureRegistry: registry,
+      viewProvider: StubMacViewProvider(),
+      assetProvider: StubMacAssetProvider(),
+      displayLinkFactory: displayLinkFactory,
+      cache: cache,
+      streamingCoordinator: coordinator,
+      maxActiveInstances: 4
+    )
+    defer { plugin.dispose() }
+
+    let fileSource = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/mac_audio_only.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: true,
+      accountEpoch: 1
+    )
+    let player = try XCTUnwrap(plugin.createPlayerInstance(source: fileSource))
+    let link = try XCTUnwrap(displayLinkFactory.lastLink)
+    let pixelSource = StubMacPixelBufferSource()
+    pixelSource.hasNewFrame = false
+
+    player.attachTestPlayer(player: AVPlayer(), pixelBufferSource: pixelSource, startWaitingForFrame: true)
+    XCTAssertTrue(player.waitingForFrame)
+    XCTAssertTrue(link.running)
+
+    for _ in 0..<119 {
+      link.fire()
+    }
+    XCTAssertTrue(player.waitingForFrame)
+    XCTAssertTrue(link.running)
+
+    link.fire()
+    XCTAssertFalse(player.waitingForFrame)
+    XCTAssertFalse(link.running)
+
+    player.enableWaitingForFrame()
+    player.play()
+    for _ in 0..<150 {
+      link.fire()
+    }
+    XCTAssertTrue(link.running)
+    player.dispose()
+
+    let cacheKey = "mac_cached_video_cancel_mid_prepare"
+    let mp4URL = try await createTempTinyMP4(width: 16, height: 16)
+    defer { try? FileManager.default.removeItem(at: mp4URL.deletingLastPathComponent()) }
+    let mp4Data = try Data(contentsOf: mp4URL)
+    let seedLease = cache.acquireLease(for: cacheKey, policy: .video)
+    _ = cache.preparePartialSession(for: cacheKey, lease: seedLease, preferredExtension: "mp4", preferredMimeType: "video/mp4")
+    _ = cache.updateSessionMetadata(
+      for: cacheKey,
+      lease: seedLease,
+      contentLength: Int64(mp4Data.count),
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      acceptRanges: true,
+      etag: "\"mseed\""
+    )
+    _ = cache.writePartialData(mp4Data, at: 0, for: cacheKey, lease: seedLease)
+    XCTAssertNotNil(cache.promoteToCompleteIfReady(for: cacheKey, lease: seedLease, eofReached: false))
+    seedLease.releaseOnce()
+
+    let netSource = NgaVideoCreationSource(
+      sourceType: .network,
+      uri: "https://media.nga.cn/mac_cached_cancel.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: cacheKey,
+      headers: [:],
+      allowedCredentialDomains: ["nga.cn"],
+      allowedCredentialExactHosts: [],
+      mimeType: "video/mp4",
+      fileExtension: "mp4",
+      formatHint: nil,
+      mixWithOthers: true,
+      accountEpoch: 1
+    )
+
+    let serialPrepareQueue = DispatchQueue(label: "test.mac.prepare.cancel")
+    let gate = DispatchSemaphore(value: 0)
+    serialPrepareQueue.async {
+      gate.wait()
+    }
+    let cancelledPlayer = try XCTUnwrap(plugin.createPlayerInstance(source: netSource))
+    cancelledPlayer.prepare(prepareQueue: serialPrepareQueue)
+    XCTAssertNil(cancelledPlayer.player)
+    cancelledPlayer.dispose()
+    gate.signal()
+
+    try await Task.sleep(nanoseconds: 80_000_000)
+    XCTAssertNil(cancelledPlayer.player)
+    XCTAssertNil(cancelledPlayer.playerLayer)
+    XCTAssertEqual(cache.activeLeaseCount(for: cacheKey), 0)
+
+    // 后台队列已完成缓存命中并入队主线程回跳后、主线程执行前被 dispose：验证主线程回跳不装配 AVPlayer 且释放租约
+    let cancelledMidHop = try XCTUnwrap(plugin.createPlayerInstance(source: netSource))
+    cancelledMidHop.prepare(prepareQueue: serialPrepareQueue)
+    serialPrepareQueue.sync {}
+    XCTAssertNil(cancelledMidHop.player)
+    XCTAssertEqual(cache.activeLeaseCount(for: cacheKey), 1)
+    cancelledMidHop.dispose()
+
+    let midHopReleaseDeadline = Date().addingTimeInterval(2.0)
+    while Date() < midHopReleaseDeadline && cache.activeLeaseCount(for: cacheKey) > 0 {
+      try await Task.sleep(nanoseconds: 15_000_000)
+    }
+    XCTAssertNil(cancelledMidHop.player)
+    XCTAssertNil(cancelledMidHop.playerLayer)
+    XCTAssertEqual(cache.activeLeaseCount(for: cacheKey), 0)
+
+    let normalPlayer = try XCTUnwrap(plugin.createPlayerInstance(source: netSource))
+    normalPlayer.prepare(prepareQueue: serialPrepareQueue)
+    let deadline = Date().addingTimeInterval(3.0)
+    while Date() < deadline && normalPlayer.player == nil {
+      try await Task.sleep(nanoseconds: 15_000_000)
+    }
+    XCTAssertNotNil(normalPlayer.player)
+    XCTAssertEqual(cache.activeLeaseCount(for: cacheKey), 1)
+    normalPlayer.dispose()
+    let releaseDeadline = Date().addingTimeInterval(2.0)
+    while Date() < releaseDeadline && cache.activeLeaseCount(for: cacheKey) > 0 {
+      try await Task.sleep(nanoseconds: 15_000_000)
+    }
+    XCTAssertEqual(cache.activeLeaseCount(for: cacheKey), 0)
+  }
 }
 
 @MainActor

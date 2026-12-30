@@ -380,6 +380,7 @@ final class PlayerCacheStore: @unchecked Sendable {
   private var contextsByKey: [String: StreamingCacheContext] = [:]
   private var uncompactedDiskWriteBytes: Int64 = 0
   private var trackedDiskBytes: Int64?
+  private var isAsyncEvictionScheduled = false
 
   init(
     directory: URL? = nil,
@@ -539,7 +540,6 @@ final class PlayerCacheStore: @unchecked Sendable {
       closeWriteHandleLocked(in: context)
       activeChunkCache.removeAll { $0.cacheKey == key }
 
-      var needsEvictionCheck = false
       if context.meta.complete {
         let partURL = partFileURL(for: key)
         if fileManager.fileExists(atPath: partURL.path) {
@@ -551,11 +551,13 @@ final class PlayerCacheStore: @unchecked Sendable {
           removeKeyFilesLocked(key: key)
         } else {
           writeMetaAtomicallyLocked(context.meta, for: key)
-          needsEvictionCheck = true
         }
       }
-      if needsEvictionCheck {
-        evictDiskIfNeededLocked()
+
+      // 最后一个活跃租约释放后，若磁盘总占用（含并发在途写盘预留）可能超过上限，异步安排淘汰检查，
+      // 避免多路并发期间因受租约保护未能及时淘汰而长期停留在 512 MiB 上限之上。
+      if shouldCheckDiskEvictionLocked() {
+        scheduleAsyncDiskEvictionCheckLocked()
       }
     }
   }
@@ -785,6 +787,10 @@ final class PlayerCacheStore: @unchecked Sendable {
       context.meta = meta
       context.sessionPrepared = true
       writeMetaAtomicallyLocked(meta, for: key)
+
+      if context.mode == .persistentChunkCache && meta.contentLength > 0 && shouldCheckDiskEvictionLocked() {
+        evictDiskIfNeededLocked()
+      }
 
       return PlayerCacheSessionUpdateResult(
         meta: meta,
@@ -1542,6 +1548,7 @@ final class PlayerCacheStore: @unchecked Sendable {
     if !meta.ranges.isEmpty || fileManager.fileExists(atPath: partFileURL(for: key).path) {
       try? fileManager.removeItem(at: partFileURL(for: key))
       meta.ranges = []
+      trackedDiskBytes = nil
     }
   }
 
@@ -1613,10 +1620,52 @@ final class PlayerCacheStore: @unchecked Sendable {
     trackedDiskBytes = nil
   }
 
+  /// 统计当前所有活跃且允许落盘的边下边播上下文尚待写入的剩余字节预留，
+  /// 使预算检查提前计入并发在途流，防止并发写盘期间突破磁盘上限。
+  private func activeInFlightWriteReservationBytesLocked() -> Int64 {
+    var reserved: Int64 = 0
+    for context in contextsByKey.values {
+      guard !context.leases.isEmpty,
+        !context.meta.complete,
+        !context.diskWriteIncomplete,
+        context.mode == .persistentChunkCache,
+        context.meta.contentLength > 0
+      else {
+        continue
+      }
+      let written = PlayerByteRange.totalCoveredBytes(in: context.meta.ranges)
+      let remaining = max(Int64(0), context.meta.contentLength - written)
+      let (sum, overflow) = reserved.addingReportingOverflow(remaining)
+      reserved = overflow ? Int64.max : sum
+    }
+    return reserved
+  }
+
+  private func shouldCheckDiskEvictionLocked() -> Bool {
+    guard let tracked = trackedDiskBytes else { return true }
+    let reserved = activeInFlightWriteReservationBytesLocked()
+    let (projected, overflow) = tracked.addingReportingOverflow(reserved)
+    return overflow || projected > maxDiskBytes
+  }
+
+  private func scheduleAsyncDiskEvictionCheckLocked() {
+    guard !isAsyncEvictionScheduled else { return }
+    isAsyncEvictionScheduled = true
+    queue.async { [weak self] in
+      guard let self else { return }
+      self.isAsyncEvictionScheduled = false
+      self.evictDiskIfNeededLocked()
+    }
+  }
+
   private func evictDiskIfNeededLocked() {
     uncompactedDiskWriteBytes = 0
-    if let tracked = trackedDiskBytes, tracked <= maxDiskBytes {
-      return
+    let reservedBytes = activeInFlightWriteReservationBytesLocked()
+    if let tracked = trackedDiskBytes {
+      let (projected, overflow) = tracked.addingReportingOverflow(reservedBytes)
+      if !overflow && projected <= maxDiskBytes {
+        return
+      }
     }
     guard let urls = try? fileManager.contentsOfDirectory(
       at: rootDirectory,
@@ -1644,7 +1693,8 @@ final class PlayerCacheStore: @unchecked Sendable {
         filesByKey[key, default: []].append(url)
       }
     }
-    guard totalBytes > maxDiskBytes else {
+    let (initialProjected, initialOverflow) = totalBytes.addingReportingOverflow(reservedBytes)
+    guard initialOverflow || initialProjected > maxDiskBytes else {
       trackedDiskBytes = totalBytes
       return
     }
@@ -1658,7 +1708,8 @@ final class PlayerCacheStore: @unchecked Sendable {
     }.sorted { $0.lastAccess < $1.lastAccess }
 
     for item in candidates {
-      if totalBytes <= maxDiskBytes { break }
+      let (currentProjected, currentOverflow) = totalBytes.addingReportingOverflow(reservedBytes)
+      if !currentOverflow && currentProjected <= maxDiskBytes { break }
       if let context = contextsByKey[item.key] {
         closeWriteHandleLocked(in: context)
       }
