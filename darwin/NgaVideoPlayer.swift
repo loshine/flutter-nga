@@ -459,14 +459,14 @@ final class NgaVideoPlayer {
     self.player = avPlayer
 
     // 挂载底层 AVPlayerLayer 规避 iOS 加密流黑屏或宽高交换问题，同时供系统画中画复用；
-    // 放置在最底层并使用非零尺寸与 0.01 透明度，避免遮挡 Flutter 渲染但满足 AVKit PiP 可见层要求。
+    // 优先挂在 Flutter 宿主图层下方并采用极低非零透明度，避免白底页面出现残影同时满足 AVKit 可见层要求。
     let layer = AVPlayerLayer(player: avPlayer)
     layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
-    layer.opacity = 0.01
+    layer.opacity = Self.hiddenPipLayerOpacity
     layer.videoGravity = .resizeAspect
     self.playerLayer = layer
     if let hostLayer = viewProvider.flutterLayer {
-      hostLayer.insertSublayer(layer, at: 0)
+      attachHiddenPlayerLayer(layer, to: hostLayer)
     }
 
     observePlayerAndItem(player: avPlayer, item: item)
@@ -583,7 +583,21 @@ final class NgaVideoPlayer {
     syncAudioSessionState()
   }
 
-  /// 为系统画中画更新底层 `AVPlayerLayer` 的非零比例区域，确保挂在有效视图树上。
+  private static let hiddenPipLayerOpacity: Float = 0.0001
+
+  private func attachHiddenPlayerLayer(_ layer: AVPlayerLayer, to hostLayer: CALayer) {
+    if let parentLayer = hostLayer.superlayer {
+      if layer.superlayer !== parentLayer {
+        layer.removeFromSuperlayer()
+        parentLayer.insertSublayer(layer, below: hostLayer)
+      }
+    } else if layer.superlayer !== hostLayer {
+      layer.removeFromSuperlayer()
+      hostLayer.insertSublayer(layer, at: 0)
+    }
+  }
+
+  /// 为系统画中画更新底层 `AVPlayerLayer` 的非零比例区域，确保挂在有效视图树上且不遮挡 Flutter 画面。
   func preparePlayerLayerForPip(width: Int, height: Int) {
     guard !disposed, let avPlayer = player else { return }
     let layer: AVPlayerLayer
@@ -591,29 +605,34 @@ final class NgaVideoPlayer {
       layer = existing
     } else {
       layer = AVPlayerLayer(player: avPlayer)
-      layer.opacity = 0.01
+      layer.opacity = Self.hiddenPipLayerOpacity
       layer.videoGravity = .resizeAspect
       playerLayer = layer
     }
     let hostLayer = viewProvider.flutterLayer
-    if layer.superlayer == nil, let hostLayer {
-      hostLayer.insertSublayer(layer, at: 0)
+    if let hostLayer {
+      attachHiddenPlayerLayer(layer, to: hostLayer)
     }
     let ratio: CGFloat = (width > 0 && height > 0) ? CGFloat(width) / CGFloat(height) : (16.0 / 9.0)
     let clampedRatio = min(max(ratio, 0.35), 3.0)
     let targetWidth: CGFloat = 240.0
     let targetHeight: CGFloat = max(80.0, targetWidth / clampedRatio)
-    let hostBounds = hostLayer?.bounds ?? CGRect(x: 0, y: 0, width: 320, height: 480)
-    let originX = max(0, (hostBounds.width - targetWidth) * 0.5)
-    let originY = max(0, (hostBounds.height - targetHeight) * 0.5)
+    let referenceFrame: CGRect
+    if let hostLayer {
+      referenceFrame = (layer.superlayer === hostLayer.superlayer) ? hostLayer.frame : hostLayer.bounds
+    } else {
+      referenceFrame = CGRect(x: 0, y: 0, width: 320, height: 480)
+    }
+    let originX = referenceFrame.minX + max(0, (referenceFrame.width - targetWidth) * 0.5)
+    let originY = referenceFrame.minY + max(0, (referenceFrame.height - targetHeight) * 0.5)
     let targetFrame = CGRect(x: originX, y: originY, width: targetWidth, height: targetHeight)
-    if layer.frame == targetFrame && layer.opacity == 0.01 && !layer.isHidden {
+    if layer.frame == targetFrame && layer.opacity == Self.hiddenPipLayerOpacity && !layer.isHidden {
       return
     }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     layer.frame = targetFrame
-    layer.opacity = 0.01
+    layer.opacity = Self.hiddenPipLayerOpacity
     layer.isHidden = false
     CATransaction.commit()
   }

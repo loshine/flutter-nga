@@ -218,9 +218,15 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
   private var eventSink: FlutterEventSink?
   private var pendingEventsBeforeListen: [[String: Any]] = []
 
+  private struct DesiredAutoEnterConfig {
+    let playerId: Int
+    let width: Int
+    let height: Int
+  }
+
   private var boundPlayerId: Int?
   private var activeDriver: NgaSystemPipDriver?
-  private var autoEnterEnabled: Bool = false
+  private var desiredAutoEnterConfig: DesiredAutoEnterConfig?
   private var isInPipMode: Bool = false
   private var didRequestRestore: Bool = false
   private var pendingStartPlayerId: Int?
@@ -275,6 +281,7 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
     disposed = true
     cancelPendingStart(success: false)
     completePendingRestoreIfNeeded(restored: false)
+    desiredAutoEnterConfig = nil
     teardownBoundDriver()
     pendingEventsBeforeListen.removeAll()
     methodChannel?.setMethodCallHandler(nil)
@@ -366,21 +373,41 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
   // MARK: - Core PiP Flow
 
   func handleSetAutoEnterConfig(enabled: Bool, playerId: Int?, width: Int, height: Int) {
-    autoEnterEnabled = enabled && playerId != nil
+    if enabled, let playerId {
+      desiredAutoEnterConfig = DesiredAutoEnterConfig(
+        playerId: playerId,
+        width: width,
+        height: height
+      )
+    } else {
+      desiredAutoEnterConfig = nil
+    }
     if isInPipMode {
-      // 已在系统画中画中时不拆卸当前活跃驱动，仅同步自动进入标记。
-      activeDriver?.setCanStartAutomaticallyFromInline(autoEnterEnabled && boundPlayerId == playerId)
+      // 已在系统画中画中时不拆卸当前活跃驱动，记录最新期望目标待退出后立即补绑。
+      activeDriver?.setCanStartAutomaticallyFromInline(
+        desiredAutoEnterConfig?.playerId == boundPlayerId
+      )
       return
     }
-    guard autoEnterEnabled, let playerId, driverFactory.isSupported() else {
+    applyDesiredAutoEnterConfigIfIdle()
+  }
+
+  private func applyDesiredAutoEnterConfigIfIdle() {
+    guard !disposed, !isInPipMode, pendingStartResult == nil else { return }
+    guard let config = desiredAutoEnterConfig, driverFactory.isSupported() else {
       activeDriver?.setCanStartAutomaticallyFromInline(false)
-      if !isInPipMode && pendingStartResult == nil {
-        teardownBoundDriver()
-      }
+      teardownBoundDriver()
       return
     }
-    if let driver = ensureBoundDriver(for: playerId, width: width, height: height) {
+    if let driver = ensureBoundDriver(
+      for: config.playerId,
+      width: config.width,
+      height: config.height
+    ) {
       driver.setCanStartAutomaticallyFromInline(true)
+    } else {
+      desiredAutoEnterConfig = nil
+      teardownBoundDriver()
     }
   }
 
@@ -508,6 +535,7 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
         "reason": "failed",
         "playerId": playerId,
       ])
+      self.applyDesiredAutoEnterConfigIfIdle()
     }
 
     driver.onWillStop = { [weak self] in
@@ -553,15 +581,16 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
         "reason": reason,
         "playerId": playerId,
       ])
-      if !self.autoEnterEnabled {
-        self.teardownBoundDriver()
-      }
+      self.applyDesiredAutoEnterConfigIfIdle()
     }
 
     return driver
   }
 
   private func handlePlayerWillDispose(_ playerId: Int) {
+    if desiredAutoEnterConfig?.playerId == playerId {
+      desiredAutoEnterConfig = nil
+    }
     guard boundPlayerId == playerId else { return }
     let wasActive = isInPipMode
     cancelPendingStart(success: false)
@@ -575,6 +604,7 @@ final class NgaVideoPipController: NSObject, FlutterStreamHandler {
         "playerId": playerId,
       ])
     }
+    applyDesiredAutoEnterConfigIfIdle()
   }
 
   private func cancelPendingStart(success: Bool) {

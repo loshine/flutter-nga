@@ -839,6 +839,109 @@ struct NgaVideoPlayerTests {
     #expect(!player.isInPictureInPicture)
     #expect((emittedEvents.last?["reason"] as? String) == "restored")
   }
+
+  @Test @MainActor func videoPipControllerAppliesDeferredAutoEnterAfterPreviousPipStopsOrDisposes() async throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("fnga_ios_pip_defer_\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let cache = PlayerCacheStore(directory: dir)
+    let registry = StubTextureRegistry()
+    let displayLinks = StubDisplayLinkFactory()
+    let hostContainer = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+    let vc = UIViewController()
+    vc.loadViewIfNeeded()
+    vc.view.frame = hostContainer.bounds
+    hostContainer.addSubview(vc.view)
+    let viewProvider = StubViewProvider(viewController: vc)
+    let plugin = NgaVideoPlayerPlugin(
+      messenger: nil,
+      textureRegistry: registry,
+      viewProvider: viewProvider,
+      assetProvider: StubAssetProvider(),
+      displayLinkFactory: displayLinks,
+      cache: cache,
+      streamingCoordinator: StreamingCacheCoordinator(cache: cache),
+      maxActiveInstances: 4
+    )
+    defer { plugin.dispose() }
+
+    let fakeFactory = FakeIOSSystemPipDriverFactory()
+    let pipController = NgaVideoPipController(
+      messenger: nil,
+      videoPlugin: plugin,
+      driverFactory: fakeFactory,
+      possibleTimeoutSeconds: 1.0,
+      restoreTimeoutSeconds: 1.0
+    )
+    defer { pipController.dispose() }
+    _ = pipController.onListen(withArguments: nil) { _ in }
+
+    let source = NgaVideoCreationSource(
+      sourceType: .file,
+      uri: "/tmp/dummy_defer.mp4",
+      asset: nil,
+      package: nil,
+      cacheKey: nil,
+      headers: [:],
+      allowedCredentialDomains: [],
+      allowedCredentialExactHosts: [],
+      mimeType: nil,
+      fileExtension: nil,
+      formatHint: nil,
+      mixWithOthers: false,
+      accountEpoch: 1
+    )
+    let playerA = try #require(plugin.createPlayerInstance(source: source))
+    let playerB = try #require(plugin.createPlayerInstance(source: source))
+    let playerC = try #require(plugin.createPlayerInstance(source: source))
+    playerA.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+    playerB.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+    playerC.attachTestPlayer(player: AVPlayer(), pixelBufferSource: StubPixelBufferSource())
+
+    // 1. Player A 进入活跃 PiP，且隐藏层挂在 Flutter 宿主图层下方防白底残影
+    pipController.handleEnterPip(playerId: playerA.playerId, width: 1280, height: 720) { _ in }
+    let driverA = try #require(fakeFactory.lastDriver)
+    let layerA = try #require(playerA.playerLayer)
+    #expect(layerA.superlayer === hostContainer.layer)
+    #expect(hostContainer.layer.sublayers?.first === layerA)
+    driverA.simulatePossible(true)
+    driverA.simulateDidStart()
+
+    // 2. Player A 仍在 PiP 时收到 Player B 的自动进入配置，不得丢弃也不得提前拆掉 driverA
+    pipController.handleSetAutoEnterConfig(
+      enabled: true,
+      playerId: playerB.playerId,
+      width: 1280,
+      height: 720
+    )
+    #expect(fakeFactory.makeCount == 1)
+    #expect(driverA.autoStartEnabled == false)
+
+    // 3. Player A 结束 PiP 后立即自动补绑 Player B 并开启自动进 PiP
+    driverA.simulateDidStop()
+    #expect(fakeFactory.makeCount == 2)
+    let driverB = try #require(fakeFactory.lastDriver)
+    #expect(driverB !== driverA)
+    #expect(fakeFactory.lastPlayerLayer === playerB.playerLayer)
+    #expect(driverB.autoStartEnabled == true)
+
+    // 4. Player B 进 PiP 时收到 Player C 的自动进入配置，随后 Player B 被销毁 -> 立即补绑 Player C
+    pipController.handleEnterPip(playerId: playerB.playerId, width: 1280, height: 720) { _ in }
+    driverB.simulatePossible(true)
+    driverB.simulateDidStart()
+    pipController.handleSetAutoEnterConfig(
+      enabled: true,
+      playerId: playerC.playerId,
+      width: 1280,
+      height: 720
+    )
+    playerB.dispose()
+    #expect(fakeFactory.makeCount == 3)
+    #expect(fakeFactory.lastPlayerLayer === playerC.playerLayer)
+    #expect(fakeFactory.lastDriver?.autoStartEnabled == true)
+  }
 }
 
 @MainActor
@@ -899,11 +1002,15 @@ private final class FakeIOSSystemPipDriver: NgaSystemPipDriver {
 @MainActor
 private final class FakeIOSSystemPipDriverFactory: NgaSystemPipDriverFactory {
   var supported = true
+  private(set) var makeCount = 0
   private(set) var lastDriver: FakeIOSSystemPipDriver?
+  private(set) var lastPlayerLayer: AVPlayerLayer?
 
   func isSupported() -> Bool { supported }
 
   func makeDriver(playerLayer: AVPlayerLayer) -> NgaSystemPipDriver? {
+    makeCount += 1
+    lastPlayerLayer = playerLayer
     let driver = FakeIOSSystemPipDriver()
     lastDriver = driver
     return driver
