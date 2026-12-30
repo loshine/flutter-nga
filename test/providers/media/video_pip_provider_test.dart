@@ -16,6 +16,7 @@ import 'package:flutter_nga/ui/widget/video_pip_overlay.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/native_video_pip_service.dart';
 import 'package:flutter_nga/utils/native_video_player_platform.dart';
+import 'package:flutter_nga/utils/route_observer.dart';
 
 import '../../test_utils/fake_inline_audio_backend.dart';
 
@@ -111,6 +112,18 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   @override
   Future<Duration> getPosition(int playerId) async =>
       positionById[playerId] ?? Duration.zero;
+
+  void emitCompleted(int playerId) {
+    playingById[playerId] = false;
+    positionById[playerId] = const Duration(seconds: 60);
+    _events[playerId]?.add(VideoEvent(eventType: VideoEventType.completed));
+    _events[playerId]?.add(
+      VideoEvent(
+        eventType: VideoEventType.isPlayingStateUpdate,
+        isPlaying: false,
+      ),
+    );
+  }
 
   @override
   Future<void> dispose(int playerId) async {
@@ -737,7 +750,7 @@ void main() {
 
   group('NgaVideoPlayer & VideoPipRootHost widget integration', () {
     testWidgets(
-      'shows PiP button on standard player, keeps playing across lifecycle during PiP, and shows inline reclaim placeholder on Darwin',
+      'tapping mini-player enters in-app floating (not system PiP), transitions to system PiP on background, and reclaims cleanly on Darwin',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -772,16 +785,31 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
-        // Apple controls PiP button is visible on iOS and triggers enterPip
+        // Tapping Apple controls mini-player enters in-app floating WITHOUT triggering OS PiP
         final pipBtn = find.byKey(const Key('apple_video_pip_button'));
         expect(pipBtn, findsOneWidget);
         await tester.tap(pipBtn);
         await tester.pump();
+        await tester.pump();
 
-        expect(pipBackend.enterCalls.length, 1);
-        final playerId = pipBackend.enterCalls.single['playerId'] as int;
+        expect(pipBackend.enterCalls, isEmpty);
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('nga_video_inline_pip_placeholder')),
+          findsOneWidget,
+        );
+        expect(find.text('正在小窗播放'), findsOneWidget);
 
-        // Native confirms PiP started -> inline placeholder appears on iOS
+        final playerId =
+            pipBackend.autoEnterCalls.lastWhere(
+                  (c) => c['enabled'] == true,
+                )['playerId']
+                as int;
+
+        // Background auto-PiP activates -> hides in-app floating while OS PiP is active
         pipBackend.emit(
           VideoPipModeChangedEvent(
             active: true,
@@ -792,29 +820,22 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(
-          find.byKey(const Key('nga_video_inline_pip_placeholder')),
-          findsOneWidget,
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsNothing,
         );
+        expect(find.text('正在画中画中播放'), findsOneWidget);
 
-        // App lifecycle inactive/paused during PiP must NOT pause the video
+        // App lifecycle inactive/paused during system PiP must NOT pause the video
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
         await tester.pump();
         expect(fakeVideoPlatform.playingById[playerId], isTrue);
 
-        // Return to foreground so frames resume before tapping reclaim
+        // Return to foreground -> Darwin automatically exits system PiP and restores in-app floating window
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
         await tester.pump();
-
-        // Tap reclaim button -> calls exitPip
-        await tester.tap(
-          find.byKey(const Key('nga_video_inline_pip_reclaim_button')),
-        );
-        await tester.pump();
         expect(pipBackend.exitCalls, 1);
-
-        // Native exits PiP -> placeholder disappears
         pipBackend.emit(
           VideoPipModeChangedEvent(
             active: false,
@@ -825,69 +846,135 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+        expect(find.text('正在小窗播放'), findsOneWidget);
+
+        // Tap inline reclaim button -> closes floating window back to inline
+        await tester.tap(
+          find.byKey(const Key('nga_video_inline_pip_reclaim_button')),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsNothing,
+        );
+        expect(
           find.byKey(const Key('nga_video_inline_pip_placeholder')),
           findsNothing,
         );
       },
     );
 
-    testWidgets('renders Android fullscreen pure video overlay while in PiP', (
-      tester,
-    ) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    testWidgets(
+      'Android uses in-app floating in foreground and switches to pure video overlay only when entering system PiP on background',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-      final pipBackend = _FakeVideoPipBackend(supported: true);
-      final navKey = GlobalKey<NavigatorState>();
-      addTearDown(pipBackend.dispose);
+        final pipBackend = _FakeVideoPipBackend(supported: true);
+        final navKey = GlobalKey<NavigatorState>();
+        addTearDown(pipBackend.dispose);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
-          child: MaterialApp(
-            navigatorKey: navKey,
-            builder: (context, child) => VideoPipRootHost(
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+            child: MaterialApp(
               navigatorKey: navKey,
-              child: child ?? const SizedBox.shrink(),
-            ),
-            home: const Scaffold(
-              body: NgaVideoPlayer(
-                url: 'https://img.nga.cn/attachments/android_pip.mp4',
-                mode: NgaVideoPlayMode.standardPlayer,
-                platformSupportedOverride: true,
+              builder: (context, child) => VideoPipRootHost(
+                navigatorKey: navKey,
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: const Scaffold(
+                body: NgaVideoPlayer(
+                  url: 'https://img.nga.cn/attachments/android_pip.mp4',
+                  mode: NgaVideoPlayMode.standardPlayer,
+                  platformSupportedOverride: true,
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
 
-      await tester.tap(find.byKey(const Key('m3_video_pip_button')));
-      await tester.pump();
+        await tester.tap(find.byKey(const Key('m3_video_pip_button')));
+        await tester.pump();
+        await tester.pump();
 
-      expect(
-        find.byKey(const Key('android_video_pip_fullscreen_overlay')),
-        findsOneWidget,
-      );
+        // Foreground tap shows draggable in-app floating window, NOT Android system PiP overlay
+        expect(pipBackend.enterCalls, isEmpty);
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('android_video_pip_fullscreen_overlay')),
+          findsNothing,
+        );
 
-      final playerId = pipBackend.enterCalls.single['playerId'] as int;
-      pipBackend.emit(
-        VideoPipModeChangedEvent(
-          active: false,
-          reason: VideoPipModeReason.restored,
-          playerId: playerId,
-        ),
-      );
-      await tester.pump();
-      expect(
-        find.byKey(const Key('android_video_pip_fullscreen_overlay')),
-        findsNothing,
-      );
-    });
+        final playerId =
+            pipBackend.autoEnterCalls.lastWhere(
+                  (c) => c['enabled'] == true,
+                )['playerId']
+                as int;
+
+        // Background triggers Android system PiP -> switches to edge-to-edge pure video overlay
+        pipBackend.emit(
+          VideoPipModeChangedEvent(
+            active: true,
+            reason: VideoPipModeReason.entered,
+            playerId: playerId,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.byKey(const Key('android_video_pip_fullscreen_overlay')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsNothing,
+        );
+
+        // Return to foreground -> restores in-app floating window
+        pipBackend.emit(
+          VideoPipModeChangedEvent(
+            active: false,
+            reason: VideoPipModeReason.restored,
+            playerId: playerId,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.byKey(const Key('android_video_pip_fullscreen_overlay')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+
+        // Tap floating close × -> pauses and closes floating window
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_close_button')),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsNothing,
+        );
+        expect(fakeVideoPlatform.playingById[playerId], isFalse);
+      },
+    );
 
     testWidgets(
       'muted autoplayLoop GIF does not register PiP auto-enter candidate',
@@ -923,7 +1010,7 @@ void main() {
     );
 
     testWidgets(
-      'Darwin pushes detached fullscreen restore page when owner unmounts during PiP',
+      'detached in-app floating survives owner unmount, transitions through background PiP, expands to fullscreen, shrinks back, and disposes on close',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -967,10 +1054,29 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
+        // Enter in-app floating
         await tester.tap(find.byKey(const Key('apple_video_pip_button')));
         await tester.pump();
-        final playerId = pipBackend.enterCalls.single['playerId'] as int;
+        await tester.pump();
+        final playerId =
+            pipBackend.autoEnterCalls.lastWhere(
+                  (c) => c['enabled'] == true,
+                )['playerId']
+                as int;
 
+        // Unmount original inline NgaVideoPlayer while in-app floating is active
+        showInline.value = false;
+        await tester.pump();
+        expect(find.text('other topic'), findsOneWidget);
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+        expect(fakeVideoPlatform.disposedIds, isNot(contains(playerId)));
+        // Unmounting original floor must NOT cancel auto-enter PiP config
+        expect(pipBackend.autoEnterCalls.last['enabled'], isTrue);
+
+        // Background auto-PiP while detached -> restores back to in-app floating (not fullscreen)
         pipBackend.emit(
           VideoPipModeChangedEvent(
             active: true,
@@ -979,24 +1085,8 @@ void main() {
           ),
         );
         await tester.pump();
-
-        // Unmount original inline NgaVideoPlayer while PiP is active
-        showInline.value = false;
-        await tester.pump();
-        expect(find.text('other topic'), findsOneWidget);
-        expect(fakeVideoPlatform.disposedIds, isNot(contains(playerId)));
-
-        // System requests restore -> pushes detached fullscreen restore page
         pipBackend.emit(VideoPipRestoreRequestedEvent(playerId: playerId));
         await tester.pump();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(
-          find.byKey(const Key('detached_video_pip_restore_page')),
-          findsOneWidget,
-        );
-
-        // AVKit finishes exiting PiP after restore handshake
         pipBackend.emit(
           VideoPipModeChangedEvent(
             active: false,
@@ -1005,24 +1095,328 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(
-          ProviderScope.containerOf(tester.element(find.byType(MaterialApp)))
-              .read(videoPipProvider)
-              .isActive,
-          isFalse,
-        );
-
-        // Tap close button on detached page -> pops page and disposes hosted controller
-        await tester.tap(
-          find.byKey(const Key('detached_pip_restore_close_button')),
-        );
-        await tester.pumpAndSettle();
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
         expect(
           find.byKey(const Key('detached_video_pip_restore_page')),
           findsNothing,
         );
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+
+        // Tap expand button on detached floating window -> pushes fullscreen restore page
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_expand_button')),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.byKey(const Key('detached_video_pip_restore_page')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsNothing,
+        );
+
+        // Tap mini-player button inside fullscreen page -> pops and returns to in-app floating
+        await tester.tap(find.byKey(const Key('apple_video_pip_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('detached_video_pip_restore_page')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+        expect(fakeVideoPlatform.disposedIds, isNot(contains(playerId)));
+
+        // Close floating window -> disposes detached controller
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_close_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsNothing,
+        );
         expect(fakeVideoPlatform.disposedIds, contains(playerId));
+      },
+    );
+
+    testWidgets(
+      'in-app floating still works when system PiP is unsupported and pauses safely on background',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        final pipBackend = _FakeVideoPipBackend(supported: false);
+        final navKey = GlobalKey<NavigatorState>();
+        final showInline = ValueNotifier<bool>(true);
+        addTearDown(() {
+          showInline.dispose();
+          pipBackend.dispose();
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+            child: MaterialApp(
+              navigatorKey: navKey,
+              builder: (context, child) => VideoPipRootHost(
+                navigatorKey: navKey,
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: Scaffold(
+                body: ValueListenableBuilder<bool>(
+                  valueListenable: showInline,
+                  builder: (context, visible, _) {
+                    if (!visible) return const Text('other page');
+                    return const NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/no_sys_pip.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // Mini-player button is still available even when OS PiP is unsupported
+        await tester.tap(find.byKey(const Key('apple_video_pip_button')));
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+
+        final playerId = fakeVideoPlatform.playingById.keys.single;
+        expect(fakeVideoPlatform.playingById[playerId], isTrue);
+
+        // Detach original floor, then background the app -> must pause cleanly
+        showInline.value = false;
+        await tester.pump();
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        expect(fakeVideoPlatform.playingById[playerId], isFalse);
+      },
+    );
+
+    testWidgets(
+      'Android in-app floating replay hot-swaps player and resumes playback while mounted, covered by route, and detached',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        final pipBackend = _FakeVideoPipBackend(supported: true);
+        final navKey = GlobalKey<NavigatorState>();
+        final showInline = ValueNotifier<bool>(true);
+        addTearDown(() {
+          showInline.dispose();
+          pipBackend.dispose();
+        });
+
+        Future<void> flushDispose() async {
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pump();
+          await tester.pump();
+        }
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+            child: MaterialApp(
+              navigatorKey: navKey,
+              navigatorObservers: [appRouteObserver],
+              builder: (context, child) => VideoPipRootHost(
+                navigatorKey: navKey,
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: Scaffold(
+                body: ValueListenableBuilder<bool>(
+                  valueListenable: showInline,
+                  builder: (context, visible, _) {
+                    if (!visible) return const Text('other topic');
+                    return const NgaVideoPlayer(
+                      url: 'https://img.nga.cn/attachments/android_replay.mp4',
+                      mode: NgaVideoPlayMode.standardPlayer,
+                      platformSupportedOverride: true,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        await tester.tap(find.byKey(const Key('m3_video_pip_button')));
+        await tester.pump();
+        await tester.pump();
+        final firstId = fakeVideoPlatform.playingById.keys.single;
+        expect(fakeVideoPlatform.playingById[firstId], isTrue);
+
+        // 1) Mounted floor: reach EOS, tap Replay inside floating window -> hot-swaps and resumes playing
+        fakeVideoPlatform.emitCompleted(firstId);
+        await tester.pump();
+        await tester.pump();
+        expect(pipBackend.autoEnterCalls.last['enabled'], isFalse);
+
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_play_pause_button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await flushDispose();
+
+        expect(fakeVideoPlatform.disposedIds, contains(firstId));
+        final secondId = fakeVideoPlatform.playingById.keys.single;
+        expect(secondId, isNot(firstId));
+        expect(fakeVideoPlatform.playingById[secondId], isTrue);
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+        expect(pipBackend.autoEnterCalls.last['enabled'], isTrue);
+        expect(pipBackend.autoEnterCalls.last['playerId'], secondId);
+
+        // 2) Covered by a pushed route (still mounted, _isPageVisible == false): EOS -> Replay still resumes
+        unawaited(
+          navKey.currentState!.push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('covered page')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        fakeVideoPlatform.emitCompleted(secondId);
+        await tester.pump();
+        await tester.pump();
+
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_play_pause_button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await flushDispose();
+
+        expect(fakeVideoPlatform.disposedIds, contains(secondId));
+        final thirdId = fakeVideoPlatform.playingById.keys.single;
+        expect(thirdId, isNot(secondId));
+        expect(fakeVideoPlatform.playingById[thirdId], isTrue);
+        expect(pipBackend.autoEnterCalls.last['enabled'], isTrue);
+        expect(pipBackend.autoEnterCalls.last['playerId'], thirdId);
+
+        // 3) Detached floor (original NgaVideoPlayer unmounted): EOS -> Replay uses detached reload
+        navKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        showInline.value = false;
+        await tester.pump();
+        expect(fakeVideoPlatform.disposedIds, isNot(contains(thirdId)));
+
+        fakeVideoPlatform.emitCompleted(thirdId);
+        await tester.pump();
+        await tester.pump();
+        expect(pipBackend.autoEnterCalls.last['enabled'], isFalse);
+
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_play_pause_button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await flushDispose();
+
+        expect(fakeVideoPlatform.disposedIds, contains(thirdId));
+        final fourthId = fakeVideoPlatform.playingById.keys.single;
+        expect(fourthId, isNot(thirdId));
+        expect(fakeVideoPlatform.playingById[fourthId], isTrue);
+        expect(pipBackend.autoEnterCalls.last['enabled'], isTrue);
+        expect(pipBackend.autoEnterCalls.last['playerId'], fourthId);
+
+        // Closing detached floating window disposes the hot-swapped controller too
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_close_button')),
+        );
+        await tester.pumpAndSettle();
+        await flushDispose();
+        expect(fakeVideoPlatform.disposedIds, contains(fourthId));
+      },
+    );
+
+    testWidgets(
+      'Android entering in-app floating from completed video hot-swaps and resumes cleanly',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+        final pipBackend = _FakeVideoPipBackend(supported: true);
+        final navKey = GlobalKey<NavigatorState>();
+        addTearDown(pipBackend.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+            child: MaterialApp(
+              navigatorKey: navKey,
+              builder: (context, child) => VideoPipRootHost(
+                navigatorKey: navKey,
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: const Scaffold(
+                body: NgaVideoPlayer(
+                  url: 'https://img.nga.cn/attachments/android_eos_enter.mp4',
+                  mode: NgaVideoPlayMode.standardPlayer,
+                  platformSupportedOverride: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        final firstId = fakeVideoPlatform.playingById.keys.single;
+        fakeVideoPlatform.emitCompleted(firstId);
+        await tester.pump();
+        await tester.pump();
+
+        // Tap mini-player button while inline video is already at EOS
+        await tester.tap(find.byKey(const Key('m3_video_pip_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          find.byKey(const Key('in_app_floating_video_window')),
+          findsOneWidget,
+        );
+        expect(fakeVideoPlatform.disposedIds, contains(firstId));
+        final freshId = fakeVideoPlatform.playingById.keys.single;
+        expect(freshId, isNot(firstId));
+        expect(fakeVideoPlatform.playingById[freshId], isTrue);
+        expect(pipBackend.autoEnterCalls.last['enabled'], isTrue);
+        expect(pipBackend.autoEnterCalls.last['playerId'], freshId);
       },
     );
   });

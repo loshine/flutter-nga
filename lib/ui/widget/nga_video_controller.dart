@@ -26,7 +26,7 @@ class NgaVideoController extends VideoPlayerController {
          ),
        );
 
-  final AndroidVideoReloadHandler? onAndroidReload;
+  AndroidVideoReloadHandler? onAndroidReload;
   int _pauseEpoch = 0;
   int get pauseEpoch => _pauseEpoch;
   bool _wantsPlay = false;

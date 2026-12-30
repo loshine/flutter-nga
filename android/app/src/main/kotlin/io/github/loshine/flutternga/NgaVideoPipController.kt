@@ -135,7 +135,7 @@ internal class NgaVideoPipStateMachine {
     }
 
     fun shouldEnterOnUserLeaveHint(): Boolean =
-        !inPipMode && autoEnterEnabled && candidatePlayerId != null
+        !inPipMode && activePlayerId == null && autoEnterEnabled && candidatePlayerId != null
 
     fun onActivityResume() {
         awaitingResumeAfterPipExitPlayerId = null
@@ -322,6 +322,9 @@ internal class NgaVideoPipController(
                 val height = call.argument<Number>("height")?.toInt() ?: 9
                 val isPlaying = call.argument<Boolean>("isPlaying") ?: false
                 stateMachine.updateAutoEnterConfig(enabled, playerId, width, height, isPlaying)
+                PlayerLogger.d {
+                    "PiP setAutoEnterConfig enabled=$enabled pid=$playerId ${width}x$height playing=$isPlaying"
+                }
                 syncPictureInPictureParamsIfSupported()
                 result.success(null)
             }
@@ -355,9 +358,18 @@ internal class NgaVideoPipController(
     }
 
     fun onUserLeaveHint() {
+        PlayerLogger.d {
+            "PiP onUserLeaveHint sdk=${Build.VERSION.SDK_INT} inPip=${stateMachine.inPipMode} auto=${stateMachine.autoEnterEnabled} cand=${stateMachine.candidatePlayerId}"
+        }
         if (disposed || !isPipSupported()) return
-        // Android 12+ 由系统的 setAutoEnterEnabled(true) 原生接管，此处仅兜底 API 26–30。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            activity.isInPictureInPictureMode
+        ) {
+            return
+        }
+        // Android 12+ 的 setAutoEnterEnabled(true) 在手势回桌面等路径由系统直接接管（不会触发本回调），
+        // 但在底部手势横滑切应用、最近任务切应用等路径下系统仍只会回调 onUserLeaveHint()，
+        // 因此所有 API 26+ 版本均需在此兜底进入系统画中画。
         if (!stateMachine.shouldEnterOnUserLeaveHint()) return
         val candidateId = stateMachine.candidatePlayerId ?: return
         stateMachine.prepareManualEnter(
@@ -368,6 +380,8 @@ internal class NgaVideoPipController(
         )
         if (!enterPipInternal()) {
             stateMachine.onManualEnterFailed()
+        } else {
+            onProtectedPlayerChanged(candidateId)
         }
     }
 
@@ -388,6 +402,9 @@ internal class NgaVideoPipController(
         if (disposed) return
         val transition = stateMachine.onPictureInPictureModeChanged(isInPictureInPictureMode)
             ?: return
+        PlayerLogger.d {
+            "PiP modeChanged active=${transition.active} reason=${transition.reason} pid=${transition.playerId}"
+        }
         onProtectedPlayerChanged(stateMachine.currentProtectedPlayerId())
         if (!isInPictureInPictureMode) {
             syncPictureInPictureParamsIfSupported()
@@ -473,8 +490,13 @@ internal class NgaVideoPipController(
             val params = buildParams(signature)
             Api26.setPictureInPictureParams(activity, params)
             lastAppliedParams = signature
+            PlayerLogger.d {
+                "PiP setPictureInPictureParams applied ratio=${signature.ratioW}:${signature.ratioH} playing=${signature.isPlaying} auto=${signature.autoEnterEnabled}"
+            }
         } catch (e: Exception) {
-            PlayerLogger.d { "setPipParams skipped: ${e.javaClass.simpleName}" }
+            PlayerLogger.d {
+                "setPipParams skipped: ${e.javaClass.simpleName}: ${e.message}"
+            }
         }
     }
 

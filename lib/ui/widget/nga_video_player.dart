@@ -217,6 +217,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   ProviderSubscription<VideoPipState>? _pipSub;
   bool _pipSupported = false;
   bool _isInInlinePipPlaceholder = false;
+  bool _isInSystemPipPlaceholder = false;
 
   bool get _isPlatformSupported =>
       widget.platformSupportedOverride ?? isInlineVideoSupportedPlatform();
@@ -280,8 +281,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   @override
   void didPushNext() {
-    if (_chewieController?.isFullScreen == true || _isInPipOrEntering) return;
+    if (_chewieController?.isFullScreen == true) return;
     _coveredByRoute = true;
+    if (_isInPipOrEntering) return;
     _pauseForPageHidden();
   }
 
@@ -418,12 +420,17 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       _pipNotifier = null;
       _pipSupported = false;
       _isInInlinePipPlaceholder = false;
+      _isInSystemPipPlaceholder = false;
       return;
     }
     _pipNotifier = container.read(videoPipProvider.notifier);
     final current = container.read(videoPipProvider);
     _pipSupported = current.isSupported;
     _isInInlinePipPlaceholder =
+        (current.isInAppFloating || current.isActive) &&
+        !current.isAndroidOverlayActive &&
+        current.session?.ownerToken == _token;
+    _isInSystemPipPlaceholder =
         current.isActive &&
         !current.isAndroidOverlayActive &&
         current.session?.ownerToken == _token;
@@ -437,30 +444,38 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       _pipSupported = next.isSupported;
 
       final nextPlaceholder =
+          (next.isInAppFloating || next.isActive) &&
+          !next.isAndroidOverlayActive &&
+          next.session?.ownerToken == _token;
+      final nextSystemPip =
           next.isActive &&
           !next.isAndroidOverlayActive &&
           next.session?.ownerToken == _token;
-      final placeholderChanged = _isInInlinePipPlaceholder != nextPlaceholder;
+      final placeholderChanged =
+          _isInInlinePipPlaceholder != nextPlaceholder ||
+          _isInSystemPipPlaceholder != nextSystemPip;
       _isInInlinePipPlaceholder = nextPlaceholder;
+      _isInSystemPipPlaceholder = nextSystemPip;
 
       if (supportChanged) {
-        final existingChewie = _chewieController;
-        final video = _videoController;
-        if (existingChewie != null &&
-            video != null &&
-            video.value.isInitialized &&
-            !existingChewie.isFullScreen) {
-          existingChewie.dispose();
-          _chewieController = null;
-          _ensureChewieController(video);
-        }
         _syncPipAutoEnterCandidate();
       }
 
-      if (supportChanged || placeholderChanged) {
+      if (placeholderChanged) {
         _scheduleSafeSetState();
       }
     });
+  }
+
+  void _relinquishControllerToFloating() {
+    if (!mounted) return;
+    final detached = _detachPlayingControllers();
+    detached.chewie?.dispose();
+    // 控制器所有权已移交给独立全屏续播页，此处仅重置当前楼层为待播放海报，不销毁 video。
+    _resetPlaybackFields(resetViewport: false, resetUserPause: true);
+    _isInInlinePipPlaceholder = false;
+    _isInSystemPipPlaceholder = false;
+    _scheduleSafeSetState();
   }
 
   VideoPipCandidate? _buildPipCandidate() {
@@ -483,6 +498,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       aspectRatio: ratio,
       onDownload: widget.onDownload,
       onOpenExternal: widget.onOpenExternal,
+      isOwnerVisible: () =>
+          mounted && !_coveredByRoute && _tickerEnabled && _inViewport,
+      onRelinquishOwnership: _relinquishControllerToFloating,
     );
   }
 
@@ -492,7 +510,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   void _syncPipAutoEnterCandidate() {
     final pip = _pipNotifier;
     if (pip == null) return;
-    if (!_pipSupported || !_isStandardPipEligible || !_isPageVisible) {
+    if (!_isStandardPipEligible || !_isPageVisible) {
       pip.clearAutoEnterCandidate(_token);
       return;
     }
@@ -515,12 +533,16 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     }
   }
 
-  Future<void> _handleEnterPip() async {
+  Future<void> _handleEnterFloating() async {
     final pip = _pipNotifier;
-    if (pip == null || !_pipSupported) return;
+    if (pip == null) return;
     final candidate = _buildPipCandidate();
     if (candidate == null) return;
-    await pip.enterPip(candidate);
+    final wasFullScreen = _chewieController?.isFullScreen == true;
+    final entered = await pip.enterInAppFloating(candidate);
+    if (entered && wasFullScreen && mounted) {
+      _chewieController?.exitFullScreen();
+    }
   }
 
   void _syncChewieStyleIfNeeded() {
@@ -1046,7 +1068,10 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       if (replacingForPip && _isInPipOrEntering) {
         final replacement = _buildPipCandidate();
         if (replacement != null) {
-          _pipNotifier?.replaceSessionController(replacement);
+          _pipNotifier?.replaceSessionController(
+            replacement,
+            isDetached: false,
+          );
         }
       }
 
@@ -1067,8 +1092,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       final shouldPlayNow =
           autoPlay &&
           !pausedDuringInit &&
-          _isPageVisible &&
-          (_inViewport || showControls);
+          ((replacingForPip && _isInPipOrEntering) ||
+              (_isPageVisible && (_inViewport || showControls)));
       if (shouldPlayNow) {
         await controller.play();
         _syncPipAutoEnterCandidate();
@@ -1117,9 +1142,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       isApple: context.isAppleStyle,
       looping: widget.mode.isLooping,
       allowFullScreen: true,
-      onEnterPip: (_pipSupported && _pipNotifier != null)
-          ? _handleEnterPip
-          : null,
+      onEnterPip: _pipNotifier != null ? _handleEnterFloating : null,
       onDownload: _handleDownload,
       onOpenExternal: _handleOpenExternal,
       routePageBuilder:
@@ -1401,9 +1424,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
                   size: 30,
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  '正在画中画中播放',
-                  style: TextStyle(
+                Text(
+                  _isInSystemPipPlaceholder ? '正在画中画中播放' : '正在小窗播放',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
@@ -1412,7 +1435,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
                 const SizedBox(height: 10),
                 FilledButton.tonal(
                   key: const Key('nga_video_inline_pip_reclaim_button'),
-                  onPressed: () => unawaited(_pipNotifier?.exitPip()),
+                  onPressed: () => unawaited(_pipNotifier?.reclaimToInline()),
                   child: const Text('收回'),
                 ),
               ],

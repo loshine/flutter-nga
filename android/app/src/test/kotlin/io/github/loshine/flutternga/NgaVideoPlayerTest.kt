@@ -1021,6 +1021,20 @@ class NgaVideoPlayerTest {
         val lateClosed = sm.onActivityStop()!!
         assertEquals("closed", lateClosed.reason)
         assertEquals(15, lateClosed.playerId)
+
+        // 4. onUserLeaveHint 兜底进入期间防止重复重入，失败后恢复可再次兜底
+        sm.updateAutoEnterConfig(
+            enabled = true,
+            playerId = 21,
+            width = 1280,
+            height = 720,
+            isPlaying = true,
+        )
+        assertTrue(sm.shouldEnterOnUserLeaveHint())
+        sm.prepareManualEnter(playerId = 21, width = 1280, height = 720, isPlaying = true)
+        assertFalse(sm.shouldEnterOnUserLeaveHint())
+        sm.onManualEnterFailed()
+        assertTrue(sm.shouldEnterOnUserLeaveHint())
     }
 
     @Test

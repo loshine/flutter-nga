@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chewie/chewie.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
@@ -13,9 +14,10 @@ import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 
-/// 挂载在 `MyApp` 根部的系统级画中画宿主组件：
-/// 1. Android 进入 Activity 级 PiP 时，在最顶层渲染无控件纯视频画面（复用同一 `Texture` 零闪烁）；
-/// 2. iOS / macOS 在原楼层已卸载时点击小窗「还原」，经根 `Navigator` 推出独立全屏续播页。
+/// 挂载在 `MyApp` 根部的视频小窗与系统画中画宿主组件：
+/// 1. 应用在前台时渲染可拖拽贴边吸附的应用内浮窗（`_InAppFloatingVideoWindow`）；
+/// 2. Android 退后台进入 Activity 级系统 PiP 时，在最顶层无缝切换为无控件纯视频画面；
+/// 3. 原楼层已卸载或不可见时点「展开」或系统 PiP 点「还原」，经根 `Navigator` 推出独立全屏续播页。
 class VideoPipRootHost extends ConsumerStatefulWidget {
   const VideoPipRootHost({
     super.key,
@@ -30,7 +32,25 @@ class VideoPipRootHost extends ConsumerStatefulWidget {
   ConsumerState<VideoPipRootHost> createState() => _VideoPipRootHostState();
 }
 
-class _VideoPipRootHostState extends ConsumerState<VideoPipRootHost> {
+class _VideoPipRootHostState extends ConsumerState<VideoPipRootHost>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    ref.read(videoPipProvider.notifier).handleAppLifecycleState(state);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<VideoPipSession?>(
@@ -59,23 +79,28 @@ class _VideoPipRootHostState extends ConsumerState<VideoPipRootHost> {
       },
     );
 
-    if (!usesAndroidFullscreenPipOverlay()) {
-      return widget.child;
-    }
-
     final overlay = ref.watch(
       videoPipProvider.select(
-        (s) => (active: s.isAndroidOverlayActive, session: s.session),
+        (s) => (
+          showInAppFloating: s.showInAppFloatingWindow,
+          androidOverlay: s.isAndroidOverlayActive,
+          session: s.session,
+        ),
       ),
     );
     final session = overlay.session;
-    final showAndroidOverlay =
-        overlay.active &&
+    final hasReadySession =
         session != null &&
         !session.controller.isDisposed &&
         session.controller.value.isInitialized;
+    final showAndroidOverlay =
+        usesAndroidFullscreenPipOverlay() &&
+        overlay.androidOverlay &&
+        hasReadySession;
+    final showInAppFloating =
+        !showAndroidOverlay && overlay.showInAppFloating && hasReadySession;
 
-    final ratio = showAndroidOverlay
+    final ratio = hasReadySession
         ? (session.controller.value.size.width > 0 &&
                   session.controller.value.size.height > 0
               ? session.controller.value.aspectRatio
@@ -88,6 +113,12 @@ class _VideoPipRootHostState extends ConsumerState<VideoPipRootHost> {
       fit: StackFit.expand,
       children: [
         widget.child,
+        if (showInAppFloating)
+          _InAppFloatingVideoWindow(
+            key: const Key('in_app_floating_video_window'),
+            session: session,
+            aspectRatio: ratio,
+          ),
         if (showAndroidOverlay)
           Positioned.fill(
             key: const Key('android_video_pip_fullscreen_overlay'),
@@ -104,6 +135,397 @@ class _VideoPipRootHostState extends ConsumerState<VideoPipRootHost> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// 应用内可拖拽、贴边吸附的悬浮视频小窗（挂载在 `MaterialApp.builder` 顶层，不依赖 `Navigator` 的 `Overlay`）。
+class _InAppFloatingVideoWindow extends ConsumerStatefulWidget {
+  const _InAppFloatingVideoWindow({
+    super.key,
+    required this.session,
+    required this.aspectRatio,
+  });
+
+  final VideoPipSession session;
+  final double aspectRatio;
+
+  @override
+  ConsumerState<_InAppFloatingVideoWindow> createState() =>
+      _InAppFloatingVideoWindowState();
+}
+
+class _InAppFloatingVideoWindowState
+    extends ConsumerState<_InAppFloatingVideoWindow> {
+  static const double _edgeMargin = 12.0;
+  static const double _defaultBottomOffset = 72.0;
+  static const Duration _controlsHideDelay = Duration(seconds: 3);
+
+  Offset? _position;
+  bool _isDragging = false;
+  bool _controlsVisible = true;
+  Timer? _hideTimer;
+
+  NgaVideoController get _controller => widget.session.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onVideoChanged);
+    _restartHideTimerIfPlaying();
+  }
+
+  @override
+  void didUpdateWidget(covariant _InAppFloatingVideoWindow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.session.controller, _controller)) {
+      oldWidget.session.controller.removeListener(_onVideoChanged);
+      _controller.addListener(_onVideoChanged);
+      _controlsVisible = true;
+      _restartHideTimerIfPlaying();
+    }
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    _controller.removeListener(_onVideoChanged);
+    super.dispose();
+  }
+
+  void _onVideoChanged() {
+    if (!mounted) return;
+    final val = _controller.value;
+    if (!val.isPlaying && !_controlsVisible) {
+      _hideTimer?.cancel();
+      setState(() => _controlsVisible = true);
+      return;
+    }
+    setState(() {});
+  }
+
+  void _restartHideTimerIfPlaying() {
+    _hideTimer?.cancel();
+    if (!_controller.isDisposed && _controller.value.isPlaying) {
+      _hideTimer = Timer(_controlsHideDelay, () {
+        if (!mounted || _isDragging) return;
+        if (!_controller.isDisposed && _controller.value.isPlaying) {
+          setState(() => _controlsVisible = false);
+        }
+      });
+    }
+  }
+
+  void _toggleControls() {
+    final next = !_controlsVisible;
+    setState(() => _controlsVisible = next);
+    if (next) {
+      _restartHideTimerIfPlaying();
+    } else {
+      _hideTimer?.cancel();
+    }
+  }
+
+  Future<void> _togglePlayPause() async {
+    if (_controller.isDisposed) return;
+    final val = _controller.value;
+    if (val.isPlaying) {
+      _hideTimer?.cancel();
+      await _controller.pause();
+      if (mounted) setState(() => _controlsVisible = true);
+      return;
+    }
+    // 直接调用 NgaVideoController.play()：已播完时自动在 Android 走 Exynos 重建、
+    // 在 Darwin 走 seekTo(0) + play，避免先调 seekTo(0) 触发 autoPlay: false 导致重播失效。
+    await _controller.play();
+    if (mounted) {
+      setState(() => _controlsVisible = true);
+      _restartHideTimerIfPlaying();
+    }
+  }
+
+  Size _computeCardSize(Size viewport) {
+    final safeRatio = widget.aspectRatio.isFinite && widget.aspectRatio > 0
+        ? widget.aspectRatio.clamp(0.5, 2.2)
+        : (16 / 9);
+    if (safeRatio >= 1.0) {
+      final width = (viewport.width * 0.56).clamp(184.0, 260.0);
+      final maxWidth = math.max(140.0, viewport.width - _edgeMargin * 2);
+      final finalWidth = math.min(width, maxWidth);
+      final height = math.max(104.0, finalWidth / safeRatio);
+      return Size(finalWidth, height);
+    }
+    final height = (viewport.height * 0.30).clamp(190.0, 250.0);
+    final maxHeight = math.max(140.0, viewport.height - _edgeMargin * 2);
+    final finalHeight = math.min(height, maxHeight);
+    final width = (finalHeight * safeRatio).clamp(118.0, 180.0);
+    return Size(width, finalHeight);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isApple = context.isAppleStyle;
+    final padding = MediaQuery.paddingOf(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final val = _controller.value;
+    final durationMs = val.duration.inMilliseconds;
+    final progress = durationMs > 0
+        ? (val.position.inMilliseconds / durationMs).clamp(0.0, 1.0)
+        : 0.0;
+    final isEnded = isVideoPositionAtEnd(val);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewport = Size(constraints.maxWidth, constraints.maxHeight);
+        final cardSize = _computeCardSize(viewport);
+        final minX = padding.left + _edgeMargin;
+        final maxX = math.max(
+          minX,
+          viewport.width - padding.right - _edgeMargin - cardSize.width,
+        );
+        final minY = padding.top + _edgeMargin;
+        final maxY = math.max(
+          minY,
+          viewport.height - padding.bottom - _edgeMargin - cardSize.height,
+        );
+
+        final raw =
+            _position ??
+            Offset(maxX, (maxY - _defaultBottomOffset).clamp(minY, maxY));
+        final clamped = Offset(
+          raw.dx.clamp(minX, maxX),
+          raw.dy.clamp(minY, maxY),
+        );
+
+        final radius = BorderRadius.circular(isApple ? 14 : 16);
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedPositioned(
+              duration: _isDragging
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              left: clamped.dx,
+              top: clamped.dy,
+              width: cardSize.width,
+              height: cardSize.height,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _toggleControls,
+                onPanStart: (_) {
+                  _hideTimer?.cancel();
+                  setState(() {
+                    _isDragging = true;
+                    _position = clamped;
+                  });
+                },
+                onPanUpdate: (details) {
+                  final base = _position ?? clamped;
+                  final next = Offset(
+                    (base.dx + details.delta.dx).clamp(minX, maxX),
+                    (base.dy + details.delta.dy).clamp(minY, maxY),
+                  );
+                  setState(() => _position = next);
+                },
+                onPanEnd: (_) {
+                  final current = _position ?? clamped;
+                  final midX = (minX + maxX) * 0.5;
+                  final snappedX = current.dx <= midX ? minX : maxX;
+                  setState(() {
+                    _isDragging = false;
+                    _position = Offset(snappedX, current.dy.clamp(minY, maxY));
+                  });
+                  _restartHideTimerIfPlaying();
+                },
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    borderRadius: radius,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.18),
+                      width: 0.8,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.42),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: radius,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Center(
+                          child: AspectRatio(
+                            aspectRatio: widget.aspectRatio,
+                            child: DarkMediaDimmer(
+                              child: VideoPlayer(_controller),
+                            ),
+                          ),
+                        ),
+                        // 悬浮控制层：点击视频切换显隐，播放 3 秒后自动隐藏。
+                        IgnorePointer(
+                          ignoring: !_controlsVisible,
+                          child: AnimatedOpacity(
+                            opacity: _controlsVisible ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 160),
+                            child: DecoratedBox(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0x88000000),
+                                    Color(0x22000000),
+                                    Color(0x77000000),
+                                  ],
+                                ),
+                              ),
+                              child: Stack(
+                                children: [
+                                  Positioned(
+                                    top: 6,
+                                    left: 6,
+                                    child: _FloatingCircleAction(
+                                      key: const Key(
+                                        'in_app_floating_video_close_button',
+                                      ),
+                                      label: '关闭小窗',
+                                      icon: isApple
+                                          ? CupertinoIcons.xmark
+                                          : Icons.close_rounded,
+                                      size: 28,
+                                      iconSize: 15,
+                                      onTap: () => unawaited(
+                                        ref
+                                            .read(videoPipProvider.notifier)
+                                            .closeInAppFloating(),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    top: 6,
+                                    right: 6,
+                                    child: _FloatingCircleAction(
+                                      key: const Key(
+                                        'in_app_floating_video_expand_button',
+                                      ),
+                                      label: '展开播放',
+                                      icon: isApple
+                                          ? CupertinoIcons
+                                                .arrow_up_left_arrow_down_right
+                                          : Icons.open_in_full_rounded,
+                                      size: 28,
+                                      iconSize: 14,
+                                      onTap: () => ref
+                                          .read(videoPipProvider.notifier)
+                                          .expandInAppFloating(),
+                                    ),
+                                  ),
+                                  Center(
+                                    child: _FloatingCircleAction(
+                                      key: const Key(
+                                        'in_app_floating_video_play_pause_button',
+                                      ),
+                                      label: val.isPlaying
+                                          ? '暂停'
+                                          : (isEnded ? '重播' : '播放'),
+                                      icon: val.isPlaying
+                                          ? (isApple
+                                                ? CupertinoIcons.pause_fill
+                                                : Icons.pause_rounded)
+                                          : (isEnded
+                                                ? (isApple
+                                                      ? CupertinoIcons
+                                                            .arrow_counterclockwise
+                                                      : Icons.replay_rounded)
+                                                : (isApple
+                                                      ? CupertinoIcons.play_fill
+                                                      : Icons
+                                                            .play_arrow_rounded)),
+                                      size: 40,
+                                      iconSize: 22,
+                                      onTap: () =>
+                                          unawaited(_togglePlayPause()),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        // 底部常驻细进度条
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: 2.5,
+                          child: ColoredBox(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            child: FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: progress,
+                              child: ColoredBox(
+                                color: isApple
+                                    ? Colors.white
+                                    : colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _FloatingCircleAction extends StatelessWidget {
+  const _FloatingCircleAction({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.size,
+    required this.iconSize,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final double size;
+  final double iconSize;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: const BoxDecoration(
+            color: Color(0x8A141418),
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, color: Colors.white, size: iconSize),
+        ),
+      ),
     );
   }
 }
@@ -125,22 +547,102 @@ class _DetachedPipRestorePageState
   static int _restoreTokenSeq = 0;
 
   late final String _restoreToken;
-  late final NgaVideoController _controller;
+  late NgaVideoController _controller;
   VideoPipNotifier? _pipNotifier;
   ChewieController? _chewieController;
   bool? _lastIsApple;
+  bool _reloadingAndroid = false;
 
   @override
   void initState() {
     super.initState();
     _restoreToken = 'nga_pip_restore_${++_restoreTokenSeq}';
     _controller = widget.session.controller;
+    _bindAndroidReload(_controller);
     WidgetsBinding.instance.addObserver(this);
     _controller.addListener(_onControllerChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncAutoEnterCandidate();
     });
+  }
+
+  void _bindAndroidReload(NgaVideoController target) {
+    target.onAndroidReload = ({initialPosition, required autoPlay}) =>
+        _reloadOnAndroid(
+          target,
+          initialPosition: initialPosition,
+          autoPlay: autoPlay,
+        );
+  }
+
+  Future<void> _reloadOnAndroid(
+    NgaVideoController source, {
+    Duration? initialPosition,
+    required bool autoPlay,
+  }) async {
+    if (!mounted || _reloadingAndroid || !identical(_controller, source)) {
+      return;
+    }
+    final uri = Uri.tryParse(widget.session.url);
+    if (uri == null) return;
+    _reloadingAndroid = true;
+    final volume = source.value.volume;
+    final speed = source.value.playbackSpeed;
+    final looping = source.value.isLooping;
+
+    late final NgaVideoController fresh;
+    fresh = NgaVideoController(
+      videoUri: uri,
+      muted: volume <= 0,
+      onAndroidReload: ({initialPosition, required autoPlay}) =>
+          _reloadOnAndroid(
+            fresh,
+            initialPosition: initialPosition,
+            autoPlay: autoPlay,
+          ),
+    );
+    try {
+      await fresh.initialize().timeout(const Duration(seconds: 20));
+      if (!mounted || !identical(_controller, source)) {
+        unawaited(fresh.dispose());
+        return;
+      }
+      final setupCalls = <Future<void>>[
+        if (looping) fresh.setLooping(true),
+        if ((volume - 1.0).abs() > 0.001) fresh.setVolume(volume),
+        if ((speed - 1.0).abs() > 0.01) fresh.setPlaybackSpeed(speed),
+        if (initialPosition != null && initialPosition > Duration.zero)
+          fresh.seekTo(initialPosition),
+      ];
+      if (setupCalls.isNotEmpty) {
+        await Future.wait(setupCalls);
+      }
+      if (!mounted || !identical(_controller, source)) {
+        unawaited(fresh.dispose());
+        return;
+      }
+
+      source.removeListener(_onControllerChanged);
+      final oldChewie = _chewieController;
+      _controller = fresh;
+      fresh.addListener(_onControllerChanged);
+      _chewieController = _buildChewieController(
+        isApple: _lastIsApple ?? context.isAppleStyle,
+      );
+      setState(() {});
+      oldChewie?.dispose();
+      unawaited(source.dispose());
+
+      if (autoPlay) {
+        await fresh.play();
+      }
+      _syncAutoEnterCandidate();
+    } catch (_) {
+      unawaited(fresh.dispose());
+    } finally {
+      _reloadingAndroid = false;
+    }
   }
 
   @override
@@ -213,11 +715,11 @@ class _DetachedPipRestorePageState
     }
   }
 
-  Future<void> _handleReenterPip() async {
+  Future<void> _handleReenterFloating() async {
     if (_controller.isDisposed || !_controller.value.isInitialized) return;
     final entered = await ref
         .read(videoPipProvider.notifier)
-        .enterPip(_buildCandidate());
+        .enterInAppFloating(_buildCandidate());
     if (entered && mounted) {
       Navigator.of(context).maybePop();
     }
@@ -228,14 +730,13 @@ class _DetachedPipRestorePageState
         _controller.value.size.width > 0 && _controller.value.size.height > 0
         ? _controller.value.aspectRatio
         : widget.session.aspectRatio;
-    final supportsPip = ref.read(videoPipProvider).isSupported;
     return buildNgaChewieController(
       controller: _controller,
       aspectRatio: ratio,
       isApple: isApple,
       looping: _controller.value.isLooping,
       allowFullScreen: false,
-      onEnterPip: supportsPip ? _handleReenterPip : null,
+      onEnterPip: _handleReenterFloating,
       onDownload: () => downloadAttachmentWithToast(
         url: widget.session.url,
         fileName: widget.session.title,

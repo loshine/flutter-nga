@@ -183,7 +183,7 @@ class _MaterialExpressiveVideoControlsState
                   Icons.picture_in_picture_alt_rounded,
                   color: colorScheme.onSurfaceVariant,
                 ),
-                title: const Text('画中画'),
+                title: const Text('小窗播放'),
                 shape: tileShape,
                 onTap: () {
                   enterPipAfterClose = true;
@@ -665,7 +665,7 @@ class _MaterialExpressiveVideoControlsState
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: _ExpressiveSmallIconButton(
           key: const Key('m3_video_pip_button'),
-          tooltip: '画中画',
+          tooltip: '小窗播放',
           icon: Icons.picture_in_picture_alt_rounded,
           iconSize: 20,
           touchExtent: buttonExtent,

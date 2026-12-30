@@ -208,7 +208,7 @@ class _AppleVideoControlsState extends State<AppleVideoControls>
 
   Widget _buildPipButton() => _AppleIconButton(
     key: const Key('apple_video_pip_button'),
-    tooltip: '画中画',
+    tooltip: '小窗播放',
     icon: CupertinoIcons.rectangle_on_rectangle,
     size: 16,
     onTap: () {

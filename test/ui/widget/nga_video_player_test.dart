@@ -586,7 +586,7 @@ void main() {
       (t) async {
         final p = await start(t, standard: true);
         final chewieRect = t.getRect(find.byType(Chewie));
-        final blankPoint = chewieRect.topLeft + const Offset(16, 16);
+        final blankPoint = chewieRect.centerLeft + const Offset(20, 0);
 
         double controlsOpacity() =>
             t.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity;
