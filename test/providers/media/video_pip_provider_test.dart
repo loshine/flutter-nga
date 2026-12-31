@@ -9,6 +9,7 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
+import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/media/video_pip_provider.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
@@ -882,6 +883,7 @@ void main() {
           find.byKey(const Key('nga_video_inline_pip_reclaim_button')),
         );
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.pump();
         expect(
           find.byKey(const Key('in_app_floating_video_window')),
@@ -988,11 +990,13 @@ void main() {
           findsOneWidget,
         );
 
-        // Tap floating close × -> pauses and closes floating window
+        // Tap floating close × -> pauses immediately, then fades out
         await tester.tap(
           find.byKey(const Key('in_app_floating_video_close_button')),
         );
         await tester.pump();
+        expect(fakeVideoPlatform.playingById[playerId], isFalse);
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.pump();
         expect(
           find.byKey(const Key('in_app_floating_video_window')),
@@ -1658,6 +1662,8 @@ void main() {
           find.byKey(const Key('in_app_floating_video_close_button')),
         );
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump();
         expect(
           find.byKey(const Key('in_app_floating_video_window')),
           findsNothing,
@@ -1755,6 +1761,190 @@ void main() {
         );
       },
     );
+
+    group('应用内小窗进出动画', () {
+      final window = find.byKey(const Key('in_app_floating_video_window'));
+      // 小窗组件铺满窗口，画面的实际位置取它里面的视频。
+      final surface = find.descendant(
+        of: window,
+        matching: find.byType(ClipRRect),
+      );
+      final inlineBox = find.byType(NgaVideoBox);
+      final placeholder = find.byKey(
+        const Key('nga_video_inline_pip_placeholder'),
+      );
+      late ValueNotifier<bool> showInline;
+
+      Future<void> start(WidgetTester tester, {bool enter = true}) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final pipBackend = _FakeVideoPipBackend(supported: true);
+        final navKey = GlobalKey<NavigatorState>();
+        showInline = ValueNotifier(true);
+        addTearDown(() {
+          showInline.dispose();
+          pipBackend.dispose();
+        });
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [videoPipBackendProvider.overrideWithValue(pipBackend)],
+            child: MaterialApp(
+              navigatorKey: navKey,
+              builder: (context, child) =>
+                  VideoPipRootHost(navigatorKey: navKey, child: child!),
+              home: Scaffold(
+                body: ValueListenableBuilder(
+                  valueListenable: showInline,
+                  builder: (_, visible, _) => visible
+                      ? const NgaVideoPlayer(
+                          url: 'https://img.nga.cn/attachments/flight.mp4',
+                          platformSupportedOverride: true,
+                        )
+                      : const Text('其他内容'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('nga_video_poster_surface')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        if (!enter) return;
+        await tester.tap(find.byKey(const Key('m3_video_pip_button')));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      void expectSameRect(Rect a, Rect b) {
+        expect((a.topLeft - b.topLeft).distance, lessThan(1));
+        expect((a.bottomRight - b.bottomRight).distance, lessThan(1));
+      }
+
+      testWidgets('从原位置飞到角落，还原时飞回原位置，全程不断播', (tester) async {
+        await start(tester);
+        final id = fakeVideoPlatform.playingById.keys.single;
+        final inline = tester.getRect(inlineBox);
+        expectSameRect(tester.getRect(surface), inline);
+
+        await tester.pump(const Duration(milliseconds: 160));
+        final middle = tester.getRect(surface);
+        expect(middle.width, lessThan(inline.width));
+        expect(middle.top, greaterThan(inline.top));
+
+        await tester.pump(const Duration(milliseconds: 200));
+        final docked = tester.getRect(surface);
+        expect(docked.width, lessThan(middle.width));
+        expect(docked.top, greaterThan(middle.top));
+
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_expand_button')),
+        );
+        await tester.pump();
+        expectSameRect(tester.getRect(surface), docked);
+        await tester.pump(const Duration(milliseconds: 319));
+        expectSameRect(tester.getRect(surface), inline);
+        expect(placeholder, findsOneWidget);
+
+        await tester.pump(const Duration(milliseconds: 2));
+        await tester.pump();
+        expect(window, findsNothing);
+        expect(placeholder, findsNothing);
+        expect(fakeVideoPlatform.playingById, {id: true});
+      });
+
+      testWidgets('还原途中原楼层被销毁时改为全屏续播', (tester) async {
+        await start(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        final id = fakeVideoPlatform.playingById.keys.single;
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_expand_button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        showInline.value = false;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          find.byKey(const Key('detached_video_pip_restore_page')),
+          findsOneWidget,
+        );
+        expect(window, findsNothing);
+        expect(fakeVideoPlatform.disposedIds, isNot(contains(id)));
+      });
+
+      testWidgets('从全屏进入时等退出全屏和转屏结束再起飞', (tester) async {
+        const portrait = Size(1200, 2400);
+        tester.view.physicalSize = portrait;
+        addTearDown(tester.view.reset);
+        await start(tester, enter: false);
+        final inline = tester.getRect(inlineBox);
+        await tester.tap(find.byTooltip('全屏播放'));
+        await tester.pump();
+        await tester.pump();
+        tester.view.physicalSize = portrait.flipped;
+        await tester.pump(const Duration(milliseconds: 400));
+
+        await tester.tap(find.byKey(const Key('m3_video_pip_button')).last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        // 全屏页已退出，但还没转回竖屏。
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(window, findsNothing);
+
+        tester.view.physicalSize = portrait;
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(window, findsNothing);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pump();
+        expect(window, findsOneWidget);
+        expectSameRect(tester.getRect(surface), inline);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(fakeVideoPlatform.playingById.values, [true]);
+      });
+
+      testWidgets('原楼层销毁后，其他视频开始出声时关闭小窗', (tester) async {
+        await start(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        final id = fakeVideoPlatform.playingById.keys.single;
+        final container = ProviderScope.containerOf(tester.element(window));
+        showInline.value = false;
+        await tester.pump();
+        expect(window, findsOneWidget);
+
+        container
+            .read(inlineVideoPlaybackProvider.notifier)
+            .activateAudibleVideo('bilibili_embed');
+        await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+        expect(window, findsNothing);
+        expect(fakeVideoPlatform.disposedIds, contains(id));
+      });
+
+      testWidgets('系统要求减少动画时直接切换', (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await start(tester);
+        expect(
+          tester.getRect(surface).width,
+          lessThan(tester.getRect(inlineBox).width),
+        );
+        await tester.tap(
+          find.byKey(const Key('in_app_floating_video_expand_button')),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(window, findsNothing);
+        expect(placeholder, findsNothing);
+      });
+    });
 
     testWidgets(
       'P2-5: hides mini-player button when platform backend does not provide a nativePlayerId',

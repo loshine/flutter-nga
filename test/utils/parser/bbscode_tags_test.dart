@@ -284,11 +284,11 @@ void main() {
       ),
     );
     expect(parsed, isNot(contains('.gif.mp4.org.jpg')));
-    // 站外网页播放器（非视频直链）保持站外链接
+    // B 站外链播放器换成可在楼层内播放的标签
     expect(
       parsed,
       contains(
-        "href='https://player.bilibili.com/player.html?bvid=BV1WHag6DE77'>[站外视频]</a>",
+        "<nga_bilibili src='https://www.bilibili.com/video/BV1WHag6DE77'></nga_bilibili>",
       ),
     );
 

@@ -16,6 +16,7 @@
 ## 各标签
 
 - `[tid]` 主题链接后面输出 `<nga_topic_button>`（网页版的「T」），点击弹窗显示主楼；网页版在 `[pid]` 后面也有「R」，App 里点回复链接本来就弹窗，不另加。
+- `[url]` 指向 B 站投稿时后面输出 `<nga_bilibili_button>`，`[flash]` / `[media]` 指向 B 站投稿时输出 `<nga_bilibili>`，见 [html-rendering.md](html-rendering.md)。
 - 有意与网页版不同：`[B 站]`、`[size M]` 这类空格后带内容的写法，没有对应闭标签时按原文显示（网页版会吞掉文字并让样式延续到末尾）。
 - `[l]` / `[r]` 输出 `<nga_float>`，解析的最后一步由 `float_groups.dart` 的 `groupNgaFloats()` 把它与环绕的内容包进 `<nga_floats>`（一行一个 `<div>`），遇到标题、分隔线、表格或父元素结束为止；有浮动的正文会重新序列化，属性变成双引号、`<br/>` 变成 `<br>`。
 - 文字颜色取网页版样式表的值（`_webTextColors`），底色仍用 CSS 颜色名。
