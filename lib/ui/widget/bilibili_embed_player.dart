@@ -174,7 +174,10 @@ class _BilibiliEmbedPlayerState extends State<BilibiliEmbedPlayer>
         );
       }
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await controller.setBackgroundColor(Colors.black);
+      // macOS 的 WebView 不支持设置背景色，调用会抛异常。
+      if (defaultTargetPlatform != TargetPlatform.macOS) {
+        await controller.setBackgroundColor(Colors.black);
+      }
       await controller.addJavaScriptChannel(
         'FngaEmbed',
         onMessageReceived: (_) {
