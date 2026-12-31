@@ -20,6 +20,7 @@ import 'package:flutter_nga/ui/widget/bilibili_embed_player.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
+import 'package:flutter_nga/ui/widget/nga_bilibili_button.dart';
 import 'package:flutter_nga/ui/widget/nga_bilibili_video.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
@@ -27,6 +28,7 @@ import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
 import 'package:flutter_nga/utils/bilibili_video.dart';
+import 'package:flutter_nga/utils/parser/content_parser.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
 
 class _FakePlayerRecord {
@@ -818,6 +820,50 @@ void main() {
       expect(t.takeException(), isNull);
       expect(find.byType(NgaBilibiliVideo), findsOneWidget);
       await stop(t);
+    });
+
+    testWidgets('链接旁的按钮打开弹窗并直接播放，关闭后停止', (t) async {
+      await t.pumpWidget(
+        _wrapApp(NgaBilibiliButton(video: video, repository: repository)),
+      );
+      await pump(t);
+      expect(repository.refreshes, isEmpty);
+
+      await t.tap(find.bySemanticsLabel('播放视频'));
+      await pump(t);
+      await t.pump(const Duration(milliseconds: 500));
+      await pump(t);
+      expect(repository.refreshes, [false]);
+      expect(fakePlatform.players.values.single.isPlaying, isTrue);
+      expect(find.text('UP 主 · 视频标题'), findsOneWidget);
+
+      Navigator.of(t.element(find.byType(NgaBilibiliVideo))).pop();
+      await pump(t);
+      await t.pump(const Duration(milliseconds: 500));
+      await pump(t);
+      expect(find.byType(NgaBilibiliVideo), findsNothing);
+      // 释放播放器要等真实的事件循环。
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await pump(t);
+      expect(fakePlatform.players.values.single.disposed, isTrue);
+      await stop(t);
+    });
+
+    testWidgets('正文里的 B 站链接后面显示播放按钮', (t) async {
+      await t.pumpWidget(
+        _wrapApp(
+          NgaHtml(
+            NgaContentParser.parse(
+              '[url=https://www.bilibili.com/video/BV1GJ411x7h7]视频[/url]',
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(
+        t.widget<NgaBilibiliButton>(find.byType(NgaBilibiliButton)).video,
+        video,
+      );
     });
 
     test('外链播放器只允许停留在官方播放页', () {

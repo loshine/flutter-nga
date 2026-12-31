@@ -296,6 +296,28 @@ void main() {
   });
 
   group('links', () {
+    test('B 站视频链接后面带弹窗播放按钮', () {
+      const button =
+          "<nga_bilibili_button src='https://www.bilibili.com/video/"
+          "BV1GJ411x7h7'></nga_bilibili_button>";
+      const url = 'https://www.bilibili.com/video/BV1GJ411x7h7/?share=1';
+      expect(parse('[url]$url[/url]'), "<a href='$url'>$url</a>$button");
+      expect(parse('[url=$url]名称[/url]'), "<a href='$url'>名称</a>$button");
+      expect(
+        parse('[url=https://b23.tv/abc123]短链[/url]'),
+        "<a href='https://b23.tv/abc123'>短链</a>"
+        "<nga_bilibili_button src='https://b23.tv/abc123'>"
+        '</nga_bilibili_button>',
+      );
+      for (final other in [
+        'https://www.bilibili.com/bangumi/play/ep1',
+        'https://live.bilibili.com/1',
+        'https://a.com/video/BV1GJ411x7h7',
+      ]) {
+        expect(parse('[url=$other]x[/url]'), "<a href='$other'>x</a>");
+      }
+    });
+
     test('tid / pid without an argument use the text as the id', () {
       expect(
         parse('[tid]12345[/tid]'),

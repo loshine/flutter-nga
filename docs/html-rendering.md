@@ -5,7 +5,7 @@
 ## 入口与自定义标签
 
 - `NgaHtmlContentWidget` / `NgaHtmlCommentWidget` 通过 `NgaHtml`（`nga_html_extensions.dart`）用 flutter_widget_from_html_core 渲染解析结果；显式使用 `MaterialThemeMode.materialUi`，样式写在 `customStylesBuilder`，颜色取 material_ui 主题，链接经 `onTapUrl` 交给 `Routes.onLinkTap()`。
-- 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video`、`nga_achieve`、`nga_armory`、`nga_hs_deck`、`nga_lor_deck` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon`、`nga_topic_button` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `float_groups.dart` 的 `ngaBlockTags`（复制与摘要也用它）。
+- 自定义标签在 `NgaHtmlWidgetFactory.parse()` 注册：`nga_quote`、`nga_dice`、`album`、`collapse`、`nga_headline`、`nga_crypt`、`nga_audio`、`nga_video`、`nga_bilibili`、`nga_achieve`、`nga_armory`、`nga_hs_deck`、`nga_lor_deck` 用 `BuildOp.onRenderBlock`，`nga_dict` 用 `BuildOp.inline`，`nga_emoticon`、`nga_topic_button`、`nga_bilibili_button` 走 `customWidgetBuilder` + `InlineCustomWidget`；分割线直接输出 `<hr/>`。解析器新增输出标签时需在此处添加渲染，块级标签还要加入 `float_groups.dart` 的 `ngaBlockTags`（复制与摘要也用它）。
 - 表情图片（帖子正文 `nga_emoticon` 与发帖表情选择器）统一经 `NgaEmoticonImage` 渲染；纯黑透明线稿分组（AC娘、新AC娘、外域三人组）在深色模式下直接加载由 `tool/generate_dark_emoticons.dart` 离线生成的 `images/emoticons_dark/` 浅底贴纸资源。
 - 深色模式图片与视频暗化遮罩通过 `DarkMediaDimScope`（由 `MyApp` 注入，受设置项 `PrefsKeys.darkModeMediaDimEnabled` 与 `PrefsKeys.darkModeMediaDimOpacity` 控制，默认开启、20% 不透明度）与 `DarkMediaDimmer` / `DarkMediaDimOverlay` 统一生效，覆盖正文 `<img>`、`[img0]`、`[album]`、附件图、`[headline]`、大图预览页以及视频封面与播放画面（含 `Chewie` 全屏），遮罩位于加载占位与控制条下方，不拦截交互手势。
 - 为与旧版 flutter_html 外观一致：块元素后紧跟的第一个 `<br>` 不占行，`buildAsync` 关闭。
@@ -34,7 +34,8 @@
 
 ## B 站视频
 
-- `[flash]` / `[media]` 里的 B 站投稿（BV / av 号、外链播放器地址、`b23.tv` 短链，识别规则在 `bilibili_video.dart`）输出 `<nga_bilibili>`，由 `nga_bilibili_video.dart` 渲染。普通 `[url]` 链接不转换，番剧、直播等仍是站外链接。
+- `[flash]` / `[media]` 里的 B 站投稿（BV / av 号、外链播放器地址、`b23.tv` 短链，识别规则在 `bilibili_video.dart`）输出 `<nga_bilibili>`，由 `nga_bilibili_video.dart` 渲染。番剧、直播等仍是站外链接。
+- `[url]` 里的 B 站投稿仍是链接，后面加 `<nga_bilibili_button>`（网页版的「▸」），点击后弹窗并立即播放，窄屏用底部面板。网页版只认 `www.bilibili.com/video/` 和 `b23.tv`，App 与 `[flash]` 用同一套识别规则；Linux 不显示这个按钮。
 - 与网页版一样，点击播放之前不向 B 站发请求，标题、封面和 UP 主名在首次播放后才出现。
 - 先用内置播放器播放：`BilibiliRepository` 请求 `x/web-interface/view` 和 `x/player/playurl`（`platform=html5`，单个 mp4、不校验 Referer，不登录最高 720P）。接口没有公开文档，不带任何登录信息；付费、番剧、充电专属和试看视频不尝试播放，任何字段不符都视为不可用。
 - 播放地址约 2 小时过期且每次不同，所以传给播放器的始终是视频页地址，由 `resolvePlayerRequestFromData()` 在创建播放器时换成真实地址，画中画重建和重试也走这里；缓存键用 `BV 号 + cid + 清晰度`。Windows 的播放器不走这个入口，由组件直接传 mp4 地址。

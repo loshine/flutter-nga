@@ -83,14 +83,14 @@ void main() {
       }
     });
 
-    test('无图模式和普通链接不变', () {
+    test('无图模式和其他站点不变，普通链接后面加播放按钮', () {
       expect(
         NgaContentParser.parse('[flash]$bv[/flash]', noImg: true),
         "<a href='$bv'>[站外视频]</a>",
       );
       expect(
         NgaContentParser.parse('[url]$bv[/url]'),
-        isNot(contains('nga_bilibili')),
+        "<a href='$bv'>$bv</a><nga_bilibili_button src='$bv'></nga_bilibili_button>",
       );
       expect(
         NgaContentParser.parse('[flash]https://v.qq.com/x/a.html[/flash]'),

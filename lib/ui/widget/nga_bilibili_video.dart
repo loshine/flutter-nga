@@ -21,12 +21,16 @@ class NgaBilibiliVideo extends StatefulWidget {
   const NgaBilibiliVideo({
     super.key,
     required this.video,
-    @visibleForTesting this.repository,
+    this.autoStart = false,
+    this.repository,
     @visibleForTesting this.embedBuilder,
     @visibleForTesting this.onOpenExternal,
   });
 
   final BilibiliVideoRef video;
+
+  /// 显示后立即播放，用于点了链接旁的播放按钮之后。
+  final bool autoStart;
   final BilibiliRepository? repository;
   final Widget Function(VoidCallback onRetry)? embedBuilder;
   final Future<bool> Function(Uri uri)? onOpenExternal;
@@ -101,6 +105,7 @@ class _NgaBilibiliVideoState extends State<NgaBilibiliVideo> {
         posterUrl: source?.coverUrl,
         initialWidth: _placeholderWidth,
         initialHeight: _placeholderHeight,
+        autoStart: widget.autoStart,
         resolveSource: _resolveSource,
         onSourceUnavailable: () => setState(() => _useEmbed = true),
         onOpenExternal: widget.onOpenExternal,

@@ -1949,7 +1949,8 @@ class _ContentParser implements Parser {
     final text = m.group(2) ?? '';
     final normalized = _normalizeLinkUrl(href);
     if (normalized.isEmpty) return text;
-    return "<a href='${_escapeHtmlAttribute(normalized)}'>$text</a>";
+    return "<a href='${_escapeHtmlAttribute(normalized)}'>$text</a>"
+        '${_bilibiliButton(normalized)}';
   }
 
   static String _urlReplacer(Match m) {
@@ -1958,7 +1959,16 @@ class _ContentParser implements Parser {
     if (url.isEmpty) return raw;
     return raw.startsWith('/')
         ? "<a href='${_escapeHtmlAttribute(url)}'>[站内链接]</a>"
-        : "<a href='${_escapeHtmlAttribute(url)}'>${_escapeUbbText(raw)}</a>";
+        : "<a href='${_escapeHtmlAttribute(url)}'>${_escapeUbbText(raw)}</a>"
+              '${_bilibiliButton(url)}';
+  }
+
+  /// 网页版在 B 站视频链接后面带一个弹窗播放的「▸」。
+  static String _bilibiliButton(String url) {
+    final video = BilibiliVideoRef.tryParse(url);
+    if (video == null) return '';
+    final src = _escapeHtmlAttribute(video.pageUrl);
+    return "<nga_bilibili_button src='$src'></nga_bilibili_button>";
   }
 
   String _attachReplacer(Match m) {

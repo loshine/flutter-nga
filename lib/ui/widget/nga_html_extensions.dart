@@ -8,6 +8,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_nga/data/entity/hs_deck.dart';
 import 'package:flutter_nga/data/entity/lor_deck.dart';
+import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/adaptive/adaptive_controls.dart';
 import 'package:flutter_nga/ui/widget/collapse_widget.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_nga/ui/widget/nga_achieve_card.dart';
 import 'package:flutter_nga/ui/widget/nga_album.dart';
 import 'package:flutter_nga/ui/widget/nga_armory_card.dart';
 import 'package:flutter_nga/ui/widget/nga_audio_card.dart';
+import 'package:flutter_nga/ui/widget/nga_bilibili_button.dart';
 import 'package:flutter_nga/ui/widget/nga_bilibili_video.dart';
 import 'package:flutter_nga/ui/widget/nga_code_block.dart';
 import 'package:flutter_nga/ui/widget/nga_emoticon_image.dart';
@@ -45,7 +47,7 @@ import 'package:flutter_nga/utils/route.dart';
 /// 负责把 `NgaContentParser` 的输出交给 flutter_widget_from_html_core：
 /// - 自定义标签（`nga_quote` / `nga_dice` / `album` / `collapse` / `nga_headline` /
 ///   `nga_crypt` / `nga_audio` / `nga_video` / `nga_bilibili` / `nga_dict` / `nga_emoticon` /
-///   `nga_img_button` / `nga_topic_button` / `nga_floats` / `nga_achieve` /
+///   `nga_img_button` / `nga_topic_button` / `nga_bilibili_button` / `nga_floats` / `nga_achieve` /
 ///   `nga_armory` / `nga_hs_deck` / `nga_lor_deck`）由 [NgaHtmlWidgetFactory] 与 [_buildEmoticonWidget] 处理；
 /// - 样式统一走 `customStylesBuilder`，颜色取自 material_ui 主题；
 /// - 链接点击交给 [Routes.onLinkTap]。
@@ -564,6 +566,14 @@ class NgaHtmlWidgetFactory extends WidgetFactory {
       final tid = int.tryParse(element.attributes['tid'] ?? '');
       if (tid != null) {
         return InlineCustomWidget(child: NgaTopicButton(tid: tid));
+      }
+    }
+    // Linux 不能在应用内播放，点链接本身就会打开浏览器。
+    if (element.localName == 'nga_bilibili_button' &&
+        isInlineVideoSupportedPlatform()) {
+      final video = BilibiliVideoRef.tryParse(element.attributes['src']);
+      if (video != null) {
+        return InlineCustomWidget(child: NgaBilibiliButton(video: video));
       }
     }
     return _buildEmoticonWidget(element, devicePixelRatio: devicePixelRatio) ??

@@ -153,6 +153,7 @@ class NgaVideoPlayer extends StatefulWidget {
     this.badgeLabel,
     this.resolveSource,
     this.onSourceUnavailable,
+    this.autoStart = false,
     this.onDownload,
     this.onOpenExternal,
     @visibleForTesting this.platformSupportedOverride,
@@ -177,6 +178,9 @@ class NgaVideoPlayer extends StatefulWidget {
 
   /// [resolveSource] 失败时调用，由外层换用其他播放方式；不传则显示错误界面。
   final VoidCallback? onSourceUnavailable;
+
+  /// 用户已经在别处点过播放时，显示后立即有声播放，不用再点封面。
+  final bool autoStart;
 
   /// 自定义下载处理（默认走 `ResourceRepository.downloadAttachment`，测试可注入）。
   final AttachmentDownloadHandler? onDownload;
@@ -268,6 +272,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     WidgetsBinding.instance.addObserver(this);
     _syncMetadata();
     _scheduleVisibilityCheck();
+    if (widget.autoStart && _isPlatformSupported) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _loadState == _VideoLoadState.idle) {
+          _handleStandardPlayTap();
+        }
+      });
+    }
   }
 
   @override

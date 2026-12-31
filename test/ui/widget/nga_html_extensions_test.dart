@@ -1673,6 +1673,12 @@ void main() {
           "内容<nga_topic_button tid='1'></nga_topic_button>",
           '内容',
         ),
+        (
+          'nga_bilibili_button',
+          "内容<nga_bilibili_button src='https://b23.tv/abc'>"
+              '</nga_bilibili_button>',
+          '内容',
+        ),
         ('nga_crypt', "<nga_crypt data='00ff'></nga_crypt>", '输入正确的密码'),
         (
           'nga_quote',
