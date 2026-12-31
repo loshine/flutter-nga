@@ -4,8 +4,10 @@ import 'package:crypto/crypto.dart';
 
 import 'package:flutter_nga/data/core/nga_domains.dart';
 import 'package:flutter_nga/data/data.dart';
+import 'package:flutter_nga/data/entity/bilibili_play_source.dart';
 import 'package:flutter_nga/data/repository/user_repository.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/bilibili_video.dart';
 
 /// 传给原生播放器的完整播放请求参数（URL、缓存键与按域隔离后的请求头），供音视频共用。
 class PlayerRequest {
@@ -162,6 +164,28 @@ PlayerRequest buildPlayerRequest({
   );
 }
 
+/// B 站播放地址会过期且每次不同，缓存键改用视频编号，换地址后仍能命中缓存。
+PlayerRequest buildBilibiliPlayerRequest(
+  BilibiliPlaySource source, {
+  String? userAgent,
+}) {
+  final trimmedUa = userAgent?.trim() ?? '';
+  return PlayerRequest(
+    url: source.url,
+    cacheKey: sha256
+        .convert(utf8.encode('v1|${source.cacheIdentity}'))
+        .toString(),
+    headers: Map.unmodifiable({
+      'Accept-Encoding': 'identity',
+      if (trimmedUa.isNotEmpty) 'User-Agent': trimmedUa,
+    }),
+    title: source.title,
+    subtitle: source.ownerName,
+    mimeType: 'video/mp4',
+    extension: 'mp4',
+  );
+}
+
 /// 结合全局 [Data] 构造当前账号上下文下的播放/缓存导出请求；未初始化时安全降级为匿名请求。
 Future<PlayerRequest> resolvePlayerRequestFromData(String rawUrl) async {
   String? baseUrl;
@@ -170,6 +194,15 @@ Future<PlayerRequest> resolvePlayerRequestFromData(String rawUrl) async {
   String? cookie;
 
   if (Data().isInitialized) {
+    // 播放器拿到的是稳定的视频页地址，每次创建时才换成真实播放地址，
+    // 因此重播、画中画重建和重试都不会用到过期地址。
+    final bilibiliRef = BilibiliVideoRef.tryParse(rawUrl);
+    if (bilibiliRef != null) {
+      return buildBilibiliPlayerRequest(
+        await Data().bilibiliRepository.resolvePlaySource(bilibiliRef),
+        userAgent: Data().currentUserAgent,
+      );
+    }
     baseUrl = Data().baseUrl;
     userAgent = Data().currentUserAgent;
     try {

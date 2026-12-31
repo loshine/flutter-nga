@@ -7,6 +7,7 @@ import 'package:flutter_nga/data/core/data_repositories.dart';
 import 'package:flutter_nga/data/core/nga_dio_configurator.dart';
 import 'package:flutter_nga/data/entity/base_url_config.dart';
 import 'package:flutter_nga/data/entity/user_agent_config.dart';
+import 'package:flutter_nga/data/repository/bilibili_repository.dart';
 import 'package:flutter_nga/data/repository/check_in_repository.dart';
 import 'package:flutter_nga/data/repository/expression_repository.dart';
 import 'package:flutter_nga/data/repository/forum_repository.dart';
@@ -38,6 +39,9 @@ class Data {
 
   /// 是否已完成 [init] 并装配好全部仓储（供可选本地缓存层安全降级，避免吞掉其他异常）。
   bool get isInitialized => _repositories != null;
+
+  BilibiliRepository get bilibiliRepository =>
+      _requireRepositories().bilibiliRepository;
 
   CheckInRepository get checkInRepository =>
       _requireRepositories().checkInRepository;

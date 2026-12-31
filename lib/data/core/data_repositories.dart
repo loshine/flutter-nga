@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:sembast/sembast.dart';
 
+import 'package:flutter_nga/data/repository/bilibili_repository.dart';
 import 'package:flutter_nga/data/repository/check_in_repository.dart';
 import 'package:flutter_nga/data/repository/expression_repository.dart';
 import 'package:flutter_nga/data/repository/forum_repository.dart';
@@ -19,6 +20,7 @@ class DataRepositories {
     bool Function()? isCustomUserAgent,
   }) {
     userRepository = UserDataRepository(database, dio);
+    bilibiliRepository = BilibiliDataRepository(dio);
     checkInRepository = CheckInDataRepository(database, dio);
     emoticonRepository = EmoticonDataRepository();
     forumRepository = ForumDataRepository(
@@ -44,6 +46,7 @@ class DataRepositories {
     );
   }
 
+  late final BilibiliRepository bilibiliRepository;
   late final CheckInRepository checkInRepository;
   late final EmoticonRepository emoticonRepository;
   late final ForumRepository forumRepository;
