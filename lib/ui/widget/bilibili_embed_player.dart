@@ -240,17 +240,9 @@ class _BilibiliEmbedPlayerState extends State<BilibiliEmbedPlayer>
     if (!mounted || position == null || position.isScrollingNotifier.value) {
       return;
     }
-    final box = context.findRenderObject();
-    final viewport = Scrollable.maybeOf(context)?.context.findRenderObject();
-    if (box is! RenderBox ||
-        viewport is! RenderBox ||
-        !box.hasSize ||
-        !viewport.hasSize) {
-      return;
-    }
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    final visible = viewport.localToGlobal(Offset.zero) & viewport.size;
-    if (!rect.overlaps(visible)) _pause();
+    final rect = globalRectOf(context);
+    final viewport = globalRectOf(Scrollable.maybeOf(context)?.context);
+    if (rect != null && viewport != null && !rect.overlaps(viewport)) _pause();
   }
 
   void _enterFullScreen(Widget view, OnHideCustomWidgetCallback onHidden) {

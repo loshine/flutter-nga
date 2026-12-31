@@ -465,6 +465,26 @@ class _InAppFloatingVideoWindowState
     );
   }
 
+  /// 底部常驻细进度条：局部监听控制器进度，避免每帧触发整张浮窗重建。
+  Widget _buildProgressBar(Color color) =>
+      ValueListenableBuilder<VideoPlayerValue>(
+        valueListenable: _controller,
+        builder: (context, value, _) {
+          final durationMs = value.duration.inMilliseconds;
+          final progress = durationMs > 0
+              ? (value.position.inMilliseconds / durationMs).clamp(0.0, 1.0)
+              : 0.0;
+          return ColoredBox(
+            color: Colors.white.withValues(alpha: 0.22),
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: progress,
+              child: ColoredBox(color: color),
+            ),
+          );
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     final isApple = context.isAppleStyle;
@@ -598,49 +618,29 @@ class _InAppFloatingVideoWindowState
                                 ),
                               ),
                             ),
-                            // 悬浮控制层：点击视频切换显隐，播放 3 秒后自动隐藏。
                             Opacity(
                               opacity: chrome,
-                              child: _buildControlsOverlay(
-                                isApple: isApple,
-                                isPlaying: val.isPlaying,
-                                isEnded: isEnded,
-                              ),
-                            ),
-                            // 底部常驻细进度条：局部监听控制器进度，避免每帧触发整张浮窗重建。
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              height: 2.5,
-                              child: Opacity(
-                                opacity: chrome,
-                                child: ValueListenableBuilder<VideoPlayerValue>(
-                                  valueListenable: _controller,
-                                  builder: (context, value, _) {
-                                    final durationMs =
-                                        value.duration.inMilliseconds;
-                                    final progress = durationMs > 0
-                                        ? (value.position.inMilliseconds /
-                                                  durationMs)
-                                              .clamp(0.0, 1.0)
-                                        : 0.0;
-                                    return ColoredBox(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.22,
-                                      ),
-                                      child: FractionallySizedBox(
-                                        alignment: Alignment.centerLeft,
-                                        widthFactor: progress,
-                                        child: ColoredBox(
-                                          color: isApple
-                                              ? Colors.white
-                                              : colorScheme.primary,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  // 悬浮控制层：点击视频切换显隐，播放 3 秒后自动隐藏。
+                                  _buildControlsOverlay(
+                                    isApple: isApple,
+                                    isPlaying: val.isPlaying,
+                                    isEnded: isEnded,
+                                  ),
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    height: 2.5,
+                                    child: _buildProgressBar(
+                                      isApple
+                                          ? Colors.white
+                                          : colorScheme.primary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -855,7 +855,7 @@ class _DetachedPipRestorePageState
     ),
     onDownload: widget.session.onDownload,
     onOpenExternal: widget.session.onOpenExternal,
-    resolveOwnerRect: () => globalRectOf(_videoAreaKey),
+    resolveOwnerRect: () => globalRectOf(_videoAreaKey.currentContext),
   );
 
   void _syncAutoEnterCandidate() {

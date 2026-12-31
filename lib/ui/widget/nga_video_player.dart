@@ -94,6 +94,9 @@ ChewieController buildNgaChewieController({
   );
 }
 
+/// 父容器不限制宽度时（如测量表格列宽）视频的宽度。
+const double ngaVideoUnboundedWidth = 320;
+
 /// 根据父容器可用宽度与视频原始比例计算受限后的有限尺寸，避免：
 /// 1. 竖屏长视频占满整个阅读视口；
 /// 2. `Chewie` 在无限高度的列表容器中因无界约束抛出布局异常。
@@ -103,7 +106,9 @@ Size resolveNgaVideoBoxSize({
   double? aspectRatio,
   double maxHeight = _maxInlineVideoHeight,
 }) {
-  final safeMaxWidth = maxWidth.isFinite && maxWidth > 0 ? maxWidth : 320.0;
+  final safeMaxWidth = maxWidth.isFinite && maxWidth > 0
+      ? maxWidth
+      : ngaVideoUnboundedWidth;
   final rawRatio =
       (aspectRatio != null && aspectRatio.isFinite && aspectRatio > 0)
       ? aspectRatio
@@ -544,7 +549,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           !_coveredByRoute &&
           _tickerEnabled &&
           (_computeCurrentViewportVisibility() ?? false),
-      resolveOwnerRect: () => globalRectOf(_videoBoxKey),
+      resolveOwnerRect: () => globalRectOf(_videoBoxKey.currentContext),
       onRelinquishOwnership: _relinquishControllerToFloating,
     );
   }
@@ -2222,9 +2227,9 @@ class _VideoBadge extends StatelessWidget {
   }
 }
 
-/// [key] 对应组件在屏幕上的位置，尚未布局时为空。
-Rect? globalRectOf(GlobalKey key) {
-  final box = key.currentContext?.findRenderObject();
+/// [context] 对应组件在屏幕上的位置，尚未布局时为空。
+Rect? globalRectOf(BuildContext? context) {
+  final box = context?.findRenderObject();
   return box is RenderBox && box.attached && box.hasSize
       ? box.localToGlobal(Offset.zero) & box.size
       : null;

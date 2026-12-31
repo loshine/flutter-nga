@@ -163,23 +163,20 @@ class _FooterWidth extends SingleChildRenderObjectWidget {
 }
 
 class _RenderFooterWidth extends RenderProxyBox {
-  /// 与 `NgaVideoBox` 在宽度不受限时的宽度相同。
-  static const _maxMeasuredWidth = 320.0;
-
   BoxConstraints _bounded(BoxConstraints constraints) =>
       constraints.hasBoundedWidth
       ? constraints
       : constraints.copyWith(
-          maxWidth: math.max(constraints.minWidth, _maxMeasuredWidth),
+          maxWidth: math.max(constraints.minWidth, ngaVideoUnboundedWidth),
         );
 
   @override
   double computeMinIntrinsicWidth(double height) =>
-      math.min(super.computeMinIntrinsicWidth(height), _maxMeasuredWidth);
+      math.min(super.computeMinIntrinsicWidth(height), ngaVideoUnboundedWidth);
 
   @override
   double computeMaxIntrinsicWidth(double height) =>
-      math.min(super.computeMaxIntrinsicWidth(height), _maxMeasuredWidth);
+      math.min(super.computeMaxIntrinsicWidth(height), ngaVideoUnboundedWidth);
 
   @override
   Size computeDryLayout(BoxConstraints constraints) =>

@@ -27,6 +27,7 @@ class BilibiliVideoRef {
   static final _bvidRegex = RegExp(r'^bv([0-9a-z]{10})$', caseSensitive: false);
   static final _aidRegex = RegExp(r'^(?:av)?(\d{1,18})$', caseSensitive: false);
   static final _idPrefixRegex = RegExp('[ab]v', caseSensitive: false);
+  static final _legacyHostRegex = RegExp(r'bilibili\.(?:us|tv)$');
   static final _shortCodeRegex = RegExp(
     r'^/([0-9a-z]{1,32})/?$',
     caseSensitive: false,
@@ -48,7 +49,7 @@ class BilibiliVideoRef {
     }
     // 网页版把旧域名 bilibili.us / bilibili.tv 当作 bilibili.com。
     final host = uri.host.toLowerCase().replaceFirst(
-      RegExp(r'bilibili\.(?:us|tv)$'),
+      _legacyHostRegex,
       'bilibili.com',
     );
     final page = int.tryParse(query['p'] ?? query['page'] ?? '') ?? 1;
