@@ -36,7 +36,7 @@
 
 - `[flash]` / `[media]` 里的 B 站投稿（BV / av 号、外链播放器地址、`b23.tv` 短链，识别规则在 `bilibili_video.dart`）输出 `<nga_bilibili>`，由 `nga_bilibili_video.dart` 渲染。番剧、直播等仍是站外链接。
 - `[url]` 里的 B 站投稿仍是链接，后面加 `<nga_bilibili_button>`（网页版的「▸」），点击后弹窗并立即播放，窄屏用底部面板。网页版只认 `www.bilibili.com/video/` 和 `b23.tv`，App 与 `[flash]` 用同一套识别规则；Linux 不显示这个按钮。
-- 与网页版一样，点击播放之前不向 B 站发请求，标题、封面和 UP 主名在首次播放后才出现。
+- 与网页版一样，点击播放之前不向 B 站发请求，标题、封面和 UP 主名在首次播放后才出现。标题完整显示、可换行；表格测量列宽时信息行最多按 320 计算，否则长标题会撑宽单元格。
 - 先用内置播放器播放：`BilibiliRepository` 请求 `x/web-interface/view` 和 `x/player/playurl`（`platform=html5`，单个 mp4、不校验 Referer，不登录最高 720P）。接口没有公开文档，不带任何登录信息；付费、番剧、充电专属和试看视频不尝试播放，任何字段不符都视为不可用。
 - 播放地址约 2 小时过期且每次不同，所以传给播放器的始终是视频页地址，由 `resolvePlayerRequestFromData()` 在创建播放器时换成真实地址，画中画重建和重试也走这里；缓存键用 `BV 号 + cid + 清晰度`。Windows 的播放器不走这个入口，由组件直接传 mp4 地址。
 - 取不到地址时换成官方外链播放器（`bilibili_embed_player.dart`，仅 Android / iOS / macOS）。手机版播放页忽略自动播放参数，需要再点一次；主框架只允许停留在官方播放页。WebView 移出屏幕、切后台或其他音视频开始播放时要主动暂停，销毁前先换成空白页，否则会继续出声。

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chewie/chewie.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart'
     show PlatformException, StandardMessageCodec;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -188,6 +189,7 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
 
 class _FakeBilibiliRepository implements BilibiliRepository {
   Object? error;
+  String title = '视频标题';
   final refreshes = <bool>[];
 
   @override
@@ -203,7 +205,7 @@ class _FakeBilibiliRepository implements BilibiliRepository {
     return BilibiliPlaySource(
       bvid: 'BV1GJ411x7h7',
       cid: 1,
-      title: '视频标题',
+      title: title,
       ownerName: 'UP 主',
       coverUrl: '',
       quality: 64,
@@ -802,6 +804,33 @@ void main() {
       await t.pumpAndSettle();
       expect(opened, [Uri.parse(video.pageUrl), Uri.parse(video.pageUrl)]);
       await stop(t);
+    });
+
+    testWidgets('长标题换行后完整显示，按内容测量时不会撑宽', (t) async {
+      repository.title = '很长的视频标题' * 12;
+      final player = NgaBilibiliVideo(video: video, repository: repository);
+      Future<void> check(Widget child, double maxWidth) async {
+        await t.pumpWidget(_wrapApp(SingleChildScrollView(child: child)));
+        await pump(t);
+        await t.tap(poster);
+        await pump(t);
+        final title = find.text('UP 主 · ${repository.title}');
+        final paragraph = t.renderObject<RenderParagraph>(
+          find.descendant(of: title, matching: find.byType(RichText)),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        expect(paragraph.size.height, greaterThan(40));
+        expect(
+          t.getSize(find.byType(NgaBilibiliVideo)).width,
+          lessThanOrEqualTo(maxWidth),
+        );
+        expect(t.takeException(), isNull);
+        await stop(t);
+      }
+
+      await check(SizedBox(width: 360, child: player), 360);
+      await check(IntrinsicWidth(child: player), 320);
+      await check(UnconstrainedBox(child: player), 320);
     });
 
     testWidgets('放在表格里不会排版异常', (t) async {

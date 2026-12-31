@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -128,24 +130,15 @@ class _NgaBilibiliVideoState extends State<NgaBilibiliVideo> {
     final description = source == null
         ? widget.video.pageUrl.replaceFirst('https://', '')
         : [
-            // 标题可能很长，UP 主放前面才不会被省略。
             source.ownerName,
             source.title,
           ].where((text) => text.isNotEmpty).join(' · ');
-    return ConstrainedBox(
-      // 与视频在表格里的宽度相同，否则取到长标题后会把单元格撑宽。
-      constraints: const BoxConstraints(maxWidth: 320),
+    return _FooterWidth(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Flexible(
-            child: Text(
-              description,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: style,
-            ),
-          ),
+          // 标题完整显示，放不下就换行。
+          Flexible(child: Text(description, style: style)),
           TextButton(
             onPressed: _openInBilibili,
             style: TextButton.styleFrom(
@@ -157,5 +150,50 @@ class _NgaBilibiliVideoState extends State<NgaBilibiliVideo> {
         ],
       ),
     );
+  }
+}
+
+/// 表格按内容测量列宽时，信息行最多按视频在表格里的宽度计算，否则取到长标题后
+/// 会把单元格撑宽；其他时候可以占满整行。
+class _FooterWidth extends SingleChildRenderObjectWidget {
+  const _FooterWidth({required Widget super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderFooterWidth();
+}
+
+class _RenderFooterWidth extends RenderProxyBox {
+  /// 与 `NgaVideoBox` 在宽度不受限时的宽度相同。
+  static const _maxMeasuredWidth = 320.0;
+
+  BoxConstraints _bounded(BoxConstraints constraints) =>
+      constraints.hasBoundedWidth
+      ? constraints
+      : constraints.copyWith(
+          maxWidth: math.max(constraints.minWidth, _maxMeasuredWidth),
+        );
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      math.min(super.computeMinIntrinsicWidth(height), _maxMeasuredWidth);
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      math.min(super.computeMaxIntrinsicWidth(height), _maxMeasuredWidth);
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      super.computeDryLayout(_bounded(constraints));
+
+  @override
+  double? computeDryBaseline(
+    BoxConstraints constraints,
+    TextBaseline baseline,
+  ) => super.computeDryBaseline(_bounded(constraints), baseline);
+
+  @override
+  void performLayout() {
+    child!.layout(_bounded(constraints), parentUsesSize: true);
+    size = child!.size;
   }
 }
