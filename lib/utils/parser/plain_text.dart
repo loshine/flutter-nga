@@ -101,7 +101,7 @@ void _writeElement(dom.Element element, StringBuffer buffer) {
     case 'nga_audio':
       buffer.write('[音频]');
       return;
-    case 'nga_video':
+    case 'nga_video' || 'nga_bilibili':
       buffer.write('[视频]');
       return;
     case 'nga_emoticon':

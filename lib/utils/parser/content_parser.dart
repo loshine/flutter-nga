@@ -8,6 +8,7 @@ import 'package:flutter_nga/data/entity/emoticon.dart';
 import 'package:flutter_nga/data/entity/hs_deck.dart';
 import 'package:flutter_nga/data/entity/lor_deck.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/bilibili_video.dart';
 import 'package:flutter_nga/utils/code_utils.dart' as code_utils;
 import 'package:flutter_nga/utils/dice_roller.dart';
 import 'package:flutter_nga/utils/name_utils.dart';
@@ -1986,7 +1987,8 @@ class _ContentParser implements Parser {
     );
   }
 
-  /// `[flash]` / `[media]`：站内附件（`./mon_…`）按附件地址拼接，其余视为站外链接。
+  /// `[flash]` / `[media]`：站内附件（`./mon_…`）按附件地址拼接，其余视为站外链接，
+  /// 其中 B 站视频可以在楼层内播放。
   String _flashReplacer(Match m) {
     final flashType = (m.group(2) ?? '').toLowerCase();
     final raw = (m.group(3) ?? '').trim();
@@ -2005,6 +2007,13 @@ class _ContentParser implements Parser {
         ? (isAudio ? '[音频]' : '[视频]')
         : (isAudio ? '[站外音频]' : '[站外视频]');
     if (url.isEmpty) return label;
+    if (!noImg) {
+      final bilibiliRef = BilibiliVideoRef.tryParse(url);
+      if (bilibiliRef != null) {
+        final src = _escapeHtmlAttribute(bilibiliRef.pageUrl);
+        return "<nga_bilibili src='$src'></nga_bilibili>";
+      }
+    }
     final escapedUrl = _escapeHtmlAttribute(url);
     if (isAudio && !noImg) {
       final external = isInternalAttachment ? '0' : '1';

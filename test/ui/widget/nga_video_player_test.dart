@@ -10,18 +10,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import 'package:flutter_nga/data/entity/bilibili_play_source.dart';
+import 'package:flutter_nga/data/repository/bilibili_repository.dart';
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/settings/design_style_provider.dart';
 import 'package:flutter_nga/ui/widget/apple_video_controls.dart';
+import 'package:flutter_nga/ui/widget/bilibili_embed_player.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_morph_button.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_progress_slider.dart';
 import 'package:flutter_nga/ui/widget/material_expressive_video_controls.dart';
+import 'package:flutter_nga/ui/widget/nga_bilibili_video.dart';
 import 'package:flutter_nga/ui/widget/nga_html_extensions.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
 import 'package:flutter_nga/ui/widget/video_controls_mixin.dart';
 import 'package:flutter_nga/utils/attachment_utils.dart';
+import 'package:flutter_nga/utils/bilibili_video.dart';
 import 'package:flutter_nga/utils/route_observer.dart';
 
 class _FakePlayerRecord {
@@ -176,6 +181,33 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
         await record.controller.close();
       }
     }
+  }
+}
+
+class _FakeBilibiliRepository implements BilibiliRepository {
+  Object? error;
+  final refreshes = <bool>[];
+
+  @override
+  Future<BilibiliVideoRef> resolveRef(BilibiliVideoRef ref) async => ref;
+
+  @override
+  Future<BilibiliPlaySource> resolvePlaySource(
+    BilibiliVideoRef ref, {
+    bool refresh = false,
+  }) async {
+    refreshes.add(refresh);
+    if (error != null) throw error!;
+    return BilibiliPlaySource(
+      bvid: 'BV1GJ411x7h7',
+      cid: 1,
+      title: '视频标题',
+      ownerName: 'UP 主',
+      coverUrl: '',
+      quality: 64,
+      url: 'https://cdn.bilivideo.com/${refreshes.length}.mp4',
+      expiresAt: DateTime(2030),
+    );
   }
 }
 
@@ -653,6 +685,157 @@ void main() {
       expect(fakePlatform.players.length, 2);
       expect(fakePlatform.players.values.last.isPlaying, isTrue);
       await stop(t);
+    });
+  });
+
+  group('NgaBilibiliVideo', () {
+    final video = BilibiliVideoRef.tryParse(
+      'https://www.bilibili.com/video/BV1GJ411x7h7',
+    )!;
+    final poster = find.byKey(const Key('nga_video_poster_surface'));
+    late _FakeBilibiliRepository repository;
+    late List<Uri> opened;
+
+    setUp(() {
+      repository = _FakeBilibiliRepository();
+      opened = [];
+    });
+
+    Future<void> pump(WidgetTester t) async {
+      for (var i = 0; i < 6; i++) {
+        await t.pump();
+      }
+    }
+
+    Future<void> build(WidgetTester t) async {
+      await t.pumpWidget(
+        _wrapApp(
+          SingleChildScrollView(
+            child: NgaBilibiliVideo(
+              video: video,
+              repository: repository,
+              embedBuilder: (onRetry) =>
+                  TextButton(onPressed: onRetry, child: const Text('外链播放器')),
+              onOpenExternal: (uri) async {
+                opened.add(uri);
+                return true;
+              },
+            ),
+          ),
+        ),
+      );
+      await pump(t);
+    }
+
+    Future<void> stop(WidgetTester t) async {
+      await t.pumpWidget(const SizedBox.shrink());
+      await pump(t);
+    }
+
+    testWidgets('点击前不请求，点击后用内置播放器播放并显示标题和 UP 主', (t) async {
+      await build(t);
+      expect(repository.refreshes, isEmpty);
+      expect(find.textContaining('www.bilibili.com/video/'), findsOneWidget);
+
+      await t.tap(poster);
+      await pump(t);
+      expect(repository.refreshes, [false]);
+      final player = fakePlatform.players.values.single;
+      expect(player.uri, 'https://cdn.bilivideo.com/1.mp4');
+      expect(player.isPlaying, isTrue);
+      expect(find.text('UP 主 · 视频标题'), findsOneWidget);
+      expect(find.text('外链播放器'), findsNothing);
+      await stop(t);
+    });
+
+    testWidgets('取不到地址时换成外链播放器，重试回到内置播放器', (t) async {
+      repository.error = const BilibiliUnavailableException('不可用');
+      await build(t);
+      await t.tap(poster);
+      await pump(t);
+      expect(find.text('外链播放器'), findsOneWidget);
+      expect(poster, findsNothing);
+      expect(fakePlatform.players, isEmpty);
+
+      repository.error = null;
+      await t.tap(find.text('外链播放器'));
+      await pump(t);
+      await t.tap(poster);
+      await pump(t);
+      expect(fakePlatform.players.values.single.isPlaying, isTrue);
+      await stop(t);
+    });
+
+    testWidgets('地址失效后重试会换新地址，并从原进度继续', (t) async {
+      await build(t);
+      await t.tap(poster);
+      await pump(t);
+      final first = fakePlatform.players.values.single;
+      first.position = const Duration(seconds: 4);
+      await t.pump(const Duration(milliseconds: 600));
+      await pump(t);
+      first.controller.addError(
+        PlatformException(code: 'forbidden', message: '地址已失效'),
+      );
+      await pump(t);
+      await t.tap(find.text('重试').last);
+      await pump(t);
+      expect(repository.refreshes, [false, true]);
+      expect(
+        fakePlatform.players.values.last.uri,
+        'https://cdn.bilivideo.com/2.mp4',
+      );
+      expect(fakePlatform.seeks, contains(const Duration(seconds: 4)));
+      await stop(t);
+    });
+
+    testWidgets('不提供下载，跳转打开视频页', (t) async {
+      await build(t);
+      await t.tap(find.byTooltip('更多操作'));
+      await t.pumpAndSettle();
+      expect(find.text('下载'), findsNothing);
+      await t.tap(find.text('使用外部浏览器打开'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('在 B 站打开'));
+      await t.pumpAndSettle();
+      expect(opened, [Uri.parse(video.pageUrl), Uri.parse(video.pageUrl)]);
+      await stop(t);
+    });
+
+    testWidgets('放在表格里不会排版异常', (t) async {
+      await t.pumpWidget(
+        _wrapApp(
+          const SingleChildScrollView(
+            child: NgaHtml(
+              "<table><tr><td><nga_bilibili "
+              "src='https://www.bilibili.com/video/BV1GJ411x7h7'>"
+              '</nga_bilibili></td><td>右侧文字</td></tr></table>',
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byType(NgaBilibiliVideo), findsOneWidget);
+      await stop(t);
+    });
+
+    test('外链播放器只允许停留在官方播放页', () {
+      for (final url in [
+        'https://player.bilibili.com/player.html?bvid=BV1GJ411x7h7',
+        'https://www.bilibili.com/blackboard/webplayer/mbplayer.html?p=1',
+      ]) {
+        expect(isBilibiliEmbedUrl(url), isTrue, reason: url);
+      }
+      for (final url in [
+        'https://www.bilibili.com/video/BV1GJ411x7h7',
+        'http://player.bilibili.com/player.html',
+        'https://player.bilibili.com.evil.com/player.html',
+        'bilibili://video/1',
+        'about:blank',
+      ]) {
+        expect(isBilibiliEmbedUrl(url), isFalse, reason: url);
+      }
     });
   });
 

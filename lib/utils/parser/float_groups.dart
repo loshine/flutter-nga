@@ -32,6 +32,7 @@ const ngaBlockTags = {
   'nga_achieve',
   'nga_armory',
   'nga_audio',
+  'nga_bilibili',
   'nga_crypt',
   'nga_dice',
   'nga_float',
