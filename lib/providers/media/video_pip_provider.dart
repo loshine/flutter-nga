@@ -331,6 +331,17 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
       },
     );
 
+    // 其他视频（含网页外链播放器）开始出声时同样退出：原楼层销毁后，只有这里能收到通知。
+    ref.listen<String?>(
+      inlineVideoPlaybackProvider.select((s) => s.activeAudibleToken),
+      (previous, next) {
+        final session = state.session;
+        if (next != null && session != null && next != session.ownerToken) {
+          unawaited(stopPipIfActive(pauseVideo: true));
+        }
+      },
+    );
+
     // 账号切换或退出时立即退出并作废画中画会话。
     ref.listen<int>(accountSessionVersionProvider, (previous, next) {
       if (previous != null && previous != next) {

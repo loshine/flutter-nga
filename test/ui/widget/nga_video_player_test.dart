@@ -189,6 +189,7 @@ class _FakeVideoPlayerPlatform extends VideoPlayerPlatform {
 
 class _FakeBilibiliRepository implements BilibiliRepository {
   Object? error;
+  Completer<void>? gate;
   String title = '视频标题';
   final refreshes = <bool>[];
 
@@ -201,6 +202,7 @@ class _FakeBilibiliRepository implements BilibiliRepository {
     bool refresh = false,
   }) async {
     refreshes.add(refresh);
+    await gate?.future;
     if (error != null) throw error!;
     return BilibiliPlaySource(
       bvid: 'BV1GJ411x7h7',
@@ -767,6 +769,29 @@ void main() {
       await t.tap(poster);
       await pump(t);
       expect(fakePlatform.players.values.single.isPlaying, isTrue);
+      await stop(t);
+    });
+
+    testWidgets('取地址期间改看其他视频，失败后停在封面，不抢回播放', (t) async {
+      final gate = repository.gate = Completer<void>();
+      repository.error = const BilibiliUnavailableException('不可用');
+      await build(t);
+      await t.tap(poster);
+      await pump(t);
+      final container = ProviderScope.containerOf(
+        t.element(find.byType(NgaBilibiliVideo)),
+      );
+      container
+          .read(inlineVideoPlaybackProvider.notifier)
+          .activateAudibleVideo('other_video');
+      gate.complete();
+      await pump(t);
+      expect(find.text('外链播放器'), findsNothing);
+      expect(poster, findsOneWidget);
+
+      await t.tap(poster);
+      await pump(t);
+      expect(find.text('外链播放器'), findsOneWidget);
       await stop(t);
     });
 

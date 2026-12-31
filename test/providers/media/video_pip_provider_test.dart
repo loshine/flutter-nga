@@ -9,6 +9,7 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 
 import 'package:flutter_nga/providers/home/home_drawer_header_provider.dart';
 import 'package:flutter_nga/providers/media/inline_audio_player_provider.dart';
+import 'package:flutter_nga/providers/media/inline_video_playback_provider.dart';
 import 'package:flutter_nga/providers/media/video_pip_provider.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
@@ -1903,6 +1904,25 @@ void main() {
         expectSameRect(tester.getRect(surface), inline);
         await tester.pump(const Duration(milliseconds: 400));
         expect(fakeVideoPlatform.playingById.values, [true]);
+      });
+
+      testWidgets('原楼层销毁后，其他视频开始出声时关闭小窗', (tester) async {
+        await start(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        final id = fakeVideoPlatform.playingById.keys.single;
+        final container = ProviderScope.containerOf(tester.element(window));
+        showInline.value = false;
+        await tester.pump();
+        expect(window, findsOneWidget);
+
+        container
+            .read(inlineVideoPlaybackProvider.notifier)
+            .activateAudibleVideo('bilibili_embed');
+        await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+        expect(window, findsNothing);
+        expect(fakeVideoPlatform.disposedIds, contains(id));
       });
 
       testWidgets('系统要求减少动画时直接切换', (tester) async {

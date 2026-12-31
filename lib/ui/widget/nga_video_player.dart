@@ -1097,9 +1097,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         if (onSourceUnavailable == null) {
           _showInitializeError('获取播放地址失败，可重试或使用外部浏览器打开');
         } else {
+          final canceled = _pauseRequestedDuringInit;
           _resetPlaybackState();
           setState(() {});
-          onSourceUnavailable();
+          // 期间已改看其他视频或离开页面时停在封面，再点才播，不抢回播放。
+          if (!canceled) onSourceUnavailable();
         }
         return;
       }
