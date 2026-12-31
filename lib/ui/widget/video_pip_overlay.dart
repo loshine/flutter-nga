@@ -13,6 +13,7 @@ import 'package:flutter_nga/ui/widget/attachment_more_menu.dart';
 import 'package:flutter_nga/ui/widget/dark_media_dim.dart';
 import 'package:flutter_nga/ui/widget/nga_video_controller.dart';
 import 'package:flutter_nga/ui/widget/nga_video_player.dart';
+import 'package:flutter_nga/utils/bilibili_video.dart';
 
 /// 挂载在 `MyApp` 根部的视频小窗与系统画中画宿主组件：
 /// 1. 应用在前台时渲染可拖拽贴边吸附的应用内浮窗（`_InAppFloatingVideoWindow`）；
@@ -750,12 +751,15 @@ class _DetachedPipRestorePageState
       looping: _controller.value.isLooping,
       allowFullScreen: false,
       onEnterPip: _handleReenterFloating,
-      onDownload: () => downloadAttachmentWithToast(
-        url: widget.session.url,
-        fileName: widget.session.title,
-        onDownload: widget.session.onDownload,
-        isMounted: () => mounted,
-      ),
+      // B 站视频的地址是网页，下载不到视频文件。
+      onDownload: BilibiliVideoRef.tryParse(widget.session.url) != null
+          ? null
+          : () => downloadAttachmentWithToast(
+              url: widget.session.url,
+              fileName: widget.session.title,
+              onDownload: widget.session.onDownload,
+              isMounted: () => mounted,
+            ),
       onOpenExternal: () => openExternalAttachmentUrl(
         url: widget.session.url,
         onOpenExternal: widget.session.onOpenExternal,

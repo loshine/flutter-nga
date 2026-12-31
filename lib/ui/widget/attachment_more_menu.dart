@@ -68,6 +68,7 @@ class AttachmentMoreMenuButton extends StatefulWidget {
     super.key,
     required this.url,
     this.fileName,
+    this.canDownload = true,
     this.onDownload,
     this.onOpenExternal,
     this.iconColor,
@@ -77,6 +78,9 @@ class AttachmentMoreMenuButton extends StatefulWidget {
 
   final String url;
   final String? fileName;
+
+  /// 地址是网页而不是文件时设为 false，菜单不显示「下载」。
+  final bool canDownload;
 
   /// 自定义下载逻辑（默认走 `Data().resourceRepository.downloadAttachment`，测试时可注入）。
   final AttachmentDownloadHandler? onDownload;
@@ -111,13 +115,14 @@ class _AttachmentMoreMenuButtonState extends State<AttachmentMoreMenuButton> {
         title: widget.fileName,
         globalPosition: pos,
         actions: [
-          AppMenuAction(
-            value: AttachmentMoreAction.download,
-            label: '下载',
-            icon: isApple
-                ? CupertinoIcons.arrow_down_circle
-                : Icons.download_rounded,
-          ),
+          if (widget.canDownload)
+            AppMenuAction(
+              value: AttachmentMoreAction.download,
+              label: '下载',
+              icon: isApple
+                  ? CupertinoIcons.arrow_down_circle
+                  : Icons.download_rounded,
+            ),
           AppMenuAction(
             value: AttachmentMoreAction.openExternal,
             label: '使用外部浏览器打开',

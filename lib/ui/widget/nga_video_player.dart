@@ -44,7 +44,7 @@ ChewieController buildNgaChewieController({
   required bool isApple,
   required bool looping,
   required bool allowFullScreen,
-  required Future<void> Function() onDownload,
+  required Future<void> Function()? onDownload,
   required Future<void> Function() onOpenExternal,
   Future<void> Function()? onEnterPip,
   ChewieRoutePageBuilder? routePageBuilder,
@@ -72,14 +72,15 @@ ChewieController buildNgaChewieController({
       cancelButtonText: '取消',
     ),
     additionalOptions: (context) => [
-      OptionItem(
-        onTap: (optionContext) {
-          Navigator.of(optionContext).pop();
-          unawaited(onDownload());
-        },
-        iconData: AppIcons.download(context),
-        title: '下载视频',
-      ),
+      if (onDownload != null)
+        OptionItem(
+          onTap: (optionContext) {
+            Navigator.of(optionContext).pop();
+            unawaited(onDownload());
+          },
+          iconData: AppIcons.download(context),
+          title: '下载视频',
+        ),
       OptionItem(
         onTap: (optionContext) {
           Navigator.of(optionContext).pop();
@@ -121,6 +122,9 @@ Size resolveNgaVideoBoxSize({
   return Size(width, height);
 }
 
+/// 播放前换取实际地址；[refresh] 表示上次的地址已不可用，需要重新获取。
+typedef NgaVideoSourceResolver = Future<Uri> Function({required bool refresh});
+
 /// 从视频 URL 提取展示名称。
 String extractVideoDisplayTitle(String url, {required bool isExternal}) {
   final extracted = extractAttachmentFileNameFromUrl(url);
@@ -145,6 +149,10 @@ class NgaVideoPlayer extends StatefulWidget {
     this.posterUrl,
     this.initialWidth,
     this.initialHeight,
+    this.title,
+    this.badgeLabel,
+    this.resolveSource,
+    this.onSourceUnavailable,
     this.onDownload,
     this.onOpenExternal,
     @visibleForTesting this.platformSupportedOverride,
@@ -156,6 +164,19 @@ class NgaVideoPlayer extends StatefulWidget {
   final String? posterUrl;
   final int? initialWidth;
   final int? initialHeight;
+
+  /// 展示名称，不传时从 [url] 提取。
+  final String? title;
+
+  /// 封面左上角的来源标签，不传时按播放模式显示。
+  final String? badgeLabel;
+
+  /// 用于 [url] 是网页而不是视频文件的来源：每次创建播放器前调用。
+  /// 设置后不提供下载，因为 [url] 本身下载不到视频。
+  final NgaVideoSourceResolver? resolveSource;
+
+  /// [resolveSource] 失败时调用，由外层换用其他播放方式；不传则显示错误界面。
+  final VoidCallback? onSourceUnavailable;
 
   /// 自定义下载处理（默认走 `ResourceRepository.downloadAttachment`，测试可注入）。
   final AttachmentDownloadHandler? onDownload;
@@ -205,6 +226,9 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   bool _pauseRequestedDuringInit = false;
   int _initEpoch = 0;
   Timer? _loopPauseHideTimer;
+
+  /// 最近一次正常播放的进度。出错后控制器的进度会归零，重试时据此恢复。
+  Duration _lastPosition = Duration.zero;
   bool? _lastIsAppleStyle;
 
   final ValueNotifier<_ChromelessOverlayMode> _overlayMode = ValueNotifier(
@@ -270,6 +294,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         oldWidget.initialWidth != widget.initialWidth ||
         oldWidget.initialHeight != widget.initialHeight) {
       _syncMetadata();
+    } else if (oldWidget.title != widget.title) {
+      _title = _resolveTitle();
     }
     if (urlChanged || modeChanged || platformChanged) {
       _resetPlaybackState();
@@ -322,12 +348,19 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     super.dispose();
   }
 
+  String _resolveTitle() {
+    final title = widget.title?.trim() ?? '';
+    return title.isNotEmpty
+        ? title
+        : extractVideoDisplayTitle(
+            widget.url.trim(),
+            isExternal: widget.isExternal,
+          );
+  }
+
   void _syncMetadata() {
     final trimmedUrl = widget.url.trim();
-    _title = extractVideoDisplayTitle(
-      trimmedUrl,
-      isExternal: widget.isExternal,
-    );
+    _title = _resolveTitle();
     final meta = widget.isExternal ? null : parseNgaAttachmentMeta(trimmedUrl);
     final explicitPoster = widget.posterUrl?.trim();
     _resolvedPosterUrl = explicitPoster != null && explicitPoster.isNotEmpty
@@ -566,6 +599,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     _showLoopPauseButton = false;
     _showChewieControls = false;
     _pauseRequestedDuringInit = false;
+    _lastPosition = Duration.zero;
     _overlayMode.value = _ChromelessOverlayMode.none;
   }
 
@@ -967,6 +1001,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     bool autoPlay = true,
     bool replacingForPip = false,
     int? sourcePauseEpoch,
+    bool refreshSource = false,
   }) async {
     final trimmedUrl = widget.url.trim();
     final uri = Uri.tryParse(trimmedUrl);
@@ -1015,9 +1050,29 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       _coordinator?.activateAudibleVideo(_token);
     }
 
+    var playbackUri = uri;
+    final resolveSource = widget.resolveSource;
+    if (resolveSource != null) {
+      try {
+        playbackUri = await resolveSource(refresh: refreshSource);
+      } catch (_) {
+        if (!mounted || epoch != _initEpoch) return;
+        final onSourceUnavailable = widget.onSourceUnavailable;
+        if (onSourceUnavailable == null) {
+          _showInitializeError('获取播放地址失败，可重试或使用外部浏览器打开');
+        } else {
+          _resetPlaybackState();
+          setState(() {});
+          onSourceUnavailable();
+        }
+        return;
+      }
+      if (!mounted || epoch != _initEpoch) return;
+    }
+
     late final NgaVideoController controller;
     controller = NgaVideoController(
-      videoUri: uri,
+      videoUri: playbackUri,
       muted: muted,
       mixWithOthers: widget.mode.isLooping,
       onAndroidReload: ({initialPosition, required autoPlay}) =>
@@ -1118,18 +1173,22 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       }
     } catch (err) {
       if (!mounted || epoch != _initEpoch) return;
-      _coordinator?.unregisterVideo(_token);
-      _disposeControllers();
-      final message =
-          err is PlatformException && err.message?.trim().isNotEmpty == true
-          ? err.message!.trim()
-          : '视频加载失败，可重试或使用外部浏览器打开';
-      setState(() {
-        _loadState = _VideoLoadState.error;
-        _errorMessage = message;
-      });
-      _attachScrollPosition();
+      _showInitializeError(
+        err is PlatformException && err.message?.trim().isNotEmpty == true
+            ? err.message!.trim()
+            : '视频加载失败，可重试或使用外部浏览器打开',
+      );
     }
+  }
+
+  void _showInitializeError(String message) {
+    _coordinator?.unregisterVideo(_token);
+    _disposeControllers();
+    setState(() {
+      _loadState = _VideoLoadState.error;
+      _errorMessage = message;
+    });
+    _attachScrollPosition();
   }
 
   ChewieController _ensureChewieController(VideoPlayerController controller) {
@@ -1154,7 +1213,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
               controller.nativePlayerId >= 0
           ? _handleEnterFloating
           : null,
-      onDownload: _handleDownload,
+      onDownload: _canDownload ? _handleDownload : null,
       onOpenExternal: _handleOpenExternal,
       routePageBuilder:
           (routeContext, animation, secondaryAnimation, controllerProvider) {
@@ -1228,6 +1287,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
       _attachScrollPosition();
       return;
     }
+    if (value.isInitialized) _lastPosition = value.position;
 
     if (widget.mode.isAutoplay &&
         !_showChewieControls &&
@@ -1326,6 +1386,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     unawaited(_initializeAndPlay(volume: 1.0, showControls: true));
   }
 
+  bool get _canDownload => widget.resolveSource == null;
+
   Future<void> _handleDownload() => downloadAttachmentWithToast(
     url: widget.url,
     fileName: _title,
@@ -1346,7 +1408,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         alignment: Alignment.centerLeft,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius),
-          child: _VideoBox(aspectRatio: _aspectRatio, child: child),
+          child: NgaVideoBox(aspectRatio: _aspectRatio, child: child),
         ),
       ),
     );
@@ -1593,11 +1655,13 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
     String? bottomHint,
   }) {
     final isApple = context.isAppleStyle;
-    final badgeLabel = switch (widget.mode) {
-      NgaVideoPlayMode.autoplayLoop => 'GIF',
-      NgaVideoPlayMode.autoplayOnce => '短视频',
-      NgaVideoPlayMode.standardPlayer => widget.isExternal ? '站外视频' : '视频',
-    };
+    final badgeLabel =
+        widget.badgeLabel ??
+        switch (widget.mode) {
+          NgaVideoPlayMode.autoplayLoop => 'GIF',
+          NgaVideoPlayMode.autoplayOnce => '短视频',
+          NgaVideoPlayMode.standardPlayer => widget.isExternal ? '站外视频' : '视频',
+        };
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -1723,6 +1787,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         child: AttachmentMoreMenuButton(
           url: widget.url.trim(),
           fileName: _title,
+          canDownload: _canDownload,
           onDownload: widget.onDownload,
           onOpenExternal: widget.onOpenExternal,
           iconColor: Colors.white,
@@ -1735,11 +1800,15 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
 
   Future<void> _retry() async {
     final epoch = _initEpoch;
+    // 地址过期的来源重试后接着播放，普通视频仍从头开始。
+    final initialPosition = widget.resolveSource == null ? null : _lastPosition;
     if (!await _exitFullScreenIfNeeded()) return;
     if (!mounted || epoch != _initEpoch) return;
     await _initializeAndPlay(
       volume: _isAutoplayMode ? 0.0 : 1.0,
       showControls: _showChewieControls || !_isAutoplayMode,
+      initialPosition: initialPosition,
+      refreshSource: true,
     );
   }
 
@@ -1823,6 +1892,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
             title: _title,
             url: widget.url.trim(),
             onTap: () => unawaited(_handleOpenExternal()),
+            canDownload: _canDownload,
             onDownload: widget.onDownload,
             onOpenExternal: widget.onOpenExternal,
           ),
@@ -1894,6 +1964,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
                     AttachmentMoreMenuButton(
                       url: widget.url.trim(),
                       fileName: _title,
+                      canDownload: _canDownload,
                       onDownload: widget.onDownload,
                       onOpenExternal: widget.onOpenExternal,
                     ),
@@ -1914,6 +1985,7 @@ class _AppleFallbackCard extends StatefulWidget {
     required this.title,
     required this.url,
     required this.onTap,
+    required this.canDownload,
     required this.onDownload,
     required this.onOpenExternal,
   });
@@ -1921,6 +1993,7 @@ class _AppleFallbackCard extends StatefulWidget {
   final String title;
   final String url;
   final VoidCallback onTap;
+  final bool canDownload;
   final AttachmentDownloadHandler? onDownload;
   final Future<bool> Function(Uri uri)? onOpenExternal;
 
@@ -2031,6 +2104,7 @@ class _AppleFallbackCardState extends State<_AppleFallbackCard> {
               child: AttachmentMoreMenuButton(
                 url: widget.url,
                 fileName: widget.title,
+                canDownload: widget.canDownload,
                 onDownload: widget.onDownload,
                 onOpenExternal: widget.onOpenExternal,
                 iconColor: secondaryLabel,
@@ -2115,23 +2189,26 @@ class _VideoBadge extends StatelessWidget {
 ///
 /// 不用 `LayoutBuilder`：它不支持固有尺寸查询，放进表格里的折叠块、引用等容器
 /// 时，测量列宽会抛异常。
-class _VideoBox extends SingleChildRenderObjectWidget {
-  const _VideoBox({required this.aspectRatio, super.child});
+class NgaVideoBox extends SingleChildRenderObjectWidget {
+  const NgaVideoBox({super.key, required this.aspectRatio, super.child});
 
   final double? aspectRatio;
 
   @override
-  _RenderVideoBox createRenderObject(BuildContext context) =>
-      _RenderVideoBox(aspectRatio);
+  RenderNgaVideoBox createRenderObject(BuildContext context) =>
+      RenderNgaVideoBox(aspectRatio);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderVideoBox renderObject) {
+  void updateRenderObject(
+    BuildContext context,
+    RenderNgaVideoBox renderObject,
+  ) {
     renderObject.aspectRatio = aspectRatio;
   }
 }
 
-class _RenderVideoBox extends RenderProxyBox {
-  _RenderVideoBox(this._aspectRatio);
+class RenderNgaVideoBox extends RenderProxyBox {
+  RenderNgaVideoBox(this._aspectRatio);
 
   double? _aspectRatio;
   set aspectRatio(double? value) {
