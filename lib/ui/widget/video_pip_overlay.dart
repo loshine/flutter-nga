@@ -154,8 +154,14 @@ class _InAppFloatingVideoWindow extends ConsumerStatefulWidget {
       _InAppFloatingVideoWindowState();
 }
 
+/// 浮窗正在进行的位移动画。
+enum _FloatingFlight { none, enter, exit }
+
 class _InAppFloatingVideoWindowState
-    extends ConsumerState<_InAppFloatingVideoWindow> {
+    extends ConsumerState<_InAppFloatingVideoWindow>
+    with SingleTickerProviderStateMixin {
+  static const Duration _flightDuration = Duration(milliseconds: 320);
+  static const Duration _closeDuration = Duration(milliseconds: 160);
   static const double _edgeMargin = 12.0;
   static const double _defaultBottomOffset = 72.0;
   static const Duration _controlsHideDelay = Duration(seconds: 3);
@@ -167,19 +173,41 @@ class _InAppFloatingVideoWindowState
   bool _lastIsEnded = false;
   Timer? _hideTimer;
 
+  late final VideoPipNotifier _notifier;
+  late final AnimationController _flight;
+  _FloatingFlight _flightKind = _FloatingFlight.none;
+
+  /// 起飞时的位置。
+  Rect? _flightFrom;
+
+  /// 还原时原楼层视频的位置，页面滚动时跟着更新。
+  Rect? _flightTo;
+  Rect _lastRect = Rect.zero;
+  bool _closing = false;
+
   NgaVideoController get _controller => widget.session.controller;
 
   @override
   void initState() {
     super.initState();
+    _flight = AnimationController(vsync: this, duration: _flightDuration)
+      ..addListener(_onFlightTick)
+      ..addStatusListener(_onFlightStatusChanged);
+    _notifier = ref.read(videoPipProvider.notifier)
+      ..attachReturnAnimation(_startReturn);
     _syncCachedPlaybackFlags();
     _controller.addListener(_onVideoChanged);
     _restartHideTimerIfPlaying();
+    _startEntry();
   }
 
   @override
   void didUpdateWidget(covariant _InAppFloatingVideoWindow oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.session.ownerToken != widget.session.ownerToken) {
+      _closing = false;
+      _startEntry();
+    }
     if (!identical(oldWidget.session.controller, _controller)) {
       oldWidget.session.controller.removeListener(_onVideoChanged);
       _syncCachedPlaybackFlags();
@@ -198,12 +226,83 @@ class _InAppFloatingVideoWindowState
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _notifier.detachReturnAnimation(_startReturn);
+    _flight.dispose();
     _controller.removeListener(_onVideoChanged);
     super.dispose();
   }
 
+  void _startEntry() {
+    _flight.stop();
+    _flightKind = _FloatingFlight.none;
+    final from = _notifier.consumeFloatingEntryRect();
+    if (from == null || _isReducedMotion) return;
+    _flightKind = _FloatingFlight.enter;
+    _flightFrom = from;
+    unawaited(_flight.forward(from: 0));
+  }
+
+  /// 飞回原楼层；拿不到原楼层位置或系统要求减少动画时返回 false，由调用方直接切换。
+  bool _startReturn() {
+    if (!mounted || _closing) return false;
+    if (_flightKind == _FloatingFlight.exit) return true;
+    final target = _notifier.activeOwnerRect;
+    if (target == null || _isReducedMotion) return false;
+    _hideTimer?.cancel();
+    setState(() {
+      _flightKind = _FloatingFlight.exit;
+      _flightFrom = _lastRect;
+      _flightTo = target;
+      _isDragging = false;
+    });
+    unawaited(_flight.forward(from: 0));
+    return true;
+  }
+
+  // initState 里也要用，不能依赖 MediaQuery。
+  bool get _isReducedMotion {
+    final features =
+        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures;
+    return features.disableAnimations || features.reduceMotion;
+  }
+
+  void _onFlightTick() {
+    if (_flightKind == _FloatingFlight.exit) {
+      _flightTo = _notifier.activeOwnerRect ?? _flightTo;
+    }
+    setState(() {});
+  }
+
+  void _onFlightStatusChanged(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    if (_flightKind == _FloatingFlight.exit) {
+      _notifier.completeReturnToInline(widget.session.ownerToken);
+    } else {
+      // 最后一帧仍要直接落到终点；提前结束会让 AnimatedPositioned 再补一段平移。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _flightKind == _FloatingFlight.enter &&
+            _flight.isCompleted) {
+          setState(() => _flightKind = _FloatingFlight.none);
+        }
+      });
+    }
+  }
+
+  void _close() {
+    if (_closing) return;
+    if (_isReducedMotion || _controller.isDisposed) {
+      unawaited(_notifier.closeInAppFloating());
+      return;
+    }
+    _hideTimer?.cancel();
+    // 先停止出声，再淡出。
+    unawaited(_controller.pause());
+    setState(() => _closing = true);
+  }
+
   void _onVideoChanged() {
-    if (!mounted) return;
+    if (!mounted || _closing) return;
     final val = _controller.value;
     final isPlaying = val.isPlaying;
     final isEnded = isVideoPositionAtEnd(val);
@@ -332,9 +431,7 @@ class _InAppFloatingVideoWindowState
                   icon: isApple ? CupertinoIcons.xmark : Icons.close_rounded,
                   size: 28,
                   iconSize: 15,
-                  onTap: () => unawaited(
-                    ref.read(videoPipProvider.notifier).closeInAppFloating(),
-                  ),
+                  onTap: _close,
                 ),
               ),
               Positioned(
@@ -348,8 +445,7 @@ class _InAppFloatingVideoWindowState
                       : Icons.open_in_full_rounded,
                   size: 28,
                   iconSize: 14,
-                  onTap: () =>
-                      ref.read(videoPipProvider.notifier).expandInAppFloating(),
+                  onTap: _notifier.expandInAppFloating,
                 ),
               ),
               Center(
@@ -400,113 +496,156 @@ class _InAppFloatingVideoWindowState
           raw.dy.clamp(minY, maxY),
         );
 
+        final docked = clamped & cardSize;
+        final flying = _flightKind != _FloatingFlight.none;
+        final progress = flying
+            ? Curves.easeInOutCubic.transform(_flight.value)
+            : 1.0;
+        final rect = switch (_flightKind) {
+          _FloatingFlight.none => docked,
+          _FloatingFlight.enter => Rect.lerp(_flightFrom, docked, progress)!,
+          _FloatingFlight.exit => Rect.lerp(_flightFrom, _flightTo, progress)!,
+        };
+        _lastRect = rect;
+        // 离原楼层越近，浮窗自己的控件、边框和阴影越淡。
+        final chrome = _flightKind == _FloatingFlight.exit
+            ? 1 - progress
+            : progress;
+
         final radius = BorderRadius.circular(isApple ? 14 : 16);
 
         return Stack(
           fit: StackFit.expand,
           children: [
             AnimatedPositioned(
-              duration: _isDragging
+              duration: _isDragging || flying
                   ? Duration.zero
                   : const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
-              left: clamped.dx,
-              top: clamped.dy,
-              width: cardSize.width,
-              height: cardSize.height,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _toggleControls,
-                onPanStart: (_) {
-                  _hideTimer?.cancel();
-                  setState(() {
-                    _isDragging = true;
-                    _position = clamped;
-                  });
-                },
-                onPanUpdate: (details) {
-                  final base = _position ?? clamped;
-                  final next = Offset(
-                    (base.dx + details.delta.dx).clamp(minX, maxX),
-                    (base.dy + details.delta.dy).clamp(minY, maxY),
-                  );
-                  setState(() => _position = next);
-                },
-                onPanEnd: (_) {
-                  final current = _position ?? clamped;
-                  final midX = (minX + maxX) * 0.5;
-                  final snappedX = current.dx <= midX ? minX : maxX;
-                  setState(() {
-                    _isDragging = false;
-                    _position = Offset(snappedX, current.dy.clamp(minY, maxY));
-                  });
-                  _restartHideTimerIfPlaying();
-                },
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: radius,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.18),
-                      width: 0.8,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.42),
-                        blurRadius: 18,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: radius,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Center(
-                          child: AspectRatio(
-                            aspectRatio: widget.aspectRatio,
-                            child: DarkMediaDimmer(
-                              child: VideoPlayer(_controller),
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+              child: IgnorePointer(
+                ignoring: _closing || _flightKind == _FloatingFlight.exit,
+                child: AnimatedOpacity(
+                  opacity: _closing ? 0 : 1,
+                  duration: _closing ? _closeDuration : Duration.zero,
+                  onEnd: () {
+                    if (_closing) unawaited(_notifier.closeInAppFloating());
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _toggleControls,
+                    onPanStart: (_) {
+                      _hideTimer?.cancel();
+                      _flight.stop();
+                      setState(() {
+                        _flightKind = _FloatingFlight.none;
+                        _isDragging = true;
+                        _position = clamped;
+                      });
+                    },
+                    onPanUpdate: (details) {
+                      final base = _position ?? clamped;
+                      final next = Offset(
+                        (base.dx + details.delta.dx).clamp(minX, maxX),
+                        (base.dy + details.delta.dy).clamp(minY, maxY),
+                      );
+                      setState(() => _position = next);
+                    },
+                    onPanEnd: (_) {
+                      final current = _position ?? clamped;
+                      final midX = (minX + maxX) * 0.5;
+                      final snappedX = current.dx <= midX ? minX : maxX;
+                      setState(() {
+                        _isDragging = false;
+                        _position = Offset(
+                          snappedX,
+                          current.dy.clamp(minY, maxY),
+                        );
+                      });
+                      _restartHideTimerIfPlaying();
+                    },
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        borderRadius: radius,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.18 * chrome),
+                          width: 0.8,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: 0.42 * chrome,
                             ),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
                           ),
-                        ),
-                        // 悬浮控制层：点击视频切换显隐，播放 3 秒后自动隐藏。
-                        _buildControlsOverlay(
-                          isApple: isApple,
-                          isPlaying: val.isPlaying,
-                          isEnded: isEnded,
-                        ),
-                        // 底部常驻细进度条：局部监听控制器进度，避免每帧触发整张浮窗重建。
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          height: 2.5,
-                          child: ValueListenableBuilder<VideoPlayerValue>(
-                            valueListenable: _controller,
-                            builder: (context, value, _) {
-                              final durationMs = value.duration.inMilliseconds;
-                              final progress = durationMs > 0
-                                  ? (value.position.inMilliseconds / durationMs)
-                                        .clamp(0.0, 1.0)
-                                  : 0.0;
-                              return ColoredBox(
-                                color: Colors.white.withValues(alpha: 0.22),
-                                child: FractionallySizedBox(
-                                  alignment: Alignment.centerLeft,
-                                  widthFactor: progress,
-                                  child: ColoredBox(
-                                    color: isApple
-                                        ? Colors.white
-                                        : colorScheme.primary,
-                                  ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: radius,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Center(
+                              child: AspectRatio(
+                                aspectRatio: widget.aspectRatio,
+                                child: DarkMediaDimmer(
+                                  child: VideoPlayer(_controller),
                                 ),
-                              );
-                            },
-                          ),
+                              ),
+                            ),
+                            // 悬浮控制层：点击视频切换显隐，播放 3 秒后自动隐藏。
+                            Opacity(
+                              opacity: chrome,
+                              child: _buildControlsOverlay(
+                                isApple: isApple,
+                                isPlaying: val.isPlaying,
+                                isEnded: isEnded,
+                              ),
+                            ),
+                            // 底部常驻细进度条：局部监听控制器进度，避免每帧触发整张浮窗重建。
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: 2.5,
+                              child: Opacity(
+                                opacity: chrome,
+                                child: ValueListenableBuilder<VideoPlayerValue>(
+                                  valueListenable: _controller,
+                                  builder: (context, value, _) {
+                                    final durationMs =
+                                        value.duration.inMilliseconds;
+                                    final progress = durationMs > 0
+                                        ? (value.position.inMilliseconds /
+                                                  durationMs)
+                                              .clamp(0.0, 1.0)
+                                        : 0.0;
+                                    return ColoredBox(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.22,
+                                      ),
+                                      child: FractionallySizedBox(
+                                        alignment: Alignment.centerLeft,
+                                        widthFactor: progress,
+                                        child: ColoredBox(
+                                          color: isApple
+                                              ? Colors.white
+                                              : colorScheme.primary,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -574,6 +713,7 @@ class _DetachedPipRestorePageState
     with WidgetsBindingObserver {
   static int _restoreTokenSeq = 0;
 
+  final GlobalKey _videoAreaKey = GlobalKey();
   late final String _restoreToken;
   late NgaVideoController _controller;
   VideoPipNotifier? _pipNotifier;
@@ -715,6 +855,7 @@ class _DetachedPipRestorePageState
     ),
     onDownload: widget.session.onDownload,
     onOpenExternal: widget.session.onOpenExternal,
+    resolveOwnerRect: () => globalRectOf(_videoAreaKey),
   );
 
   void _syncAutoEnterCandidate() {
@@ -807,6 +948,7 @@ class _DetachedPipRestorePageState
               ),
             ),
             Expanded(
+              key: _videoAreaKey,
               child: chewie != null
                   ? Center(
                       child: Chewie(key: ObjectKey(chewie), controller: chewie),

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show AppLifecycleState;
+import 'dart:ui' show AppLifecycleState, Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,6 +53,7 @@ class VideoPipCandidate {
     this.onDownload,
     this.onOpenExternal,
     this.isOwnerVisible,
+    this.resolveOwnerRect,
     this.onRelinquishOwnership,
   });
 
@@ -66,6 +67,9 @@ class VideoPipCandidate {
 
   /// 原楼层是否仍在当前可见路由且位于视口内；用于决定浮窗点「展开」是直接回内联还是推全屏页。
   final bool Function()? isOwnerVisible;
+
+  /// 原楼层视频在屏幕上的位置，作为浮窗进入和还原动画的起点、终点。
+  final Rect? Function()? resolveOwnerRect;
 
   /// 当原楼层虽未销毁但已被其他路由覆盖或滚出视口，浮窗展开到独立全屏页前通知原楼层交出控制器所有权。
   final VoidCallback? onRelinquishOwnership;
@@ -226,7 +230,10 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
   Timer? _darwinBackgroundPipTimer;
   VideoPipCandidate? _autoEnterCandidate;
   bool Function()? _activeOwnerIsVisible;
+  Rect? Function()? _activeOwnerRect;
   VoidCallback? _activeOwnerRelinquish;
+  Rect? _floatingEntryRect;
+  bool Function()? _playReturnAnimation;
   bool _isActiveSessionDetached = false;
   NgaVideoController? _reloadingDetachedSource;
   VideoPipSession? _trackedSession;
@@ -435,11 +442,13 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
 
   void _setActiveOwnerCallbacks(VideoPipCandidate candidate) {
     _activeOwnerIsVisible = candidate.isOwnerVisible;
+    _activeOwnerRect = candidate.resolveOwnerRect;
     _activeOwnerRelinquish = candidate.onRelinquishOwnership;
   }
 
   void _clearActiveOwnerCallbacks() {
     _activeOwnerIsVisible = null;
+    _activeOwnerRect = null;
     _activeOwnerRelinquish = null;
   }
 
@@ -646,6 +655,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     _isActiveSessionDetached = false;
     _autoEnterCandidate = candidate;
     _setActiveOwnerCallbacks(candidate);
+    _floatingEntryRect = activeOwnerRect;
     _attachControllerObserver(controller);
     _setState(
       state.copyWith(
@@ -666,6 +676,42 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     return true;
   }
 
+  /// 取出刚进入浮窗时的动画起点；只取一次，从系统画中画回到浮窗时不会重播动画。
+  Rect? consumeFloatingEntryRect() {
+    final rect = _floatingEntryRect;
+    _floatingEntryRect = null;
+    return rect;
+  }
+
+  /// 原楼层仍可见时视频所在的位置。
+  Rect? get activeOwnerRect =>
+      !_isActiveSessionDetached && (_activeOwnerIsVisible?.call() ?? true)
+      ? _activeOwnerRect?.call()
+      : null;
+
+  /// 浮窗组件登记还原动画。[play] 返回 true 表示已开始播放，结束后由浮窗调用
+  /// [completeReturnToInline]；返回 false 则立即切换。
+  void attachReturnAnimation(bool Function() play) =>
+      _playReturnAnimation = play;
+
+  void detachReturnAnimation(bool Function() play) {
+    if (_playReturnAnimation == play) _playReturnAnimation = null;
+  }
+
+  /// 还原动画结束，把画面交还原楼层；动画期间原楼层已销毁时改为推出全屏续播页。
+  void completeReturnToInline(String ownerToken) {
+    if (_disposed ||
+        !state.isInAppFloating ||
+        state.session?.ownerToken != ownerToken) {
+      return;
+    }
+    if (_isActiveSessionDetached) {
+      expandInAppFloating();
+    } else {
+      _finalizeSession(disposeIfDetached: false);
+    }
+  }
+
   /// 从应用内浮窗点「展开/还原」：原楼层仍在当前视口内时无缝回内联，否则推出独立全屏续播页。
   void expandInAppFloating() {
     if (_disposed) return;
@@ -679,6 +725,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
     final canReturnInline =
         !_isActiveSessionDetached && (_activeOwnerIsVisible?.call() ?? true);
     if (canReturnInline) {
+      if (_playReturnAnimation?.call() ?? false) return;
       _finalizeSession(disposeIfDetached: false);
       return;
     }
@@ -722,6 +769,7 @@ class VideoPipNotifier extends Notifier<VideoPipState> {
       return;
     }
     if (state.isInAppFloating) {
+      if (_playReturnAnimation?.call() ?? false) return;
       _finalizeSession(disposeIfDetached: false);
     }
   }

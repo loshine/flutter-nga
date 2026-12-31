@@ -204,6 +204,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   static int _instanceCounter = 0;
 
   late final String _token;
+  final GlobalKey _videoBoxKey = GlobalKey();
+  Size? _viewSizeBeforeFullScreen;
   late String _title;
   String? _resolvedPosterUrl;
   double? _aspectRatio;
@@ -542,6 +544,7 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
           !_coveredByRoute &&
           _tickerEnabled &&
           (_computeCurrentViewportVisibility() ?? false),
+      resolveOwnerRect: () => globalRectOf(_videoBoxKey),
       onRelinquishOwnership: _relinquishControllerToFloating,
     );
   }
@@ -567,12 +570,29 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
   Future<void> _handleEnterFloating() async {
     final pip = _pipNotifier;
     if (pip == null) return;
+    if (_chewieController?.isFullScreen == true) {
+      // 先回到楼层再进小窗：转屏途中起飞，全屏画面和小窗会同时出现。
+      if (!await _exitFullScreenIfNeeded()) return;
+      await _waitForRotationBack();
+      if (!mounted) return;
+    }
     final candidate = _buildPipCandidate();
     if (candidate == null) return;
-    final wasFullScreen = _chewieController?.isFullScreen == true;
-    final entered = await pip.enterInAppFloating(candidate);
-    if (entered && wasFullScreen && mounted) {
-      _chewieController?.exitFullScreen();
+    await pip.enterInAppFloating(candidate);
+  }
+
+  /// 等窗口恢复成进入全屏前的尺寸，再等系统的转屏动画放完。
+  /// 用户一直横着拿手机时不会转回来，到时限就不再等。
+  Future<void> _waitForRotationBack() async {
+    final before = _viewSizeBeforeFullScreen;
+    if (before == null || View.of(context).physicalSize == before) return;
+    for (var i = 0; i < 12; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (!mounted) return;
+      if (View.of(context).physicalSize == before) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        return;
+      }
     }
   }
 
@@ -1231,6 +1251,8 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
             final route = ModalRoute.of(routeContext);
             if (!identical(_fullScreenRoute, route)) {
               _fullScreenRoute = route;
+              // 此时系统还没开始转屏。
+              _viewSizeBeforeFullScreen = View.of(routeContext).physicalSize;
               _coordinator?.markInViewport(_token);
               _coordinator?.releaseVisibleAutoplay(_token);
               if (route != null) {
@@ -1419,7 +1441,11 @@ class _NgaVideoPlayerState extends State<NgaVideoPlayer>
         alignment: Alignment.centerLeft,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius),
-          child: NgaVideoBox(aspectRatio: _aspectRatio, child: child),
+          child: NgaVideoBox(
+            key: _videoBoxKey,
+            aspectRatio: _aspectRatio,
+            child: child,
+          ),
         ),
       ),
     );
@@ -2194,6 +2220,14 @@ class _VideoBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [key] 对应组件在屏幕上的位置，尚未布局时为空。
+Rect? globalRectOf(GlobalKey key) {
+  final box = key.currentContext?.findRenderObject();
+  return box is RenderBox && box.attached && box.hasSize
+      ? box.localToGlobal(Offset.zero) & box.size
+      : null;
 }
 
 /// 按 [resolveNgaVideoBoxSize] 决定视频的显示尺寸。
